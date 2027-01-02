@@ -144,5 +144,5 @@ pub fn ClassSettings.method_effect(s: ClassSettings, function: str, frame: str) 
             if state != word { return .None }
         } else { given.push("|.$path=$word") }
     }
-    blood_ark_server_functions.run_with_parents(selected, given, false, s.class_bases)
+    blood_ark_server_functions.run_with_native_and_parents(selected, s.native, given, false, s.class_bases)
 }

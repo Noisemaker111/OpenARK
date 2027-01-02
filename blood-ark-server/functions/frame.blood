@@ -53,6 +53,8 @@ struct Frame {
     odd: bool
     /// Live server execution records newly written fields instead of treating omitted fields as errors.
     live: bool = false
+    /// Dynamic native class name of the receiver when dispatched through `class_effects`.
+    native: str = ""
 }
 
 fn Frame.weak_ptr(_f: Frame, kind: str, oi: i32, sn: i32) -> str { blood_ark_frame.format_weak_ptr(kind, oi, sn) }
@@ -118,12 +120,16 @@ priv fn run_frame(function: str, frame: str, live: bool) -> Option<str> {
 }
 
 pub fn run_with_parents(function: str, frame: str, live: bool, parents: Map<str, str>) -> Option<str> {
+    run_with_native_and_parents(function, "", frame, live, parents)
+}
+
+pub fn run_with_native_and_parents(function: str, native: str, frame: str, live: bool, parents: Map<str, str>) -> Option<str> {
     let parts = frame.split("|")
     // `^2` picks the second of several functions of one name.
     let picked = parts.len() > 1u64 && parts[1].starts_with("^")
     let name = if picked { "$function#${parts[1].replace("^", "")}" } else { function.clone() }
     let group = tied_group(name) ?? return .None
-    let f = Frame { heard: Heard { on: true, parents: parents.clone() }, parts: [], values: Map.new(), given: "", named: [], odd: false, live }
+    let f = Frame { heard: Heard { on: true, parents: parents.clone() }, parts: [], values: Map.new(), given: "", named: [], odd: false, live, native: native.clone() }
     let maths: Vec<str> = []
     if !blood_ark_frame.populate_frame(parts, picked, mut f.values, mut f.heard.texts, mut f.parts, mut f.named, mut f.odd, true, true, mut maths) {
         return .None

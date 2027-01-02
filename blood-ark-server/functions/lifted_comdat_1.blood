@@ -871,7 +871,22 @@ pub fn u_primal_ship_ability_component_server_request_update_ability_state_imple
 }
 
 /// @derived pure-blood UPrimitiveComponent::CreateRenderState_Concurrent
-pub fn u_primitive_component_create_render_state_concurrent(mut this: UPrimitiveComponent, n1_48: USceneComponent, n1_60: AActor, n15_61: USceneComponent, world: UWorld, mut heard: Heard) {
+priv fn emit_bounds_contains_nan(v2: u32, v4: u32, v7: u32, v10: u32, v13: u32, v15: u32, sr: f32, mut heard: Heard) {
+    heard.call(">FBoxSphereBounds::ContainsNaN(${heard.thing(ark_place(1, 280))})")
+    let vals: [u32; 6] = [v2, v4, v7, v10, v13, v15]
+    for i in 0u64..6u64 {
+        let d = std.f32.from_bits(vals[i]).to_f64()
+        let ds = heard.f64(d)
+        heard.call(">MSVCR120%21_isnan($ds)")
+        if std.f64.is_nan(d) { return }
+        heard.call(">MSVCR120%21_finite($ds)")
+        if std.f64.is_infinite(d) { return }
+    }
+    let sd = sr.to_f64()
+    heard.call(">MSVCR120%21_finite(${heard.f64(sd)})")
+}
+
+pub fn u_primitive_component_create_render_state_concurrent(mut this: UPrimitiveComponent, n1_48: USceneComponent, n1_60: AActor, n15_61: USceneComponent, world: UWorld, native: str, mut heard: Heard) {
     let b1 = (!this.b_use_attach_parent_bound || (this.attach_parent == 0u64))
     let v2 = (if b1 { std.f32.to_bits(this.component_to_world_translation_x) } else { std.f32.to_bits(n1_48.bounds_origin_x) })
     let b3 = std.f64.is_nan(std.f32.from_bits(v2).to_f64())
@@ -906,15 +921,44 @@ pub fn u_primitive_component_create_render_state_concurrent(mut this: UPrimitive
     let b32 = (b31 && b30)
     let b33 = (b29 && (b26 && b27))
     let b34 = !b31
-    if heard.on { heard.call(">USceneComponent::UpdateBounds(${heard.thing(ark_place(1, 0))})") }
-    if heard.on && (b1) {
-        heard.call(">folded%5bULandscapeGizmoRenderComponent::CalcBounds/USceneComponent::CalcBounds%5d(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(4, -88))})")
+    let is_skel = native == "SkeletalMeshComponent"
+    let is_part = native == "ParticleSystemComponent"
+    let is_stat = native == "StaticMeshComponent"
+    if heard.on {
+        if is_skel {
+            heard.call(">USkeletalMeshComponent::UpdateBounds(${heard.thing(ark_place(1, 0))})")
+            if b1 {
+                heard.call(">USkeletalMeshComponent::CalcBounds(${heard.thing(ark_place(1, 0))},@stack65752;,${heard.thing(ark_place(1, 224))})")
+                heard.call(">USkinnedMeshComponent::CalcMeshBound(${heard.thing(ark_place(1, 0))},@stack65752;,@stack65832;,F,${heard.thing(ark_place(1, 224))})")
+                heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
+                heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 1728))})")
+                heard.call(">FBoxSphereBounds::TransformBy(${heard.thing(ark_place(1, 280))},@stack65752;,@stack65720;)")
+                heard.call(">FBoxSphereBounds::TransformBy(${heard.thing(ark_place(1, 280))},@stack65752;,@stack65880;)")
+            }
+        } else {
+            heard.call(">USceneComponent::UpdateBounds(${heard.thing(ark_place(1, 0))})")
+            if b1 {
+                if is_part {
+                    heard.call(">UParticleSystemComponent::CalcBounds(${heard.thing(ark_place(1, 0))},@stack65624;,${heard.thing(ark_place(1, 224))})")
+                } else if is_stat {
+                    heard.call(">UStaticMeshComponent::CalcBounds(${heard.thing(ark_place(1, 0))},@stack65624;,${heard.thing(ark_place(1, 224))})")
+                } else {
+                    heard.call(">folded%5bULandscapeGizmoRenderComponent::CalcBounds/USceneComponent::CalcBounds%5d(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(4, -88))})")
+                }
+            }
+            if is_part || is_stat {
+                let sr = if b1 { std.f32.from_bits(0x0u32) } else { n1_48.bounds_sphere_radius }
+                emit_bounds_contains_nan(v2, v4, v7, v10, v13, v15, sr, mut heard)
+            } else {
+                heard.call(">FBoxSphereBounds::ContainsNaN(${heard.thing(ark_place(1, 280))})")
+            }
+        }
     }
-    if heard.on { heard.call(">FBoxSphereBounds::ContainsNaN(${heard.thing(ark_place(1, 280))})") }
     if heard.on && ((b19 && n15_61.b_requires_custom_location)) {
         heard.call(">USceneComponent::GetCustomLocation(${heard.thing(n1_60.root_component)})")
     }
     if heard.on { heard.call(">UPrimitiveComponent::ShouldComponentAddToScene(${heard.thing(ark_place(1, 0))})") }
+    if !is_skel {
     if heard.on && (b32) {
         heard.call(">USceneComponent::ShouldRender(${heard.thing(ark_place(1, 0))})")
     }
@@ -945,6 +989,7 @@ pub fn u_primitive_component_create_render_state_concurrent(mut this: UPrimitive
     if heard.on && (b34) {
         heard.call(">USceneComponent::IsVisible(${heard.thing(ark_place(1, 0))})")
     }
+    }
     this.b_render_state_dirty = false
     this.b_render_transform_dirty = false
     this.b_render_dynamic_data_dirty = false
@@ -960,7 +1005,7 @@ pub fn u_primitive_component_create_render_state_concurrent(mut this: UPrimitive
 }
 
 /// @derived pure-blood UPrimitiveComponent::SendRenderTransform_Concurrent
-pub fn u_primitive_component_send_render_transform_concurrent(mut this: UPrimitiveComponent, n1_23: USceneComponent, n1_35: AActor, n15_36: USceneComponent, world: UWorld, mut heard: Heard) {
+pub fn u_primitive_component_send_render_transform_concurrent(mut this: UPrimitiveComponent, n1_23: USceneComponent, n1_35: AActor, n15_36: USceneComponent, world: UWorld, native: str, mut heard: Heard) {
     let b1 = (!this.b_use_attach_parent_bound || (this.attach_parent == 0u64))
     let v2 = (if b1 { std.f32.to_bits(this.component_to_world_translation_x) } else { std.f32.to_bits(n1_23.bounds_origin_x) })
     let b3 = std.f64.is_nan(std.f32.from_bits(v2).to_f64())
@@ -989,14 +1034,43 @@ pub fn u_primitive_component_send_render_transform_concurrent(mut this: UPrimiti
     let b26 = (b24 && (world.world_type != 3u8))
     let b27 = (b23 || b25)
     let b28 = ((!((-1i32) < this.detail_mode.to_u32().to_i32()) && ((b22 && b26) || ((b22 && b27) && b21))) && !this.b_cast_hidden_shadow)
-    if heard.on { heard.call(">USceneComponent::UpdateBounds(${heard.thing(ark_place(1, 0))})") }
-    if heard.on && (b1) {
-        heard.call(">folded%5bULandscapeGizmoRenderComponent::CalcBounds/USceneComponent::CalcBounds%5d(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(4, -88))})")
+    let is_skel = native == "SkeletalMeshComponent"
+    let is_part = native == "ParticleSystemComponent"
+    let is_stat = native == "StaticMeshComponent"
+    if heard.on {
+        if is_skel {
+            heard.call(">USkeletalMeshComponent::UpdateBounds(${heard.thing(ark_place(1, 0))})")
+            if b1 {
+                heard.call(">USkeletalMeshComponent::CalcBounds(${heard.thing(ark_place(1, 0))},@stack65752;,${heard.thing(ark_place(1, 224))})")
+                heard.call(">USkinnedMeshComponent::CalcMeshBound(${heard.thing(ark_place(1, 0))},@stack65752;,@stack65832;,F,${heard.thing(ark_place(1, 224))})")
+                heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})")
+                heard.call(">FWeakObjectPtr::IsValid(${heard.thing(ark_place(1, 1728))})")
+                heard.call(">FBoxSphereBounds::TransformBy(${heard.thing(ark_place(1, 280))},@stack65752;,@stack65720;)")
+                heard.call(">FBoxSphereBounds::TransformBy(${heard.thing(ark_place(1, 280))},@stack65752;,@stack65880;)")
+            }
+        } else {
+            heard.call(">USceneComponent::UpdateBounds(${heard.thing(ark_place(1, 0))})")
+            if b1 {
+                if is_part {
+                    heard.call(">UParticleSystemComponent::CalcBounds(${heard.thing(ark_place(1, 0))},@stack65624;,${heard.thing(ark_place(1, 224))})")
+                } else if is_stat {
+                    heard.call(">UStaticMeshComponent::CalcBounds(${heard.thing(ark_place(1, 0))},@stack65624;,${heard.thing(ark_place(1, 224))})")
+                } else {
+                    heard.call(">folded%5bULandscapeGizmoRenderComponent::CalcBounds/USceneComponent::CalcBounds%5d(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(4, -88))})")
+                }
+            }
+            if is_part || is_stat {
+                let sr = if b1 { std.f32.from_bits(0x0u32) } else { n1_23.bounds_sphere_radius }
+                emit_bounds_contains_nan(v2, v4, v7, v10, v13, v15, sr, mut heard)
+            } else {
+                heard.call(">FBoxSphereBounds::ContainsNaN(${heard.thing(ark_place(1, 280))})")
+            }
+        }
     }
-    if heard.on { heard.call(">FBoxSphereBounds::ContainsNaN(${heard.thing(ark_place(1, 280))})") }
     if heard.on && ((b19 && n15_36.b_requires_custom_location)) {
         heard.call(">USceneComponent::GetCustomLocation(${heard.thing(n1_35.root_component)})")
     }
+    if !is_skel {
     if heard.on && (b28) {
         heard.call(">USceneComponent::ShouldRender(${heard.thing(ark_place(1, 0))})")
     }
@@ -1011,6 +1085,7 @@ pub fn u_primitive_component_send_render_transform_concurrent(mut this: UPrimiti
     }
     if heard.on && (b28) {
         heard.call(">USceneComponent::IsVisible(${heard.thing(ark_place(1, 0))})")
+    }
     }
     this.b_render_transform_dirty = false
     this.bounds_origin_x = (if b19 { n15_36.component_to_world_translation_x } else { std.f32.from_bits(v2) })

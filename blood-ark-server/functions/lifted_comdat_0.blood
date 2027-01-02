@@ -2407,6 +2407,21 @@ pub fn a_primal_dino_character_can_drag_character(this: APrimalDinoCharacter, ar
     let b157 = (b68 && (b67 && (!b66 && b65)))
     let b158 = (b68 && (b69 && b71))
     let b159 = (b68 && (b69 && b78))
+    if heard.on && this.b_use_bp_can_drag_character {
+        heard.call(">APrimalDinoCharacter::BPCanDragCharacter(${heard.thing(ark_place(1, 0))},${heard.thing(arg1)})")
+        heard.call(">folded%5bShooterWeapon_eventBPCanEquip_Parms::ShooterWeapon_eventBPCanEquip_Parms/+86%5d(@stack65624;)")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},nBPCanDragCharacter;)")
+        heard.call(">UClass::FindFunctionByName(@class APrimalDinoCharacter;,nBPCanDragCharacter;,~)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalDinoCharacter;,@stack65704;,nBPCanDragCharacter;)")
+        heard.call(">folded-low32(nBPCanDragCharacter;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalDinoCharacter+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map APrimalDinoCharacter;,360)")
+        heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},@function APrimalDinoCharacter::BPCanDragCharacter;,@stack65624;{Character=${heard.thing(arg1)}})")
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+        heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},@function APrimalDinoCharacter::BPCanDragCharacter;,@stack65624;{Character=${heard.thing(arg1)}})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
     if heard.on && (b68) {
         heard.call(">folded%5boperator%3d%3d<AActor%2cFWeakObjectPtr%2cFIndexToObject%3e/+23%5d(${heard.thing(ark_place(1, 2328))},${heard.thing(arg1)})")
     }
@@ -3604,7 +3619,7 @@ pub fn a_primal_dino_character_prevent_character_basing(this: APrimalDinoCharact
 }
 
 /// @derived pure-blood APrimalDinoCharacter::ShouldShowDinoTooltip
-pub fn a_primal_dino_character_should_show_dino_tooltip(this: APrimalDinoCharacter, arg1_obj: AShooterHUD, mut heard: Heard) -> bool {
+pub fn a_primal_dino_character_should_show_dino_tooltip(this: APrimalDinoCharacter, arg1_obj: AShooterHUD, native: str, mut heard: Heard) -> bool {
     let b1 = (this.hud_overlay_tool_tip_widget_class == 0u64)
     let b2 = !this.b_is_dead
     let b3 = (this.hud_overlay_tool_tip_widget_class != 0u64)
@@ -3623,7 +3638,6 @@ pub fn a_primal_dino_character_should_show_dino_tooltip(this: APrimalDinoCharact
     let b16 = (((b7 && !b8) || b15) && (this.taming_team_id == 1i32))
     let b17 = ((((this.b_is_dead || b1) || b6) || b14) || b16)
     let v18 = ark_place(3, 0)
-    let v19 = ark_place(5, 0)
     let b20 = (((this.b_can_be_tamed && b11) && b12) && b13)
     let b21 = ((b10 || b20) && b20)
     let b22 = (b15 && b21)
@@ -3633,14 +3647,49 @@ pub fn a_primal_dino_character_should_show_dino_tooltip(this: APrimalDinoCharact
     let b26 = !b14
     let b27 = (b17 && (b25 && (b26 && (!b6 && ((b2 && b1) && b3)))))
     let b28 = (b17 && this.b_use_bp_dino_tooltip_custom_progress_bar)
-    if heard.on { heard.call(">APrimalDinoCharacter::PreventShowingDinoTooltip(${heard.thing(ark_place(1, 0))})") }
-    if heard.on { heard.call(">folded%5bPrimalBuff_eventPreventJump_Parms::PrimalBuff_eventPreventJump_Parms/+89%5d()") }
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(this.f_0x4935878)})") }
-    if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${heard.thing(v18)},${heard.thing(ark_place(4, -152))})") }
-    if heard.on { heard.call(">APrimalCharacter::IsAlive(${heard.thing(ark_place(1, 1752))})") }
-    if heard.on { heard.call(">APrimalCharacter::IsDead(${heard.thing(ark_place(1, 0))})") }
+    if heard.on {
+        let start_cls = if native.is_empty() { "APrimalDinoCharacter" } else { "A$native" }
+        heard.call(">APrimalDinoCharacter::PreventShowingDinoTooltip(${heard.thing(ark_place(1, 0))})")
+        heard.call(">folded%5bPrimalBuff_eventPreventJump_Parms::PrimalBuff_eventPreventJump_Parms/+89%5d(@stack65688;)")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},nPreventShowingDinoTooltip;)")
+        heard.call(">UClass::FindFunctionByName(@class $start_cls;,nPreventShowingDinoTooltip;,~)")
+        let cur = start_cls.clone()
+        for _step in 0u64..8u64 {
+            if cur.is_empty() { break }
+            heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map $cur;,@stack65752;,nPreventShowingDinoTooltip;)")
+            heard.call(">folded-low32(nPreventShowingDinoTooltip;)")
+            heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map $cur+56;)")
+            if cur == "APrimalDinoCharacter" { break }
+            cur = ark_parent(cur)
+        }
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map APrimalDinoCharacter;,75)")
+        heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},@function APrimalDinoCharacter::PreventShowingDinoTooltip;,@stack65688;{})")
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+        heard.call(">UObject::ProcessEvent(${heard.thing(ark_place(1, 0))},@function APrimalDinoCharacter::PreventShowingDinoTooltip;,@stack65688;{})")
+        heard.call(">AActor::GetFunctionCallspace(${heard.thing(ark_place(1, 0))},@function APrimalDinoCharacter::PreventShowingDinoTooltip;,@stack65688;{},@;)")
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(@this+304;)")
+        heard.call(">__chkstk(16)")
+        heard.call(">FFrame::FFrame(@stack65976;,${heard.thing(ark_place(1, 0))},@function APrimalDinoCharacter::PreventShowingDinoTooltip;,@stack66000;,@;,@property APrimalDinoCharacter::PreventShowingDinoTooltip.ReturnValue;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65880;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65880;)")
+        heard.call(">MSVCR120%21memcpy(@stack66000;,@stack65688;,1)")
+        heard.call(">MSVCR120%21memset(@stack65999;,0,0)")
+        heard.call(">UFunction::Invoke(@function APrimalDinoCharacter::PreventShowingDinoTooltip;,${heard.thing(ark_place(1, 0))},@stack65976;,@stack65688;)")
+        heard.call(">APrimalDinoCharacter::execPreventShowingDinoTooltip(${heard.thing(ark_place(1, 0))},@stack65976;,@stack65688;)")
+        heard.call(">APrimalDinoCharacter::PreventShowingDinoTooltip_Implementation(${heard.thing(ark_place(1, 0))})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack65976;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65880;)")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">APrimalCharacter::IsAlive(${heard.thing(ark_place(1, 1752))})")
+        heard.call(">APrimalCharacter::IsDead(${heard.thing(ark_place(1, 0))})")
+    }
     if heard.on && ((b17 && (b16 && b3))) {
-        heard.call(">UStruct::IsChildOf(${heard.thing(this.hud_overlay_tool_tip_widget_class)},${heard.thing(v19)})")
+        heard.call(">UPrimalDinoToolTipWidget::GetPrivateStaticClass(@symbol `string';)")
+        heard.call(">UStruct::IsChildOf(${heard.thing(this.hud_overlay_tool_tip_widget_class)},@class UPrimalDinoToolTipWidget;)")
     }
     if heard.on && ((b17 && (b16 && b15))) {
         heard.call(">APrimalDinoCharacter::IsTaming(${heard.thing(ark_place(1, 0))})")
@@ -3652,7 +3701,8 @@ pub fn a_primal_dino_character_should_show_dino_tooltip(this: APrimalDinoCharact
         heard.call(">APrimalCharacter::IsConscious(${heard.thing(ark_place(1, 0))})")
     }
     if heard.on && ((b17 && (b25 && (b14 && b3)))) {
-        heard.call(">UStruct::IsChildOf(${heard.thing(this.hud_overlay_tool_tip_widget_class)},${heard.thing(v19)})")
+        heard.call(">UPrimalDinoToolTipWidget::GetPrivateStaticClass(@symbol `string';)")
+        heard.call(">UStruct::IsChildOf(${heard.thing(this.hud_overlay_tool_tip_widget_class)},@class UPrimalDinoToolTipWidget;)")
     }
     if heard.on && ((b17 && (b25 && b14))) {
         heard.call(">APrimalDinoCharacter::IsTaming(${heard.thing(ark_place(1, 0))})")
@@ -3664,10 +3714,12 @@ pub fn a_primal_dino_character_should_show_dino_tooltip(this: APrimalDinoCharact
         heard.call(">APrimalCharacter::IsConscious(${heard.thing(ark_place(1, 0))})")
     }
     if heard.on && ((b17 && (b25 && (b26 && (b6 && b3))))) {
-        heard.call(">UStruct::IsChildOf(${heard.thing(this.hud_overlay_tool_tip_widget_class)},${heard.thing(v19)})")
+        heard.call(">UPrimalDinoToolTipWidget::GetPrivateStaticClass(@symbol `string';)")
+        heard.call(">UStruct::IsChildOf(${heard.thing(this.hud_overlay_tool_tip_widget_class)},@class UPrimalDinoToolTipWidget;)")
     }
     if heard.on && (b27) {
-        heard.call(">UStruct::IsChildOf(${heard.thing(this.hud_overlay_tool_tip_widget_class)},${heard.thing(v19)})")
+        heard.call(">UPrimalDinoToolTipWidget::GetPrivateStaticClass(@symbol `string';)")
+        heard.call(">UStruct::IsChildOf(${heard.thing(this.hud_overlay_tool_tip_widget_class)},@class UPrimalDinoToolTipWidget;)")
     }
     if heard.on && (b28) {
         heard.call(">folded%5bFGuid::FGuid/+78%5d()")
@@ -3718,7 +3770,8 @@ pub fn a_primal_dino_character_should_show_dino_tooltip(this: APrimalDinoCharact
         heard.call(">folded%5bFString::~FString/+1185%5d()")
     }
     if heard.on && ((!b17 && b3)) {
-        heard.call(">UStruct::IsChildOf(${heard.thing(this.hud_overlay_tool_tip_widget_class)},${heard.thing(v19)})")
+        heard.call(">UPrimalDinoToolTipWidget::GetPrivateStaticClass(@symbol `string';)")
+        heard.call(">UStruct::IsChildOf(${heard.thing(this.hud_overlay_tool_tip_widget_class)},@class UPrimalDinoToolTipWidget;)")
     }
     if heard.on && ((!b17 && b15)) {
         heard.call(">APrimalDinoCharacter::IsTaming(${heard.thing(ark_place(1, 0))})")

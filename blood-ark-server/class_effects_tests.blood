@@ -119,6 +119,53 @@ test "an inherited event checks each declared interface before searching the nex
     }
 }
 
+test "ShouldShowDinoTooltip emits PreventShowingDinoTooltip ProcessEvent trace and walks subclass map" {
+    let dino = native_settings("PrimalDinoCharacter")
+    dino.values.insert("TargetingTeam", .Whole { v: 0i32 })
+    dino.values.insert("bCanBeTamed", .Flag { v: false })
+    dino.values.insert("bAlwaysSetTamingTeamOnItemAdd", .Flag { v: false })
+    dino.values.insert("HUDOverlayToolTipWidget", .Text { v: "" })
+    let frame = "member|(AShooterHUD%20MyOverlayHUD=@overlay_hud;)|.Class=@class APrimalDinoCharacter;|.ObjectFlags=0|.Outer=@level;|.Role=3|.bIsDead=F|.bIsSleeping=F|.bIsWakingTame=F|.bUseBPDinoTooltipCustomProgressBar=F"
+    let out = dino.method_effect("APrimalDinoCharacter::ShouldShowDinoTooltip", frame) ?? ""
+    assert out.starts_with("F|>APrimalDinoCharacter::PreventShowingDinoTooltip(@this;)")
+    assert out.contains(">UClass::FindFunctionByName(@class APrimalDinoCharacter;,nPreventShowingDinoTooltip;,~)")
+    assert out.contains(">FFrame::FFrame(@stack65976;,@this;,@function APrimalDinoCharacter::PreventShowingDinoTooltip;,@stack66000;,@;,@property APrimalDinoCharacter::PreventShowingDinoTooltip.ReturnValue;)")
+    assert out.contains(">UFunction::Invoke(@function APrimalDinoCharacter::PreventShowingDinoTooltip;,@this;,@stack65976;,@stack65688;)")
+    assert out.contains(">APrimalDinoCharacter::PreventShowingDinoTooltip_Implementation(@this;)")
+    assert out.ends_with("|>APrimalCharacter::IsDead(@this;)")
+}
+
+test "PrimitiveComponent render state and transform dispatch CalcBounds and ContainsNaN by subclass" {
+    let state = "member|.AttachParent=@;|.CachedMaxDrawDistance=f00000000|.CachedOwner=@;|.ComponentToWorld.Translation.X=f00000000|.ComponentToWorld.Translation.Y=f00000000|.ComponentToWorld.Translation.Z=f00000000|.LDMaxDrawDistance=f00000000|.bCastHiddenShadow=F|.bHiddenInGame=F|.bRenderDynamicDataDirty=F|.bRenderStateCreated=F|.bRenderStateDirty=F|.bRenderTransformDirty=F|.bVisible=T|.world.WorldType=1"
+    let psc = native_settings("ParticleSystemComponent")
+    psc.values.insert("DetailMode", .Whole { v: 0i32 })
+    psc.values.insert("bUseAttachParentBound", .Flag { v: false })
+    let psc_out = psc.method_effect("UPrimitiveComponent::CreateRenderState_Concurrent", state) ?? ""
+    assert psc_out.contains(">UParticleSystemComponent::CalcBounds(@this;,@stack65624;,@this+224;)")
+    assert psc_out.contains(">FBoxSphereBounds::ContainsNaN(@this+280;)|>MSVCR120%21_isnan(d0000000000000000)|>MSVCR120%21_finite(d0000000000000000)")
+    let smc = native_settings("StaticMeshComponent")
+    smc.values.insert("DetailMode", .Whole { v: 0i32 })
+    smc.values.insert("bUseAttachParentBound", .Flag { v: false })
+    let smc_out = smc.method_effect("UPrimitiveComponent::SendRenderTransform_Concurrent", state) ?? ""
+    assert smc_out.contains(">UStaticMeshComponent::CalcBounds(@this;,@stack65624;,@this+224;)")
+    let sk = native_settings("SkeletalMeshComponent")
+    sk.values.insert("DetailMode", .Whole { v: 0i32 })
+    sk.values.insert("bUseAttachParentBound", .Flag { v: false })
+    let sk_out = sk.method_effect("UPrimitiveComponent::CreateRenderState_Concurrent", "$state|.bCachedLocalBoundsUpToDate=F|.bHasCachedOwner=F") ?? ""
+    assert sk_out.contains(">USkeletalMeshComponent::UpdateBounds(@this;)|>USkeletalMeshComponent::CalcBounds(@this;,@stack65752;,@this+224;)")
+}
+
+test "APrimalDinoCharacter::CanDragCharacter emits BPCanDragCharacter trace when bUseBPCanDragCharacter is true" {
+    let dino = native_settings("PrimalDinoCharacter")
+    dino.values.insert("TargetingTeam", .Whole { v: 0i32 })
+    dino.values.insert("bCanDrag", .Flag { v: false })
+    dino.values.insert("bUseBPCanDragCharacter", .Flag { v: true })
+    let frame = "member|@;|.CarriedCharacter=(TWeakObjectPtr<APrimalCharacter,FWeakObjectPtr,FIndexToObject> ObjectIndex=-1,ObjectSerialNumber=0)|.CarryingDino=(TWeakObjectPtr<APrimalDinoCharacter,FWeakObjectPtr,FIndexToObject> ObjectIndex=-1,ObjectSerialNumber=0)|.Class=@class APrimalDinoCharacter;|.ObjectFlags=0|.Outer=@level;|.bIsCloneDino=F|.bIsImmobilized=F|.bIsCarried=F|.bIsMounted=F|.MyCharacterStatusComponent=@;|.bIsDead=F|.bIsSleeping=F|.StartDraggingTime=d0000000000000000"
+    let out = dino.method_effect("APrimalDinoCharacter::CanDragCharacter", frame) ?? ""
+    assert out.starts_with("F|>APrimalDinoCharacter::BPCanDragCharacter(@this;,@;)")
+    assert out.contains(">AActor::ProcessEvent(@this;,@function APrimalDinoCharacter::BPCanDragCharacter;,@stack65624;{Character=@;})")
+}
+
 test "a folded home-slot save retains its symbol group without arguments" {
     let container = native_settings("PrimalStructureItemContainer")
     container.values.insert("bUseBPSetPlayerConstructor", .Flag { v: false })

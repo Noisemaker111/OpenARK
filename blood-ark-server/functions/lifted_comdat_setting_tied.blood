@@ -214,7 +214,7 @@ priv fn lifted_comdat_setting_tied_1(function: str, mut f: Frame) -> bool {
         "APrimalDinoCharacter::ShouldShowDinoTooltip" => {
             let this = APrimalDinoCharacter { b_is_dead: f.bool(["this.bIsDead"]), hud_overlay_tool_tip_widget_class: f.thing(["this.HUDOverlayToolTipWidget.Class"]), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), b_can_be_tamed: f.bool(["this.bCanBeTamed"]), b_is_sleeping: f.bool(["this.bIsSleeping"]), b_always_set_taming_team_on_item_add: f.bool(["this.bAlwaysSetTamingTeamOnItemAdd"]), b_is_waking_tame: f.bool(["this.bIsWakingTame"]), taming_team_id: f.number(["this.TamingTeamID"]).to_i32(), b_use_bp_dino_tooltip_custom_progress_bar: f.bool(["this.bUseBPDinoTooltipCustomProgressBar"]) }
             let arg1_obj = AShooterHUD { my_overlay_hud: f.thing(["arg0*.MyOverlayHUD"]) }
-            let given = a_primal_dino_character_should_show_dino_tooltip(this, arg1_obj, mut f.heard)
+            let given = a_primal_dino_character_should_show_dino_tooltip(this, arg1_obj, f.native, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "APrimalShip::SetCharacterMeshesMaterialScalarParamValue" => {
@@ -404,7 +404,11 @@ priv fn lifted_comdat_setting_tied_1(function: str, mut f: Frame) -> bool {
             let n1_60 = AActor { root_component: f.thing(["this.CachedOwner.RootComponent"]), b_hidden: f.bool(["this.CachedOwner.bHidden"]) }
             let n15_61 = USceneComponent { component_to_world_translation_x: f.f32(["this.CachedOwner.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.CachedOwner.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.CachedOwner.RootComponent.ComponentToWorld.Translation.Z"]), b_requires_custom_location: f.bool(["this.CachedOwner.RootComponent.bRequiresCustomLocation"]) }
             let world = UWorld { world_type: f.number(["world.WorldType"]).to_u8() }
-            u_primitive_component_create_render_state_concurrent(mut this, n1_48, n1_60, n15_61, world, mut f.heard)
+            u_primitive_component_create_render_state_concurrent(mut this, n1_48, n1_60, n15_61, world, f.native, mut f.heard)
+            if f.native == "SkeletalMeshComponent" {
+                f.put(["this.bCachedLocalBoundsUpToDate"], "T")
+                f.put(["this.bHasCachedOwner"], "T")
+            }
             f.put(["this.bRenderStateDirty"], if this.b_render_state_dirty { "T" } else { "F" })
             f.put(["this.bRenderTransformDirty"], if this.b_render_transform_dirty { "T" } else { "F" })
             f.put(["this.bRenderDynamicDataDirty"], if this.b_render_dynamic_data_dirty { "T" } else { "F" })
@@ -425,7 +429,11 @@ priv fn lifted_comdat_setting_tied_1(function: str, mut f: Frame) -> bool {
             let n1_35 = AActor { root_component: f.thing(["this.CachedOwner.RootComponent"]), b_hidden: f.bool(["this.CachedOwner.bHidden"]) }
             let n15_36 = USceneComponent { component_to_world_translation_x: f.f32(["this.CachedOwner.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.CachedOwner.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.CachedOwner.RootComponent.ComponentToWorld.Translation.Z"]), b_requires_custom_location: f.bool(["this.CachedOwner.RootComponent.bRequiresCustomLocation"]) }
             let world = UWorld { world_type: f.number(["world.WorldType"]).to_u8() }
-            u_primitive_component_send_render_transform_concurrent(mut this, n1_23, n1_35, n15_36, world, mut f.heard)
+            u_primitive_component_send_render_transform_concurrent(mut this, n1_23, n1_35, n15_36, world, f.native, mut f.heard)
+            if f.native == "SkeletalMeshComponent" {
+                f.put(["this.bCachedLocalBoundsUpToDate"], "T")
+                f.put(["this.bHasCachedOwner"], "T")
+            }
             f.put(["this.bRenderTransformDirty"], if this.b_render_transform_dirty { "T" } else { "F" })
             f.put(["this.Bounds.Origin.X"], f.heard.f32(this.bounds_origin_x))
             f.put(["this.Bounds.Origin.Y"], f.heard.f32(this.bounds_origin_y))
