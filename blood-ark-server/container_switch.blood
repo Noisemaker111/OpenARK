@@ -126,14 +126,37 @@ fn ArkServer.can_be_switched_on(srv: ArkServer, si: u64) -> bool {
     let k = srv.structures.structures[si].kind.to_u64()
     let p = srv.structures.structures[si].processor
     let instead = k < srv.devices.len() && srv.devices[k].switch.burns_without_power
-    if k < srv.container_processors.len() && srv.container_processors[k] is .Some(spec) {
-        if srv.container_underwater(si, spec) { return false }
+    let req_power = k < srv.devices.len() && srv.devices[k].requires_power
+    let (underwater, fuel_count, has_fuel, fuel_time): (bool, i32, bool, f64) = if k < srv.container_processors.len() && srv.container_processors[k] is .Some(spec) {
+        let uw = srv.container_underwater(si, spec)
         let fuelled = p.fuel_remaining > 0.0 || srv.structures.structures[si].has_fuel_for(spec)
-        if !spec.fuels.is_empty() && !fuelled && !(instead && p.powered) { return false }
-        if k < srv.devices.len() && srv.devices[k].requires_power { return p.powered || (instead && fuelled) }
-        return true
+        (uw, spec.fuels.len().to_i32(), fuelled, p.fuel_remaining)
+    } else {
+        (false, 0i32, false, 0.0f64)
     }
-    k >= srv.devices.len() || !srv.devices[k].requires_power || p.powered
+    let objs = LiveObjectTable.new()
+    let c = blood_ark_server_functions.APrimalStructureItemContainer {
+        b_disable_activation_underwater: underwater,
+        b_is_underwater: underwater,
+        b_container_activated: false,
+        b_use_bp_can_be_activated: false,
+        b_use_alternate_fuel_when_underwater: false,
+        active_requires_fuel_items_count: fuel_count,
+        alternate_active_requires_fuel_items_count: 0i32,
+        b_has_fuel: has_fuel,
+        current_fuel_time_cache: fuel_time,
+        b_active_requires_power: req_power,
+        b_is_powered: p.powered,
+        b_fuel_allow_activation_when_no_power: instead,
+    }
+    let days: Map<u64, blood_ark_server_functions.ADayCycleManager> = Map.new()
+    let levels: Map<u64, blood_ark_server_functions.ULevel> = Map.new()
+    let worlds: Map<u64, blood_ark_server_functions.UWorld> = Map.new()
+    let outer = blood_ark_server_functions.ULevel {}
+    let world = blood_ark_server_functions.UWorld {}
+    let gi = blood_ark_server_functions.UShooterGameInstance {}
+    let heard = blood_ark_server_functions.Heard { on: false }
+    c.can_be_activated(days, objs.items, levels, worlds, mut objs.program, outer, world, gi, outer, mut heard)
 }
 
 /// Switches a container on or off. Refuses to switch on what cannot run.

@@ -77,7 +77,10 @@ fn ToldRules.of(s: ClassSettings, sphere: f32) -> ToldRules {
     r.within_sq = s.number("NetCullDistanceSquared")
     r.within_sq_dormant = s.number("NetCullDistanceSquaredDormant")
     let range = s.number("NetworkAndStasisRangeMultiplier")
-    r.range = if range == 1.0f32 { 0.0f32 } else { range }
+    let range_actor = blood_ark_server_functions.AActor { network_and_stasis_range_multiplier: range }
+    let range_prog = blood_ark_server_functions.ArkProgram { gnpc_network_stasis_range_scale_player_count_end: 0i32 }
+    let range_heard = blood_ark_server_functions.Heard { on: false }
+    r.range = range_actor.get_net_stasis_and_range_multiplier(range_prog, mut range_heard)
     r.dormancy = dormancy_of(s)
     // A structure sleeps from the start.
     if r.like == .Structure && r.dormancy == 1i32 { r.dormancy = 2i32 }

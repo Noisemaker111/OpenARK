@@ -1054,3 +1054,26 @@ test "can_crouch_in_current_state and set_underwater_walking_enabled gate postur
     ch_on.set_underwater_walking_enabled(true)
     assert ch_on.b_underwater_walking_enabled
 }
+
+test "APrimalStructureItemContainer.can_be_activated checks underwater, fuel, and power" {
+    let objs = LiveObjectTable.new()
+    let days: Map<u64, blood_ark_server_functions.ADayCycleManager> = Map.new()
+    let levels: Map<u64, blood_ark_server_functions.ULevel> = Map.new()
+    let worlds: Map<u64, blood_ark_server_functions.UWorld> = Map.new()
+    let outer = blood_ark_server_functions.ULevel {}
+    let world = blood_ark_server_functions.UWorld {}
+    let gi = blood_ark_server_functions.UShooterGameInstance {}
+    let heard = blood_ark_server_functions.Heard { on: false }
+    let ok = blood_ark_server_functions.APrimalStructureItemContainer {
+        active_requires_fuel_items_count: 1i32, b_has_fuel: true, b_active_requires_power: false,
+    }
+    assert ok.can_be_activated(days, objs.items, levels, worlds, mut objs.program, outer, world, gi, outer, mut heard)
+    let no_fuel = blood_ark_server_functions.APrimalStructureItemContainer {
+        active_requires_fuel_items_count: 1i32, b_has_fuel: false, current_fuel_time_cache: 0.0, b_active_requires_power: false,
+    }
+    assert !no_fuel.can_be_activated(days, objs.items, levels, worlds, mut objs.program, outer, world, gi, outer, mut heard)
+    let uw = blood_ark_server_functions.APrimalStructureItemContainer {
+        b_disable_activation_underwater: true, b_is_underwater: true, b_container_activated: false,
+    }
+    assert !uw.can_be_activated(days, objs.items, levels, worlds, mut objs.program, outer, world, gi, outer, mut heard)
+}
