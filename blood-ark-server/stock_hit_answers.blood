@@ -8,17 +8,27 @@ struct AskedHit {
 }
 
 /// @derived stock-answers/damage_questions.py kinds_of_hit
+priv fn apply_script_adjust(dmg: f32, given: f32, said: f32) -> f32 {
+    if given > 0.0f32 { dmg * (said / given) } else if given == 0.0f32 { said } else { dmg }
+}
+
+/// @derived stock-answers/damage_questions.py kinds_of_hit
 fn AskedHit.answer(mut a: AskedHit, roots: ArkMapRoots, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
     let kind = damage_of_type(roots, q.subject, 100.0f32)
     let who = q.inputs[0]
     let friendly = q.inputs[5] != "0"
+    let type_given = answer_f32(q.inputs[6])
+    let type_said = answer_f32(q.inputs[7])
+    let own_given = answer_f32(q.inputs[8])
+    let own_said = answer_f32(q.inputs[9])
     if function == "APrimalTargetableActor::AdjustDamage" {
         if !a.walls.contains(who) {
             let .Some(read) = load_structure_profile(roots, who) else { return [std.f32.NAN].to_vec() }
             a.walls.insert(who.clone(), move read)
         }
         let .Some(wall) = a.walls.get_view(who) else { return [std.f32.NAN].to_vec() }
-        return [structure_damage_of(kind, wall, friendly)].to_vec()
+        let dmg = apply_script_adjust(structure_damage_of(kind, wall, friendly), type_given, type_said)
+        return [apply_script_adjust(dmg, own_given, own_said)].to_vec()
     }
     let survivor = function == "AShooterCharacter::AdjustDamage"
     if !a.hides.contains(who) {
@@ -29,5 +39,6 @@ fn AskedHit.answer(mut a: AskedHit, roots: ArkMapRoots, function: str, q: StockA
     let .Some(hide) = a.hides.get_view(who) else { return [std.f32.NAN].to_vec() }
     let now = Standing { mounted: q.inputs[2] != "0", turret_times: answer_f32(q.inputs[3]), since_last: answer_f32(q.inputs[4]).to_f64() }
     let (before, after) = hide.shares(kind, .None, q.inputs[1] != "0", friendly, now)
-    [100.0f32 * before * after].to_vec()
+    let dmg = apply_script_adjust(100.0f32 * before, type_given, type_said) * after
+    [apply_script_adjust(dmg, own_given, own_said)].to_vec()
 }
