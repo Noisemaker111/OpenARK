@@ -297,7 +297,7 @@ pub fn ActorInventory.split_stack(mut inv: ActorInventory, id: ItemNetId, amount
     if amount < 0i32 { return false }
     let .Some(at) = inv.find_by_id(id) else { return false }
     let item = inv.items[at]
-    if item.quantity <= 1u32 || item.is_engram || item.is_blueprint { return false }
+    if item.quantity <= 1u32 || item.is_engram || item.is_blueprint || item.egg != 0u32 || item.pod != 0u32 { return false }
     let take = if amount == 0i32 { item.quantity / 2u32 } else { amount.to_u32() }
     if take >= item.quantity { return false }
     inv.items[at].quantity -= take
@@ -323,7 +323,7 @@ pub fn ActorInventory.merge_stack(
 ) -> bool {
     let .Some(to) = inv.find_by_id(target) else { return false }
     let kind = inv.items[to].kind
-    if inv.items[to].is_engram || inv.items[to].is_blueprint { return false }
+    if inv.items[to].is_engram || inv.items[to].is_blueprint || inv.items[to].egg != 0u32 || inv.items[to].pod != 0u32 { return false }
     let override_max = mods.effective_max_stack(kind)
     let max_stack = if override_max > 0u32 { override_max } else { item_spec(kind).max_stack }
     if inv.items[to].quantity >= max_stack { return false }

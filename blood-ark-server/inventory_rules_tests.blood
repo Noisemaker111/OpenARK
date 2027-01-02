@@ -167,3 +167,70 @@ test "an item outside the built-in list builds what its class names, ARK's own a
         }
     }
 }
+
+test "stack merge and split enforce limits, smallest-stack selection, and refuse egg/pod/engram/blueprint targets" {
+    let mods = WorkshopModState.empty()
+    let inv = ActorInventory.new(0u64, NetworkGuid.invalid(), 1000.0f32)
+    let (id_a, _, _) = inv.add_item(ITEM_WOOD, 80u32, -1i32)
+    let id_b = ItemNetId { item_id1: id_a.item_id1, item_id2: 101u32 }
+    let id_c = ItemNetId { item_id1: id_a.item_id1, item_id2: 102u32 }
+    let (id_m, _, _) = inv.add_item(ITEM_METAL, 5u32, -1i32)
+    let base_wood = inv.items[inv.find_by_id(id_a) ?? 0u64]
+    let stack_b = base_wood
+    stack_b.id = id_b
+    stack_b.quantity = 30u32
+    inv.items.push(stack_b)
+    let stack_c = base_wood
+    stack_c.id = id_c
+    stack_c.quantity = 10u32
+    inv.items.push(stack_c)
+
+    // .None merges from smallest other stack (id_c = 10) into id_a (80 -> 90).
+    assert inv.merge_stack(id_a, .None, mods)
+    assert inv.items[inv.find_by_id(id_a) ?? 0u64].quantity == 90u32
+    assert inv.find_by_id(id_c).is_none()
+
+    // Explicit .Some(id_b) respects Wood stack limit (100): 90 + 10 = 100, leaving 20 on id_b.
+    assert inv.merge_stack(id_a, .Some(id_b), mods)
+    assert inv.items[inv.find_by_id(id_a) ?? 0u64].quantity == 100u32
+    assert inv.items[inv.find_by_id(id_b) ?? 0u64].quantity == 20u32
+
+    // Refused merges: already at max_stack, self-merge, mismatched kind, missing target.
+    assert !inv.merge_stack(id_a, .Some(id_b), mods)
+    assert !inv.merge_stack(id_b, .Some(id_b), mods)
+    assert !inv.merge_stack(id_b, .Some(id_m), mods)
+    assert !inv.merge_stack(ItemNetId { item_id1: 999u32, item_id2: 999u32 }, .None, mods)
+
+    // Split id_b (20) by half (0 -> 10 + 10), refuse negative or >= quantity.
+    assert !inv.split_stack(id_b, -1i32)
+    assert !inv.split_stack(id_b, 20i32)
+    assert inv.split_stack(id_b, 0i32)
+    assert inv.items[inv.find_by_id(id_b) ?? 0u64].quantity == 10u32
+
+    // Egg and cryopod items cannot be split or used as merge targets or sources.
+    let egg_id = ItemNetId { item_id1: id_a.item_id1, item_id2: 103u32 }
+    let egg_item = base_wood
+    egg_item.id = egg_id
+    egg_item.quantity = 2u32
+    egg_item.egg = 7u32
+    inv.items.push(egg_item)
+    let egg_at = inv.find_by_id(egg_id) ?? 0u64
+    assert !inv.split_stack(egg_id, 1i32)
+    assert !inv.merge_stack(egg_id, .Some(id_b), mods)
+    assert !inv.merge_stack(id_b, .Some(egg_id), mods)
+    inv.items[egg_at].egg = 0u32
+    inv.items[egg_at].pod = 9u32
+    assert !inv.split_stack(egg_id, 1i32)
+    assert !inv.merge_stack(egg_id, .Some(id_b), mods)
+    assert !inv.merge_stack(id_b, .Some(egg_id), mods)
+
+    // Blueprint and engram items cannot be split or merged.
+    inv.items[egg_at].pod = 0u32
+    inv.items[egg_at].is_blueprint = true
+    assert !inv.split_stack(egg_id, 1i32)
+    assert !inv.merge_stack(egg_id, .Some(id_b), mods)
+    inv.items[egg_at].is_blueprint = false
+    inv.items[egg_at].is_engram = true
+    assert !inv.split_stack(egg_id, 1i32)
+    assert !inv.merge_stack(egg_id, .Some(id_b), mods)
+}
