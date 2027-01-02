@@ -303,4 +303,9 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
     assert ch_ok && std.f32.abs(ch_fov - 70.0f32) < 0.001f32 && ch_w == 10u64 && ch_fp == 11u64 && ch_inv == 14u64 && ch_ps == 13u64 && ch_god && !ch_hide
     let (gd_sum, trib_c, trib_l, note_u, sw_t, sb_h) = shared_gamedata_profile_and_harvest_state(1.0f32, 7u64, 0i32, true, true)
     assert gd_sum <= 0i32 && trib_c == 0i32 && !trib_l && !note_u && sw_t == 7u64 && sb_h
+
+    let (sm_ok, det, hr, mn, c_diff) = shared_math_collision_and_reflection(2.5f32, 36000000000i64 * 3i64 + 600000000i64 * 15i64)
+    assert sm_ok && std.f32.abs(det - 1.0f32) < 0.001f32 && hr == 3i32 && mn == 15i32 && c_diff == 1i32
+    let (wm_ok, st_b, sc_p, neg_d) = shared_world_mode_and_reply(1i32, 0.5f32)
+    assert wm_ok && st_b > 0u8 && sc_p == 7u64 && !neg_d
 }

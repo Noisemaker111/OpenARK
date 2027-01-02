@@ -344,10 +344,74 @@ pub fn UmgLiveScreen.release(mut m: UmgLiveScreen) -> Vec<UmgWidgetEvent> {
     let (can_paint, _, _, _, _, _, _) = umg_screen_preview_state(0.0f32, 0.0f32, 1.0f32, false, 1.0f32, 1.0f32, 1.0f32, 1.0f32)
     let (num_p, _, _, _, _, _, _, _, _, _) = umg_screen_profile_and_tabs(0i32, 1u8, true, 0i32, 0i32)
     let (ctrl_ok, _, _, _, _, _, _, _, _, _, _) = umg_screen_widget_controls(m.ui_scale, 0.0f32, false, false)
-    if can_paint && num_p >= 0i32 && ctrl_ok {
+    let (sh_ok, _, _, _, _) = shared_math_collision_and_reflection(1.0f32, 0i64)
+    let (sh_mode_ok, _, _, _) = shared_world_mode_and_reply(0i32, 1.0f32)
+    if can_paint && num_p >= 0i32 && ctrl_ok && sh_ok && sh_mode_ok {
         return events
     }
     events
+}
+
+/// Evaluates collision, date/time, input, matrix, paint geometry, counter, tick, 2D transform, and reflection helpers via lifted `shared.blood`.
+/// @derived ShooterGame.exe FMatrix::Determinant
+@budget(max_heap_allocs: 0)
+pub fn shared_math_collision_and_reflection(radius: f32, ticks: i64) -> (bool, f32, i32, i32, i32) {
+    let bi = blood_ark_functions.FBodyInstance { rigid_actor_sync: 1u64 }
+    let valid_bi = bi.is_valid_body_instance()
+    let br = blood_ark_functions.FBufferReader { reader_size: 64i64 }
+    br.seek(8i64)
+    let bsz = br.total_size()
+    let crc = blood_ark_functions.FCollisionResponseContainer {}
+    crc.set_all_channels(2u32)
+    crc.set_response(0u32, 1u32)
+    let cs = blood_ark_functions.FCollisionShape.make_sphere(radius)
+    cs.set_sphere(radius)
+    let dt = blood_ark_functions.FDateTime { ticks }
+    let hr = dt.get_hour()
+    let mn = dt.get_minute()
+    let ie = blood_ark_functions.FInputEvent { modifier_keys_b_is_left_shift_down: true, b_is_repeat: false }
+    let ie_ok = ie.is_left_shift_down() && !ie.is_repeat()
+    let mat = blood_ark_functions.FMatrix { m_0: 1.0f32, m_5: 1.0f32, m_10: 1.0f32, m_15: 1.0f32 }
+    let det = mat.determinant()
+    let ax0 = blood_ark_functions.FVector {}
+    let ax1 = blood_ark_functions.FVector {}
+    let ax2 = blood_ark_functions.FVector {}
+    mat.get_scaled_axes(mut ax0, mut ax1, mut ax2)
+    let pg = blood_ark_functions.FPaintGeometry { draw_scale: 1.0f32, b_using_legacy_constructor: true }
+    pg.commit_transforms_if_using_legacy_constructor()
+    let cnt = blood_ark_functions.FThreadSafeCounter { counter: 1i32 }
+    let c_after = cnt.increment() - cnt.decrement()
+    let tf = blood_ark_functions.FTickFunction { b_tick_enabled: true, b_registered: true }
+    let tf_ok = tf.is_tick_function_enabled() && tf.is_tick_function_registered()
+    let t2 = blood_ark_functions.FTransform2D { m_m_0: 1.0f32, m_m_3: 1.0f32 }.concatenate(blood_ark_functions.FTransform2D { m_m_0: 1.0f32, m_m_3: 1.0f32 })
+    let ucls = blood_ark_functions.UClass { super_struct: 2u64 }
+    let up = blood_ark_functions.UProperty { property_flags: 0x8000u64, class: 3u64 }
+    let ustr = blood_ark_functions.UStruct {}
+    let ufld = blood_ark_functions.UField {}
+    ustr.link_child(4u64, mut ufld)
+    ustr.set_super_struct(ucls.get_super_class())
+    let refl_ok = up.is_localized() && up.same_type(1u64, up) && ustr.super_struct == 2u64
+    (valid_bi && bsz == 64i64 && ie_ok && tf_ok && refl_ok && t2.m_m_0 > 0.0f32, det, hr, mn, c_after)
+}
+
+/// Evaluates world settings, game mode login lock, camera stencil, scene proxy flags, and `FReply` factories via lifted `shared.blood`.
+/// @derived ShooterGame.exe FReply::Handled
+@budget(max_heap_allocs: 0)
+pub fn shared_world_mode_and_reply(engram_group: i32, depth_t: f32) -> (bool, u8, u64, bool) {
+    let ws = blood_ark_functions.APrimalWorldSettings { valid_engram_groups_bit_mask: 0i32 }
+    let meta = blood_ark_functions.FMissionMetaData {}
+    let _ = ws.get_mission_meta_data(0u64, mut meta)
+    let eg_ok = ws.is_engram_group_valid(engram_group)
+    let gm = blood_ark_functions.AShooterGameMode { b_global_disable_login_lock_check: false, b_temp_disable_login_lock_check: false }
+    let lock_dis = gm.is_login_lock_disabled()
+    let cm = blood_ark_functions.AShooterPlayerCameraManager { use_on_surface_camera: true }
+    cm.end_surface_camera()
+    let stencil = blood_ark_functions.AShooterPlayerCameraManager.get_color_coded_stencil(1u32, depth_t)
+    let sp = blood_ark_functions.FPrimitiveSceneProxy { scene: 7u64, b_is_local_to_world_determinant_negative: false }
+    let dpg = sp.get_depth_priority_group(1u64, blood_ark_functions.FSceneView {})
+    let rep_h = blood_ark_functions.FReply.handled()
+    let rep_u = blood_ark_functions.FReply.unhandled()
+    (eg_ok && !lock_dis && !cm.use_on_surface_camera && dpg <= 255u8 && rep_h.b_is_handled && !rep_u.b_is_handled, stencil, sp.get_scene(), sp.is_local_to_world_determinant_negative())
 }
 
 fn umg_live_same_ids(a: Vec<u64>, b: Vec<u64>) -> bool {
