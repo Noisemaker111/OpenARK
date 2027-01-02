@@ -520,3 +520,49 @@ test "_isnan and _finite are pure IEEE-754 intrinsics with no observer calls" {
     assert(r.arena.is_const_val(s.get_reg(mut r.arena, REG_RAX), 0u64))
     assert(s.calls.len() == 0u64)
 }
+
+test "general UE4 container intrinsics handle TArray, TMap, TSet, FString, FName, and TSharedPtr" {
+    let r = SymReader.new()
+    let pe = PeImage.empty()
+    let syms = SymbolTable.empty()
+    let pl = Places.empty()
+    let s = SymState.new()
+    let buf = r.arena.ptr_sym(r.arena.intern_sym("tmp_arr"), 0i64)
+    s.set_reg(mut r.arena, REG_RCX, buf)
+
+    // TArray<AnyStruct, ...> ctor / dtor / Find
+    assert(r.try_ue4_container_intrinsic(pe, syms, mut pl, "TArray<FMyCustomStruct,TSizedDefaultAllocator<32> >::TArray<FMyCustomStruct,TSizedDefaultAllocator<32> >", mut s) catch { _ => false })
+    assert(r.try_ue4_container_intrinsic(pe, syms, mut pl, "TArray<FMyCustomStruct,TSizedDefaultAllocator<32> >::~TArray<FMyCustomStruct,TSizedDefaultAllocator<32> >", mut s) catch { _ => false })
+    assert(r.try_ue4_container_intrinsic(pe, syms, mut pl, "TArray<FMyCustomStruct,TSizedDefaultAllocator<32> >::Find", mut s) catch { _ => false })
+    assert(r.arena.is_const_val(s.get_reg(mut r.arena, REG_RAX), 0xffffffffffffffffu64))
+
+    // TSet / TMap FindId returns -1 generically
+    assert(r.try_ue4_container_intrinsic(pe, syms, mut pl, "TSet<TPair<int,FMyValue>,FDefaultKeyFuncs<int,FMyValue> >::FindId", mut s) catch { _ => false })
+    assert(r.arena.is_const_val(s.get_reg(mut r.arena, REG_RAX), 0xffffffffffffffffu64))
+    assert(r.try_ue4_container_intrinsic(pe, syms, mut pl, "TMap<FName,int,FDefaultSetAllocator>::Contains", mut s) catch { _ => false })
+
+    // FString / FName / TSharedPtr
+    assert(r.try_ue4_container_intrinsic(pe, syms, mut pl, "FString::ToLower", mut s) catch { _ => false })
+    assert(r.try_ue4_container_intrinsic(pe, syms, mut pl, "FName::ToString", mut s) catch { _ => false })
+    assert(r.try_ue4_container_intrinsic(pe, syms, mut pl, "TSharedPtr<IMyInterface,1>::IsValid", mut s) catch { _ => false })
+    assert(r.try_ue4_container_intrinsic(pe, syms, mut pl, "TSharedPtr<IMyInterface,1>::~TSharedPtr<IMyInterface,1>", mut s) catch { _ => false })
+}
+
+test "receiver_class and resolve_interface_slot_name derive class and slot from PDB metadata" {
+    let r = SymReader.new()
+    let pl = Places.empty()
+    let syms = SymbolTable.empty()
+    let p_sym = r.arena.intern_sym("obj_ptr")
+    r.base_kinds.insert(p_sym, "IMyService")
+    let p_node = r.arena.ptr_sym(p_sym, 0i64)
+    assert(r.receiver_class(mut pl, p_node, 0u32) is .Some("IMyService"))
+
+    // Leaf pointer with def.to resolves its class directly
+    let lf = LeafDef { at: 64u32, width: 64u32, kind: "obj", to: "class IMyService*", paths: [".Service"] }
+    let lid = r.intern_leaf(p_sym, "UOwner", lf)
+    let leaf_node = r.arena.leaf(64u32, p_sym, lid, true)
+    assert(r.receiver_class(mut pl, leaf_node, 0u32) is .Some("IMyService"))
+
+    syms.slot_methods.insert("IMyService#48", "Execute")
+    assert(resolve_interface_slot_name(syms, mut pl, "IMyService", 0x30i64) == "IMyService::Execute")
+}

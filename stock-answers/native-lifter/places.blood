@@ -819,13 +819,15 @@ pub fn Places.of(mut pl: Places, t: str) -> Vec<LeafDef> fails { PlacesError } {
 /// Returns all leaves of `t` overlapping `[bit_lo, bit_lo + bit_w)`.
 pub fn Places.pieces(mut pl: Places, t: str, bit_lo: u32, bit_w: u32) -> Vec<LeafDef> fails { PlacesError } {
     let leaves = pl.of(t)?
-    let hi = bit_lo + bit_w
+    let lo64 = bit_lo.to_u64()
+    let hi64 = lo64 + bit_w.to_u64()
     let out = Vec.new<LeafDef>()
     let i = 0u64
     while i < leaves.len() {
         let lf = leaves[i].clone()
-        if lf.at >= hi { break }
-        if lf.at + lf.width > bit_lo {
+        let lf_at = lf.at.to_u64()
+        if lf_at >= hi64 { break }
+        if lf_at + lf.width.to_u64() > lo64 {
             out.push(lf)
         }
         i += 1u64

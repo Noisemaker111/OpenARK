@@ -28,3 +28,10 @@ test "places resolves nested structs, bitfields, TArray, FString, FName, and uni
     assert(bf_pieces[1u64].paths[0u64] == ".bNetTemporary" && bf_pieces[1u64].kind == "bool")
     assert(pl.field_type_at("AActor", 0x18u32) == "FString")
 }
+
+test "places pieces does not overflow on high bit offsets" {
+    let dump = "struct FSmall  // size 0x8 (8)\n  0x000     +0x4     int X;\n"
+    let pl = Places.new(PdbTypeIndex.from_bytes(std.bytes.of_str(dump)))
+    let pcs = pl.pieces("FSmall", 0xfffffff8u32, 32u32) catch { _ => { assert(false); return } }
+    assert(pcs.is_empty())
+}

@@ -35,3 +35,20 @@ test "made_package emits multi-file Blood package with classes, symbols, things,
     assert(tied.contains("\"AActor::GetHealth\""))
     assert(tied.contains("tied_group(function).is_some()"))
 }
+
+test "made_package merges existing classes.blood and ensures PDB fields automatically" {
+    let mp = MadePackage.new("client", "ShooterGame.pdb", "blood_ark_functions")
+    let existing = "/// @derived ShooterGame.pdb AActor\npub struct AActor {\n    pub health: f32 = 0.0f32\n}\n"
+    mp.merge_classes_source(existing)
+    assert(mp.types.contains("AActor"))
+    let flds = mp.fields.lookup("AActor") ?? Vec.new<FieldSpec>()
+    assert(flds.len() == 1u64 && flds[0u64].name == "health" && flds[0u64].kind == "f32")
+
+    let dump = "class AActor  // size 0x18 (24)\n  0x008     +0x4     float MaxHealth;\n"
+    let pl = Places.new(PdbTypeIndex.from_bytes(std.bytes.of_str(dump)))
+    assert(mp.ensure_pdb_field(mut pl, "AActor", ".MaxHealth"))
+    // Duplicate call is idempotent
+    assert(mp.ensure_pdb_field(mut pl, "AActor", ".MaxHealth"))
+    let flds2 = mp.fields.lookup("AActor") ?? Vec.new<FieldSpec>()
+    assert(flds2.len() == 2u64)
+}

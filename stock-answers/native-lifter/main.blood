@@ -239,6 +239,7 @@ pub fn main() -> u8 {
         }
         if cmd == "translate" {
             let requested = ""
+            let merge_classes_path = ""
             let pos = Vec.new<str>()
             let ai = 1u64
             while ai < args.len() {
@@ -247,13 +248,17 @@ pub fn main() -> u8 {
                     requested = args[ai + 1u64].clone()
                     if requested.is_empty() { return 1u8 }
                     ai += 2u64
+                } else if args[ai] == "--merge-classes" {
+                    if ai + 1u64 >= args.len() { return 1u8 }
+                    merge_classes_path = args[ai + 1u64].clone()
+                    ai += 2u64
                 } else {
                     pos.push(args[ai].clone())
                     ai += 1u64
                 }
             }
             if pos.len() != 5u64 {
-                write_line("usage: native-lifter translate [--side server|client] <exe> <types> <syms> <targets> <empty_out_dir>")
+                write_line("usage: native-lifter translate [--side server|client] [--merge-classes <classes.blood>] <exe> <types> <syms> <targets> <empty_out_dir>")
                 return 1u8
             }
             let exe_path = pos[0u64].clone()
@@ -402,6 +407,12 @@ pub fn main() -> u8 {
             if processed == 0u64 {
                 write_line("error: empty translation target list")
                 return 2u8
+            }
+            if !merge_classes_path.is_empty() {
+                let existing_cls = std.sys.Fs.read_text(merge_classes_path.clone()) catch {
+                    _ => { write_line("error: cannot read classes file ${merge_classes_path}"); return 2u8 }
+                }
+                mp.merge_classes_source(existing_cls)
             }
             mp.populate_parents(mut pl)
             let files = mp.emit_files(true)

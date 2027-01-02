@@ -405,8 +405,11 @@ fn SymReader.load_typed(
                 while bi0 < bases0.len() {
                     let (boff, bname) = bases0[bi0].clone()
                     if boff == 0u32 {
-                        if syms.vtable_of_base(cls.clone(), bname) is .Some(svt_rva) {
+                        if syms.vtable_of_base(cls.clone(), bname.clone()) is .Some(svt_rva) {
                             return .Some(r.arena.const_u64(pe.image_base + svt_rva, 64u32))
+                        }
+                        if syms.vtable_of(bname) is .Some(bvt_rva) {
+                            return .Some(r.arena.const_u64(pe.image_base + bvt_rva, 64u32))
                         }
                     }
                     bi0 += 1u64
@@ -446,7 +449,23 @@ fn SymReader.load_typed(
                 if syms.vtable_of(cls.clone()) is .Some(vt_rva) {
                     parts.push(r.arena.const_u64(pe.image_base + vt_rva, 64u32))
                 } else {
-                    parts.push(r.arena.const_u64(0u64, lf.at - cur))
+                    let vt_found = 0u64
+                    let b0s = pl.all_bases(cls.clone())
+                    let b0i = 0u64
+                    while b0i < b0s.len() {
+                        let (boff0, bname0) = b0s[b0i].clone()
+                        b0i += 1u64
+                        if boff0 != 0u32 { continue }
+                        if syms.vtable_of_base(cls.clone(), bname0.clone()) is .Some(svt_rva) {
+                            vt_found = pe.image_base + svt_rva
+                            break
+                        }
+                        if syms.vtable_of(bname0) is .Some(bvt_rva) {
+                            vt_found = pe.image_base + bvt_rva
+                            break
+                        }
+                    }
+                    parts.push(r.arena.const_u64(vt_found, 64u32))
                 }
             } else {
                 parts.push(r.arena.const_u64(0u64, lf.at - cur))
@@ -2460,6 +2479,151 @@ fn SymReader.try_dynamic_virtual(mut r: SymReader, pe: PeImage, syms: SymbolTabl
     .Some(acc)
 }
 
+fn clean_cpp_class(raw: str) -> str {
+    let s = strip_cv(raw).trim().clone()
+    if s.starts_with("class ") { s = s[6u64..s.len()].trim().clone() }
+    else if s.starts_with("struct ") { s = s[7u64..s.len()].trim().clone() }
+    while s.ends_with("*") || s.ends_with("&") || s.ends_with(" ") {
+        s = s[0u64..s.len() - 1u64].clone()
+    }
+    strip_cv(s).trim().clone()
+}
+
+/// Extracts the static C++ class/struct of a symbolic receiver pointer node from PDB/symbol metadata.
+fn SymReader.receiver_class(mut r: SymReader, mut pl: Places, node: u32, depth: u32) -> Option<str> {
+    if depth >= 4u32 { return .None }
+    match r.arena.nodes[node.to_u64()].op.clone() {
+        .Ptr { base_sym, off } => {
+            let cls = r.base_kinds.lookup(base_sym) ?? ""
+            if cls.is_empty() { return .None }
+            if off > 0i64 {
+                if pl.base_at_offset(cls.clone(), off.to_u32()) is .Some(bcls) {
+                    return .Some(bcls)
+                }
+                let bases = pl.all_bases(cls.clone())
+                let bi = 0u64
+                while bi < bases.len() {
+                    if bases[bi].0 == off.to_u32() {
+                        return .Some(bases[bi].1.clone())
+                    }
+                    bi += 1u64
+                }
+            }
+            .Some(cls)
+        }
+        .Named { sym, .. } => {
+            let cls = r.base_kinds.lookup(sym) ?? ""
+            if cls.is_empty() { .None } else { .Some(cls) }
+        }
+        .Leaf { leaf_id, .. } => {
+            if leaf_id.to_u64() < r.leaf_meta.len() {
+                let lm = r.leaf_meta[leaf_id.to_u64()].clone()
+                let to_cls = clean_cpp_class(lm.def.to.clone())
+                if !to_cls.is_empty() && to_cls != "void" && !to_cls.starts_with("unsigned ") && to_cls != "int" && to_cls != "float" && to_cls != "double" && to_cls != "char" && to_cls != "wchar_t" && to_cls != "bool" {
+                    return .Some(to_cls)
+                }
+                if lm.def.kind == "obj" && !lm.obj_class.is_empty() && lm.def.at == 0u32 {
+                    return .Some(lm.obj_class)
+                }
+            }
+            .None
+        }
+        .Elem { leaf_id, .. } => {
+            if leaf_id.to_u64() < r.leaf_meta.len() {
+                let to_cls = clean_cpp_class(r.leaf_meta[leaf_id.to_u64()].def.to.clone())
+                if !to_cls.is_empty() && to_cls != "void" { return .Some(to_cls) }
+            }
+            .None
+        }
+        .Ext { src, .. } => r.receiver_class(mut pl, src, depth + 1u32)
+        .Ite { t, f, .. } => {
+            let t_zero = r.arena.is_const_val(t, 0u64)
+            let f_zero = r.arena.is_const_val(f, 0u64)
+            if !t_zero {
+                if r.receiver_class(mut pl, t, depth + 1u32) is .Some(tc) { return .Some(tc) }
+            }
+            if !f_zero {
+                if r.receiver_class(mut pl, f, depth + 1u32) is .Some(fc) { return .Some(fc) }
+            }
+            .None
+        }
+        .Cat { parts } => {
+            if parts.len() == 0u64 { return .None }
+            let first = parts[0u64]
+            if r.arena.nodes[first.to_u64()].op.clone() is .Ext { src, .. } {
+                if r.receiver_class(mut pl, src, depth + 1u32) is .Some(sc) { return .Some(sc) }
+            }
+            if r.arena.nodes[first.to_u64()].op.clone() is .Ite { t, f, .. } {
+                let tc: Option<str> = if r.arena.is_const_val(t, 0u64) { .None } else { r.receiver_class(mut pl, t, depth + 1u32) }
+                if tc is .Some(_) { return tc }
+                return if r.arena.is_const_val(f, 0u64) { .None } else { r.receiver_class(mut pl, f, depth + 1u32) }
+            }
+            .None
+        }
+        _ => .None
+    }
+}
+
+/// Resolves `(target_rva, method_name)` mechanically from a class's primary or base vtable in PE `.rdata`.
+fn resolve_vtable_method(pe: PeImage, syms: SymbolTable, mut pl: Places, cls: str, slot: i64) -> Option<(u64, str)> {
+    if cls.is_empty() || slot < 0i64 || pe.image_size == 0u64 { return .None }
+    let vt_rva_opt = syms.vtable_of(cls.clone())
+    if vt_rva_opt is .None {
+        let bases = pl.all_bases(cls.clone())
+        let bi = 0u64
+        while bi < bases.len() {
+            let (boff, bname) = bases[bi].clone()
+            bi += 1u64
+            if boff != 0u32 { continue }
+            if syms.vtable_of_base(cls.clone(), bname.clone()) is .Some(svt) {
+                vt_rva_opt = .Some(svt)
+                break
+            }
+            if syms.vtable_of(bname) is .Some(bvt) {
+                vt_rva_opt = .Some(bvt)
+                break
+            }
+        }
+    }
+    let .Some(vt_rva) = vt_rva_opt else { return .None }
+    let .Some(raw_ptr) = pe.read_rva(vt_rva + slot.to_u64(), 8u64) else { return .None }
+    if raw_ptr.len() < 8u64 { return .None }
+    let target_va = raw_ptr[0u64].to_u64()
+        | (raw_ptr[1u64].to_u64() << 8u64)
+        | (raw_ptr[2u64].to_u64() << 16u64)
+        | (raw_ptr[3u64].to_u64() << 24u64)
+        | (raw_ptr[4u64].to_u64() << 32u64)
+        | (raw_ptr[5u64].to_u64() << 40u64)
+        | (raw_ptr[6u64].to_u64() << 48u64)
+        | (raw_ptr[7u64].to_u64() << 56u64)
+    if target_va < pe.image_base || target_va >= pe.image_base + pe.image_size { return .None }
+    let target_rva = target_va - pe.image_base
+    let mname = resolve_virtual_name_for_class(syms, mut pl, cls.clone(), slot, target_rva, false)
+    if mname.is_empty() {
+        mname = syms.name_at(target_rva) ?? ""
+    }
+    .Some((target_rva, mname))
+}
+
+/// Resolves a pure-virtual interface slot method name from PDB `@slot` metadata along `cls` and its bases.
+fn resolve_interface_slot_name(syms: SymbolTable, mut pl: Places, cls: str, slot: i64) -> str {
+    if cls.is_empty() || slot < 0i64 { return "" }
+    if syms.slot_methods.lookup("${cls}#${slot}") is .Some(m) && !m.is_empty() {
+        return "${cls}::${m}"
+    }
+    let bases = pl.all_bases(cls.clone())
+    let bi = 0u64
+    while bi < bases.len() {
+        let (boff, bname) = bases[bi].clone()
+        bi += 1u64
+        if boff != 0u32 { continue }
+        if syms.slot_methods.lookup("${bname}#${slot}") is .Some(m) && !m.is_empty() {
+            return "${bname}::${m}"
+        }
+    }
+    ""
+}
+
 /// Handles a direct or indirect `call` instruction:
 /// - `FMalloc` virtual calls (`GMalloc->Malloc/Realloc/Free/QuantizeSize`)
 /// - Class primary vtable slot dispatch (`[vtable + slot]` resolved directly from PE `.rdata`)
@@ -2530,28 +2694,43 @@ pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, m
             }
             r.forced_call_name = ""
         }
-        // Case C: Fallback primary vtable call on `this` (`arg0`) when `has_places` is false
-        if slot >= 0i64 && !r.this_class.is_empty() && pe.image_size > 0u64 {
-            let is_this = match r.arena.nodes[rcx.to_u64()].op.clone() {
-                .Ptr { base_sym, off: 0i64 } => r.arena.sym_str(base_sym) == "arg0"
-                _ => false
+        // Case C: General PDB/PE vtable dispatch for any typed receiver (`this`, `argN`, field leaf, `Ite`, `Cat`, or base offset).
+        if slot >= 0i64 && pe.image_size > 0u64 {
+            let rcv_cls_opt = r.receiver_class(mut pl, rcx, 0u32)
+            if rcv_cls_opt is .None {
+                let is_this = match r.arena.nodes[rcx.to_u64()].op.clone() {
+                    .Ptr { base_sym, off: 0i64 } => r.arena.sym_str(base_sym) == "arg0"
+                    _ => false
+                }
+                if is_this && !r.this_class.is_empty() {
+                    rcv_cls_opt = .Some(r.this_class.clone())
+                }
             }
-            if is_this {
-                if syms.vtable_of(r.this_class.clone()) is .Some(vt_rva) {
-                    if pe.read_rva(vt_rva + slot.to_u64(), 8u64) is .Some(raw_ptr) {
-                        let target_va = raw_ptr[0u64].to_u64()
-                            | (raw_ptr[1u64].to_u64() << 8u64)
-                            | (raw_ptr[2u64].to_u64() << 16u64)
-                            | (raw_ptr[3u64].to_u64() << 24u64)
-                            | (raw_ptr[4u64].to_u64() << 32u64)
-                            | (raw_ptr[5u64].to_u64() << 40u64)
-                            | (raw_ptr[6u64].to_u64() << 48u64)
-                            | (raw_ptr[7u64].to_u64() << 56u64)
-                        if target_va >= pe.image_base && target_va < pe.image_base + pe.image_size {
-                            r.call_rva(pe, syms, mut pl, target_va - pe.image_base, mut s, depth)?
-                            return
-                        }
+            if rcv_cls_opt is .Some(rcv_cls) {
+                if resolve_vtable_method(pe, syms, mut pl, rcv_cls.clone(), slot) is .Some(pair) {
+                    let (target_rva, mname) = pair
+                    if !mname.is_empty() { r.forced_call_name = mname }
+                    let call_res: Result<(), LiftError> = try {
+                        r.call_rva(pe, syms, mut pl, target_rva, mut s, depth)?
+                        .Ok(())
+                    } catch {
+                        e => .Err(e)
                     }
+                    r.forced_call_name = ""
+                    match call_res {
+                        .Ok(_) => return
+                        .Err(e) => fail e
+                    }
+                }
+                let iface_m = resolve_interface_slot_name(syms, mut pl, rcv_cls.clone(), slot)
+                if !iface_m.is_empty() {
+                    let args = Vec.new<u32>()
+                    args.push(rcx)
+                    args.push(s.get_reg(mut r.arena, REG_RDX))
+                    s.calls.push(CallRecord.simple(">${iface_m}", args))
+                    let rv = r.arena.named(64u32, "pred_vcall_${slot.to_u64()}_${r.arena.nodes.len()}")
+                    s.set_reg(mut r.arena, REG_RAX, rv)
+                    return
                 }
             }
         }
@@ -2911,6 +3090,281 @@ fn boundary_ret_reg(syms: SymbolTable, cname: str) -> Option<u8> {
         return .Some(REG_RCX)
     }
     boundary_sret_reg(syms, cname)
+}
+
+/// Splits a C++ qualified member name `Owner<...>::Method<...>` at the top-level `::`,
+/// respecting nested template angle brackets `<...>`.
+fn split_cpp_member(cname: str) -> Option<(str, str)> {
+    let b = std.bytes.of_str(cname)
+    let v = b.view_of()
+    let depth = 0i32
+    let i = v.len()
+    while i > 1u64 {
+        i -= 1u64
+        let c = v[i]
+        if c == 62u8 { depth += 1i32 }
+        else if c == 60u8 { depth -= 1i32 }
+        else if depth == 0i32 && c == 58u8 && v[i - 1u64] == 58u8 {
+            let own = std.text.from_utf8_slice(v[0u64..i - 1u64]) catch { _ => return .None }
+            let mem = std.text.from_utf8_slice(v[i + 1u64..v.len()]) catch { _ => return .None }
+            return .Some((own, mem))
+        }
+    }
+    .None
+}
+
+/// General template/ABI handler for UE4 container and value types:
+/// `TArray`, `TMap`/`TMapBase`/`TMultiMap`, `TSet`, `TSparseArray`, `TBitArray`,
+/// `TSizedHeapAllocator`/`TSizedInlineAllocator`, `FString`, `FName`, and `TSharedPtr`/`TSharedRef`/`TWeakPtr`.
+fn SymReader.try_ue4_container_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: Places, cname: str, mut s: SymState) -> bool fails { LiftError } {
+    let .Some(pair) = split_cpp_member(cname.clone()) else { return false }
+    let (owner, method) = pair
+    let rcx = s.get_reg(mut r.arena, REG_RCX)
+    let rdx = s.get_reg(mut r.arena, REG_RDX)
+    let z64 = r.arena.const_u64(0u64, 64u32)
+
+    // TArray<Elem, Alloc>
+    if owner.starts_with("TArray<") {
+        if method.starts_with("TArray<") || method == "TArray" {
+            let _ = try {
+                r.store_mem(mut pl, rcx, z64, mut s)?
+                r.store_mem(mut pl, r.arena.add(rcx, r.arena.const_u64(8u64, 64u32)), z64, mut s)?
+            } catch { _ => {} }
+            s.set_reg(mut r.arena, REG_RAX, rcx)
+            return true
+        }
+        if method.starts_with("~TArray") {
+            s.set_reg(mut r.arena, REG_RAX, z64)
+            return true
+        }
+        if method == "operator=" {
+            let args = Vec.new<u32>()
+            args.push(rcx)
+            args.push(rdx)
+            s.calls.push(CallRecord.simple(">${cname}", args))
+            let _ = try {
+                let d = r.fetch_mem(pe, syms, mut pl, rdx, 8u32, s)?
+                let n = r.fetch_mem(pe, syms, mut pl, r.arena.add(rdx, r.arena.const_u64(8u64, 64u32)), 8u32, s)?
+                r.store_mem(mut pl, rcx, d, mut s)?
+                r.store_mem(mut pl, r.arena.add(rcx, r.arena.const_u64(8u64, 64u32)), n, mut s)?
+            } catch { _ => {} }
+            s.set_reg(mut r.arena, REG_RAX, rcx)
+            return true
+        }
+        if method == "Empty" || method == "Reset" {
+            let args = Vec.new<u32>()
+            args.push(rcx)
+            s.calls.push(CallRecord.simple(">${cname}", args))
+            let _ = try {
+                r.store_mem(mut pl, r.arena.add(rcx, r.arena.const_u64(8u64, 64u32)), r.arena.const_u64(0u64, 32u32), mut s)?
+            } catch { _ => {} }
+            s.set_reg(mut r.arena, REG_RAX, rcx)
+            return true
+        }
+        if method == "Num" {
+            let n = r.fetch_mem(pe, syms, mut pl, r.arena.add(rcx, r.arena.const_u64(8u64, 64u32)), 4u32, s) catch { _ => r.arena.const_u64(0u64, 32u32) }
+            let n64 = r.arena.zext(n, 64u32)
+            s.set_reg(mut r.arena, REG_RAX, n64)
+            return true
+        }
+        if method == "GetData" {
+            let d = r.fetch_mem(pe, syms, mut pl, rcx, 8u32, s) catch { _ => z64 }
+            s.set_reg(mut r.arena, REG_RAX, d)
+            return true
+        }
+        if method == "Find" || method.starts_with("IndexOfBy") {
+            let args = Vec.new<u32>()
+            args.push(rcx)
+            args.push(rdx)
+            s.calls.push(CallRecord.simple(">${cname}", args))
+            let neg1 = r.arena.const_i64(-1i64, 64u32)
+            s.set_reg(mut r.arena, REG_RAX, neg1)
+            return true
+        }
+        if method.starts_with("FindByPredicate<") || method == "Contains" || method.starts_with("ContainsByPredicate<") {
+            let args = Vec.new<u32>()
+            args.push(rcx)
+            args.push(rdx)
+            s.calls.push(CallRecord.simple(">${cname}", args))
+            s.set_reg(mut r.arena, REG_RAX, z64)
+            return true
+        }
+    }
+
+    // TMap / TMapBase / TSortableMapBase / TMultiMap
+    if owner.starts_with("TMap<") || owner.starts_with("TMapBase<") || owner.starts_with("TSortableMapBase<") || owner.starts_with("TMultiMap<") {
+        if method.starts_with("TMap<") || method.starts_with("TMultiMap<") || method == "operator=" {
+            let args = Vec.new<u32>()
+            args.push(rcx)
+            args.push(rdx)
+            s.calls.push(CallRecord.simple(">${cname}", args))
+            s.set_reg(mut r.arena, REG_RAX, rcx)
+            return true
+        }
+        if method.starts_with("~TMap") || method.starts_with("~TMultiMap") {
+            s.set_reg(mut r.arena, REG_RAX, z64)
+            return true
+        }
+        if method == "FindId" {
+            let neg1 = r.arena.const_i64(-1i64, 64u32)
+            s.set_reg(mut r.arena, REG_RAX, neg1)
+            return true
+        }
+        if method == "Contains" || method == "Empty" || method == "Reset" || method == "Reserve" {
+            let args = Vec.new<u32>()
+            args.push(rcx)
+            args.push(rdx)
+            s.calls.push(CallRecord.simple(">${cname}", args))
+            s.set_reg(mut r.arena, REG_RAX, z64)
+            return true
+        }
+    }
+
+    // TSet<Elem, KeyFuncs, Alloc>
+    if owner.starts_with("TSet<") {
+        if method.starts_with("TSet<") || method == "operator=" {
+            let args = Vec.new<u32>()
+            args.push(rcx)
+            args.push(rdx)
+            s.calls.push(CallRecord.simple(">${cname}", args))
+            s.set_reg(mut r.arena, REG_RAX, rcx)
+            return true
+        }
+        if method.starts_with("~TSet") {
+            s.set_reg(mut r.arena, REG_RAX, z64)
+            return true
+        }
+        if method == "FindId" {
+            let neg1 = r.arena.const_i64(-1i64, 64u32)
+            s.set_reg(mut r.arena, REG_RAX, neg1)
+            return true
+        }
+        if method == "Contains" || method == "Rehash" || method == "Empty" || method == "Reset"
+            || method == "Reserve" || method == "Compact" || method == "Shrink" {
+            let args = Vec.new<u32>()
+            args.push(rcx)
+            args.push(rdx)
+            s.calls.push(CallRecord.simple(">${cname}", args))
+            s.set_reg(mut r.arena, REG_RAX, z64)
+            return true
+        }
+    }
+
+    // TSizedHeapAllocator / TSizedInlineAllocator / TBitArray
+    if owner.starts_with("TSizedHeapAllocator<") || owner.starts_with("TSizedInlineAllocator<") {
+        if method.starts_with("~ForElementType") || method.starts_with("ForElementType") || method == "ResizeAllocation" {
+            s.set_reg(mut r.arena, REG_RAX, z64)
+            return true
+        }
+    }
+    if owner.starts_with("TBitArray<") {
+        if method == "Realloc" || method == "Empty" || method == "Reset" || method == "Init" || method.starts_with("~TBitArray") {
+            s.set_reg(mut r.arena, REG_RAX, z64)
+            return true
+        }
+    }
+
+    // FString value type
+    if owner == "FString" {
+        if method == "FString" {
+            let _ = try {
+                r.store_mem(mut pl, rcx, z64, mut s)?
+                r.store_mem(mut pl, r.arena.add(rcx, r.arena.const_u64(8u64, 64u32)), z64, mut s)?
+            } catch { _ => {} }
+            s.set_reg(mut r.arena, REG_RAX, rcx)
+            return true
+        }
+        if method == "~FString" {
+            s.set_reg(mut r.arena, REG_RAX, z64)
+            return true
+        }
+        if method == "ToUpper" || method == "ToLower" || method == "ReplaceInline"
+            || method == "Append" || method == "AppendChar" || method == "AppendInt"
+            || method == "operator+=" || method == "operator=" || method == "Trim"
+            || method == "TrimTrailing" || method == "Empty" || method == "Reset"
+            || method.starts_with("ConcatFStrings<") {
+            let args = Vec.new<u32>()
+            args.push(rcx)
+            args.push(rdx)
+            s.calls.push(CallRecord.simple(">${cname}", args))
+            s.set_reg(mut r.arena, REG_RAX, rcx)
+            return true
+        }
+        if method == "Find" || method == "Equals" || method == "Compare" || method == "Contains"
+            || method == "StartsWith" || method == "EndsWith" || method == "IsNumeric" {
+            let args = Vec.new<u32>()
+            args.push(rcx)
+            args.push(rdx)
+            s.calls.push(CallRecord.simple(">${cname}", args))
+            s.set_reg(mut r.arena, REG_RAX, z64)
+            return true
+        }
+    }
+
+    // FName value type
+    if owner == "FName" {
+        if method == "FName" || method == "Init" || method.starts_with("InitInternal<") {
+            let name_val = r.arena.const_u64(0x100000000u64, 64u32)
+            let _ = try { r.store_mem(mut pl, rcx, name_val, mut s)? } catch { _ => {} }
+            s.set_reg(mut r.arena, REG_RAX, rcx)
+            return true
+        }
+        if method == "ToString" || method == "GetPlainNameString" || method == "AppendString" {
+            let _ = try {
+                r.store_mem(mut pl, rdx, z64, mut s)?
+                r.store_mem(mut pl, r.arena.add(rdx, r.arena.const_u64(8u64, 64u32)), z64, mut s)?
+            } catch { _ => {} }
+            s.set_reg(mut r.arena, REG_RAX, rdx)
+            return true
+        }
+    }
+
+    // TSharedPtr / TSharedRef / TWeakPtr / SharedPointerInternals (16B Object*, RefController* ABI)
+    if owner.starts_with("TSharedPtr<") || owner.starts_with("TSharedRef<") || owner.starts_with("TWeakPtr<") {
+        if method.starts_with("~TShared") || method.starts_with("~TWeak") || method == "Reset" {
+            s.set_reg(mut r.arena, REG_RAX, z64)
+            return true
+        }
+        if method.starts_with("TSharedPtr<") || method.starts_with("TSharedRef<") || method.starts_with("TWeakPtr<") {
+            let _ = try {
+                r.store_mem(mut pl, rcx, z64, mut s)?
+                r.store_mem(mut pl, r.arena.add(rcx, r.arena.const_u64(8u64, 64u32)), z64, mut s)?
+            } catch { _ => {} }
+            s.set_reg(mut r.arena, REG_RAX, rcx)
+            return true
+        }
+        if method == "operator=" {
+            let _ = try {
+                let p = r.fetch_mem(pe, syms, mut pl, rdx, 8u32, s)?
+                let ctrl = r.fetch_mem(pe, syms, mut pl, r.arena.add(rdx, r.arena.const_u64(8u64, 64u32)), 8u32, s)?
+                r.store_mem(mut pl, rcx, p, mut s)?
+                r.store_mem(mut pl, r.arena.add(rcx, r.arena.const_u64(8u64, 64u32)), ctrl, mut s)?
+            } catch { _ => {} }
+            s.set_reg(mut r.arena, REG_RAX, rcx)
+            return true
+        }
+        if method == "Get" {
+            let p = r.fetch_mem(pe, syms, mut pl, rcx, 8u32, s) catch { _ => z64 }
+            s.set_reg(mut r.arena, REG_RAX, p)
+            return true
+        }
+        if method == "IsValid" {
+            let p = r.fetch_mem(pe, syms, mut pl, rcx, 8u32, s) catch { _ => z64 }
+            let is_nz = r.arena.no(r.arena.same(p, z64))
+            let nz64 = r.arena.zext(is_nz, 64u32)
+            s.set_reg(mut r.arena, REG_RAX, nz64)
+            return true
+        }
+    }
+    if owner == "SharedPointerInternals" && method.starts_with("DestroyObject<") {
+        let args = Vec.new<u32>()
+        args.push(rcx)
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        s.set_reg(mut r.arena, REG_RAX, z64)
+        return true
+    }
+
+    false
 }
 
 fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: Places, cname: str, mut s: SymState) -> bool fails { LiftError } {
@@ -4924,6 +5378,9 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         let res = r.arena.raw_node(fw, ExprOp.Math { name_sym: msym, a: a, b: b, has_b: true })
         let z128 = r.arena.zext(res, 128u32)
         s.set_reg(mut r.arena, REG_XMM0, z128)
+        return true
+    }
+    if r.try_ue4_container_intrinsic(pe, syms, mut pl, cname.clone(), mut s)? {
         return true
     }
     false

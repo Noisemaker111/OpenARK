@@ -86,6 +86,106 @@ pub fn MadePackage.register_type(mut mp: MadePackage, cpp_kind: str) -> str {
     bname
 }
 
+/// Ensures a PDB struct/class and one of its field paths exist in `mp.types` / `mp.fields`,
+/// deriving the field offset, width, and Blood kind mechanically from `Places`.
+pub fn MadePackage.ensure_pdb_field(mut mp: MadePackage, mut pl: Places, cpp_cls: str, field_path: str) -> bool {
+    if cpp_cls.is_empty() || field_path.is_empty() { return false }
+    let leaves = pl.of(cpp_cls.clone()) catch { _ => return false }
+    let want = if field_path.starts_with(".") { field_path.clone() } else { ".${field_path}" }
+    let i = 0u64
+    while i < leaves.len() {
+        let lf = leaves[i].clone()
+        i += 1u64
+        let matched = false
+        let pi = 0u64
+        while pi < lf.paths.len() {
+            if lf.paths[pi] == want { matched = true; break }
+            pi += 1u64
+        }
+        if !matched { continue }
+        let bname = mp.register_type(cpp_cls.clone())
+        let fname = snake(want.replace("#num", " count").replace("#max", " room").replace("#data", " data"))
+        let fkind = blood_kind_of(lf.clone())
+        let flist = mp.fields.lookup(bname.clone()) ?? Vec.new<FieldSpec>()
+        let j = 0u64
+        while j < flist.len() {
+            if flist[j].name == fname { return true }
+            j += 1u64
+        }
+        flist.push(FieldSpec {
+            off: (lf.at / 8u32).to_i64()
+            width: lf.width
+            name: fname
+            kind: fkind
+        })
+        mp.fields.insert(bname, flist)
+        return true
+    }
+    false
+}
+
+/// Parses an existing `classes.blood` source and merges any missing structs/fields into `mp`
+/// so wave/subset translations emit a complete `classes.blood` without hand-merging.
+pub fn MadePackage.merge_classes_source(mut mp: MadePackage, source: str) {
+    let lines = source.lines()
+    let cur_cpp = ""
+    let cur_bname = ""
+    let i = 0u64
+    while i < lines.len() {
+        let line = lines[i].trim()
+        i += 1u64
+        if line.starts_with("/// @derived ") {
+            let rest = line[13u64..line.len()].trim()
+            let sp = rest.find(" ") catch { _ => rest.len() }
+            if sp < rest.len() {
+                cur_cpp = rest[sp + 1u64..rest.len()].trim().clone()
+            }
+            continue
+        }
+        if line.starts_with("pub struct ") {
+            let rest = line[11u64..line.len()].trim()
+            let brace = rest.find(" ") catch { _ => rest.len() }
+            cur_bname = rest[0u64..brace].trim().clone()
+            if !cur_bname.is_empty() && !mp.types.contains(cur_bname.clone()) {
+                mp.types.insert(cur_bname.clone(), if cur_cpp.is_empty() { cur_bname.clone() } else { cur_cpp.clone() })
+            }
+            if line.ends_with("}") {
+                cur_bname = ""
+                cur_cpp = ""
+            }
+            continue
+        }
+        if line == "}" {
+            cur_bname = ""
+            cur_cpp = ""
+            continue
+        }
+        if !cur_bname.is_empty() && line.starts_with("pub ") {
+            let body = line[4u64..line.len()].trim()
+            let col = body.find(":") catch { _ => body.len() }
+            if col < body.len() {
+                let fname = body[0u64..col].trim().clone()
+                let rhs = body[col + 1u64..body.len()].trim().clone()
+                let eq = rhs.find("=") catch { _ => rhs.len() }
+                let fkind = rhs[0u64..eq].trim().clone()
+                if !fname.is_empty() && !fkind.is_empty() {
+                    let flist = mp.fields.lookup(cur_bname.clone()) ?? Vec.new<FieldSpec>()
+                    let found = false
+                    let j = 0u64
+                    while j < flist.len() {
+                        if flist[j].name == fname { found = true; break }
+                        j += 1u64
+                    }
+                    if !found {
+                        flist.push(FieldSpec { off: -1i64, width: 0u32, name: fname, kind: fkind })
+                        mp.fields.insert(cur_bname.clone(), flist)
+                    }
+                }
+            }
+        }
+    }
+}
+
 /// Populates `mp.parents` from the PDB type index for every registered type and class,
 /// walking each ancestor chain up to its root.
 pub fn MadePackage.populate_parents(mut mp: MadePackage, mut pl: Places) {
