@@ -4,6 +4,8 @@ namespace blood_ark_client
 
 /// @derived EBlendMode (ShooterGame.pdb)
 const MAT_BLENDS: [str; 5] = ["BLEND_Opaque", "BLEND_Masked", "BLEND_Translucent", "BLEND_Additive", "BLEND_Modulate"]
+/// @derived EMaterialShadingModel (ShooterGame.pdb)
+const MAT_SHADINGS: [str; 8] = ["MSM_Unlit", "MSM_DefaultLit", "MSM_Subsurface", "MSM_PreintegratedSkin", "MSM_ClearCoat", "MSM_SubsurfaceProfile", "MSM_TwoSidedFoliage", "MSM_MAX"]
 
 /// The number an enum's word stands for.
 priv fn worn_word(p: UmgProps, name: str, words: [str], other: u32) -> u32 {
@@ -15,20 +17,68 @@ priv fn worn_word(p: UmgProps, name: str, words: [str], other: u32) -> u32 {
     }
 }
 
+/// Construct a lifted `UMaterial` view from cooked master properties.
+priv fn worn_master_umaterial(m: WornMaterial) -> blood_ark_client_core.UMaterial {
+    let p = m.master.props
+    blood_ark_client_core.UMaterial {
+        material_domain: m.domain().to_u8(),
+        blend_mode: worn_word(p, "BlendMode", MAT_BLENDS, 0u32).to_u8(),
+        shading_model: worn_word(p, "ShadingModel", MAT_SHADINGS, 1u32).to_u8(),
+        opacity_mask_clip_value: p.float_opt("OpacityMaskClipValue") ?? 0.3333f32,
+        two_sided: p.bool_opt("TwoSided") ?? false,
+        b_output_to_secondary_target: p.bool_opt("bOutputToSecondaryTarget") ?? false,
+        b_used_with_skeletal_mesh: p.bool_opt("bUsedWithSkeletalMesh") ?? false,
+        b_used_with_landscape: p.bool_opt("bUsedWithLandscape") ?? false,
+        b_used_with_particle_sprites: p.bool_opt("bUsedWithParticleSprites") ?? false,
+        b_used_with_beam_trails: p.bool_opt("bUsedWithBeamTrails") ?? false,
+        b_used_with_mesh_particles: p.bool_opt("bUsedWithMeshParticles") ?? false,
+        b_used_with_static_lighting: p.bool_opt("bUsedWithStaticLighting") ?? false,
+        b_used_with_morph_targets: p.bool_opt("bUsedWithMorphTargets") ?? false,
+        b_used_with_spline_meshes: p.bool_opt("bUsedWithSplineMeshes") ?? false,
+        b_used_with_instanced_static_meshes: p.bool_opt("bUsedWithInstancedStaticMeshes") ?? false,
+        b_used_with_ground_clutter: p.bool_opt("bUsedWithGroundClutter") ?? false,
+        b_used_with_static_mesh: p.bool_opt("bUsedWithStaticMesh") ?? true,
+        b_used_with_clothing: p.bool_opt("bUsedWithClothing") ?? false,
+        b_used_with_ui: p.bool_opt("bUsedWithUI") ?? false,
+        b_opt_out_of_material_used_with_flag_optimizations: p.bool_opt("bOptOutOfMaterialUsedWithFlagOptimizations") ?? false,
+        b_is_masked: p.bool_opt("bIsMasked") ?? false,
+        downsample_factor: (p.int_opt("DownsampleFactor") ?? 1i64).to_i32(),
+        refraction_depth_bias: p.float_opt("RefractionDepthBias") ?? 0.0f32,
+    }
+}
+
+/// Construct a lifted `UMaterialInstance` view from a cooked layer's properties.
+priv fn worn_layer_umaterial_instance(p: UmgProps) -> blood_ark_client_core.UMaterialInstance {
+    let o = umg_struct_of(p, "BasePropertyOverrides")
+    let u = umg_struct_of(p, "UsedWithOverrides")
+    blood_ark_client_core.UMaterialInstance {
+        b_override_base_properties: p.bool_opt("bOverrideBaseProperties") ?? false,
+        base_property_overrides_b_override_opacity_mask_clip_value: o.bool_opt("bOverride_OpacityMaskClipValue") ?? false,
+        base_property_overrides_b_override_blend_mode: o.bool_opt("bOverride_BlendMode") ?? false,
+        base_property_overrides_b_override_shading_model: o.bool_opt("bOverride_ShadingModel") ?? false,
+        base_property_overrides_b_override_two_sided: o.bool_opt("bOverride_TwoSided") ?? false,
+        base_property_overrides_opacity_mask_clip_value: o.float_opt("OpacityMaskClipValue") ?? 0.0f32,
+        base_property_overrides_blend_mode: worn_word(o, "BlendMode", MAT_BLENDS, 0u32).to_u8(),
+        base_property_overrides_shading_model: worn_word(o, "ShadingModel", MAT_SHADINGS, 1u32).to_u8(),
+        base_property_overrides_two_sided: o.bool_opt("TwoSided") ?? false,
+        b_opt_out_of_material_used_with_flag_optimizations: p.bool_opt("bOptOutOfMaterialUsedWithFlagOptimizations") ?? false,
+        b_override_used_with_flags: p.bool_opt("bOverrideUsedWithFlags") ?? false,
+        used_with_overrides_b_used_with_skeletal_mesh: u.bool_opt("bUsedWithSkeletalMesh") ?? false,
+        used_with_overrides_b_used_with_landscape: u.bool_opt("bUsedWithLandscape") ?? false,
+        used_with_overrides_b_used_with_particle_sprites: u.bool_opt("bUsedWithParticleSprites") ?? false,
+        used_with_overrides_b_used_with_beam_trails: u.bool_opt("bUsedWithBeamTrails") ?? false,
+        used_with_overrides_b_used_with_mesh_particles: u.bool_opt("bUsedWithMeshParticles") ?? false,
+        used_with_overrides_b_used_with_instanced_static_meshes: u.bool_opt("bUsedWithInstancedStaticMeshes") ?? false,
+        used_with_overrides_b_used_with_ground_clutter: u.bool_opt("bUsedWithGroundClutter") ?? false,
+        used_with_overrides_b_used_with_static_mesh: u.bool_opt("bUsedWithStaticMesh") ?? true,
+    }
+}
+
 /// The instance whose shaders draw it, when it is not the master's own.
 /// @derived FMaterialResource::MaterialInstance (ShooterGame.pdb)
 pub fn WornMaterial.drawn_by(m: WornMaterial) -> Option<u64> {
     for l in 0..m.layers.len() { if m.layers[l].compiled { return .Some(l) } }
     .None
-}
-
-/// What the instance that draws it says in the master's place, or nothing.
-/// @derived UMaterialInstance::GetBlendModeOverride, UMaterialInstance::IsTwoSidedOverride (ShooterGame.pdb)
-priv fn WornMaterial.instead(m: WornMaterial, wanted: str) -> Option<UmgProps> {
-    let .Some(l) = m.drawn_by() else { return .None }
-    if !(m.layers[l].props.bool_opt("bOverrideBaseProperties") ?? false) { return .None }
-    let o = umg_struct_of(m.layers[l].props, "BasePropertyOverrides")
-    if o.bool_opt("bOverride_$wanted") ?? false { .Some(move o) } else { .None }
 }
 
 /// @derived FMaterialResource::GetMaterialDomain, UMaterial::PostLoad (ShooterGame.pdb)
@@ -39,67 +89,100 @@ pub fn WornMaterial.domain(m: WornMaterial) -> u32 {
     worn_word(p, "MaterialDomain", ["MD_Surface", "MD_DeferredDecal", "MD_LightFunction", "MD_PostProcess"], 0u32)
 }
 
-/// @derived FMaterialResource::GetBlendMode (ShooterGame.pdb)
+/// @derived FMaterialResource::GetBlendMode, UMaterialInstance::GetBlendModeOverride, UMaterial::GetBlendMode_Internal (ShooterGame.pdb)
 pub fn WornMaterial.blend(m: WornMaterial) -> u32 {
-    if m.instead("BlendMode") is .Some(o) { return worn_word(o, "BlendMode", MAT_BLENDS, 0u32) }
-    worn_word(m.master.props, "BlendMode", MAT_BLENDS, 0u32)
+    if m.drawn_by() is .Some(l) {
+        let out_blend = 0u32
+        if blood_ark_client_drawing.u_material_instance__get_blend_mode_override(worn_layer_umaterial_instance(m.layers[l].props), mut out_blend) {
+            return out_blend
+        }
+    }
+    blood_ark_client_drawing.u_material__get_blend_mode_internal(worn_master_umaterial(m))
 }
 
-/// @derived FMaterialResource::GetShadingModel, UMaterial::GetShadingModel_Internal (ShooterGame.pdb)
+/// @derived FMaterialResource::GetShadingModel, UMaterialInstance::GetShadingModelOverride, UMaterial::GetShadingModel_Internal (ShooterGame.pdb)
 pub fn WornMaterial.shading(m: WornMaterial) -> u32 {
-    let words = ["MSM_Unlit", "MSM_DefaultLit", "MSM_Subsurface", "MSM_PreintegratedSkin", "MSM_ClearCoat", "MSM_SubsurfaceProfile", "MSM_TwoSidedFoliage", "MSM_MAX"]
-    let said = if m.instead("ShadingModel") is .Some(o) {
-        worn_word(o, "ShadingModel", words, 1u32)
+    let said = if m.drawn_by() is .Some(l) {
+        let out_shading = 0u32
+        if blood_ark_client_drawing.u_material_instance__get_shading_model_override(worn_layer_umaterial_instance(m.layers[l].props), mut out_shading) {
+            out_shading
+        } else {
+            blood_ark_client_drawing.u_material__get_shading_model_internal(worn_master_umaterial(m))
+        }
     } else {
-        let base_model = worn_word(m.master.props, "ShadingModel", words, 1u32)
-        blood_ark_client_drawing.u_material__get_shading_model_internal(blood_ark_client_core.UMaterial {
-            material_domain: m.domain().to_u8(),
-            shading_model: base_model.to_u8(),
-        })
+        blood_ark_client_drawing.u_material__get_shading_model_internal(worn_master_umaterial(m))
     }
     // One a past ARK had.
     if said == 7u32 { 1u32 } else { said }
 }
 
-/// @derived FMaterialResource::IsTwoSided (ShooterGame.pdb)
+/// @derived FMaterialResource::IsTwoSided, UMaterialInstance::IsTwoSidedOverride, UMaterial::IsTwoSided_Internal (ShooterGame.pdb)
 pub fn WornMaterial.two_sided(m: WornMaterial) -> bool {
-    if m.instead("TwoSided") is .Some(o) { return o.bool_opt("TwoSided") ?? false }
-    m.master.props.bool_opt("TwoSided") ?? false
+    if m.drawn_by() is .Some(l) {
+        let out_two = false
+        if blood_ark_client_drawing.u_material_instance__is_two_sided_override(worn_layer_umaterial_instance(m.layers[l].props), mut out_two) {
+            return out_two
+        }
+    }
+    blood_ark_client_drawing.u_material__is_two_sided_internal(worn_master_umaterial(m))
 }
 
-/// @derived FMaterialResource::IsMasked, UMaterialInstance::IsMaskedOverride (ShooterGame.pdb)
+/// @derived FMaterialResource::IsMasked, UMaterialInstance::IsMaskedOverride, UMaterial::IsMasked_Internal (ShooterGame.pdb)
 pub fn WornMaterial.masked(m: WornMaterial) -> bool {
     if m.drawn_by() is .Some(l) {
-        let override_base = m.layers[l].props.bool_opt("bOverrideBaseProperties") ?? false
-        let blend = worn_word(umg_struct_of(m.layers[l].props, "BasePropertyOverrides"), "BlendMode", MAT_BLENDS, 0u32)
         let out_masked = false
-        if blood_ark_client_drawing.u_material_instance__is_masked_override((blood_ark_client_core.UMaterialInstance {
-            b_override_base_properties: override_base,
-            base_property_overrides_blend_mode: blend.to_u8(),
-        }), mut out_masked) {
+        if blood_ark_client_drawing.u_material_instance__is_masked_override(worn_layer_umaterial_instance(m.layers[l].props), mut out_masked) {
             return out_masked
         }
     }
-    m.master.props.bool_opt("bIsMasked") ?? false
+    blood_ark_client_drawing.u_material__is_masked_internal(worn_master_umaterial(m))
 }
 
-/// @derived FMaterialResource::GetOpacityMaskClipValue (ShooterGame.pdb)
+/// @derived FMaterialResource::GetOpacityMaskClipValue, UMaterialInstance::GetOpacityMaskClipValueOverride, UMaterial::GetOpacityMaskClipValue_Internal (ShooterGame.pdb)
 pub fn WornMaterial.clip(m: WornMaterial) -> f32 {
-    if m.instead("OpacityMaskClipValue") is .Some(o) { return o.float_opt("OpacityMaskClipValue") ?? 0.0f32 }
-    m.master.props.float_opt("OpacityMaskClipValue") ?? 0.3333f32
+    if m.drawn_by() is .Some(l) {
+        let out_clip = 0.0f32
+        if blood_ark_client_drawing.u_material_instance__get_opacity_mask_clip_value_override(worn_layer_umaterial_instance(m.layers[l].props), mut out_clip) {
+            return out_clip
+        }
+    }
+    blood_ark_client_drawing.u_material__get_opacity_mask_clip_value_internal(worn_master_umaterial(m))
+}
+
+/// Map a material usage property suffix to `EMaterialUsage`.
+priv fn worn_usage_flag(thing: str) -> Option<u32> {
+    if thing == "SkeletalMesh" { .Some(0u32) }
+    else if thing == "ParticleSprites" { .Some(1u32) }
+    else if thing == "BeamTrails" { .Some(2u32) }
+    else if thing == "MeshParticles" { .Some(3u32) }
+    else if thing == "StaticLighting" { .Some(4u32) }
+    else if thing == "MorphTargets" { .Some(5u32) }
+    else if thing == "SplineMeshes" { .Some(6u32) }
+    else if thing == "Landscape" { .Some(7u32) }
+    else if thing == "InstancedStaticMeshes" { .Some(8u32) }
+    else if thing == "Clothing" { .Some(9u32) }
+    else if thing == "UI" { .Some(10u32) }
+    else if thing == "GroundClutter" { .Some(11u32) }
+    else { .None }
 }
 
 /// Whether it may be worn by such a thing (`SkeletalMesh`, `Landscape`, ...).
-/// @derived FMaterialResource::IsUsedWithSkeletalMesh (ShooterGame.pdb)
+/// @derived FMaterialResource::IsUsedWithSkeletalMesh, UMaterialInstance::CanControlUsage, UMaterialInstance::GetUsageByFlag, UMaterial::GetUsageByFlag (ShooterGame.pdb)
 pub fn WornMaterial.used_with(m: WornMaterial, thing: str) -> bool {
-    let name = "bUsedWith$thing"
-    let usual = thing == "StaticMesh"
+    let flag_opt = worn_usage_flag(thing)
     if m.drawn_by() is .Some(l) {
-        if m.layers[l].props.bool_opt("bOverrideUsedWithFlags") ?? false {
-            return umg_struct_of(m.layers[l].props, "UsedWithOverrides").bool_opt(name) ?? usual
+        let inst = worn_layer_umaterial_instance(m.layers[l].props)
+        if blood_ark_client_drawing.u_material_instance__can_control_usage(inst) {
+            if flag_opt is .Some(flag) {
+                return blood_ark_client_drawing.u_material_instance__get_usage_by_flag(inst, flag)
+            }
+            return umg_struct_of(m.layers[l].props, "UsedWithOverrides").bool_opt("bUsedWith$thing") ?? (thing == "StaticMesh")
         }
     }
-    m.master.props.bool_opt(name) ?? usual
+    if flag_opt is .Some(flag) {
+        return blood_ark_client_drawing.u_material__get_usage_by_flag(worn_master_umaterial(m), flag)
+    }
+    m.master.props.bool_opt("bUsedWith$thing") ?? (thing == "StaticMesh")
 }
 
 priv fn worn_one(b: bool) -> f32 { if b { 1.0f32 } else { 0.0f32 } }
@@ -115,10 +198,18 @@ priv fn worn_wired(p: UmgProps, input: str) -> bool { umg_struct_of(p, input).ob
 /// @derived FMaterialResource (ShooterGame.pdb)
 pub fn WornMaterial.drawn(m: WornMaterial) -> Vec<f32> {
     let p = m.master.props
+    let mat = worn_master_umaterial(m)
     let whole = p.bool_opt("bUseMaterialAttributes") ?? false
     let sprites = m.used_with("ParticleSprites")
     let trails = m.used_with("BeamTrails")
     let decal = worn_word(p, "DecalBlendMode", ["DBM_Translucent", "DBM_Stain", "DBM_Normal", "DBM_Emissive", "DBM_DBuffer_ColorNormalRoughness", "DBM_DBuffer_Color", "DBM_DBuffer_ColorNormal", "DBM_DBuffer_ColorRoughness", "DBM_DBuffer_Normal", "DBM_DBuffer_NormalRoughness", "DBM_DBuffer_Roughness", "DBM_MAX"], 0u32)
+    let refraction_depth = 0.0f32
+    let has_refraction = blood_ark_client_drawing.u_material__get_refraction_settings(mat, mut refraction_depth)
+    let opt_out = if m.drawn_by() is .Some(l) {
+        blood_ark_client_drawing.u_material_instance__get_used_with_flag_optimizations_opt_out_internal(worn_layer_umaterial_instance(m.layers[l].props))
+    } else {
+        blood_ark_client_drawing.u_material__get_used_with_flag_optimizations_opt_out_internal(mat)
+    }
     [
         m.domain().to_f32(), m.blend().to_f32(), m.shading().to_f32(), worn_one(m.two_sided()), worn_one(m.masked()), m.clip(),
         worn_one((p.bool_opt("bTangentSpaceNormal") ?? true) || !worn_wired(p, "Normal")), worn_says(p, "bUseEmissiveForDynamicAreaLighting", false),
@@ -135,11 +226,11 @@ pub fn WornMaterial.drawn(m: WornMaterial) -> Vec<f32> {
         worn_says(p, "bEnableCrackFreeDisplacement", false), worn_says(p, "bEnableSeparateTranslucency", false), worn_says(p, "bEnableAdaptiveTessellation", true), worn_says(p, "bFullyRough", false),
         worn_one(!worn_wired(p, "Metallic") && !worn_wired(p, "Specular")), worn_says(p, "bUseLightmapDirectionality", true),
         worn_told(p, "TranslucencyLightingMode", ["TLM_VolumetricNonDirectional", "TLM_VolumetricDirectional", "TLM_Surface"], 0u32),
-        worn_says(p, "bOutputToSecondaryTarget", false), (p.int_opt("DownsampleFactor") ?? 1i64).to_f32(),
-        worn_one(if m.drawn_by() is .Some(l) { m.layers[l].props.bool_opt("bOptOutOfMaterialUsedWithFlagOptimizations") ?? false } else { p.bool_opt("bOptOutOfMaterialUsedWithFlagOptimizations") ?? false }),
+        worn_one(blood_ark_client_drawing.u_material__is_secondary_target_internal(mat)), blood_ark_client_drawing.u_material__get_downsample_factor_internal(mat).to_f32(),
+        worn_one(opt_out),
         worn_says(p, "bUsesDistortion", false), p.float_opt("TranslucencyDirectionalLightingIntensity") ?? 1.0f32,
         p.float_opt("TranslucentShadowDensityScale") ?? 0.5f32, p.float_opt("TranslucentSelfShadowDensityScale") ?? 2.0f32, p.float_opt("TranslucentSelfShadowSecondDensityScale") ?? 10.0f32, p.float_opt("TranslucentSelfShadowSecondOpacity") ?? 0.0f32,
-        p.float_opt("TranslucentBackscatteringExponent") ?? 30.0f32, p.float_opt("TranslucentShadowStartOffset") ?? 100.0f32, p.float_opt("RefractionDepthBias") ?? 0.0f32, worn_says(p, "bUseTranslucencyVertexFog", true),
+        p.float_opt("TranslucentBackscatteringExponent") ?? 30.0f32, p.float_opt("TranslucentShadowStartOffset") ?? 100.0f32, if has_refraction { refraction_depth } else { 0.0f32 }, worn_says(p, "bUseTranslucencyVertexFog", true),
         // The last is one a past ARK had.
         if decal == 11u32 { 0.0f32 } else { decal.to_f32() },
         worn_told(p, "MaterialDecalResponse", ["MDR_None", "MDR_ColorNormalRoughness", "MDR_Color", "MDR_ColorNormal", "MDR_ColorRoughness", "MDR_Normal", "MDR_NormalRoughness", "MDR_Roughness"], 1u32),

@@ -41,6 +41,88 @@ test "of functions the last one's first counts, unless a node of the material's 
     assert(mt_found(w, after, "Tile") == 9.0f32)
 }
 
+test "WornMaterial delegates base properties, overrides, and usage flags to lifted drawing functions" {
+    let master_props = UmgProps {
+        entries: [
+            UmgPropEntry { name: "BlendMode", slot: 0u32, value: .Name { v: "BLEND_Translucent" } },
+            UmgPropEntry { name: "ShadingModel", slot: 0u32, value: .Name { v: "MSM_Subsurface" } },
+            UmgPropEntry { name: "TwoSided", slot: 0u32, value: .Bool { v: true } },
+            UmgPropEntry { name: "bIsMasked", slot: 0u32, value: .Bool { v: false } },
+            UmgPropEntry { name: "OpacityMaskClipValue", slot: 0u32, value: .Float { v: 0.42f32 } },
+            UmgPropEntry { name: "bUsedWithSkeletalMesh", slot: 0u32, value: .Bool { v: true } },
+            UmgPropEntry { name: "bUsedWithLandscape", slot: 0u32, value: .Bool { v: false } },
+            UmgPropEntry { name: "bOutputToSecondaryTarget", slot: 0u32, value: .Bool { v: true } },
+            UmgPropEntry { name: "DownsampleFactor", slot: 0u32, value: .Int { v: 4i64 } },
+            UmgPropEntry { name: "RefractionDepthBias", slot: 0u32, value: .Float { v: 1.5f32 } },
+            UmgPropEntry { name: "bOptOutOfMaterialUsedWithFlagOptimizations", slot: 0u32, value: .Bool { v: true } },
+        ],
+    }
+    let m_base = WornMaterial {
+        name: "Base",
+        shaders_of: 1u64,
+        shaders_file: 0u64,
+        layers: [],
+        master: WornMaster { props: master_props.clone(), own: Vec.new<UmgObjRef>(), steps: Vec.new<WornStep>() },
+    }
+    assert(m_base.blend() == 2u32)
+    assert(m_base.shading() == 2u32)
+    assert(m_base.two_sided())
+    assert(!m_base.masked())
+    assert(m_base.clip() == 0.42f32)
+    assert(m_base.used_with("SkeletalMesh"))
+    assert(!m_base.used_with("Landscape"))
+    assert(m_base.used_with("StaticMesh"))
+    let d_base = m_base.drawn()
+    assert(d_base.len() == 60u64)
+    assert(d_base[45u64] == 1.0f32) // bOutputToSecondaryTarget
+    assert(d_base[46u64] == 4.0f32) // DownsampleFactor
+    assert(d_base[47u64] == 1.0f32) // opt out
+    assert(d_base[56u64] == 1.5f32) // RefractionDepthBias
+
+    let overrides = UmgProps {
+        entries: [
+            UmgPropEntry { name: "bOverride_BlendMode", slot: 0u32, value: .Bool { v: true } },
+            UmgPropEntry { name: "BlendMode", slot: 0u32, value: .Name { v: "BLEND_Masked" } },
+            UmgPropEntry { name: "bOverride_ShadingModel", slot: 0u32, value: .Bool { v: true } },
+            UmgPropEntry { name: "ShadingModel", slot: 0u32, value: .Name { v: "MSM_Unlit" } },
+            UmgPropEntry { name: "bOverride_TwoSided", slot: 0u32, value: .Bool { v: true } },
+            UmgPropEntry { name: "TwoSided", slot: 0u32, value: .Bool { v: false } },
+            UmgPropEntry { name: "bOverride_OpacityMaskClipValue", slot: 0u32, value: .Bool { v: true } },
+            UmgPropEntry { name: "OpacityMaskClipValue", slot: 0u32, value: .Float { v: 0.75f32 } },
+        ],
+    }
+    let used_overrides = UmgProps {
+        entries: [
+            UmgPropEntry { name: "bUsedWithLandscape", slot: 0u32, value: .Bool { v: true } },
+            UmgPropEntry { name: "bUsedWithSkeletalMesh", slot: 0u32, value: .Bool { v: false } },
+        ],
+    }
+    let layer_props = UmgProps {
+        entries: [
+            UmgPropEntry { name: "bOverrideBaseProperties", slot: 0u32, value: .Bool { v: true } },
+            UmgPropEntry { name: "BasePropertyOverrides", slot: 0u32, value: .Struct { props: move overrides } },
+            UmgPropEntry { name: "bOverrideUsedWithFlags", slot: 0u32, value: .Bool { v: true } },
+            UmgPropEntry { name: "UsedWithOverrides", slot: 0u32, value: .Struct { props: move used_overrides } },
+            UmgPropEntry { name: "bOptOutOfMaterialUsedWithFlagOptimizations", slot: 0u32, value: .Bool { v: false } },
+        ],
+    }
+    let m_ovr = WornMaterial {
+        name: "Ovr",
+        shaders_of: 1u64,
+        shaders_file: 0u64,
+        layers: [WornLayer { file: 0u64, export: 2u64, props: move layer_props, own: Vec.new<WornParameter>(), compiled: true }],
+        master: WornMaster { props: move master_props, own: Vec.new<UmgObjRef>(), steps: Vec.new<WornStep>() },
+    }
+    assert(m_ovr.blend() == 1u32)
+    assert(m_ovr.shading() == 0u32)
+    assert(!m_ovr.two_sided())
+    assert(m_ovr.masked())
+    assert(m_ovr.clip() == 0.75f32)
+    assert(m_ovr.used_with("Landscape"))
+    assert(!m_ovr.used_with("SkeletalMesh"))
+    assert(m_ovr.drawn()[47u64] == 0.0f32)
+}
+
 test "parentless instances and font-sample materials resolve cleanly on local ARK files" {
     provide { std.sys.Host } {
         let full = "C:/Program Files (x86)/Steam/steamapps/common/ARK"

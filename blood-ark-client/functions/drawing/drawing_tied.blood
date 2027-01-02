@@ -11068,7 +11068,7 @@ pub fn drawing_tied_15(function: str, mut f: blood_ark_client_core.Frame) -> boo
         "UMaterial::GetUsageByFlag" => {
             let this = blood_ark_client_core.UMaterial { b_used_with_skeletal_mesh: f.bool(["this.bUsedWithSkeletalMesh"]), b_used_with_landscape: f.bool(["this.bUsedWithLandscape"]), b_used_with_particle_sprites: f.bool(["this.bUsedWithParticleSprites"]), b_used_with_beam_trails: f.bool(["this.bUsedWithBeamTrails"]), b_used_with_mesh_particles: f.bool(["this.bUsedWithMeshParticles"]), b_used_with_static_lighting: f.bool(["this.bUsedWithStaticLighting"]), b_used_with_morph_targets: f.bool(["this.bUsedWithMorphTargets"]), b_used_with_spline_meshes: f.bool(["this.bUsedWithSplineMeshes"]), b_used_with_instanced_static_meshes: f.bool(["this.bUsedWithInstancedStaticMeshes"]), b_used_with_ground_clutter: f.bool(["this.bUsedWithGroundClutter"]), b_used_with_clothing: f.bool(["this.bUsedWithClothing"]), b_used_with_ui: f.bool(["this.bUsedWithUI"]) }
             let arg0 = f.number(["arg0"]).to_u32()
-            let given = blood_ark_client_core.UMaterial.get_usage_by_flag(this, arg0)
+            let given = u_material__get_usage_by_flag(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
         "UMaterial::GetUsageName" => {
@@ -11831,7 +11831,7 @@ pub fn drawing_tied_16(function: str, mut f: blood_ark_client_core.Frame) -> boo
         "UMaterialInstance::GetUsageByFlag" => {
             let this = blood_ark_client_core.UMaterialInstance { b_override_used_with_flags: f.bool(["this.bOverrideUsedWithFlags"]), used_with_overrides_b_used_with_skeletal_mesh: f.bool(["this.UsedWithOverrides.bUsedWithSkeletalMesh"]), used_with_overrides_b_used_with_landscape: f.bool(["this.UsedWithOverrides.bUsedWithLandscape"]), used_with_overrides_b_used_with_particle_sprites: f.bool(["this.UsedWithOverrides.bUsedWithParticleSprites"]), used_with_overrides_b_used_with_beam_trails: f.bool(["this.UsedWithOverrides.bUsedWithBeamTrails"]), used_with_overrides_b_used_with_mesh_particles: f.bool(["this.UsedWithOverrides.bUsedWithMeshParticles"]), used_with_overrides_b_used_with_instanced_static_meshes: f.bool(["this.UsedWithOverrides.bUsedWithInstancedStaticMeshes"]), used_with_overrides_b_used_with_ground_clutter: f.bool(["this.UsedWithOverrides.bUsedWithGroundClutter"]) }
             let arg0 = f.number(["arg0"]).to_u32()
-            let given = blood_ark_client_core.UMaterialInstance.get_usage_by_flag(this, arg0)
+            let given = u_material_instance__get_usage_by_flag(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
         "UMaterialInstance::GetUsageMaterial" => {

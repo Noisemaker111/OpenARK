@@ -29087,7 +29087,7 @@ pub fn blood_ark_client_core.UMaterial.get_terrain_layer_weight_parameter_value(
 }
 
 /// @derived ShooterGame.exe UMaterial::GetUsageByFlag
-pub fn blood_ark_client_core.UMaterial.get_usage_by_flag(this: blood_ark_client_core.UMaterial, arg0: u32) -> bool {
+pub fn u_material__get_usage_by_flag(this: blood_ark_client_core.UMaterial, arg0: u32) -> bool {
     !(if (arg0 == 0u32) { !this.b_used_with_skeletal_mesh } else { (if (arg0 == 1u32) { !this.b_used_with_particle_sprites } else { (if (arg0 == 2u32) { !this.b_used_with_beam_trails } else { (if (arg0 == 3u32) { !this.b_used_with_mesh_particles } else { (if (arg0 == 4u32) { !this.b_used_with_static_lighting } else { (if (arg0 == 5u32) { !this.b_used_with_morph_targets } else { (if (arg0 == 6u32) { !this.b_used_with_spline_meshes } else { (if (arg0 == 7u32) { !this.b_used_with_landscape } else { (if (arg0 == 8u32) { !this.b_used_with_instanced_static_meshes } else { (if (arg0 == 9u32) { !this.b_used_with_clothing } else { !(if (arg0 == 10u32) { this.b_used_with_ui } else { this.b_used_with_ground_clutter }) }) }) }) }) }) }) }) }) }) })
 }
 
@@ -31530,7 +31530,7 @@ pub fn blood_ark_client_core.UMaterialInstance.get_textures_in_property_chain(th
 }
 
 /// @derived ShooterGame.exe UMaterialInstance::GetUsageByFlag
-pub fn blood_ark_client_core.UMaterialInstance.get_usage_by_flag(this: blood_ark_client_core.UMaterialInstance, arg0: u32) -> bool {
+pub fn u_material_instance__get_usage_by_flag(this: blood_ark_client_core.UMaterialInstance, arg0: u32) -> bool {
     (this.b_override_used_with_flags && (!(11u32 < arg0) && (if (arg0 == 0u32) { this.used_with_overrides_b_used_with_skeletal_mesh } else { (if (arg0 == 1u32) { this.used_with_overrides_b_used_with_particle_sprites } else { (if (arg0 == 2u32) { this.used_with_overrides_b_used_with_beam_trails } else { (if (arg0 == 3u32) { this.used_with_overrides_b_used_with_mesh_particles } else { (!(((((arg0 == 4u32) || (arg0 == 5u32)) || (arg0 == 6u32)) || (arg0 == 9u32)) || (arg0 == 10u32)) && (if (arg0 == 7u32) { this.used_with_overrides_b_used_with_landscape } else { (if (arg0 == 8u32) { this.used_with_overrides_b_used_with_instanced_static_meshes } else { this.used_with_overrides_b_used_with_ground_clutter }) })) }) }) }) })))
 }
 
