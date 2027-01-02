@@ -1641,8 +1641,7 @@ pub fn native_character_kill_xp(base: f32, per_level: f32, level: i32) -> Option
         base_character_level: level,
         extra_character_level: 0u16,
     }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    .Some(ch.get_kill_xp(status, mut heard))
+    .Some(bind_a_primal_character_get_kill_xp_ov4(ch, status))
 }
 
 /// Evaluates `AMissionType::GetRemainingTime` for a mission lasting `duration` seconds after `elapsed` seconds.
@@ -1658,8 +1657,7 @@ pub fn native_mission_remaining_time(duration: f32, elapsed: f32) -> Option<f32>
         class: blood_ark_server_functions.ark_place(5u64, 11i64),
         network_time: elapsed.to_f64(),
     }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    .Some(m.get_remaining_time(outer, world, gs, mut heard))
+    .Some(bind_a_mission_type_get_remaining_time(m, outer, world, gs))
 }
 
 /// Evaluates `UPrimalCharacterStatusComponent::UpdateInventoryWeight` and returns the updated max inventory weight.
@@ -1674,8 +1672,7 @@ pub fn native_status_update_inventory_weight(max_weight: f32, min_weight: f32, i
         b_max_inventory_weight_use_character_status: true,
         max_inventory_weight: 0.0f32,
     }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    st.update_inventory_weight(1u64, ch, mut inv, mut heard)
+    bind_u_primal_character_status_component_update_inventory_weight(st, 1u64, ch, mut inv)
     .Some(inv.max_inventory_weight)
 }
 
@@ -1692,8 +1689,7 @@ pub fn native_dino_corpse_lifespan(wild: f32, tamed: f32, non_relevant: f32, is_
     let mesh = blood_ark_server_functions.USkeletalMeshComponent { last_mesh_gameplay_relevant_time: 0.0 }
     let outer = blood_ark_server_functions.ULevel { object_flags: 0u32, owning_world: 1u64 }
     let world = blood_ark_server_functions.UWorld { time_seconds: if relevant { 10.0 } else { 100.0 } }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    .Some(dino.get_corpse_lifespan(mesh, outer, world, mut heard))
+    .Some(bind_a_primal_dino_character_get_corpse_lifespan(dino, mesh, outer, world))
 }
 
 /// Evaluates `APrimalCharacter::CanBeDragged` for a character's drag flags without offline-PvP protection.
@@ -1709,8 +1705,7 @@ pub fn native_character_can_be_dragged(can_be_dragged: bool, dead: bool, sleepin
     let world = blood_ark_server_functions.UWorld {}
     let gs = blood_ark_server_functions.AShooterGameState { b_prevent_offline_pv_p: false }
     let level = blood_ark_server_functions.ULevel {}
-    let heard = blood_ark_server_functions.Heard { on: false }
-    .Some(ch.can_be_dragged(world, gs, level, world, mut heard))
+    .Some(bind_a_primal_character_can_be_dragged_ov2(ch, world, gs, level, world))
 }
 
 /// Evaluates `UPrimalItem::GetStructureToBuild` when no map override item skin is applied.

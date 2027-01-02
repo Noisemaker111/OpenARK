@@ -256,11 +256,16 @@ pub fn body_shape(lines: [str], start: u64) -> str {
 }
 
 /// Analyzes a lifted function body for two real-world binding hazards:
-/// - `trace_alloc`: calls `setting_trace_*`, which allocates via `ark_symbols()` even when `heard.on == false`
+/// - `trace_alloc`: has an unguarded `heard.call(...)` outside `if heard.on`, which evaluates interpolated
+///   arguments like `heard.thing(...)` / `ark_symbols()` even when `heard.on == false`
 /// - `truncated_false`: bool-returning function with non-trivial logic/calls whose final statement is literal `false`
 pub fn analyze_body_flags(lines: [str], start: u64, ret_ty: str) -> str {
     let has_trace_alloc = false
     let has_heard_call = false
+    let guarded_fn = false
+    let heard_depth = 0i32
+    let brace_depth = 0i32
+    let heard_enter_depth = 0i32
     let stmt_lines = 0u64
     let last_stmt = ""
     let i = start
@@ -272,8 +277,31 @@ pub fn analyze_body_flags(lines: [str], start: u64, ret_ty: str) -> str {
         if line.is_empty() || line.starts_with("//") { continue }
         stmt_lines += 1u64
         last_stmt = line.clone()
-        if line.contains("setting_trace_") { has_trace_alloc = true }
-        if line.contains("heard.call(") { has_heard_call = true }
+        if line == "if !heard.on { return }" {
+            guarded_fn = true
+        }
+        if line.contains("heard.call(") {
+            has_heard_call = true
+            let is_guarded = guarded_fn || heard_depth > 0i32 || line.starts_with("if heard.on {") || line.starts_with("if !heard.on")
+            if !is_guarded {
+                has_trace_alloc = true
+            }
+        }
+        let opens = 0i32
+        let closes = 0i32
+        for bi in 0..line.len() {
+            let b = line.byte(bi)
+            if b == 123u8 { opens += 1i32 }
+            else if b == 125u8 { closes += 1i32 }
+        }
+        if (line.starts_with("if heard.on") || line.starts_with("if (heard.on")) && opens > closes && heard_depth == 0i32 {
+            heard_enter_depth = brace_depth
+            heard_depth = 1i32
+        }
+        brace_depth = brace_depth + opens - closes
+        if heard_depth > 0i32 && brace_depth <= heard_enter_depth {
+            heard_depth = 0i32
+        }
     }
     let is_trunc_false = ret_ty.trim() == "bool" && has_heard_call && stmt_lines > 5u64 && last_stmt == "false"
     if is_trunc_false && has_trace_alloc { "truncated_false,trace_alloc".clone() }

@@ -58,12 +58,14 @@ pub fn native_item_uses_durability(use_durability: bool, is_egg: bool, spawns_di
     }
 }
 
-/// Evaluates whether an item is broken via the generated `UPrimalItem::IsBroken`.
+/// Evaluates whether an item is broken via the core-30 bundle `UPrimalItem::IsBroken`.
 pub fn native_item_is_broken(use_durability: bool, is_egg: bool, spawns_dino: bool, prevent_broken: bool, durability: f32) -> Option<bool> {
-    let cls = if spawns_dino { "@class APrimalDinoCharacter;" } else { "@;" }
-    let frame = "member|.bUseItemDurability=${if use_durability { "T" } else { "F" }}|.bIsEgg=${if is_egg { "T" } else { "F" }}|.bPreventNativeItemBroken=${if prevent_broken { "T" } else { "F" }}|.ItemDurability=${frame_f32(durability)}|.EggDinoClassToSpawn.Class=$cls"
-    match answer_server_native_frame("UPrimalItem::IsBroken", frame) {
-        .Some(out) => .Some(out.starts_with("T"))
-        .None => .None
+    let ue = blood_ark_server_functions.UPrimalItem {
+        b_use_item_durability: use_durability,
+        b_is_egg: is_egg,
+        b_prevent_native_item_broken: prevent_broken,
+        item_durability: durability,
+        egg_dino_class_to_spawn_class: if spawns_dino { 1u64 } else { 0u64 },
     }
+    .Some(bind_u_primal_item_is_broken(ue))
 }

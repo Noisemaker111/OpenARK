@@ -1215,7 +1215,8 @@ pub fn collision_shape_capsule(rx: f32, ry: f32, hz: f32) -> (u32, f32, f32) {
 /// @derived ShooterGame.exe UCharacterMovementComponent::IsCrouching
 @budget(max_heap_allocs: 0)
 pub fn movement_is_crouching(crouched: bool) -> bool {
-    blood_ark_functions.UCharacterMovementComponent { character_owner: 1u64 }.is_crouching(
+    bind_u_character_movement_component_is_crouching(
+        blood_ark_functions.UCharacterMovementComponent { character_owner: 1u64 },
         blood_ark_functions.ACharacter { b_is_crouched: crouched },
     )
 }
@@ -1224,7 +1225,8 @@ pub fn movement_is_crouching(crouched: bool) -> bool {
 /// @derived ShooterGame.exe UCharacterMovementComponent::IsProne
 @budget(max_heap_allocs: 0)
 pub fn movement_is_prone(prone: bool) -> bool {
-    blood_ark_functions.UCharacterMovementComponent { character_owner: 1u64 }.is_prone(
+    bind_u_character_movement_component_is_prone(
+        blood_ark_functions.UCharacterMovementComponent { character_owner: 1u64 },
         blood_ark_functions.ACharacter { b_is_prone: prone },
     )
 }
@@ -1547,8 +1549,7 @@ pub fn movement_max_speed(
         max_fly_speed: fly,
     }
     let ch = blood_ark_functions.ACharacter { b_is_crouched: is_crouched, b_is_prone: is_prone }
-    let heard = blood_ark_functions.Heard { on: false }
-    cmc.get_max_speed(ch, mut heard)
+    bind_u_character_movement_component_get_max_speed(cmc, ch)
 }
 
 /// Queries `(can_crouch, can_prone)` in the current movement mode via lifted `ShooterGame.exe`
@@ -1561,8 +1562,10 @@ pub fn movement_can_crouch_prone(mode: u8, nav_can_crouch: bool) -> (bool, bool)
         movement_mode: mode,
         nav_agent_props_b_can_crouch: nav_can_crouch,
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    (cmc.can_crouch_in_current_state(mut heard), cmc.can_prone_in_current_state(mut heard))
+    (
+        bind_u_character_movement_component_can_crouch_in_current_state(cmc),
+        bind_u_character_movement_component_can_prone_in_current_state(cmc),
+    )
 }
 
 /// Checks whether the character may walk off a ledge via lifted `ShooterGame.exe`

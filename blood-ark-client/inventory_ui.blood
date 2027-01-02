@@ -2020,7 +2020,9 @@ pub fn PrimalInventoryRules.can_inventory_items(inv: PrimalInventoryRules) -> bo
 @budget(max_heap_allocs: 0)
 pub fn PrimalInventoryRules.allow_tribute(inv: PrimalInventoryRules) -> bool { inv.raw.allow_adding_to_ark_tribute() }
 @budget(max_heap_allocs: 0)
-pub fn PrimalInventoryRules.current_item_count(inv: PrimalInventoryRules) -> i32 { inv.raw.get_current_num_inventory_items() }
+pub fn PrimalInventoryRules.current_item_count(inv: PrimalInventoryRules) -> i32 {
+    bind_u_primal_inventory_component_get_current_num_inventory_items(inv.raw)
+}
 @budget(max_heap_allocs: 0)
 pub fn PrimalInventoryRules.max_item_count(inv: PrimalInventoryRules, for_display: bool) -> i32 { inv.raw.get_max_inventory_items(for_display) }
 @budget(max_heap_allocs: 0)
@@ -2074,8 +2076,7 @@ pub fn PrimalItemRules.clear_icon(mut it: PrimalItemRules) { it.raw.clear_item_i
 @budget(max_heap_allocs: 0)
 pub fn PrimalItemRules.mark_engram_blueprint(mut it: PrimalItemRules) { it.raw.set_engram_blueprint() }
 pub fn PrimalItemRules.is_broken(it: PrimalItemRules) -> bool {
-    let heard = blood_ark_functions.Heard { on: false }
-    it.raw.is_broken(mut heard)
+    bind_u_primal_item_is_broken(it.raw)
 }
 pub fn PrimalItemRules.uses_durability(it: PrimalItemRules) -> bool {
     let heard = blood_ark_functions.Heard { on: false }
