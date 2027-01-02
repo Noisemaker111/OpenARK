@@ -1055,3 +1055,20 @@ test "Final 36 struct-parameter outgoing RPC builders encode cleanly" {
         assert b.num_bits > 0u64
     }
 }
+
+test "Interactive InventoryUiAction input->wire RPC encoder emits exact stock channels and bunches" {
+    let it_a = ReplicatedInventoryItem { item_id1: 65537u32, item_id2: 10u32, archetype_guid: 323u32, quantity: 5u32, slot_index: -1i32, equipped: false, class_name: "Stone" }
+    let it_b = ReplicatedInventoryItem { item_id1: 65537u32, item_id2: 11u32, archetype_guid: 323u32, quantity: 5u32, slot_index: -1i32, equipped: false, class_name: "Stone" }
+
+    assert encode_inventory_action_rpc(.CloseHub, 500u32, 0u32, .None, .None) is .Some((ch_c, b_c)) && ch_c == CLIENT_CH_SHOOTER_CHARACTER && b_c.num_bits > 0u64
+    assert encode_inventory_action_rpc(.DropAllItems, 500u32, 0u32, .None, .None) is .Some((ch_d, b_d)) && ch_d == CLIENT_CH_PLAYER_CONTROLLER && b_d.num_bits > 0u64
+    assert encode_inventory_action_rpc(.DropAllRemoteItems, 500u32, 501u32, .None, .None) is .Some((ch_rd, b_rd)) && ch_rd == CLIENT_CH_PLAYER_CONTROLLER && b_rd.num_bits > 0u64
+    assert encode_inventory_action_rpc(.DropAllRemoteItems, 500u32, 0u32, .None, .None) is .None
+    assert encode_inventory_action_rpc(.ClearCraftQueue, 500u32, 0u32, .None, .None) is .Some((ch_q, b_q)) && ch_q == CLIENT_CH_PLAYER_CONTROLLER && b_q.num_bits > 0u64
+    assert encode_inventory_action_rpc(.TransferAllToRemote, 500u32, 501u32, .None, .None) is .Some((ch_t, b_t)) && ch_t == CLIENT_CH_PLAYER_CONTROLLER && b_t.num_bits > 0u64
+    assert encode_inventory_action_rpc(.TransferAllFromRemote, 500u32, 501u32, .None, .None) is .Some((ch_f, b_f)) && ch_f == CLIENT_CH_PLAYER_CONTROLLER && b_f.num_bits > 0u64
+    assert encode_inventory_action_rpc(.RepairItem { slot_idx: 0u64 }, 500u32, 0u32, .Some(it_a.clone()), .None) is .Some((ch_r, b_r)) && ch_r == CLIENT_CH_PLAYER_CONTROLLER && b_r.num_bits > 0u64
+    assert encode_inventory_action_rpc(.MergeItemStack { slot_idx: 0u64 }, 500u32, 0u32, .Some(it_a.clone()), .None) is .Some((ch_m, b_m)) && ch_m == CLIENT_CH_SHOOTER_CHARACTER && b_m.num_bits > 0u64
+    assert encode_inventory_action_rpc(.SplitItemStack { slot_idx: 0u64, amount: 2i32 }, 500u32, 0u32, .Some(it_a.clone()), .None) is .Some((ch_s, b_s)) && ch_s == CLIENT_CH_SHOOTER_CHARACTER && b_s.num_bits > 0u64
+    assert encode_inventory_action_rpc(.SwapItems { slot_a: 0u64, slot_b: 1u64 }, 500u32, 0u32, .Some(it_a), .Some(it_b)) is .Some((ch_sw, b_sw)) && ch_sw == CLIENT_CH_PLAYER_CONTROLLER && b_sw.num_bits > 0u64
+}

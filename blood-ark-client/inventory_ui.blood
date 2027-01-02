@@ -185,6 +185,67 @@ pub enum InventoryUiAction {
     TransferAllToRemote
     TransferAllFromRemote
     ToggleRemoteContainer
+    DropAllItems
+    DropAllRemoteItems
+    ClearCraftQueue
+    RepairItem { slot_idx: u64 }
+    MergeItemStack { slot_idx: u64 }
+    SplitItemStack { slot_idx: u64, amount: i32 }
+    SwapItems { slot_a: u64, slot_b: u64 }
+}
+
+/// Pure offline input->wire encoder mapping an interactive `InventoryUiAction` to `(channel, rpc_bunch)`.
+pub fn encode_inventory_action_rpc(
+    action: InventoryUiAction,
+    own_inv_guid: u32,
+    remote_inv_guid: u32,
+    selected_item: Option<ReplicatedInventoryItem>,
+    target_item: Option<ReplicatedInventoryItem>,
+) -> Option<(u32, ClientBitWriter)> {
+    match action {
+        .CloseHub => .Some((CLIENT_CH_SHOOTER_CHARACTER, build_server_set_viewing_inventory_rpc_bunch(false))),
+        .CraftItem { recipe_item_kind } => {
+            if own_inv_guid == 0u32 { return .None }
+            .Some((CLIENT_CH_PLAYER_CONTROLLER, build_server_craft_item_rpc_bunch(own_inv_guid, recipe_item_kind)))
+        }
+        .TransferAllToRemote => {
+            if remote_inv_guid == 0u32 { return .None }
+            .Some((CLIENT_CH_PLAYER_CONTROLLER, build_server_transfer_all_to_remote_rpc_bunch(remote_inv_guid, "", "", "", false)))
+        }
+        .TransferAllFromRemote => {
+            if remote_inv_guid == 0u32 { return .None }
+            .Some((CLIENT_CH_PLAYER_CONTROLLER, build_server_transfer_all_from_remote_rpc_bunch(remote_inv_guid, "", "", "", false)))
+        }
+        .DropAllItems => .Some((CLIENT_CH_PLAYER_CONTROLLER, build_server_drop_all_items_rpc_bunch("", ""))),
+        .DropAllRemoteItems => {
+            if remote_inv_guid == 0u32 { return .None }
+            .Some((CLIENT_CH_PLAYER_CONTROLLER, build_server_remote_drop_all_items_rpc_bunch(remote_inv_guid, "", "")))
+        }
+        .ClearCraftQueue => {
+            if own_inv_guid == 0u32 { return .None }
+            .Some((CLIENT_CH_PLAYER_CONTROLLER, build_server_clear_craft_queue_rpc_bunch(own_inv_guid)))
+        }
+        .RepairItem { .. } => {
+            let .Some(it) = selected_item else { return .None }
+            .Some((CLIENT_CH_PLAYER_CONTROLLER, build_server_repair_item_rpc_bunch(own_inv_guid, it.item_id1, it.item_id2)))
+        }
+        .MergeItemStack { .. } => {
+            if own_inv_guid == 0u32 { return .None }
+            let .Some(it) = selected_item else { return .None }
+            .Some((CLIENT_CH_SHOOTER_CHARACTER, build_server_merge_item_stack_rpc_bunch(own_inv_guid, it.item_id1, it.item_id2)))
+        }
+        .SplitItemStack { amount, .. } => {
+            if own_inv_guid == 0u32 { return .None }
+            let .Some(it) = selected_item else { return .None }
+            .Some((CLIENT_CH_SHOOTER_CHARACTER, build_server_split_item_stack_rpc_bunch(own_inv_guid, it.item_id1, it.item_id2, amount)))
+        }
+        .SwapItems { .. } => {
+            let .Some(a) = selected_item else { return .None }
+            let .Some(b) = target_item else { return .None }
+            .Some((CLIENT_CH_PLAYER_CONTROLLER, build_server_swap_items_rpc_bunch(own_inv_guid, a.item_id1, a.item_id2, b.item_id1, b.item_id2)))
+        }
+        _ => .None
+    }
 }
 
 /// Decodes one real cooked `PrimalItem*.uasset` CDO to extract `DescriptiveNameBase`, `ItemIcon`,
@@ -1638,6 +1699,29 @@ pub fn UmgInventoryUi.action_for_tag(ui: UmgInventoryUi, tag: str, lmb_clicks: i
     }
     if tag == "remote_transfer_all" {
         return .TransferAllFromRemote
+    }
+    if tag == "drop_all" {
+        return .DropAllItems
+    }
+    if tag == "remote_drop_all" {
+        return .DropAllRemoteItems
+    }
+    if tag == "clear_craft_queue" {
+        return .ClearCraftQueue
+    }
+    if tag.starts_with("repair_slot:") {
+        let idx = std.num.parse_u64(tag[12u64..tag.len()]) catch {
+            std.Malformed { .. } => 0u64
+            std.Overflow { .. } => 0u64
+        }
+        return .RepairItem { slot_idx: idx }
+    }
+    if tag.starts_with("merge_slot:") {
+        let idx = std.num.parse_u64(tag[11u64..tag.len()]) catch {
+            std.Malformed { .. } => 0u64
+            std.Overflow { .. } => 0u64
+        }
+        return .MergeItemStack { slot_idx: idx }
     }
     if tag.starts_with("remote_slot:") {
         let idx = std.num.parse_u64(tag[12u64..tag.len()]) catch {

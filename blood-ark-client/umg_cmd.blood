@@ -571,6 +571,99 @@ priv fn handle_island_ui_input(
                     inv_ui_dirty = true
                 }
             }
+            .DropAllItems => {
+                match std.mem.replace(mut live_sess_opt, .None) {
+                    .Some(sess) => {
+                        let sent = sess.send_drop_all_items_rpc("", "")
+                        write_line("ui_action: drop_all rpc_sent=$sent")
+                        close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                    }
+                    .None => {}
+                }
+                inv_ui_dirty = true
+            }
+            .DropAllRemoteItems => {
+                match std.mem.replace(mut live_sess_opt, .None) {
+                    .Some(sess) => {
+                        let rguid = sess.rpc_events.remote_inventory_guid
+                        if rguid != 0u32 {
+                            let sent = sess.send_remote_drop_all_items_rpc(rguid, "", "")
+                            write_line("ui_action: remote_drop_all inv_guid=$rguid rpc_sent=$sent")
+                        }
+                        close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                    }
+                    .None => {}
+                }
+                inv_ui_dirty = true
+            }
+            .ClearCraftQueue => {
+                match std.mem.replace(mut live_sess_opt, .None) {
+                    .Some(sess) => {
+                        let oguid = sess.rpc_events.own_inventory_guid
+                        if oguid != 0u32 {
+                            let sent = sess.send_clear_craft_queue_rpc(oguid)
+                            write_line("ui_action: clear_craft_queue inv_guid=$oguid rpc_sent=$sent")
+                        }
+                        close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                    }
+                    .None => {}
+                }
+                inv_ui_dirty = true
+            }
+            .RepairItem { slot_idx } => {
+                match std.mem.replace(mut live_sess_opt, .None) {
+                    .Some(sess) => {
+                        if displayed_inventory_item(umg_inv.displayed_inventory_ids.view_of(), slot_idx, sess.rpc_events.inventory_items.view_of()) is .Some(it) {
+                            let sent = sess.send_repair_item_rpc(sess.rpc_events.own_inventory_guid, it.item_id1, it.item_id2)
+                            write_line("ui_action: repair_item slot=$slot_idx rpc_sent=$sent")
+                        }
+                        close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                    }
+                    .None => {}
+                }
+                inv_ui_dirty = true
+            }
+            .MergeItemStack { slot_idx } => {
+                match std.mem.replace(mut live_sess_opt, .None) {
+                    .Some(sess) => {
+                        if displayed_inventory_item(umg_inv.displayed_inventory_ids.view_of(), slot_idx, sess.rpc_events.inventory_items.view_of()) is .Some(it) {
+                            let sent = sess.send_merge_item_stack_rpc(sess.rpc_events.own_inventory_guid, it.item_id1, it.item_id2)
+                            write_line("ui_action: merge_stack slot=$slot_idx rpc_sent=$sent")
+                        }
+                        close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                    }
+                    .None => {}
+                }
+                inv_ui_dirty = true
+            }
+            .SplitItemStack { slot_idx, amount } => {
+                match std.mem.replace(mut live_sess_opt, .None) {
+                    .Some(sess) => {
+                        if displayed_inventory_item(umg_inv.displayed_inventory_ids.view_of(), slot_idx, sess.rpc_events.inventory_items.view_of()) is .Some(it) {
+                            let sent = sess.send_split_item_stack_rpc(it.item_id1, it.item_id2, amount)
+                            write_line("ui_action: split_stack slot=$slot_idx amount=$amount rpc_sent=$sent")
+                        }
+                        close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                    }
+                    .None => {}
+                }
+                inv_ui_dirty = true
+            }
+            .SwapItems { slot_a, slot_b } => {
+                match std.mem.replace(mut live_sess_opt, .None) {
+                    .Some(sess) => {
+                        let a_opt = displayed_inventory_item(umg_inv.displayed_inventory_ids.view_of(), slot_a, sess.rpc_events.inventory_items.view_of())
+                        let b_opt = displayed_inventory_item(umg_inv.displayed_inventory_ids.view_of(), slot_b, sess.rpc_events.inventory_items.view_of())
+                        if a_opt is .Some(a) && b_opt is .Some(b) {
+                            let sent = sess.send_swap_items_rpc(sess.rpc_events.own_inventory_guid, a.item_id1, a.item_id2, b.item_id1, b.item_id2)
+                            write_line("ui_action: swap_items a=$slot_a b=$slot_b rpc_sent=$sent")
+                        }
+                        close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                    }
+                    .None => {}
+                }
+                inv_ui_dirty = true
+            }
             .None => {}
         }
         if (pst.key_mask & WIN_KEY_RMB) != 0u32 && pst.mouse_dx != 0i32 {
