@@ -1118,19 +1118,14 @@ pub fn u_scene_component_should_render(this: USceneComponent, n1_0: AActor, worl
     let b5 = (this.b_hidden_in_game || !this.b_visible)
     let b6 = (((b1 && b2) || (b4 && !n1_0.b_hidden)) || (b5 || (b4 && n1_0.b_hidden)))
     let b7 = (world.world_type == 1u8)
-    let b8 = (world.world_type != 1u8)
     let b9 = (world.world_type == 3u8)
-    let b10 = (b8 && (world.world_type != 3u8))
     let b11 = (b7 || b9)
-    if heard.on { heard.call(">folded%5bTEnumAsByte<ENetRole%3e::operator%3d%3d/+13%5d()") }
-    if heard.on && (b10) {
-        heard.call(">folded%5bTEnumAsByte<ENetRole%3e::operator%3d%3d/+13%5d()")
-    }
-    if heard.on && ((b11 && (b8 && b9))) {
-        heard.call(">folded%5bTEnumAsByte<ENetRole%3e::operator%3d%3d/+13%5d()")
-    }
+    if heard.on { heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})") }
+    if heard.on { heard.call(">UActorComponent::GetWorld(${heard.thing(ark_place(1, 0))})") }
+    if heard.on { heard.call(">UActorComponent::GetOwner(${heard.thing(ark_place(1, 0))})") }
+    if heard.on { heard.call(">Cast<UWorld%3e(${heard.thing(this.cached_owner)})") }
     if heard.on { heard.call(">USceneComponent::IsVisible(${heard.thing(ark_place(1, 0))})") }
-    !((b6 && b10) || ((b6 && b11) && (b5 || (b3 && n1_0.b_hidden))))
+    !((b6 && !b11) || ((b6 && b11) && (b5 || (b3 && n1_0.b_hidden))))
 }
 
 /// @derived pure-blood UVectorFieldComponent::SendRenderTransform_Concurrent

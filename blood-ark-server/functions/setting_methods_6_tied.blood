@@ -1006,6 +1006,21 @@ priv fn setting_methods_6_tied_2(function: str, mut f: Frame) -> bool {
                 every_u_primal_inventory_component.insert(f.holder(who), UPrimalInventoryComponent { object_flags: f.number(["$who.ObjectFlags"]).to_u32() })
             }
             let program = ArkProgram {}
+            if f.find(["this.inventory.ObjectFlags"]) is .Some(_) && this.owner_inventory_object_index >= 0i32 && this.owner_inventory_object_serial_number != 0i32 {
+                let chunk_base = 0x10000u64
+                let inv_ptr = 0x20000u64
+                let slot_idx = this.owner_inventory_object_index.to_u32()
+                let chunk_idx = (slot_idx >> 16u32).to_u64()
+                let chunks: Vec<u64> = []
+                for _i in 0u64..(chunk_idx + 1u64) { chunks.push(chunk_base) }
+                program.gu_object_array_obj_objects_objects = chunks
+                if this.owner_inventory_object_index >= program.gu_object_array_obj_objects_num_elements {
+                    program.gu_object_array_obj_objects_num_elements = this.owner_inventory_object_index.wrapping_add(1i32)
+                }
+                let elem_addr = chunk_base.wrapping_add(((slot_idx & 0xffffu32).to_u64()) << 4u64)
+                every_fu_object_item.insert(elem_addr, FUObjectItem { object: inv_ptr, serial_number: this.owner_inventory_object_serial_number })
+                every_u_primal_inventory_component.insert(inv_ptr, UPrimalInventoryComponent { object_flags: f.number(["this.inventory.ObjectFlags"]).to_u32() })
+            }
             let given = UPrimalItem.can_spoil(this, every_fu_object_item, every_u_primal_inventory_component, program, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }

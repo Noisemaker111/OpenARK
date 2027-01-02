@@ -452,10 +452,13 @@ priv fn lifted_comdat_setting_tied_1(function: str, mut f: Frame) -> bool {
             f.give("-")
         }
         "USceneComponent::ShouldRender" => {
-            let this = USceneComponent { b_hidden_in_game: f.bool(["this.bHiddenInGame"]), b_visible: f.bool(["this.bVisible"]), cached_owner: f.thing(["this.CachedOwner"]) }
+            let this = USceneComponent { b_hidden_in_game: f.bool(["this.bHiddenInGame"]), b_visible: f.bool(["this.bVisible"]), cached_owner: f.thing(["this.CachedOwner"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]) }
             let n1_0 = AActor { b_hidden: f.bool(["this.CachedOwner.bHidden"]) }
             let world = UWorld { world_type: f.number(["world.WorldType"]).to_u8() }
             let given = u_scene_component_should_render(this, n1_0, world, mut f.heard)
+            if !this.b_has_cached_owner {
+                f.put(["this.bHasCachedOwner"], "T")
+            }
             f.give(if given { "T" } else { "F" })
         }
         "UVectorFieldComponent::SendRenderTransform_Concurrent" => {

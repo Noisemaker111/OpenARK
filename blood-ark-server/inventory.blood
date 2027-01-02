@@ -65,7 +65,7 @@ pub fn native_item_is_broken(use_durability: bool, is_egg: bool, spawns_dino: bo
         b_is_egg: is_egg,
         b_prevent_native_item_broken: prevent_broken,
         item_durability: durability,
-        egg_dino_class_to_spawn_class: if spawns_dino { 1u64 } else { 0u64 },
+        egg_dino_class_to_spawn_class: if spawns_dino { blood_ark_server_functions.ark_place(5u64, 15i64) } else { 0u64 },
     }
     .Some(bind_u_primal_item_is_broken(ue))
 }

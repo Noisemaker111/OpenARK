@@ -442,6 +442,44 @@ test "item, egg, AI controller, and grappled buff generated queries dispatch on 
     assert native_item_is_broken(true, false, false, false, 0.0f32) == .Some(true)
     assert native_item_is_broken(true, false, false, true, 0.0f32) == .Some(false)
     assert native_item_is_broken(true, false, false, false, 15.0f32) == .Some(false)
+    // Zero-durability egg with a dinosaur spawn class must be broken even when bUseItemDurability is false.
+    assert native_item_is_broken(false, true, true, false, 0.0f32) == .Some(true)
+    assert native_item_is_broken(false, true, false, false, 0.0f32) == .Some(false)
+    assert native_item_is_broken(false, true, true, true, 0.0f32) == .Some(false)
+    assert native_item_is_broken(false, true, true, false, 1.0f32) == .Some(false)
+    let egg = ClassSettings { package: "", native: "PrimalItemConsumable_Egg", line: Vec.new<str>(), values: Map.new() }
+    egg.values.insert("bUseItemDurability", .Flag { v: false })
+    egg.values.insert("bIsEgg", .Flag { v: true })
+    egg.values.insert("EggDinoClassToSpawn", .Text { v: "/Game/PrimalEarth/Dinos/Dodo/Dodo_Character_BP.Dodo_Character_BP_C" })
+    egg.values.insert("bPreventNativeItemBroken", .Flag { v: false })
+    let zero_egg = InventoryItem {
+        id: ItemNetId { item_id1: 1u32, item_id2: 0u32 },
+        kind: 0u16,
+        quantity: 1u32,
+        slot_index: 0i32,
+        durability: 0.0f32,
+        equipped: false,
+        in_hand: false,
+        is_blueprint: false,
+        is_engram: false,
+        allow_removal: true,
+        never_ground: false,
+        next_spoil: 0.0,
+        last_spoil: 0.0,
+        created: 0.0,
+        clip: WeaponClip.empty(),
+        skin: ITEM_NONE,
+        accessory: ITEM_NONE,
+        colors: ItemColors.none(),
+        own_colors: ItemColors.none(),
+        roll: ItemRoll.none(),
+        egg: 0u32,
+        pod: 0u32,
+    }
+    assert egg.is_broken(zero_egg)
+    let live_egg = zero_egg.clone()
+    live_egg.durability = 10.0f32
+    assert !egg.is_broken(live_egg)
 
     let hatch = native_egg_hatch_time_remaining(100.0f32, 2.0f32, 1.0f32, 2.0f32, 1.0f32) ?? ""
     assert hatch.starts_with(frame_f32(25.0f32))
