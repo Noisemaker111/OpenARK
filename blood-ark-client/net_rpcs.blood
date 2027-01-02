@@ -762,6 +762,116 @@ pub fn decode_server_client_rpc_block_with_cache(
         "ClientNotifyPlayerDeathReason" => {
             events.last_death_reason = h.word("ReasonString").text.clone()
         }
+        "ClientNotifyPlayerDeath" => {
+            events.player_death_events += 1u64
+            events.last_death_instigator_guid = h.word("InstigatingPawn").n.to_u32()
+        }
+        "ClientNotifyPlayerKill" => {
+            events.player_kill_events += 1u64
+            events.last_kill_victim_guid = h.word("VictimPawn").n.to_u32()
+        }
+        "ClientNotifyRemotePlayerDeath" => {
+            events.remote_player_deaths.push((
+                h.word("PlayerName").text.clone(),
+                h.word("AttackerName").text.clone(),
+            ))
+        }
+        "ClientNotifyDinoKill" => {
+            events.dino_kill_events += 1u64
+            events.last_dino_kill_victim_guid = h.word("VictimPawn").n.to_u32()
+        }
+        "ClientNotifyDinoDeath" => {
+            events.dino_death_notices.push((
+                h.word("DinoName").text.clone(),
+                h.word("AttackerName").text.clone(),
+                h.word("bIsVehicle").n != 0u64,
+            ))
+        }
+        "ClientNotifyTamedDino" => {
+            let cls = h.word("DinoClass").n.to_u32()
+            if cls != 0u32 { events.tamed_dino_classes.push(cls) }
+        }
+        "ClientNotifySummonedDino" => {
+            let cls = h.word("DinoClass").n.to_u32()
+            if cls != 0u32 { events.summoned_dino_classes.push(cls) }
+        }
+        "ClientNotifyDefeatedDino" => {
+            let cls = h.word("DinoClass").n.to_u32()
+            if cls != 0u32 { events.defeated_dino_classes.push(cls) }
+        }
+        "ClientNotifyUnlockHairStyleOrEmote" => {
+            let name = h.word("HairstyleOrEmoteName").text.clone()
+            if !name.is_empty() && !events.unlocked_cosmetics.contains(name) {
+                events.unlocked_cosmetics.push(name)
+            }
+        }
+        "ClientUnlockAchievement" => {
+            let id = h.word("AchievementID").text.clone()
+            if !id.is_empty() && !events.unlocked_achievements.contains(id) {
+                events.unlocked_achievements.push(id)
+            }
+        }
+        "ClientCollectedAchievementItem" => {
+            let cls = h.word("ItemClass").n.to_u32()
+            if cls != 0u32 { events.collected_achievement_items.push(cls) }
+        }
+        "ClientNotifyUnlockedAllExplorerNotes" => {
+            events.all_explorer_notes_unlocked = true
+        }
+        "ClientShowSpawnUI" => {
+            events.spawn_ui_requested = true
+            events.spawn_ui_delay = h.word("Delay").f32()
+        }
+        "ClientResetRespawningFlag" => {
+            events.spawn_ui_requested = false
+        }
+        "ClientShowCharacterCreationUI" => {
+            events.char_creation_ui_requested = true
+            events.char_creation_show_download = h.word("bShowDownloadCharacter").n != 0u64
+        }
+        "ClientShowPaintingUI" => {
+            events.painting_ui_target_guid = h.word("ObjectToPaint").n.to_u32()
+        }
+        "ClientNotifyPaintFinished" => {
+            events.last_paint_success = .Some(h.word("bSuccess").n != 0u64)
+        }
+        "ClientFailedRemoveSaddle" => { events.failed_remove_saddle_events += 1u64 }
+        "ClientFailedToAddItemFromArkInventory" => { events.failed_ark_item_add_events += 1u64 }
+        "ClientNotifyListenServerOutOfRange" => { events.listen_out_of_range_warnings += 1u64 }
+        "ClientPlayLocalSound" => {
+            events.last_local_sound_guid = h.word("aSound").n.to_u32()
+            events.last_local_sound_attached = h.word("bAttach").n != 0u64
+            events.local_sounds_played += 1u64
+        }
+        "ClientStopLocalSound" => {
+            events.last_stopped_sound_guid = h.word("aSound").n.to_u32()
+        }
+        "ClientHUDNotificationTypeParams" => {
+            events.hud_notifications.push(ReceivedHudNotification {
+                message_type: h.word("MessageType").i32(),
+                message_type1: h.word("MessageType1").i32(),
+                message_param2: h.word("MessageParam2").i32(),
+                object_param1: h.word("ObjectParam1").n.to_u32(),
+            })
+        }
+        "ClientAddFloatingDamageText" => {
+            let loc = h.word("AtLocation")
+            events.floating_damage_events.push(ReceivedFloatingDamage {
+                x: loc.parts[0].f32(),
+                y: loc.parts[1].f32(),
+                z: loc.parts[2].f32(),
+                amount: h.word("DamageAmount").i32(),
+                from_team_id: h.word("FromTeamID").i32(),
+            })
+        }
+        "ClientNotifyEditText" => {
+            events.last_edit_text_request = .Some(ReceivedEditTextRequest {
+                object_class_guid: h.word("ForObjectClass").n.to_u32(),
+                extra_id1: h.word("ExtraID1").n.to_u32(),
+                extra_id2: h.word("ExtraID2").n.to_u32(),
+                object_guid: h.word("ForObject").n.to_u32(),
+            })
+        }
         _ => { if !client_command(h.call.name) { return 0u64 } }
     }
     1u64
@@ -869,6 +979,34 @@ pub struct ReplicatedTributeLimits {
     pub max_items: i32 = 0i32
     pub max_dinos: i32 = 0i32
     pub max_characters: i32 = 0i32
+}
+
+/// Typed HUD notification (`ClientHUDNotificationTypeParams`).
+@derive(Copy, Eq, Show)
+pub struct ReceivedHudNotification {
+    pub message_type: i32 = 0i32
+    pub message_type1: i32 = 0i32
+    pub message_param2: i32 = 0i32
+    pub object_param1: u32 = 0u32
+}
+
+/// Floating damage number (`ClientAddFloatingDamageText`).
+@derive(Copy, Eq, Show)
+pub struct ReceivedFloatingDamage {
+    pub x: f32 = 0.0f32
+    pub y: f32 = 0.0f32
+    pub z: f32 = 0.0f32
+    pub amount: i32 = 0i32
+    pub from_team_id: i32 = 0i32
+}
+
+/// Edit-text dialog prompt (`ClientNotifyEditText`).
+@derive(Copy, Eq, Show)
+pub struct ReceivedEditTextRequest {
+    pub object_class_guid: u32 = 0u32
+    pub extra_id1: u32 = 0u32
+    pub extra_id2: u32 = 0u32
+    pub object_guid: u32 = 0u32
 }
 
 /// Live Server -> Client RPC telemetry collected by `LiveUdpSession` (movement, combat, harvesting, crafting, mounting, chat).
@@ -993,6 +1131,41 @@ pub struct LiveRpcEvents {
     pub tribute_limits: ReplicatedTributeLimits
     /// Most recent death reason (`ClientNotifyPlayerDeathReason`).
     pub last_death_reason: str
+    /// Combat, death, kill, and tame notices.
+    pub player_death_events: u64
+    pub last_death_instigator_guid: u32
+    pub player_kill_events: u64
+    pub last_kill_victim_guid: u32
+    pub remote_player_deaths: Vec<(str, str)>
+    pub dino_kill_events: u64
+    pub last_dino_kill_victim_guid: u32
+    pub dino_death_notices: Vec<(str, str, bool)>
+    pub tamed_dino_classes: Vec<u32>
+    pub summoned_dino_classes: Vec<u32>
+    pub defeated_dino_classes: Vec<u32>
+    /// Cosmetics, achievements, and explorer-note completion.
+    pub unlocked_cosmetics: Vec<str>
+    pub unlocked_achievements: Vec<str>
+    pub collected_achievement_items: Vec<u32>
+    pub all_explorer_notes_unlocked: bool
+    /// Spawn / character creation / painting / edit-text UI requests.
+    pub spawn_ui_requested: bool
+    pub spawn_ui_delay: f32
+    pub char_creation_ui_requested: bool
+    pub char_creation_show_download: bool
+    pub painting_ui_target_guid: u32
+    pub last_paint_success: Option<bool>
+    pub last_edit_text_request: Option<ReceivedEditTextRequest>
+    /// Failure warnings, audio, HUD notifications, and floating damage.
+    pub failed_remove_saddle_events: u64
+    pub failed_ark_item_add_events: u64
+    pub listen_out_of_range_warnings: u64
+    pub last_local_sound_guid: u32
+    pub last_local_sound_attached: bool
+    pub local_sounds_played: u64
+    pub last_stopped_sound_guid: u32
+    pub hud_notifications: Vec<ReceivedHudNotification>
+    pub floating_damage_events: Vec<ReceivedFloatingDamage>
     /// Persistent object graph backing generated `UPrimalItem::get_crafting_percent`.
     pub craft_graph: CraftRuntimeGraph
 }
@@ -1086,6 +1259,37 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
         personal_dino_tame_count: 0i32,
         tribute_limits: ReplicatedTributeLimits {},
         last_death_reason: "",
+        player_death_events: 0u64,
+        last_death_instigator_guid: 0u32,
+        player_kill_events: 0u64,
+        last_kill_victim_guid: 0u32,
+        remote_player_deaths: Vec.new<(str, str)>(),
+        dino_kill_events: 0u64,
+        last_dino_kill_victim_guid: 0u32,
+        dino_death_notices: Vec.new<(str, str, bool)>(),
+        tamed_dino_classes: Vec.new<u32>(),
+        summoned_dino_classes: Vec.new<u32>(),
+        defeated_dino_classes: Vec.new<u32>(),
+        unlocked_cosmetics: Vec.new<str>(),
+        unlocked_achievements: Vec.new<str>(),
+        collected_achievement_items: Vec.new<u32>(),
+        all_explorer_notes_unlocked: false,
+        spawn_ui_requested: false,
+        spawn_ui_delay: 0.0f32,
+        char_creation_ui_requested: false,
+        char_creation_show_download: false,
+        painting_ui_target_guid: 0u32,
+        last_paint_success: .None,
+        last_edit_text_request: .None,
+        failed_remove_saddle_events: 0u64,
+        failed_ark_item_add_events: 0u64,
+        listen_out_of_range_warnings: 0u64,
+        last_local_sound_guid: 0u32,
+        last_local_sound_attached: false,
+        local_sounds_played: 0u64,
+        last_stopped_sound_guid: 0u32,
+        hud_notifications: Vec.new<ReceivedHudNotification>(),
+        floating_damage_events: Vec.new<ReceivedFloatingDamage>(),
         craft_graph: CraftRuntimeGraph.new(),
     }
 }

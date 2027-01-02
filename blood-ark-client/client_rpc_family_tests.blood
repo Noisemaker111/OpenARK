@@ -106,3 +106,70 @@ test "tribe log, online list, tribe XP, level up, admin, harvest, explorer notes
     assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, death)? == 1u64
     assert ev.last_death_reason == "Killed by Raptor"
 }
+
+test "combat, dino, cosmetic, achievement, UI, sound, HUD notification, and floating damage RPCs decode" {
+    let cache = craft_guid_cache()
+    let ev = LiveRpcEvents.empty()
+
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientNotifyPlayerDeath", [wire_object(77u32)], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientNotifyPlayerKill", [wire_object(10u32), wire_object(88u32)], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientNotifyRemotePlayerDeath", [wire_text("Alice"), wire_text("Bob")], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientNotifyDinoKill", [wire_object(10u32), wire_object(99u32)], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientNotifyDinoDeath", [wire_text("Rex"), wire_text("Carno"), wire_bit(false)], WireItems.none())?)? == 1u64
+    assert ev.player_death_events == 1u64 && ev.last_death_instigator_guid == 77u32
+    assert ev.player_kill_events == 1u64 && ev.last_kill_victim_guid == 88u32
+    assert ev.remote_player_deaths.len() == 1u64 && ev.remote_player_deaths[0].0 == "Alice"
+    assert ev.dino_kill_events == 1u64 && ev.last_dino_kill_victim_guid == 99u32
+    assert ev.dino_death_notices.len() == 1u64 && ev.dino_death_notices[0].0 == "Rex" && !ev.dino_death_notices[0].2
+
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientNotifyTamedDino", [wire_object(501u32)], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientNotifySummonedDino", [wire_object(502u32)], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientNotifyDefeatedDino", [wire_object(503u32)], WireItems.none())?)? == 1u64
+    assert ev.tamed_dino_classes.len() == 1u64 && ev.tamed_dino_classes[0] == 501u32
+    assert ev.summoned_dino_classes.len() == 1u64 && ev.summoned_dino_classes[0] == 502u32
+    assert ev.defeated_dino_classes.len() == 1u64 && ev.defeated_dino_classes[0] == 503u32
+
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientUnlockAchievement", [wire_text("ACH_1")], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientUnlockAchievement", [wire_text("ACH_1")], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientCollectedAchievementItem", [wire_object(601u32)], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientNotifyUnlockedAllExplorerNotes", [], WireItems.none())?)? == 1u64
+    assert ev.unlocked_achievements.len() == 1u64 && ev.unlocked_achievements[0] == "ACH_1"
+    assert ev.collected_achievement_items.len() == 1u64 && ev.all_explorer_notes_unlocked
+
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientShowSpawnUI", [wire_float(3.0f32)], WireItems.none())?)? == 1u64
+    assert ev.spawn_ui_requested && ev.spawn_ui_delay == 3.0f32
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientResetRespawningFlag", [], WireItems.none())?)? == 1u64
+    assert !ev.spawn_ui_requested
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientShowCharacterCreationUI", [wire_bit(true)], WireItems.none())?)? == 1u64
+    assert ev.char_creation_ui_requested && ev.char_creation_show_download
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientShowPaintingUI", [wire_object(222u32)], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientNotifyPaintFinished", [wire_bit(true)], WireItems.none())?)? == 1u64
+    assert ev.painting_ui_target_guid == 222u32 && ev.last_paint_success is .Some(true)
+
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientFailedRemoveSaddle", [], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientFailedToAddItemFromArkInventory", [], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientNotifyListenServerOutOfRange", [], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientPlayLocalSound", [wire_object(333u32), wire_bit(true)], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientStopLocalSound", [wire_object(333u32)], WireItems.none())?)? == 1u64
+    assert ev.failed_remove_saddle_events == 1u64 && ev.failed_ark_item_add_events == 1u64 && ev.listen_out_of_range_warnings == 1u64
+    assert ev.local_sounds_played == 1u64 && ev.last_local_sound_guid == 333u32 && ev.last_local_sound_attached && ev.last_stopped_sound_guid == 333u32
+
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientHUDNotificationTypeParams", [
+        wire_whole(2i32), wire_whole(3i32), wire_whole(4i32), wire_object(444u32),
+    ], WireItems.none())?)? == 1u64
+    assert ev.hud_notifications.len() == 1u64 && ev.hud_notifications[0].object_param1 == 444u32
+
+    let vloc = wire_type("{Vector_NetQuantize}").nothing()
+    vloc.parts[0] = wire_float(10.0f32)
+    vloc.parts[1] = wire_float(20.0f32)
+    vloc.parts[2] = wire_float(30.0f32)
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientAddFloatingDamageText", [
+        vloc, wire_whole(42i32), wire_whole(7i32),
+    ], WireItems.none())?)? == 1u64
+    assert ev.floating_damage_events.len() == 1u64 && ev.floating_damage_events[0].amount == 42i32 && ev.floating_damage_events[0].from_team_id == 7i32
+
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientNotifyEditText", [
+        wire_object(555u32), wire_whole(1i32), wire_whole(2i32), wire_object(666u32),
+    ], WireItems.none())?)? == 1u64
+    assert ev.last_edit_text_request is .Some(r) && r.object_class_guid == 555u32 && r.object_guid == 666u32
+}
