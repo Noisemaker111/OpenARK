@@ -1818,6 +1818,18 @@ pub fn SymReader.step(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: 
             s.flags = FlagsState { kind: FLAGS_CARRY, a: u8_unk, b: bit }
             return
         }
+        if op0.kind == OP_REG {
+            let a = r.eval_op(pe, syms, mut pl, insn, op0, s, 0u32)?
+            let aw = r.arena.width(a)
+            let b = r.eval_op(pe, syms, mut pl, insn, op1, s, aw)?
+            let mask = r.arena.const_u64((aw - 1u32).to_u64(), aw)
+            let sh = r.arena.bitwise(BOP_AND, b, mask)
+            let shifted = r.arena.bitwise(BOP_SHR, a, sh)
+            let bit = r.arena.ext(shifted, 0u32, 1u32)
+            let u8_unk = r.arena.unk(8u32)
+            s.flags = FlagsState { kind: FLAGS_CARRY, a: u8_unk, b: bit }
+            return
+        }
         fail .NotPlain { reason: "variable bt" }
     }
     if (eff_name == "bts" || eff_name == "btr") && op1.kind == OP_IMM {
@@ -3514,6 +3526,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "USkinnedMeshComponent::InvalidateCachedBounds"
         || cname == "USkeletalMeshComponent::SetMorphTarget"
         || cname == "FRWBuffer::Release"
+        || cname == "FNavigationRelevantData::~FNavigationRelevantData"
         || cname == "FRWBuffer::Initialize"
         || cname == "FRHICommandListBase::Reset"
         || cname == "GetPixelFormatFromRenderTargetFormat"
