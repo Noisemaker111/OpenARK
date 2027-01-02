@@ -764,7 +764,7 @@ pub fn drawing_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool
         }
         "FGPUSkinPassthroughVertexFactory::GetType" => {
             let this = blood_ark_client_core.FGPUSkinPassthroughVertexFactory {  }
-            let given = blood_ark_client_core.FGPUSkinPassthroughVertexFactory.get_type(this)
+            let given = fgpu_skin_passthrough_vertex_factory__get_type(this)
             f.give(f.heard.thing(given))
         }
         "FGroundClutterSceneProxy::GetStaticMesh" => {
@@ -783,7 +783,7 @@ pub fn drawing_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool
         }
         "FGroundClutterVertexFactory::GetType" => {
             let this = blood_ark_client_core.FGroundClutterVertexFactory {  }
-            let given = blood_ark_client_core.FGroundClutterVertexFactory.get_type(this)
+            let given = f_ground_clutter_vertex_factory__get_type(this)
             f.give(f.heard.thing(given))
         }
         "FHZBOcclusionTester::ReleaseDynamicRHI" => {
@@ -1039,7 +1039,7 @@ pub fn drawing_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool
             let arg0 = blood_ark_client_core.FSceneView {  }
             let arg1 = f.thing(["arg1"])
             let arg1_at = blood_ark_client_core.FMeshBatch { elements_array_num: f.number(["arg1*.Elements.ArrayNum"]).to_i32() }
-            let given = blood_ark_client_core.FInstancedStaticMeshVertexFactory.get_static_batch_element_visibility(this, arg0, arg1, arg1_at)
+            let given = f_instanced_static_mesh_vertex_factory__get_static_batch_element_visibility(this, arg0, arg1, arg1_at)
             f.give("${given}")
         }
         "FInstancedStaticMeshVertexFactory::GetType" => {
@@ -1252,12 +1252,12 @@ pub fn drawing_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool
         }
         "FLandscapeVertexFactory::GetType" => {
             let this = blood_ark_client_core.FLandscapeVertexFactory {  }
-            let given = blood_ark_client_core.FLandscapeVertexFactory.get_type(this)
+            let given = f_landscape_vertex_factory__get_type(this)
             f.give(f.heard.thing(given))
         }
         "FLandscapeXYOffsetVertexFactory::GetType" => {
             let this = blood_ark_client_core.FLandscapeXYOffsetVertexFactory {  }
-            let given = blood_ark_client_core.FLandscapeXYOffsetVertexFactory.get_type(this)
+            let given = f_landscape_xy_offset_vertex_factory__get_type(this)
             f.give(f.heard.thing(given))
         }
         "FLightMap::AddRef" => {
@@ -1315,7 +1315,7 @@ pub fn drawing_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "FLightSceneProxy::GetLightPositionForLightShafts" => {
             let this = blood_ark_client_core.FLightSceneProxy { position_x: f.f32(["this.Position.X"]), position_y: f.f32(["this.Position.Y"]), position_z: f.f32(["this.Position.Z"]) }
             let arg0 = blood_ark_client_core.FVector {  }
-            let given = blood_ark_client_core.FLightSceneProxy.get_light_position_for_light_shafts(this, arg0)
+            let given = f_light_scene_proxy__get_light_position_for_light_shafts(this, arg0)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
         "FLightSceneProxy::GetLightShaftOcclusionParameters" => {
@@ -1409,7 +1409,7 @@ pub fn drawing_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "FLineBatcherSceneProxy::GetViewRelevance" => {
             let this = blood_ark_client_core.FLineBatcherSceneProxy { view_relevance_b_static_relevance: f.bool(["this.ViewRelevance.bStaticRelevance"]), view_relevance_b_dynamic_relevance: f.bool(["this.ViewRelevance.bDynamicRelevance"]), view_relevance_b_draw_relevance: f.bool(["this.ViewRelevance.bDrawRelevance"]), view_relevance_b_shadow_relevance: f.bool(["this.ViewRelevance.bShadowRelevance"]), view_relevance_b_render_custom_depth: f.bool(["this.ViewRelevance.bRenderCustomDepth"]), view_relevance_b_render_in_main_pass: f.bool(["this.ViewRelevance.bRenderInMainPass"]), view_relevance_b_editor_primitive_relevance: f.bool(["this.ViewRelevance.bEditorPrimitiveRelevance"]), view_relevance_b_editor_no_depth_test_primitive_relevance: f.bool(["this.ViewRelevance.bEditorNoDepthTestPrimitiveRelevance"]), view_relevance_b_needs_pre_render_view: f.bool(["this.ViewRelevance.bNeedsPreRenderView"]), view_relevance_b_has_simple_lights: f.bool(["this.ViewRelevance.bHasSimpleLights"]), view_relevance_b_opaque_relevance: f.bool(["this.ViewRelevance.bOpaqueRelevance"]), view_relevance_b_masked_relevance: f.bool(["this.ViewRelevance.bMaskedRelevance"]), view_relevance_b_distortion_relevance: f.bool(["this.ViewRelevance.bDistortionRelevance"]), view_relevance_b_separate_translucency_relevance: f.bool(["this.ViewRelevance.bSeparateTranslucencyRelevance"]), view_relevance_b_normal_translucency_relevance: f.bool(["this.ViewRelevance.bNormalTranslucencyRelevance"]), view_relevance_b_subsurface_profile_relevance: f.bool(["this.ViewRelevance.bSubsurfaceProfileRelevance"]), view_relevance_b_is_clutter_primitive: f.bool(["this.ViewRelevance.bIsClutterPrimitive"]), view_relevance_b_is_landscape_primitive: f.bool(["this.ViewRelevance.bIsLandscapePrimitive"]), view_relevance_b_initialized_this_frame: f.bool(["this.ViewRelevance.bInitializedThisFrame"]) }
             let arg0 = f.thing(["arg0"])
-            let given = blood_ark_client_core.FLineBatcherSceneProxy.get_view_relevance(this, arg0)
+            let given = f_line_batcher_scene_proxy__get_view_relevance(this, arg0)
             f.give("(PrimitiveViewRelevance bStaticRelevance=${if given.b_static_relevance { "T" } else { "F" }},bDynamicRelevance=${if given.b_dynamic_relevance { "T" } else { "F" }},bDrawRelevance=${if given.b_draw_relevance { "T" } else { "F" }},bShadowRelevance=${if given.b_shadow_relevance { "T" } else { "F" }},bRenderCustomDepth=${if given.b_render_custom_depth { "T" } else { "F" }},bRenderInMainPass=${if given.b_render_in_main_pass { "T" } else { "F" }},bEditorPrimitiveRelevance=${if given.b_editor_primitive_relevance { "T" } else { "F" }},bEditorNoDepthTestPrimitiveRelevance=${if given.b_editor_no_depth_test_primitive_relevance { "T" } else { "F" }},bNeedsPreRenderView=${if given.b_needs_pre_render_view { "T" } else { "F" }},bHasSimpleLights=${if given.b_has_simple_lights { "T" } else { "F" }},bOpaqueRelevance=${if given.b_opaque_relevance { "T" } else { "F" }},bMaskedRelevance=${if given.b_masked_relevance { "T" } else { "F" }},bDistortionRelevance=${if given.b_distortion_relevance { "T" } else { "F" }},bSeparateTranslucencyRelevance=${if given.b_separate_translucency_relevance { "T" } else { "F" }},bNormalTranslucencyRelevance=${if given.b_normal_translucency_relevance { "T" } else { "F" }},bSubsurfaceProfileRelevance=${if given.b_subsurface_profile_relevance { "T" } else { "F" }},bIsClutterPrimitive=${if given.b_is_clutter_primitive { "T" } else { "F" }},bIsLandscapePrimitive=${if given.b_is_landscape_primitive { "T" } else { "F" }},bInitializedThisFrame=${if given.b_initialized_this_frame { "T" } else { "F" }})")
         }
         "FMaterial::MaterialModifiesMeshPosition_RenderThread" => {
@@ -1462,7 +1462,7 @@ pub fn drawing_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool
             }
             let this = blood_ark_client_core.FMaterialInstanceResource { vector_parameter_array: row1, vector_parameter_array_data: f.thing(["this.VectorParameterArray#data"]), vector_parameter_array_count: f.number(["this.VectorParameterArray#num"]).to_i32() }
             let arg0 = f.name(["arg0"])
-            let given = blood_ark_client_core.FMaterialInstanceResource.render_thread_find_parameter_by_name_f_linear_color(this, arg0)
+            let given = f_material_instance_resource__render_thread_find_parameter_by_name_f_linear_color(this, arg0)
             f.give(f.heard.thing(given))
         }
         "FMaterialInstanceResource::RenderThread_FindParameterByName<float>" => {
@@ -1546,7 +1546,7 @@ pub fn drawing_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool
     match function {
         "FMeshDrawingPolicy::GetTypeHash" => {
             let this = blood_ark_client_core.FMeshDrawingPolicy { vertex_factory: f.thing(["this.VertexFactory"]), material_render_proxy: f.thing(["this.MaterialRenderProxy"]) }
-            let given = blood_ark_client_core.FMeshDrawingPolicy.get_type_hash(this)
+            let given = f_mesh_drawing_policy__get_type_hash(this)
             f.give("${given}")
         }
         "FMeshElementCollector::ClearViewMeshArrays" => {
@@ -1810,7 +1810,7 @@ pub fn drawing_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool
         }
         "FOutputDeviceConsoleWindows::IsShown" => {
             let this = blood_ark_client_core.FOutputDeviceConsoleWindows { console_handle: f.thing(["this.ConsoleHandle"]) }
-            let given = blood_ark_client_core.FOutputDeviceConsoleWindows.is_shown(this)
+            let given = f_output_device_console_windows__is_shown(this)
             f.give(if given { "T" } else { "F" })
         }
         "FParticleSystemSceneProxy::CreateRenderThreadResources" => {
@@ -1893,7 +1893,7 @@ pub fn drawing_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "FPointLightSceneProxyBase::AffectsBounds" => {
             let this = blood_ark_client_core.FPointLightSceneProxyBase { light_to_world_m_12: f.f32(["this.LightToWorld.M.12"]), light_to_world_m_13: f.f32(["this.LightToWorld.M.13"]), light_to_world_m_14: f.f32(["this.LightToWorld.M.14"]), radius: f.f32(["this.Radius"]) }
             let arg0 = blood_ark_client_core.FBoxSphereBounds { origin_x: f.f32(["arg0.Origin.X"]), origin_y: f.f32(["arg0.Origin.Y"]), origin_z: f.f32(["arg0.Origin.Z"]), sphere_radius: f.f32(["arg0.SphereRadius"]) }
-            let given = blood_ark_client_core.FPointLightSceneProxyBase.affects_bounds(this, arg0)
+            let given = f_point_light_scene_proxy_base__affects_bounds(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
         "FPointLightSceneProxyBase::GetRadius" => {
@@ -1904,12 +1904,12 @@ pub fn drawing_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "FPointLightSceneProxyBase::GetSortPriority" => {
             let this = blood_ark_client_core.FPointLightSceneProxyBase { light_to_world_m_12: f.f32(["this.LightToWorld.M.12"]), light_to_world_m_13: f.f32(["this.LightToWorld.M.13"]), light_to_world_m_14: f.f32(["this.LightToWorld.M.14"]), radius: f.f32(["this.Radius"]) }
             let arg0 = blood_ark_client_core.FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
-            let given = blood_ark_client_core.FPointLightSceneProxyBase.get_sort_priority(this, arg0)
+            let given = f_point_light_scene_proxy_base__get_sort_priority(this, arg0)
             f.give(f.heard.f32(given))
         }
         "FPointLightSceneProxyBase::GetSourceRadius" => {
             let this = blood_ark_client_core.FPointLightSceneProxyBase { source_radius: f.f32(["this.SourceRadius"]) }
-            let given = blood_ark_client_core.FPointLightSceneProxyBase.get_source_radius(this)
+            let given = f_point_light_scene_proxy_base__get_source_radius(this)
             f.give(f.heard.f32(given))
         }
         "FPointLightSceneProxyBase::IsInverseSquared" => {
@@ -2080,12 +2080,12 @@ pub fn drawing_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "FPrimitiveSceneProxy::GetViewRelevance" => {
             let this = blood_ark_client_core.FPrimitiveSceneProxy {  }
             let arg0 = f.thing(["arg0"])
-            let given = blood_ark_client_core.FPrimitiveSceneProxy.get_view_relevance(this, arg0)
+            let given = f_primitive_scene_proxy__get_view_relevance(this, arg0)
             f.give("(PrimitiveViewRelevance bStaticRelevance=${if given.b_static_relevance { "T" } else { "F" }},bDynamicRelevance=${if given.b_dynamic_relevance { "T" } else { "F" }},bDrawRelevance=${if given.b_draw_relevance { "T" } else { "F" }},bShadowRelevance=${if given.b_shadow_relevance { "T" } else { "F" }},bRenderCustomDepth=${if given.b_render_custom_depth { "T" } else { "F" }},bRenderInMainPass=${if given.b_render_in_main_pass { "T" } else { "F" }},bEditorPrimitiveRelevance=${if given.b_editor_primitive_relevance { "T" } else { "F" }},bEditorNoDepthTestPrimitiveRelevance=${if given.b_editor_no_depth_test_primitive_relevance { "T" } else { "F" }},bNeedsPreRenderView=${if given.b_needs_pre_render_view { "T" } else { "F" }},bHasSimpleLights=${if given.b_has_simple_lights { "T" } else { "F" }},bOpaqueRelevance=${if given.b_opaque_relevance { "T" } else { "F" }},bMaskedRelevance=${if given.b_masked_relevance { "T" } else { "F" }},bDistortionRelevance=${if given.b_distortion_relevance { "T" } else { "F" }},bSeparateTranslucencyRelevance=${if given.b_separate_translucency_relevance { "T" } else { "F" }},bNormalTranslucencyRelevance=${if given.b_normal_translucency_relevance { "T" } else { "F" }},bSubsurfaceProfileRelevance=${if given.b_subsurface_profile_relevance { "T" } else { "F" }},bIsClutterPrimitive=${if given.b_is_clutter_primitive { "T" } else { "F" }},bIsLandscapePrimitive=${if given.b_is_landscape_primitive { "T" } else { "F" }},bInitializedThisFrame=${if given.b_initialized_this_frame { "T" } else { "F" }})")
         }
         "FPrimitiveSceneProxy::IsSelected" => {
             let this = blood_ark_client_core.FPrimitiveSceneProxy { b_selected: f.bool(["this.bSelected"]) }
-            let given = blood_ark_client_core.FPrimitiveSceneProxy.is_selected(this)
+            let given = f_primitive_scene_proxy__is_selected(this)
             f.give(if given { "T" } else { "F" })
         }
         "FPrimitiveSceneProxy::IsShown" => {
@@ -2508,7 +2508,7 @@ pub fn drawing_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool
         }
         "FRenderingCompositionGraph::Free" => {
             let this = blood_ark_client_core.FRenderingCompositionGraph { nodes_data: f.thing(["this.Nodes#data"]), nodes_count: f.number(["this.Nodes#num"]).to_i32(), nodes_room: f.number(["this.Nodes#max"]).to_i32() }
-            blood_ark_client_core.FRenderingCompositionGraph.free(mut this, mut f.heard)
+            f_rendering_composition_graph__free(mut this, mut f.heard)
             f.put(["this.Nodes#data"], f.heard.thing(this.nodes_data))
             f.put(["this.Nodes#num"], "${this.nodes_count}")
             f.put(["this.Nodes#max"], "${this.nodes_room}")
@@ -2538,7 +2538,7 @@ pub fn drawing_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool
         }
         "FRuntimeMeshSceneProxy::CanBeOccluded" => {
             let this = blood_ark_client_core.FRuntimeMeshSceneProxy { material_relevance_b_disable_depth_test: f.bool(["this.MaterialRelevance.bDisableDepthTest"]) }
-            let given = blood_ark_client_core.FRuntimeMeshSceneProxy.can_be_occluded(this)
+            let given = f_runtime_mesh_scene_proxy__can_be_occluded(this)
             f.give(if given { "T" } else { "F" })
         }
         "FRuntimeMeshSceneProxy::DrawStaticElements" => {
@@ -2571,7 +2571,7 @@ pub fn drawing_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool
         }
         "FScene::GetAtmosphericFogSceneInfo" => {
             let this = blood_ark_client_core.FScene { atmospheric_fog: f.thing(["this.AtmosphericFog"]) }
-            let given = blood_ark_client_core.FScene.get_atmospheric_fog_scene_info(this)
+            let given = f_scene__get_atmospheric_fog_scene_info(this)
             f.give(f.heard.thing(given))
         }
         "FScene::GetDefaultSpeedTreeUniformBuffer" => {
@@ -2590,7 +2590,7 @@ pub fn drawing_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool
         }
         "FScene::GetFeatureLevel" => {
             let this = blood_ark_client_core.FScene { feature_level: f.number(["this.FeatureLevel"]).to_u32() }
-            let given = blood_ark_client_core.FScene.get_feature_level(this)
+            let given = f_scene__get_feature_level(this)
             f.give("${given}")
         }
         "FScene::GetRelevantLights_RenderThread" => {
@@ -2649,7 +2649,7 @@ pub fn drawing_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool
         }
         "FScene::HasAnyLights" => {
             let this = blood_ark_client_core.FScene { num_visible_lights: f.number(["this.NumVisibleLights"]).to_i32(), b_has_sky_light: f.bool(["this.bHasSkyLight"]) }
-            let given = blood_ark_client_core.FScene.has_any_lights(this)
+            let given = f_scene__has_any_lights(this)
             f.give(if given { "T" } else { "F" })
         }
         "FScene::SetFXSystem" => {
@@ -2668,7 +2668,7 @@ pub fn drawing_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "FSceneInterface::GetFeatureLevel" => {
             let this = blood_ark_client_core.FSceneInterface {  }
             let program = blood_ark_client_core.ArkProgram {}
-            let given = blood_ark_client_core.FSceneInterface.get_feature_level(this, program)
+            let given = f_scene_interface__get_feature_level(this, program)
             f.give("${given}")
         }
         "FSceneRenderTargets::GetSceneColorForCurrentShadingPath#1" => {
@@ -2815,12 +2815,12 @@ pub fn drawing_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "FSkeletalMeshObjectCPUSkin::GetLOD" => {
             let this = blood_ark_client_core.FSkeletalMeshObjectCPUSkin { dynamic_data: f.thing(["this.DynamicData"]) }
             let this_dynamic_data = blood_ark_client_core.FDynamicSkelMeshObjectDataCPUSkin { lod_index: f.number(["this.DynamicData.LODIndex"]).to_i32() }
-            let given = blood_ark_client_core.FSkeletalMeshObjectCPUSkin.get_lod(this, this_dynamic_data)
+            let given = f_skeletal_mesh_object_cpu_skin__get_lod(this, this_dynamic_data)
             f.give("${given}")
         }
         "FSkeletalMeshObjectCPUSkin::HaveValidDynamicData" => {
             let this = blood_ark_client_core.FSkeletalMeshObjectCPUSkin { dynamic_data: f.thing(["this.DynamicData"]) }
-            let given = blood_ark_client_core.FSkeletalMeshObjectCPUSkin.have_valid_dynamic_data(this)
+            let given = f_skeletal_mesh_object_cpu_skin__have_valid_dynamic_data(this)
             f.give(if given { "T" } else { "F" })
         }
         "FSkeletalMeshObjectGPUSkin::FVertexFactoryData::ReleaseAPEXClothVertexFactories" => {
@@ -2843,7 +2843,7 @@ pub fn drawing_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool
         }
         "FSkeletalMeshSceneProxy::CanBeOccluded" => {
             let this = blood_ark_client_core.FSkeletalMeshSceneProxy { material_relevance_b_disable_depth_test: f.bool(["this.MaterialRelevance.bDisableDepthTest"]) }
-            let given = blood_ark_client_core.FSkeletalMeshSceneProxy.can_be_occluded(this)
+            let given = f_skeletal_mesh_scene_proxy__can_be_occluded(this)
             f.give(if given { "T" } else { "F" })
         }
         "FSkeletalMeshSceneProxy::DrawDynamicElements" => {
@@ -2878,7 +2878,7 @@ pub fn drawing_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "FSpotLightSceneProxy::AffectsBounds" => {
             let this = blood_ark_client_core.FSpotLightSceneProxy { world_to_light_m_0: f.f32(["this.WorldToLight.M.0"]), world_to_light_m_4: f.f32(["this.WorldToLight.M.4"]), world_to_light_m_8: f.f32(["this.WorldToLight.M.8"]), light_to_world_m_12: f.f32(["this.LightToWorld.M.12"]), light_to_world_m_13: f.f32(["this.LightToWorld.M.13"]), light_to_world_m_14: f.f32(["this.LightToWorld.M.14"]), radius: f.f32(["this.Radius"]), cos_outer_cone: f.f32(["this.CosOuterCone"]), sin_outer_cone: f.f32(["this.SinOuterCone"]) }
             let arg0 = blood_ark_client_core.FBoxSphereBounds { origin_x: f.f32(["arg0.Origin.X"]), origin_y: f.f32(["arg0.Origin.Y"]), origin_z: f.f32(["arg0.Origin.Z"]), sphere_radius: f.f32(["arg0.SphereRadius"]) }
-            let given = blood_ark_client_core.FSpotLightSceneProxy.affects_bounds(this, arg0)
+            let given = f_spot_light_scene_proxy__affects_bounds(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
         "FSpotLightSceneProxy::GetBoundingSphere" => {
@@ -2904,7 +2904,7 @@ pub fn drawing_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool
         }
         "FSpotLightSceneProxy::GetOuterConeAngle" => {
             let this = blood_ark_client_core.FSpotLightSceneProxy { outer_cone_angle: f.f32(["this.OuterConeAngle"]) }
-            let given = blood_ark_client_core.FSpotLightSceneProxy.get_outer_cone_angle(this)
+            let given = f_spot_light_scene_proxy__get_outer_cone_angle(this)
             f.give(f.heard.f32(given))
         }
         "FSpotLightSceneProxy::GetParameters" => {
@@ -2954,7 +2954,7 @@ pub fn drawing_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "FSpotLightSceneProxy::GetSortPriority" => {
             let this = blood_ark_client_core.FSpotLightSceneProxy { world_to_light_m_0: f.f32(["this.WorldToLight.M.0"]), world_to_light_m_4: f.f32(["this.WorldToLight.M.4"]), world_to_light_m_8: f.f32(["this.WorldToLight.M.8"]), light_to_world_m_12: f.f32(["this.LightToWorld.M.12"]), light_to_world_m_13: f.f32(["this.LightToWorld.M.13"]), light_to_world_m_14: f.f32(["this.LightToWorld.M.14"]), radius: f.f32(["this.Radius"]), sin_outer_cone: f.f32(["this.SinOuterCone"]) }
             let arg0 = blood_ark_client_core.FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
-            let given = blood_ark_client_core.FSpotLightSceneProxy.get_sort_priority(this, arg0)
+            let given = f_spot_light_scene_proxy__get_sort_priority(this, arg0)
             f.give(f.heard.f32(given))
         }
         "FSpriteSceneProxy::OnTransformChanged" => {
@@ -3076,7 +3076,7 @@ pub fn drawing_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool
         }
         "FStaticMeshSceneProxy::GetLandscapeInfoMask" => {
             let this = blood_ark_client_core.FStaticMeshSceneProxy { landscape_info_mask: f.number(["this.LandscapeInfoMask"]).to_i32() }
-            let given = blood_ark_client_core.FStaticMeshSceneProxy.get_landscape_info_mask(this)
+            let given = f_static_mesh_scene_proxy__get_landscape_info_mask(this)
             f.give("${given}")
         }
         "FStaticMeshSceneProxy::GetMemoryFootprint" => {
@@ -3099,7 +3099,7 @@ pub fn drawing_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "FStaticMeshSceneProxy::IsOverDirectionalShadowDistanceLimit" => {
             let this = blood_ark_client_core.FStaticMeshSceneProxy { directional_shadow_distance_limit_squared: f.f32(["this.DirectionalShadowDistanceLimitSquared"]) }
             let arg0 = f.f32(["arg0"])
-            let given = blood_ark_client_core.FStaticMeshSceneProxy.is_over_directional_shadow_distance_limit(this, arg0)
+            let given = f_static_mesh_scene_proxy__is_over_directional_shadow_distance_limit(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
         "FStaticMeshSceneProxy::OnTransformChanged" => {
@@ -3112,12 +3112,12 @@ pub fn drawing_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool
         }
         "FStaticMeshSceneProxy::SupportsLandscapeInfoDrawing" => {
             let this = blood_ark_client_core.FStaticMeshSceneProxy { b_render_landscape_info: f.bool(["this.bRenderLandscapeInfo"]) }
-            let given = blood_ark_client_core.FStaticMeshSceneProxy.supports_landscape_info_drawing(this)
+            let given = f_static_mesh_scene_proxy__supports_landscape_info_drawing(this)
             f.give(if given { "T" } else { "F" })
         }
         "FStaticMeshSceneProxy::WantsDirectionalShadowDistanceLimit" => {
             let this = blood_ark_client_core.FStaticMeshSceneProxy { b_use_directional_shadow_distance_limit: f.bool(["this.bUseDirectionalShadowDistanceLimit"]) }
-            let given = blood_ark_client_core.FStaticMeshSceneProxy.wants_directional_shadow_distance_limit(this)
+            let given = f_static_mesh_scene_proxy__wants_directional_shadow_distance_limit(this)
             f.give(if given { "T" } else { "F" })
         }
         "FStaticMeshSceneProxy::WillRender" => {
@@ -3134,7 +3134,7 @@ pub fn drawing_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool
         }
         "FStaticMeshStaticLightingMesh::IsUniformShadowCaster" => {
             let this = blood_ark_client_core.FStaticMeshStaticLightingMesh { b_cast_shadow: f.bool(["this.bCastShadow"]), other_lo_ds_count: f.number(["this.OtherLODs#num"]).to_i32() }
-            let given = blood_ark_client_core.FStaticMeshStaticLightingMesh.is_uniform_shadow_caster(this)
+            let given = f_static_mesh_static_lighting_mesh__is_uniform_shadow_caster(this)
             f.give(if given { "T" } else { "F" })
         }
         "FStaticMeshStaticLightingMesh::SetLocalToWorld" => {
@@ -3247,13 +3247,13 @@ pub fn drawing_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "FTexture2DDynamicResource::GetSizeX" => {
             let this = blood_ark_client_core.FTexture2DDynamicResource {  }
             let this_owner = blood_ark_client_core.UTexture2DDynamic { size_x: f.number(["this.Owner.SizeX"]).to_i32() }
-            let given = blood_ark_client_core.FTexture2DDynamicResource.get_size_x(this, this_owner)
+            let given = f_texture2_d_dynamic_resource__get_size_x(this, this_owner)
             f.give("${given}")
         }
         "FTexture2DDynamicResource::GetSizeY" => {
             let this = blood_ark_client_core.FTexture2DDynamicResource {  }
             let this_owner = blood_ark_client_core.UTexture2DDynamic { size_y: f.number(["this.Owner.SizeY"]).to_i32() }
-            let given = blood_ark_client_core.FTexture2DDynamicResource.get_size_y(this, this_owner)
+            let given = f_texture2_d_dynamic_resource__get_size_y(this, this_owner)
             f.give("${given}")
         }
         "FTextureLayout::FindParentNode" => {
@@ -3263,7 +3263,7 @@ pub fn drawing_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool
             }
             let this = blood_ark_client_core.FTextureLayout { nodes_allocator_instance_inline_data_0_padding_pad_0: f.number(["this.Nodes.AllocatorInstance.InlineData.0.Padding.Pad.0"]).to_u8(), nodes_allocator_instance_inline_data_0_padding_pad_1: f.number(["this.Nodes.AllocatorInstance.InlineData.0.Padding.Pad.1"]).to_u8(), nodes_allocator_instance_inline_data_0_padding_pad_2: f.number(["this.Nodes.AllocatorInstance.InlineData.0.Padding.Pad.2"]).to_u8(), nodes_allocator_instance_inline_data_0_padding_pad_3: f.number(["this.Nodes.AllocatorInstance.InlineData.0.Padding.Pad.3"]).to_u8(), nodes_allocator_instance_inline_data_0_padding_pad_4: f.number(["this.Nodes.AllocatorInstance.InlineData.0.Padding.Pad.4"]).to_u8(), nodes_allocator_instance_inline_data_0_padding_pad_5: f.number(["this.Nodes.AllocatorInstance.InlineData.0.Padding.Pad.5"]).to_u8(), nodes_allocator_instance_inline_data_0_padding_pad_6: f.number(["this.Nodes.AllocatorInstance.InlineData.0.Padding.Pad.6"]).to_u8(), nodes_allocator_instance_inline_data_0_padding_pad_7: f.number(["this.Nodes.AllocatorInstance.InlineData.0.Padding.Pad.7"]).to_u8(), nodes_allocator_instance_inline_data_1_padding_pad_0: f.number(["this.Nodes.AllocatorInstance.InlineData.1.Padding.Pad.0"]).to_u8(), nodes_allocator_instance_inline_data_1_padding_pad_1: f.number(["this.Nodes.AllocatorInstance.InlineData.1.Padding.Pad.1"]).to_u8(), nodes_allocator_instance_inline_data_1_padding_pad_2: f.number(["this.Nodes.AllocatorInstance.InlineData.1.Padding.Pad.2"]).to_u8(), nodes_allocator_instance_inline_data_1_padding_pad_3: f.number(["this.Nodes.AllocatorInstance.InlineData.1.Padding.Pad.3"]).to_u8(), nodes_allocator_instance_inline_data_1_padding_pad_4: f.number(["this.Nodes.AllocatorInstance.InlineData.1.Padding.Pad.4"]).to_u8(), nodes_allocator_instance_inline_data_1_padding_pad_5: f.number(["this.Nodes.AllocatorInstance.InlineData.1.Padding.Pad.5"]).to_u8(), nodes_allocator_instance_inline_data_1_padding_pad_6: f.number(["this.Nodes.AllocatorInstance.InlineData.1.Padding.Pad.6"]).to_u8(), nodes_allocator_instance_inline_data_1_padding_pad_7: f.number(["this.Nodes.AllocatorInstance.InlineData.1.Padding.Pad.7"]).to_u8(), nodes_allocator_instance_inline_data_2_padding_pad_0: f.number(["this.Nodes.AllocatorInstance.InlineData.2.Padding.Pad.0"]).to_u8(), nodes_allocator_instance_inline_data_2_padding_pad_1: f.number(["this.Nodes.AllocatorInstance.InlineData.2.Padding.Pad.1"]).to_u8(), nodes_allocator_instance_inline_data_2_padding_pad_2: f.number(["this.Nodes.AllocatorInstance.InlineData.2.Padding.Pad.2"]).to_u8(), nodes_allocator_instance_inline_data_2_padding_pad_3: f.number(["this.Nodes.AllocatorInstance.InlineData.2.Padding.Pad.3"]).to_u8(), nodes_allocator_instance_inline_data_2_padding_pad_4: f.number(["this.Nodes.AllocatorInstance.InlineData.2.Padding.Pad.4"]).to_u8(), nodes_allocator_instance_inline_data_2_padding_pad_5: f.number(["this.Nodes.AllocatorInstance.InlineData.2.Padding.Pad.5"]).to_u8(), nodes_allocator_instance_inline_data_2_padding_pad_6: f.number(["this.Nodes.AllocatorInstance.InlineData.2.Padding.Pad.6"]).to_u8(), nodes_allocator_instance_inline_data_2_padding_pad_7: f.number(["this.Nodes.AllocatorInstance.InlineData.2.Padding.Pad.7"]).to_u8(), nodes_allocator_instance_inline_data_3_padding_pad_0: f.number(["this.Nodes.AllocatorInstance.InlineData.3.Padding.Pad.0"]).to_u8(), nodes_allocator_instance_inline_data_3_padding_pad_1: f.number(["this.Nodes.AllocatorInstance.InlineData.3.Padding.Pad.1"]).to_u8(), nodes_allocator_instance_inline_data_3_padding_pad_2: f.number(["this.Nodes.AllocatorInstance.InlineData.3.Padding.Pad.2"]).to_u8(), nodes_allocator_instance_inline_data_3_padding_pad_3: f.number(["this.Nodes.AllocatorInstance.InlineData.3.Padding.Pad.3"]).to_u8(), nodes_allocator_instance_inline_data_3_padding_pad_4: f.number(["this.Nodes.AllocatorInstance.InlineData.3.Padding.Pad.4"]).to_u8(), nodes_allocator_instance_inline_data_3_padding_pad_5: f.number(["this.Nodes.AllocatorInstance.InlineData.3.Padding.Pad.5"]).to_u8(), nodes_allocator_instance_inline_data_3_padding_pad_6: f.number(["this.Nodes.AllocatorInstance.InlineData.3.Padding.Pad.6"]).to_u8(), nodes_allocator_instance_inline_data_3_padding_pad_7: f.number(["this.Nodes.AllocatorInstance.InlineData.3.Padding.Pad.7"]).to_u8(), nodes_allocator_instance_inline_data_4_padding_pad_0: f.number(["this.Nodes.AllocatorInstance.InlineData.4.Padding.Pad.0"]).to_u8(), nodes_allocator_instance_inline_data_4_padding_pad_1: f.number(["this.Nodes.AllocatorInstance.InlineData.4.Padding.Pad.1"]).to_u8(), nodes_allocator_instance_inline_data_4_padding_pad_2: f.number(["this.Nodes.AllocatorInstance.InlineData.4.Padding.Pad.2"]).to_u8(), nodes_allocator_instance_inline_data_4_padding_pad_3: f.number(["this.Nodes.AllocatorInstance.InlineData.4.Padding.Pad.3"]).to_u8(), nodes_allocator_instance_inline_data_4_padding_pad_4: f.number(["this.Nodes.AllocatorInstance.InlineData.4.Padding.Pad.4"]).to_u8(), nodes_allocator_instance_inline_data_4_padding_pad_5: f.number(["this.Nodes.AllocatorInstance.InlineData.4.Padding.Pad.5"]).to_u8(), nodes_allocator_instance_inline_data_4_padding_pad_6: f.number(["this.Nodes.AllocatorInstance.InlineData.4.Padding.Pad.6"]).to_u8(), nodes_allocator_instance_inline_data_4_padding_pad_7: f.number(["this.Nodes.AllocatorInstance.InlineData.4.Padding.Pad.7"]).to_u8(), nodes_allocator_instance_secondary_data_data_: row1, nodes_allocator_instance_secondary_data_data: f.thing(["this.Nodes.AllocatorInstance.SecondaryData.Data"]), nodes_array_num: f.number(["this.Nodes.ArrayNum"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
-            let given = blood_ark_client_core.FTextureLayout.find_parent_node(this, arg0)
+            let given = f_texture_layout__find_parent_node(this, arg0)
             f.give("${given}")
         }
         "FTextureRenderTarget2DResource::GetSizeXY" => {
@@ -10908,12 +10908,12 @@ pub fn drawing_tied_15(function: str, mut f: blood_ark_client_core.Frame) -> boo
         }
         "UMaterial::GetBlendMode_Internal" => {
             let this = blood_ark_client_core.UMaterial { blend_mode: f.number(["this.BlendMode"]).to_u8() }
-            let given = blood_ark_client_core.UMaterial.get_blend_mode_internal(this)
+            let given = u_material__get_blend_mode_internal(this)
             f.give("${given}")
         }
         "UMaterial::GetDownsampleFactor_Internal" => {
             let this = blood_ark_client_core.UMaterial { downsample_factor: f.number(["this.DownsampleFactor"]).to_i32() }
-            let given = blood_ark_client_core.UMaterial.get_downsample_factor_internal(this)
+            let given = u_material__get_downsample_factor_internal(this)
             f.give("${given}")
         }
         "UMaterial::GetExpressionInputForProperty" => {
@@ -10952,7 +10952,7 @@ pub fn drawing_tied_15(function: str, mut f: blood_ark_client_core.Frame) -> boo
         }
         "UMaterial::GetOpacityMaskClipValue_Internal" => {
             let this = blood_ark_client_core.UMaterial { opacity_mask_clip_value: f.f32(["this.OpacityMaskClipValue"]) }
-            let given = blood_ark_client_core.UMaterial.get_opacity_mask_clip_value_internal(this)
+            let given = u_material__get_opacity_mask_clip_value_internal(this)
             f.give(f.heard.f32(given))
         }
         "UMaterial::GetParameterDesc" => {
@@ -11078,7 +11078,7 @@ pub fn drawing_tied_15(function: str, mut f: blood_ark_client_core.Frame) -> boo
         }
         "UMaterial::GetUsedWithFlagOptimizationsOptOut_Internal" => {
             let this = blood_ark_client_core.UMaterial { b_opt_out_of_material_used_with_flag_optimizations: f.bool(["this.bOptOutOfMaterialUsedWithFlagOptimizations"]) }
-            let given = blood_ark_client_core.UMaterial.get_used_with_flag_optimizations_opt_out_internal(this)
+            let given = u_material__get_used_with_flag_optimizations_opt_out_internal(this)
             f.give(if given { "T" } else { "F" })
         }
         "UMaterial::HasDuplicateDynamicParameters" => {
@@ -11104,7 +11104,7 @@ pub fn drawing_tied_15(function: str, mut f: blood_ark_client_core.Frame) -> boo
         }
         "UMaterial::IsMasked_Internal" => {
             let this = blood_ark_client_core.UMaterial { b_is_masked: f.bool(["this.bIsMasked"]) }
-            let given = blood_ark_client_core.UMaterial.is_masked_internal(this)
+            let given = u_material__is_masked_internal(this)
             f.give(if given { "T" } else { "F" })
         }
         "UMaterial::IsPropertyActive" => {
@@ -11115,12 +11115,12 @@ pub fn drawing_tied_15(function: str, mut f: blood_ark_client_core.Frame) -> boo
         }
         "UMaterial::IsSecondaryTarget_Internal" => {
             let this = blood_ark_client_core.UMaterial { b_output_to_secondary_target: f.bool(["this.bOutputToSecondaryTarget"]) }
-            let given = blood_ark_client_core.UMaterial.is_secondary_target_internal(this)
+            let given = u_material__is_secondary_target_internal(this)
             f.give(if given { "T" } else { "F" })
         }
         "UMaterial::IsTwoSided_Internal" => {
             let this = blood_ark_client_core.UMaterial { two_sided: f.bool(["this.TwoSided"]) }
-            let given = blood_ark_client_core.UMaterial.is_two_sided_internal(this)
+            let given = u_material__is_two_sided_internal(this)
             f.give(if given { "T" } else { "F" })
         }
         "UMaterial::NeedsSetMaterialUsage_Concurrent" => {
@@ -11595,7 +11595,7 @@ pub fn drawing_tied_16(function: str, mut f: blood_ark_client_core.Frame) -> boo
         }
         "UMaterialInstance::CanControlUsage" => {
             let this = blood_ark_client_core.UMaterialInstance { b_override_used_with_flags: f.bool(["this.bOverrideUsedWithFlags"]) }
-            let given = blood_ark_client_core.UMaterialInstance.can_control_usage(this)
+            let given = u_material_instance__can_control_usage(this)
             f.give(if given { "T" } else { "F" })
         }
         "UMaterialInstance::CompilePropertyEx" => {
@@ -11714,7 +11714,7 @@ pub fn drawing_tied_16(function: str, mut f: blood_ark_client_core.Frame) -> boo
         "UMaterialInstance::GetOpacityMaskClipValueOverride" => {
             let this = blood_ark_client_core.UMaterialInstance { b_override_base_properties: f.bool(["this.bOverrideBaseProperties"]), base_property_overrides_b_override_opacity_mask_clip_value: f.bool(["this.BasePropertyOverrides.bOverride_OpacityMaskClipValue"]), base_property_overrides_opacity_mask_clip_value: f.f32(["this.BasePropertyOverrides.OpacityMaskClipValue"]) }
             let arg0 = f.f32(["arg0"])
-            let given = blood_ark_client_core.UMaterialInstance.get_opacity_mask_clip_value_override(this, mut arg0)
+            let given = u_material_instance__get_opacity_mask_clip_value_override(this, mut arg0)
             f.put(["arg0"], f.heard.f32(arg0))
             f.give(if given { "T" } else { "F" })
         }
@@ -11722,13 +11722,13 @@ pub fn drawing_tied_16(function: str, mut f: blood_ark_client_core.Frame) -> boo
             let this = blood_ark_client_core.UMaterialInstance { resources_0: f.thing(["this.Resources.0"]), resources_2: f.thing(["this.Resources.2"]) }
             let arg0 = f.bool(["arg0"])
             let arg1 = f.bool(["arg1"])
-            let given = blood_ark_client_core.UMaterialInstance.get_render_proxy(this, arg0, arg1)
+            let given = u_material_instance__get_render_proxy(this, arg0, arg1)
             f.give(f.heard.thing(given))
         }
         "UMaterialInstance::GetShadingModelOverride" => {
             let this = blood_ark_client_core.UMaterialInstance { b_override_base_properties: f.bool(["this.bOverrideBaseProperties"]), base_property_overrides_b_override_shading_model: f.bool(["this.BasePropertyOverrides.bOverride_ShadingModel"]), base_property_overrides_shading_model: f.number(["this.BasePropertyOverrides.ShadingModel"]).to_u8() }
             let arg0 = f.number(["arg0"]).to_u32()
-            let given = blood_ark_client_core.UMaterialInstance.get_shading_model_override(this, mut arg0)
+            let given = u_material_instance__get_shading_model_override(this, mut arg0)
             f.put(["arg0"], "${arg0}")
             f.give(if given { "T" } else { "F" })
         }
@@ -11842,7 +11842,7 @@ pub fn drawing_tied_16(function: str, mut f: blood_ark_client_core.Frame) -> boo
         }
         "UMaterialInstance::GetUsedWithFlagOptimizationsOptOut_Internal" => {
             let this = blood_ark_client_core.UMaterialInstance { b_opt_out_of_material_used_with_flag_optimizations: f.bool(["this.bOptOutOfMaterialUsedWithFlagOptimizations"]) }
-            let given = blood_ark_client_core.UMaterialInstance.get_used_with_flag_optimizations_opt_out_internal(this)
+            let given = u_material_instance__get_used_with_flag_optimizations_opt_out_internal(this)
             f.give(if given { "T" } else { "F" })
         }
         "UMaterialInstance::GetVectorParameterValue" => {
@@ -11872,7 +11872,7 @@ pub fn drawing_tied_16(function: str, mut f: blood_ark_client_core.Frame) -> boo
         "UMaterialInstance::IsTwoSidedOverride" => {
             let this = blood_ark_client_core.UMaterialInstance { b_override_base_properties: f.bool(["this.bOverrideBaseProperties"]), base_property_overrides_b_override_two_sided: f.bool(["this.BasePropertyOverrides.bOverride_TwoSided"]), base_property_overrides_two_sided: f.bool(["this.BasePropertyOverrides.TwoSided"]) }
             let arg0 = f.bool(["arg0"])
-            let given = blood_ark_client_core.UMaterialInstance.is_two_sided_override(this, mut arg0)
+            let given = u_material_instance__is_two_sided_override(this, mut arg0)
             f.put(["arg0"], if arg0 { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
         }
@@ -12015,7 +12015,7 @@ pub fn drawing_tied_16(function: str, mut f: blood_ark_client_core.Frame) -> boo
         }
         "UMaterialInterface::GetExportResolutionScale" => {
             let this = blood_ark_client_core.UMaterialInterface { lightmass_settings_export_resolution_scale: f.f32(["this.LightmassSettings.ExportResolutionScale"]) }
-            let given = blood_ark_client_core.UMaterialInterface.get_export_resolution_scale(this)
+            let given = u_material_interface__get_export_resolution_scale(this)
             f.give(f.heard.f32(given))
         }
         "UMaterialInterface::GetOpacityMaskClipValue" => {
@@ -12117,7 +12117,7 @@ pub fn drawing_tied_17(function: str, mut f: blood_ark_client_core.Frame) -> boo
             }
             let this = blood_ark_client_core.UMaterialParameterCollection { scalar_parameters: row1, scalar_parameters_data: f.thing(["this.ScalarParameters#data"]), scalar_parameters_count: f.number(["this.ScalarParameters#num"]).to_i32() }
             let arg0 = f.name(["arg0"])
-            let given = blood_ark_client_core.UMaterialParameterCollection.get_scalar_parameter_by_name(this, arg0)
+            let given = u_material_parameter_collection__get_scalar_parameter_by_name(this, arg0)
             f.give(f.heard.thing(given))
         }
         "UMaterialParameterCollection::GetVectorParameterByName" => {
@@ -12127,7 +12127,7 @@ pub fn drawing_tied_17(function: str, mut f: blood_ark_client_core.Frame) -> boo
             }
             let this = blood_ark_client_core.UMaterialParameterCollection { vector_parameters: row1, vector_parameters_data: f.thing(["this.VectorParameters#data"]), vector_parameters_count: f.number(["this.VectorParameters#num"]).to_i32() }
             let arg0 = f.name(["arg0"])
-            let given = blood_ark_client_core.UMaterialParameterCollection.get_vector_parameter_by_name(this, arg0)
+            let given = u_material_parameter_collection__get_vector_parameter_by_name(this, arg0)
             f.give(f.heard.thing(given))
         }
         "UMaterialParameterCollectionInstance::GetVectorParameterValue" => {
@@ -12233,7 +12233,7 @@ pub fn drawing_tied_17(function: str, mut f: blood_ark_client_core.Frame) -> boo
         }
         "UPlaneReflectionCaptureComponent::GetInfluenceBoundingRadius" => {
             let this = blood_ark_client_core.UPlaneReflectionCaptureComponent { component_to_world_scale3_d_y: f.f32(["this.ComponentToWorld.Scale3D.Y"]), component_to_world_scale3_d_z: f.f32(["this.ComponentToWorld.Scale3D.Z"]), influence_radius_scale: f.f32(["this.InfluenceRadiusScale"]) }
-            let given = blood_ark_client_core.UPlaneReflectionCaptureComponent.get_influence_bounding_radius(this)
+            let given = u_plane_reflection_capture_component__get_influence_bounding_radius(this)
             f.give(f.heard.f32(given))
         }
         "UPlaneReflectionCaptureComponent::UpdatePreviewShape" => {
@@ -12457,7 +12457,7 @@ pub fn drawing_tied_17(function: str, mut f: blood_ark_client_core.Frame) -> boo
         }
         "USceneComponent::IsVisible" => {
             let this = blood_ark_client_core.USceneComponent { b_visible: f.bool(["this.bVisible"]), b_hidden_in_game: f.bool(["this.bHiddenInGame"]) }
-            let given = blood_ark_client_core.USceneComponent.is_visible(this)
+            let given = u_scene_component__is_visible(this)
             f.give(if given { "T" } else { "F" })
         }
         "USceneComponent::OnChildDetached" => {
@@ -12816,7 +12816,7 @@ pub fn drawing_tied_17(function: str, mut f: blood_ark_client_core.Frame) -> boo
         "USkeletalMeshComponent::CanEditSimulatePhysics" => {
             let this = blood_ark_client_core.USkeletalMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]), physics_asset_override: f.thing(["this.PhysicsAssetOverride"]) }
             let this_skeletal_mesh = blood_ark_client_core.USkeletalMesh { physics_asset: f.thing(["this.SkeletalMesh.PhysicsAsset"]) }
-            let given = blood_ark_client_core.USkeletalMeshComponent.can_edit_simulate_physics(this, this_skeletal_mesh)
+            let given = u_skeletal_mesh_component__can_edit_simulate_physics(this, this_skeletal_mesh)
             f.give(if given { "T" } else { "F" })
         }
         "USkeletalMeshComponent::DeallocateTransformData" => {
@@ -13321,7 +13321,7 @@ pub fn drawing_tied_18(function: str, mut f: blood_ark_client_core.Frame) -> boo
         }
         "USkinnedMeshComponent::AdditionalStatObject" => {
             let this = blood_ark_client_core.USkinnedMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]) }
-            let given = blood_ark_client_core.USkinnedMeshComponent.additional_stat_object(this)
+            let given = u_skinned_mesh_component__additional_stat_object(this)
             f.give(f.heard.thing(given))
         }
         "USkinnedMeshComponent::AllocateTransformData" => {
@@ -13661,7 +13661,7 @@ pub fn drawing_tied_18(function: str, mut f: blood_ark_client_core.Frame) -> boo
         "USkinnedMeshComponent::GetPhysicsAsset" => {
             let this = blood_ark_client_core.USkinnedMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]), physics_asset_override: f.thing(["this.PhysicsAssetOverride"]) }
             let this_skeletal_mesh = blood_ark_client_core.USkeletalMesh { physics_asset: f.thing(["this.SkeletalMesh.PhysicsAsset"]) }
-            let given = blood_ark_client_core.USkinnedMeshComponent.get_physics_asset(this, this_skeletal_mesh)
+            let given = u_skinned_mesh_component__get_physics_asset(this, this_skeletal_mesh)
             f.give(f.heard.thing(given))
         }
         "USkinnedMeshComponent::GetSkeletalMeshResource" => {
@@ -13738,7 +13738,7 @@ pub fn drawing_tied_18(function: str, mut f: blood_ark_client_core.Frame) -> boo
         "USkinnedMeshComponent::HasAnySockets" => {
             let this = blood_ark_client_core.USkinnedMeshComponent { skeletal_mesh: f.thing(["this.SkeletalMesh"]) }
             let this_skeletal_mesh = blood_ark_client_core.USkeletalMesh { ref_skeleton_ref_bone_info_count: f.number(["this.SkeletalMesh.RefSkeleton.RefBoneInfo#num"]).to_i32() }
-            let given = blood_ark_client_core.USkinnedMeshComponent.has_any_sockets(this, this_skeletal_mesh)
+            let given = u_skinned_mesh_component__has_any_sockets(this, this_skeletal_mesh)
             f.give(if given { "T" } else { "F" })
         }
         "USkinnedMeshComponent::HideBone" => {
@@ -14094,7 +14094,7 @@ pub fn drawing_tied_18(function: str, mut f: blood_ark_client_core.Frame) -> boo
         "USplineMeshComponent::GetBodySetup" => {
             let this = blood_ark_client_core.USplineMeshComponent { body_setup: f.thing(["this.BodySetup"]) }
             let this_body_setup = blood_ark_client_core.UBodySetup { agg_geom_sphere_elems_count: f.number(["this.BodySetup.AggGeom.SphereElems#num"]).to_i32(), agg_geom_box_elems_count: f.number(["this.BodySetup.AggGeom.BoxElems#num"]).to_i32(), agg_geom_sphyl_elems_count: f.number(["this.BodySetup.AggGeom.SphylElems#num"]).to_i32(), agg_geom_convex_elems_count: f.number(["this.BodySetup.AggGeom.ConvexElems#num"]).to_i32(), tri_mesh: f.thing(["this.BodySetup.TriMesh"]) }
-            let given = blood_ark_client_core.USplineMeshComponent.get_body_setup(this, this_body_setup)
+            let given = u_spline_mesh_component__get_body_setup(this, this_body_setup)
             f.give(f.heard.thing(given))
         }
         "USplineMeshComponent::Modify" => {
@@ -14140,7 +14140,7 @@ pub fn drawing_tied_19(function: str, mut f: blood_ark_client_core.Frame) -> boo
         }
         "UStaticMeshComponent::GetComponentInstanceDataType" => {
             let this = blood_ark_client_core.UStaticMeshComponent {  }
-            let given = blood_ark_client_core.UStaticMeshComponent.get_component_instance_data_type(this)
+            let given = u_static_mesh_component__get_component_instance_data_type(this)
             f.give("${f.heard.name(given)}")
         }
         "UStaticMeshComponent::GetDiffuseBoost" => {
@@ -14152,7 +14152,7 @@ pub fn drawing_tied_19(function: str, mut f: blood_ark_client_core.Frame) -> boo
         "UStaticMeshComponent::GetEmissiveBoost" => {
             let this = blood_ark_client_core.UStaticMeshComponent { lightmass_settings_emissive_boost: f.f32(["this.LightmassSettings.EmissiveBoost"]) }
             let arg0 = f.number(["arg0"]).to_i32()
-            let given = blood_ark_client_core.UStaticMeshComponent.get_emissive_boost(this, arg0)
+            let given = u_static_mesh_component__get_emissive_boost(this, arg0)
             f.give(f.heard.f32(given))
         }
         "UStaticMeshComponent::GetLightAndShadowMapMemoryUsage" => {
@@ -14225,12 +14225,12 @@ pub fn drawing_tied_19(function: str, mut f: blood_ark_client_core.Frame) -> boo
         "UStaticMeshComponent::GetNumMaterials" => {
             let this = blood_ark_client_core.UStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]) }
             let this_static_mesh = blood_ark_client_core.UStaticMesh { materials_count: f.number(["this.StaticMesh.Materials#num"]).to_i32() }
-            let given = blood_ark_client_core.UStaticMeshComponent.get_num_materials(this, this_static_mesh)
+            let given = u_static_mesh_component__get_num_materials(this, this_static_mesh)
             f.give("${given}")
         }
         "UStaticMeshComponent::GetShadowIndirectOnly" => {
             let this = blood_ark_client_core.UStaticMeshComponent { lightmass_settings_b_shadow_indirect_only: f.bool(["this.LightmassSettings.bShadowIndirectOnly"]) }
-            let given = blood_ark_client_core.UStaticMeshComponent.get_shadow_indirect_only(this)
+            let given = u_static_mesh_component__get_shadow_indirect_only(this)
             f.give(if given { "T" } else { "F" })
         }
         "UStaticMeshComponent::GetSocketByName" => {
@@ -14316,7 +14316,7 @@ pub fn drawing_tied_19(function: str, mut f: blood_ark_client_core.Frame) -> boo
         "UStaticMeshComponent::HasAnySockets" => {
             let this = blood_ark_client_core.UStaticMeshComponent { static_mesh: f.thing(["this.StaticMesh"]) }
             let this_static_mesh = blood_ark_client_core.UStaticMesh { sockets_count: f.number(["this.StaticMesh.Sockets#num"]).to_i32() }
-            let given = blood_ark_client_core.UStaticMeshComponent.has_any_sockets(this, this_static_mesh)
+            let given = u_static_mesh_component__has_any_sockets(this, this_static_mesh)
             f.give(if given { "T" } else { "F" })
         }
         "UStaticMeshComponent::HasLightmapTextureCoordinates" => {
@@ -14394,17 +14394,17 @@ pub fn drawing_tied_19(function: str, mut f: blood_ark_client_core.Frame) -> boo
         }
         "UTexture2DDynamic::GetSurfaceHeight" => {
             let this = blood_ark_client_core.UTexture2DDynamic { size_y: f.number(["this.SizeY"]).to_i32() }
-            let given = blood_ark_client_core.UTexture2DDynamic.get_surface_height(this)
+            let given = u_texture2_d_dynamic__get_surface_height(this)
             f.give(f.heard.f32(given))
         }
         "UTexture2DDynamic::GetSurfaceWidth" => {
             let this = blood_ark_client_core.UTexture2DDynamic { size_x: f.number(["this.SizeX"]).to_i32() }
-            let given = blood_ark_client_core.UTexture2DDynamic.get_surface_width(this)
+            let given = u_texture2_d_dynamic__get_surface_width(this)
             f.give(f.heard.f32(given))
         }
         "UTextureRenderTarget2D::GetSurfaceHeight" => {
             let this = blood_ark_client_core.UTextureRenderTarget2D { size_y: f.number(["this.SizeY"]).to_i32() }
-            let given = blood_ark_client_core.UTextureRenderTarget2D.get_surface_height(this)
+            let given = u_texture_render_target2_d__get_surface_height(this)
             f.give(f.heard.f32(given))
         }
         "UTextureRenderTarget2D::GetSurfaceWidth" => {

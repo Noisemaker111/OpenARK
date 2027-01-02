@@ -1014,7 +1014,7 @@ pub fn hud_shooter_queries(
         my_subtitles_hud: subtitles,
     }
     let cp = blood_ark_client_ui_widgets.a_shooter_hud__get_current_crosshair_screen_location(sh)
-    (cp.x, cp.y, sh.is_chat_box_visible(), sh.get_chat_box_widget(), sh.get_player_owner(), sh.get_subtitles_widget())
+    (cp.x, cp.y, blood_ark_client_ui_widgets.a_shooter_hud__is_chat_box_visible(sh), blood_ark_client_ui_widgets.a_shooter_hud__get_chat_box_widget(sh), blood_ark_client_ui_widgets.a_shooter_hud__get_player_owner(sh), blood_ark_client_ui_widgets.a_shooter_hud__get_subtitles_widget(sh))
 }
 
 /// Formats a compact hotbar badge showing stack quantity and low-durability warning (`"!"`).

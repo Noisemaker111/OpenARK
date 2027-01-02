@@ -513,7 +513,7 @@ pub fn a_actor__get_actor_forward_vector(this: blood_ark_client_core.AActor, thi
 }
 
 /// @derived ShooterGame.exe AActor::GetActorRightVector
-pub fn blood_ark_client_core.AActor.get_actor_right_vector(this: blood_ark_client_core.AActor, this_root_component: blood_ark_client_core.USceneComponent) -> blood_ark_client_core.FVector {
+pub fn a_actor__get_actor_right_vector(this: blood_ark_client_core.AActor, this_root_component: blood_ark_client_core.USceneComponent) -> blood_ark_client_core.FVector {
     let v1 = this.root_component == 0u64
     let v2 = if v1 { 0.0f32 } else { this_root_component.component_to_world_rotation_x }
     let v3 = 0.0f32 * v2
@@ -538,7 +538,7 @@ pub fn blood_ark_client_core.AActor.get_actor_right_vector(this: blood_ark_clien
 }
 
 /// @derived ShooterGame.exe AActor::GetActorUpVector
-pub fn blood_ark_client_core.AActor.get_actor_up_vector(this: blood_ark_client_core.AActor, this_root_component: blood_ark_client_core.USceneComponent) -> blood_ark_client_core.FVector {
+pub fn a_actor__get_actor_up_vector(this: blood_ark_client_core.AActor, this_root_component: blood_ark_client_core.USceneComponent) -> blood_ark_client_core.FVector {
     let v1 = this.root_component == 0u64
     let v2 = if v1 { 0.0f32 } else { this_root_component.component_to_world_rotation_x }
     let v3 = 0.0f32 * v2
@@ -3257,7 +3257,7 @@ pub fn blood_ark_client_core.ANavigationData.get_generator(this: blood_ark_clien
 }
 
 /// @derived ShooterGame.exe APawn::GetCharacterController
-pub fn blood_ark_client_core.APawn.get_character_controller(this: blood_ark_client_core.APawn) -> u64 {
+pub fn a_pawn__get_character_controller(this: blood_ark_client_core.APawn) -> u64 {
     this.controller
 }
 
@@ -4064,7 +4064,7 @@ pub fn a_player_controller__get_current_multi_use_wheel_category(this: blood_ark
 }
 
 /// @derived ShooterGame.exe APlayerController::GetHUD
-pub fn blood_ark_client_core.APlayerController.get_hud(this: blood_ark_client_core.APlayerController) -> u64 {
+pub fn a_player_controller__get_hud(this: blood_ark_client_core.APlayerController) -> u64 {
     this.my_hud
 }
 
@@ -4093,7 +4093,7 @@ pub fn blood_ark_client_core.APlayerController.get_mouse_position(this: blood_ar
 }
 
 /// @derived ShooterGame.exe APlayerController::GetPawnOrSpectator
-pub fn blood_ark_client_core.APlayerController.get_pawn_or_spectator(this: blood_ark_client_core.APlayerController) -> u64 {
+pub fn a_player_controller__get_pawn_or_spectator(this: blood_ark_client_core.APlayerController) -> u64 {
     (if (this.pawn == 0u64) { this.spectator_pawn } else { this.pawn })
 }
 
@@ -4165,7 +4165,7 @@ pub fn blood_ark_client_core.APlayerController.is_splitscreen_player(this: blood
 }
 
 /// @derived ShooterGame.exe APointOfInterestActor::GetMyPointOfInterestData
-pub fn blood_ark_client_core.APointOfInterestActor.get_my_point_of_interest_data(this: blood_ark_client_core.APointOfInterestActor) -> u64 {
+pub fn a_point_of_interest_actor__get_my_point_of_interest_data(this: blood_ark_client_core.APointOfInterestActor) -> u64 {
     blood_ark_client_core.ark_place(1, 1200)
 }
 
@@ -5715,7 +5715,7 @@ pub fn blood_ark_client_core.APrimalBuff_Grappled.on_grapple_tether_broken(this:
 }
 
 /// @derived ShooterGame.exe APrimalBuff_MissionData::GetActiveMission
-pub fn blood_ark_client_core.APrimalBuff_MissionData.get_active_mission(this: blood_ark_client_core.APrimalBuff_MissionData) -> u64 {
+pub fn a_primal_buff_mission_data__get_active_mission(this: blood_ark_client_core.APrimalBuff_MissionData) -> u64 {
     this.active_mission
 }
 
@@ -7656,12 +7656,12 @@ pub fn blood_ark_client_core.APrimalCharacter.is_owning_client(this: blood_ark_c
 }
 
 /// @derived ShooterGame.exe APrimalCharacter::IsSimulated
-pub fn blood_ark_client_core.APrimalCharacter.is_simulated(this: blood_ark_client_core.APrimalCharacter) -> bool {
+pub fn a_primal_character__is_simulated(this: blood_ark_client_core.APrimalCharacter) -> bool {
     (this.role == 1u8)
 }
 
 /// @derived ShooterGame.exe APrimalCharacter::IsWildSlow
-pub fn blood_ark_client_core.APrimalCharacter.is_wild_slow(this: blood_ark_client_core.APrimalCharacter) -> bool {
+pub fn a_primal_character__is_wild_slow(this: blood_ark_client_core.APrimalCharacter) -> bool {
     (this.targeting_team < 50000i32)
 }
 
@@ -14172,7 +14172,7 @@ pub fn blood_ark_client_core.APrimalDinoAIController.add_to_aggro(this: blood_ar
 }
 
 /// @derived ShooterGame.exe APrimalDinoAIController::GetTarget
-pub fn blood_ark_client_core.APrimalDinoAIController.get_target(this: blood_ark_client_core.APrimalDinoAIController) -> u64 {
+pub fn a_primal_dino_ai_controller__get_target(this: blood_ark_client_core.APrimalDinoAIController) -> u64 {
     this.target
 }
 
@@ -36495,7 +36495,7 @@ pub fn blood_ark_client_core.FMatrix.determinant(this: blood_ark_client_core.FMa
 }
 
 /// @derived ShooterGame.exe FMatrix::ExtractScaling
-pub fn blood_ark_client_core.FMatrix.extract_scaling(mut this: blood_ark_client_core.FMatrix, arg0: f32) -> blood_ark_client_core.FVector {
+pub fn f_matrix__extract_scaling(mut this: blood_ark_client_core.FMatrix, arg0: f32) -> blood_ark_client_core.FVector {
     let was_m_0 = this.m_0
     let was_m_1 = this.m_1
     let was_m_2 = this.m_2
@@ -39987,7 +39987,7 @@ pub fn blood_ark_client_core.FSeamlessTravelHandler.cancel_travel(mut this: bloo
 }
 
 /// @derived ShooterGame.exe FSingleThreadEvent::Create
-pub fn blood_ark_client_core.FSingleThreadEvent.create(mut this: blood_ark_client_core.FSingleThreadEvent, arg0: bool) -> bool {
+pub fn f_single_thread_event__create(mut this: blood_ark_client_core.FSingleThreadEvent, arg0: bool) -> bool {
     this.b_manual_reset = arg0
     true
 }
@@ -40100,7 +40100,7 @@ pub fn blood_ark_client_core.FSlateDataPayload.set_gradient_payload_properties(m
 }
 
 /// @derived ShooterGame.exe FSlateRect::GetSize
-pub fn blood_ark_client_core.FSlateRect.get_size(this: blood_ark_client_core.FSlateRect) -> blood_ark_client_core.FVector2D {
+pub fn f_slate_rect__get_size(this: blood_ark_client_core.FSlateRect) -> blood_ark_client_core.FVector2D {
     blood_ark_client_core.FVector2D { x: (this.right - this.left), y: (this.bottom - this.top) }
 }
 
@@ -45209,7 +45209,7 @@ pub fn blood_ark_client_core.UActorComponent.get_net_mode(mut this: blood_ark_cl
 
 /// @derived ShooterGame.exe UActorComponent::GetOwner
 /// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UActorComponent.get_owner(mut this: blood_ark_client_core.UActorComponent, every_u_object: Map<u64, blood_ark_client_core.UObject>, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn u_actor_component__get_owner(mut this: blood_ark_client_core.UActorComponent, every_u_object: Map<u64, blood_ark_client_core.UObject>, mut heard: blood_ark_client_core.Heard) -> u64 {
     let was_b_has_cached_owner = this.b_has_cached_owner
     let x1: u64 = 0
     if !was_b_has_cached_owner {

@@ -695,7 +695,7 @@ pub fn hud_widget_handles_and_crosshair(chat_ptr: u64, sub_ptr: u64, chat_vis: b
         player_owner: owner_ptr,
     }
     let ch = blood_ark_client_ui_widgets.a_shooter_hud__get_current_crosshair_screen_location(h)
-    (h.get_chat_box_widget(), h.get_subtitles_widget(), h.is_chat_box_visible(), ch.x, ch.y, h.get_player_owner())
+    (blood_ark_client_ui_widgets.a_shooter_hud__get_chat_box_widget(h), blood_ark_client_ui_widgets.a_shooter_hud__get_subtitles_widget(h), blood_ark_client_ui_widgets.a_shooter_hud__is_chat_box_visible(h), ch.x, ch.y, blood_ark_client_ui_widgets.a_shooter_hud__get_player_owner(h))
 }
 
 /// Exercises radial selector end/query and division scalar helpers via lifted `ShooterGame.exe` `AShooterHUD` / `URadialSelectorHUD`.
@@ -709,15 +709,15 @@ pub fn hud_radial_selector_ops(sel: i32, num_div: i32, action_binding: i32) -> (
         whistle_radial_selector: 1u64,
     }
     let before = blood_ark_client_ui_widgets.a_shooter_hud__is_using_radial_selector(h)
-    h.end_emote_radial_selector()
-    h.end_inventory_radial_selector()
-    h.end_player_action_radial_selector()
-    h.end_whistle_radial_selector()
-    let after = h.is_using_radial_selector()
+    blood_ark_client_ui_widgets.a_shooter_hud__end_emote_radial_selector(mut h)
+    blood_ark_client_ui_widgets.a_shooter_hud__end_inventory_radial_selector(mut h)
+    blood_ark_client_ui_widgets.a_shooter_hud__end_player_action_radial_selector(mut h)
+    blood_ark_client_ui_widgets.a_shooter_hud__end_whistle_radial_selector(mut h)
+    let after = blood_ark_client_ui_widgets.a_shooter_hud__is_using_radial_selector(h)
     let rad = blood_ark_client_core.URadialSelectorHUD { current_selection: sel, num_divisions: num_div }
     let binds: Vec<i32> = [0i32, 0i32, action_binding]
     let pa = blood_ark_client_core.URadialSelectorHUD_PlayerAction { current_selection: sel, int_action_bindings_count: 3i32, int_action_bindings_: binds }
-    (before, after, rad.get_num_division_scalar(), rad.get_current_selection_index(), pa.get_selected_action())
+    (before, after, blood_ark_client_ui_widgets.u_radial_selector_hud__get_num_division_scalar(rad), blood_ark_client_ui_widgets.u_radial_selector_hud__get_current_selection_index(rad), blood_ark_client_ui_widgets.u_radial_selector_hud_player_action__get_selected_action(pa))
 }
 
 /// Checks whether the chat widget can be created via lifted `ShooterGame.exe` `AShooterHUD::TryCreateChatWidget`.
@@ -733,7 +733,7 @@ pub fn hud_try_create_chat_widget(existing_chat_ui: u64) -> bool {
 pub fn hud_owning_handles(player_owner: u64, pawn: u64) -> (u64, u64) {
     let h = blood_ark_client_core.AHUD { player_owner }
     let pc = blood_ark_client_core.APlayerController { pawn }
-    (blood_ark_client_player_base.ahud__get_owning_player_controller(h), h.get_owning_pawn(pc))
+    (blood_ark_client_player_base.ahud__get_owning_player_controller(h), blood_ark_client_ui_widgets.ahud__get_owning_pawn(h, pc))
 }
 
 /// Configures canvas allowed modes and render target rect via lifted `ShooterGame.exe` `FCanvas` methods.

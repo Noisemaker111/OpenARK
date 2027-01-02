@@ -674,7 +674,7 @@ pub fn animation_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bo
             for i in 0..f.count("this.MontageInstances") {
                 this_montage_instances_each_at.push(blood_ark_client_core.FAnimMontageInstance { montage: f.thing(["this.MontageInstances.$i*.Montage"]), desired_weight: f.f32(["this.MontageInstances.$i*.DesiredWeight"]) })
             }
-            let given = blood_ark_client_core.UAnimInstance.get_current_active_montage(this, this_montage_instances_each_at)
+            let given = u_anim_instance__get_current_active_montage(this, this_montage_instances_each_at)
             f.give(f.heard.thing(given))
         }
         "UAnimInstance::GetSlotWeight" => {
@@ -1158,7 +1158,7 @@ pub fn animation_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bo
         }
         "UBlendSpace::GetAxisToScale" => {
             let this = blood_ark_client_core.UBlendSpace { axis_to_scale_animation: f.number(["this.AxisToScaleAnimation"]).to_u8() }
-            let given = blood_ark_client_core.UBlendSpace.get_axis_to_scale(this)
+            let given = u_blend_space__get_axis_to_scale(this)
             f.give("${given}")
         }
         "UBlendSpaceBase::GetGridSampleInternal" => {

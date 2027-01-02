@@ -987,10 +987,10 @@ pub fn primal_status_level_and_craft(base_lvl: i32, extra_lvl: i32, craft_bonus:
     blood_ark_client_player_base.u_primal_character_status_component__set_extra_character_level(mut sc, extra_lvl)
     (
         blood_ark_client_player_base.u_primal_character_status_component__get_character_level(sc),
-        sc.get_extra_character_level(),
-        sc.allow_taming(),
-        sc.get_crafting_speed_modifier(),
-        sc.bp_modify_max_experience_points_implementation(max_xp),
+        blood_ark_client_player_base.u_primal_character_status_component__get_extra_character_level(sc),
+        blood_ark_client_player_base.u_primal_character_status_component__allow_taming(sc),
+        blood_ark_client_player_base.u_primal_character_status_component__get_crafting_speed_modifier(sc),
+        blood_ark_client_player_base.u_primal_character_status_component__bp_modify_max_experience_points_implementation(sc, max_xp),
     )
 }
 
@@ -1012,12 +1012,12 @@ pub fn primal_inventory_caps_and_flags(allow_trib: bool, craft_cnt: i32, inv_cnt
     blood_ark_client_player_base.u_primal_inventory_component__finished_loading_ark_items(mut inv)
     (
         blood_ark_client_player_base.u_primal_inventory_component__allow_adding_to_ark_tribute(inv),
-        inv.allow_owner_stasis(),
-        inv.can_equip_items(),
-        inv.can_inventory_items(),
-        inv.get_current_num_inventory_items(),
-        inv.get_max_inventory_items(false),
-        inv.get_inventory_updated_frame(),
+        blood_ark_client_player_base.u_primal_inventory_component__allow_owner_stasis(inv),
+        blood_ark_client_player_base.u_primal_inventory_component__can_equip_items(inv),
+        blood_ark_client_player_base.u_primal_inventory_component__can_inventory_items(inv),
+        blood_ark_client_player_base.u_primal_inventory_component__get_current_num_inventory_items(inv),
+        blood_ark_client_player_base.u_primal_inventory_component__get_max_inventory_items(inv, false),
+        blood_ark_client_player_base.u_primal_inventory_component__get_inventory_updated_frame(inv),
         inv.b_receiving_ark_inventory_items,
     )
 }
@@ -1042,10 +1042,10 @@ pub fn primal_item_id_and_rules(id1: u32, id2: u32, qty: i32, allow_inv: bool, c
     blood_ark_client_player_base.u_primal_item__bp_get_item_id(it, mut gid1, mut gid2)
     (
         blood_ark_client_player_base.u_primal_item__allow_inventory_item(it, 0u64),
-        it.allow_slotting(0u64, false),
+        blood_ark_client_player_base.u_primal_item__allow_slotting(it, 0u64, false),
         bid1, bid2, gid1, gid2,
-        it.bp_matches_item_id(id1.to_i32(), id2.to_i32()),
-        it.get_item_quantity(),
+        blood_ark_client_player_base.u_primal_item__bp_matches_item_id(it, id1.to_i32(), id2.to_i32()),
+        blood_ark_client_player_base.u_primal_item__get_item_quantity(it),
     )
 }
 
@@ -1055,9 +1055,9 @@ pub fn primal_item_id_and_rules(id1: u32, id2: u32, qty: i32, allow_inv: bool, c
 pub fn slide_data_lifecycle(cur_time: f32, duration: f32) -> (bool, bool, bool) {
     let s = blood_ark_client_core.FSlideData { cur_time, duration }
     let active = blood_ark_client_answering.f_slide_data__is_active(s)
-    let done_before = s.is_complete()
-    s.force_complete()
-    (active, done_before, s.is_complete())
+    let done_before = blood_ark_client_answering.f_slide_data__is_complete(s)
+    blood_ark_client_answering.f_slide_data__force_complete(mut s)
+    (active, done_before, blood_ark_client_answering.f_slide_data__is_complete(s))
 }
 
 /// Exercises component physics flag, preview mesh, AI pawn, free crafting, cable midpoint, and color interp via lifted `ShooterGame.exe`.
@@ -1082,7 +1082,7 @@ pub fn world_actor_misc_state(phys_created: bool, preview_mesh: u64, ai_pawn: u6
         0.1f32,
         5.0f32,
     )
-    (ac.is_physics_state_created(), pi.get_preview_mesh(), ai.pawn, inv.b_free_crafting_mode, mid.y, c.r)
+    (blood_ark_client_answering.u_actor_component__is_physics_state_created(ac), blood_ark_client_answering.u_preview_image__get_preview_mesh(pi), ai.pawn, inv.b_free_crafting_mode, mid.y, c.r)
 }
 
 /// Applies landed mode and movement speed variables via lifted `ShooterGame.exe` `APrimalDinoCharacter`.
@@ -1162,7 +1162,7 @@ pub fn mesh_component_mat_sim_stat(mat_ptr: u64, mesh_ptr: u64, phys_asset: u64)
     let skel = blood_ark_client_core.USkeletalMeshComponent { skeletal_mesh: mesh_ptr }
     let sm = blood_ark_client_core.USkeletalMesh { physics_asset: phys_asset }
     let skin = blood_ark_client_core.USkinnedMeshComponent { skeletal_mesh: mesh_ptr }
-    (blood_ark_client_drawing.u_mesh_component__get_material(mc, 0i32), skel.can_edit_simulate_physics(sm), skin.additional_stat_object())
+    (blood_ark_client_drawing.u_mesh_component__get_material(mc, 0i32), blood_ark_client_drawing.u_skeletal_mesh_component__can_edit_simulate_physics(skel, sm), blood_ark_client_drawing.u_skinned_mesh_component__additional_stat_object(skin))
 }
 
 /// Reads current status value (base + additional) via lifted `ShooterGame.exe` `APrimalCharacter::GetCurrentStatusValue`.
@@ -1209,7 +1209,7 @@ pub fn primal_char_flags(dragging: bool, role: u8, targeting_team: i32) -> (bool
         role,
         targeting_team,
     }
-    (blood_ark_client_shared_base.a_primal_character__is_dragging_character(ch), ch.is_simulated(), ch.is_wild_slow())
+    (blood_ark_client_shared_base.a_primal_character__is_dragging_character(ch), blood_ark_client_shared_base.a_primal_character__is_simulated(ch), blood_ark_client_shared_base.a_primal_character__is_wild_slow(ch))
 }
 
 /// Resolves whether a mounted dino is carrying something and the seat index of a passenger
@@ -1265,20 +1265,20 @@ pub fn bot_attack_ranges_and_alt_mesh(min_r: f32, max_r: f32, alt_mesh: bool) ->
         attack_infos_: infos,
         b_is_using_alternate_mesh: alt_mesh,
     }
-    (blood_ark_client_answering.a_primal_bot_character__get_min_attack_range(bot), bot.get_max_attack_range(), bot.is_using_alternate_skel_mesh())
+    (blood_ark_client_answering.a_primal_bot_character__get_min_attack_range(bot), blood_ark_client_answering.a_primal_bot_character__get_max_attack_range(bot), blood_ark_client_answering.a_primal_bot_character__is_using_alternate_skel_mesh(bot))
 }
 
 /// Queries ship speed for the active gear via lifted `ShooterGame.exe` `APrimalShip::GetCurrentSpeedForGear`.
 /// @derived ShooterGame.exe APrimalShip::GetCurrentSpeedForGear
 @budget(max_heap_allocs: 0)
 pub fn ship_speed_for_gear(gear: u8, rev: f32, slow: f32, half: f32, full: f32) -> f32 {
-    blood_ark_client_core.APrimalShip {
+    blood_ark_client_shared_base.a_primal_ship__get_current_speed_for_gear(blood_ark_client_core.APrimalShip {
         current_gear: gear,
         ship_movement_speed_reversed: rev,
         ship_movement_speed_slow: slow,
         ship_movement_speed_half: half,
         ship_movement_speed_full: full,
-    }.get_current_speed_for_gear()
+    })
 }
 
 /// Queries character movement base, pawn controller, AI target, POI data, and active mission handles via lifted `ShooterGame.exe`.
@@ -1287,10 +1287,10 @@ pub fn ship_speed_for_gear(gear: u8, rev: f32, slow: f32, half: f32, full: f32) 
 pub fn world_actor_handles(mv_base: u64, ctrl: u64, target: u64, mission: u64) -> (u64, u64, u64, u64, u64) {
     (
         blood_ark_client_shared_base.a_character__get_movement_base(blood_ark_client_core.ACharacter { based_movement_movement_base: mv_base }),
-        blood_ark_client_core.APawn { controller: ctrl }.get_character_controller(),
-        blood_ark_client_core.APrimalDinoAIController { target }.get_target(),
-        blood_ark_client_core.APointOfInterestActor {}.get_my_point_of_interest_data(),
-        blood_ark_client_core.APrimalBuff_MissionData { active_mission: mission }.get_active_mission(),
+        blood_ark_client_shared_base.a_pawn__get_character_controller(blood_ark_client_core.APawn { controller: ctrl }),
+        blood_ark_client_shared_base.a_primal_dino_ai_controller__get_target(blood_ark_client_core.APrimalDinoAIController { target }),
+        blood_ark_client_shared_base.a_point_of_interest_actor__get_my_point_of_interest_data(blood_ark_client_core.APointOfInterestActor {}),
+        blood_ark_client_shared_base.a_primal_buff_mission_data__get_active_mission(blood_ark_client_core.APrimalBuff_MissionData { active_mission: mission }),
     )
 }
 
@@ -1320,7 +1320,7 @@ pub fn skel_mesh_metadata(anim_inst: u64, num_mats: i32, phys_asset: u64, num_so
     let skin = blood_ark_client_core.USkinnedMeshComponent { skeletal_mesh: 1u64 }
     blood_ark_client_drawing.u_skinned_mesh_component__set_physics_asset(mut skin, phys_asset, false)
     let sm = blood_ark_client_core.USkeletalMesh { materials_count: num_mats, ref_skeleton_ref_bone_info_count: num_sockets }
-    (blood_ark_client_drawing.u_skeletal_mesh_component__get_anim_instance(skel), skel.ignore_staggered_updates_this_tick, skin.get_num_materials(sm), skin.get_physics_asset(sm), skin.has_any_sockets(sm))
+    (blood_ark_client_drawing.u_skeletal_mesh_component__get_anim_instance(skel), skel.ignore_staggered_updates_this_tick, blood_ark_client_drawing.u_skinned_mesh_component__get_num_materials(skin, sm), blood_ark_client_drawing.u_skinned_mesh_component__get_physics_asset(skin, sm), blood_ark_client_drawing.u_skinned_mesh_component__has_any_sockets(skin, sm))
 }
 
 /// Formats a compact replicated dino nametag with HP%, tamed, and unconscious badges.

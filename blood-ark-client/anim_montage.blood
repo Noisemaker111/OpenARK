@@ -201,32 +201,32 @@ pub fn montage_is_valid_slot_lifted(slot_names: [u64], segment_counts: [i32], ta
     for i in 0..n {
         tracks.push(blood_ark_client_core.FSlotAnimationTrack { slot_name: slot_names[i], anim_track_anim_segments_count: segment_counts[i] })
     }
-    blood_ark_client_core.UAnimMontage {
+    blood_ark_client_anim_move_cam_net.u_anim_montage__is_valid_slot(blood_ark_client_core.UAnimMontage {
         slot_anim_tracks_count: tracks.len().to_i32(),
         slot_anim_tracks: tracks.clone(),
         slot_anim_tracks_: tracks,
-    }.is_valid_slot(target_slot)
+    }, target_slot)
 }
 
 /// Lifted `ShooterGame.exe UAnimSequence::IsValidToPlay`.
 @budget(max_heap_allocs: 0)
 pub fn anim_sequence_is_valid_to_play(sequence_length: f32, raw_track_count: i32, compressed_offset_count: i32) -> bool {
-    blood_ark_client_core.UAnimSequence {
+    blood_ark_client_anim_move_cam_net.u_anim_sequence__is_valid_to_play(blood_ark_client_core.UAnimSequence {
         sequence_length,
         raw_animation_data_count: raw_track_count,
         compressed_track_offsets_count: compressed_offset_count,
-    }.is_valid_to_play()
+    })
 }
 
 /// Lifted `ShooterGame.exe UAnimSequence::IsValidAdditive`.
 @budget(max_heap_allocs: 0)
 pub fn anim_sequence_is_valid_additive(additive_anim_type: u8, ref_pose_type: u8, ref_pose_seq: u64, ref_frame_index: i32) -> bool {
-    blood_ark_client_core.UAnimSequence {
+    blood_ark_client_anim_move_cam_net.u_anim_sequence__is_valid_additive(blood_ark_client_core.UAnimSequence {
         additive_anim_type,
         ref_pose_type,
         ref_pose_seq,
         ref_frame_index,
-    }.is_valid_additive()
+    })
 }
 
 /// Lifted `ShooterGame.exe UAnimSequence::GetApproxRawSize`.
@@ -268,7 +268,7 @@ pub fn anim_segment_length_and_pos(start_pos: f32, t0: f32, t1: f32, play_rate: 
         looping_count: loops,
     }
     let sb = blood_ark_client_core.UAnimSequenceBase {}
-    (blood_ark_client_anim_move_cam_net.f_anim_segment__get_length(seg, sb), seg.convert_track_pos_to_anim_pos(query_pos, sb))
+    (blood_ark_client_anim_move_cam_net.f_anim_segment__get_length(seg, sb), blood_ark_client_anim_move_cam_net.f_anim_segment__convert_track_pos_to_anim_pos(seg, query_pos, sb))
 }
 
 /// Lifted `ShooterGame.exe UAnimInstance::ConsumeExtractedRootMotion`.

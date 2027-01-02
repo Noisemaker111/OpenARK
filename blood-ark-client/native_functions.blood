@@ -498,8 +498,8 @@ pub fn client_widget_owning_handles(local_player_ptr: u64, viewport_ptr: u64, wo
     let h2 = blood_ark_client_core.Heard { on: false }
     let h3 = blood_ark_client_core.Heard { on: false }
     let lp = blood_ark_client_ui_widgets.u_user_widget__get_owning_local_player(w, objs.items, viewports, locals, objs.program, mut h1)
-    let pc = w.get_owning_player(objs.items, viewports, locals, objs.program, mut h2)
-    let pawn = w.get_owning_player_pawn(pcs, objs.items, viewports, locals, objs.program, mut h3)
+    let pc = blood_ark_client_ui_widgets.u_user_widget__get_owning_player(w, objs.items, viewports, locals, objs.program, mut h2)
+    let pawn = blood_ark_client_ui_widgets.u_user_widget__get_owning_player_pawn(w, pcs, objs.items, viewports, locals, objs.program, mut h3)
     (lp, pc, pawn)
 }
 

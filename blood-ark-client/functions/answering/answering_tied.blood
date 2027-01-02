@@ -1134,7 +1134,7 @@ pub fn answering_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bo
                 row1.push(blood_ark_client_core.FDinoAttackInfo { attack_range: f.f32(["this.AttackInfos.$i.AttackRange"]) })
             }
             let this = blood_ark_client_core.APrimalBotCharacter { attack_infos_: row1, attack_infos_count: f.number(["this.AttackInfos#num"]).to_i32(), current_attack_index: f.number(["this.CurrentAttackIndex"]).to_u8(), last_attack_index: f.number(["this.LastAttackIndex"]).to_u8() }
-            let given = blood_ark_client_core.APrimalBotCharacter.get_max_attack_range(this)
+            let given = a_primal_bot_character__get_max_attack_range(this)
             f.give(f.heard.f32(given))
         }
         "APrimalBotCharacter::GetMinAttackRange" => {
@@ -1148,7 +1148,7 @@ pub fn answering_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bo
         }
         "APrimalBotCharacter::IsUsingAlternateSkelMesh" => {
             let this = blood_ark_client_core.APrimalBotCharacter { b_is_using_alternate_mesh: f.bool(["this.bIsUsingAlternateMesh"]) }
-            let given = blood_ark_client_core.APrimalBotCharacter.is_using_alternate_skel_mesh(this)
+            let given = a_primal_bot_character__is_using_alternate_skel_mesh(this)
             f.give(if given { "T" } else { "F" })
         }
         "APrimalBuff::BPInstigatorDied" => {
@@ -2268,7 +2268,7 @@ pub fn answering_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bo
         }
         "APrimalStructureTurret::GetSkeletalMeshComponent" => {
             let this = blood_ark_client_core.APrimalStructureTurret { my_skeletal_mesh_comp: f.thing(["this.MySkeletalMeshComp"]) }
-            let given = blood_ark_client_core.APrimalStructureTurret.get_skeletal_mesh_component(this)
+            let given = a_primal_structure_turret__get_skeletal_mesh_component(this)
             f.give(f.heard.thing(given))
         }
         "APrimalStructureTurret::IsTurretFastTargetingAutoEnabled" => {
@@ -2901,7 +2901,7 @@ pub fn answering_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bo
         }
         "AShooterPlayerController::Clear3DValuesAreDirty" => {
             let this = blood_ark_client_core.AShooterPlayerController { cached_position_m_dirty: f.bool(["this.CachedPosition.m_dirty"]), cached_forward_vector_m_dirty: f.bool(["this.CachedForwardVector.m_dirty"]), cached_up_vector_m_dirty: f.bool(["this.CachedUpVector.m_dirty"]) }
-            blood_ark_client_core.AShooterPlayerController.clear3_d_values_are_dirty(mut this)
+            a_shooter_player_controller__clear3_d_values_are_dirty(mut this)
             f.put(["this.CachedPosition.m_dirty"], if this.cached_position_m_dirty { "T" } else { "F" })
             f.put(["this.CachedForwardVector.m_dirty"], if this.cached_forward_vector_m_dirty { "T" } else { "F" })
             f.put(["this.CachedUpVector.m_dirty"], if this.cached_up_vector_m_dirty { "T" } else { "F" })
@@ -3943,7 +3943,7 @@ pub fn answering_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bo
         }
         "FSlideData::ForceComplete" => {
             let this = blood_ark_client_core.FSlideData { cur_time: f.f32(["this.CurTime"]), duration: f.f32(["this.Duration"]) }
-            blood_ark_client_core.FSlideData.force_complete(mut this)
+            f_slide_data__force_complete(mut this)
             f.put(["this.CurTime"], f.heard.f32(this.cur_time))
             f.give("-")
         }
@@ -4005,7 +4005,7 @@ pub fn answering_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bo
         }
         "FSlideData::IsComplete" => {
             let this = blood_ark_client_core.FSlideData { cur_time: f.f32(["this.CurTime"]), duration: f.f32(["this.Duration"]) }
-            let given = blood_ark_client_core.FSlideData.is_complete(this)
+            let given = f_slide_data__is_complete(this)
             f.give(if given { "T" } else { "F" })
         }
         "FString::ReverseString" => {
@@ -4022,7 +4022,7 @@ pub fn answering_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bo
         }
         "FTimespan::GetSeconds" => {
             let this = blood_ark_client_core.FTimespan { ticks: f.number(["this.Ticks"]).to_i64() }
-            let given = blood_ark_client_core.FTimespan.get_seconds(this)
+            let given = f_timespan__get_seconds(this)
             f.give("${given}")
         }
         "FTribeData::GetBestRankGroupForRank" => {
@@ -4064,7 +4064,7 @@ pub fn answering_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bo
         }
         "UActorComponent::IsPhysicsStateCreated" => {
             let this = blood_ark_client_core.UActorComponent { b_physics_state_created: f.bool(["this.bPhysicsStateCreated"]) }
-            let given = blood_ark_client_core.UActorComponent.is_physics_state_created(this)
+            let given = u_actor_component__is_physics_state_created(this)
             f.give(if given { "T" } else { "F" })
         }
         "UBTCompositeNode::GetMatchingChildIndex" => {
@@ -4581,7 +4581,7 @@ pub fn answering_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bo
         }
         "UPreviewImage::GetPreviewMesh" => {
             let this = blood_ark_client_core.UPreviewImage { preview_mesh: f.thing(["this.PreviewMesh"]) }
-            let given = blood_ark_client_core.UPreviewImage.get_preview_mesh(this)
+            let given = u_preview_image__get_preview_mesh(this)
             f.give(f.heard.thing(given))
         }
         "UPrimalAIState::SetPawn" => {

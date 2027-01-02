@@ -39,7 +39,7 @@ pub fn HUD_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
         "AHUD::GetOwningPawn" => {
             let this = blood_ark_client_core.AHUD { player_owner: f.thing(["this.PlayerOwner"]) }
             let this_player_owner = blood_ark_client_core.APlayerController { pawn: f.thing(["this.PlayerOwner.Pawn"]) }
-            let given = blood_ark_client_core.AHUD.get_owning_pawn(this, this_player_owner)
+            let given = ahud__get_owning_pawn(this, this_player_owner)
             f.give(f.heard.thing(given))
         }
         "AMissionType::BPGetMissionDurationText" => {
@@ -407,7 +407,7 @@ pub fn HUD_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
         }
         "AShooterHUD::GetChatBoxWidget" => {
             let this = blood_ark_client_core.AShooterHUD { chat_box_ui: f.thing(["this.ChatBoxUI"]) }
-            let given = blood_ark_client_core.AShooterHUD.get_chat_box_widget(this)
+            let given = a_shooter_hud__get_chat_box_widget(this)
             f.give(f.heard.thing(given))
         }
         "AShooterHUD::GetCurrentCrosshairScreenLocation" => {
@@ -448,17 +448,17 @@ pub fn HUD_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
         }
         "AShooterHUD::GetPlayerOwner" => {
             let this = blood_ark_client_core.AShooterHUD { player_owner: f.thing(["this.PlayerOwner"]) }
-            let given = blood_ark_client_core.AShooterHUD.get_player_owner(this)
+            let given = a_shooter_hud__get_player_owner(this)
             f.give(f.heard.thing(given))
         }
         "AShooterHUD::GetSubtitlesWidget" => {
             let this = blood_ark_client_core.AShooterHUD { my_subtitles_hud: f.thing(["this.MySubtitlesHUD"]) }
-            let given = blood_ark_client_core.AShooterHUD.get_subtitles_widget(this)
+            let given = a_shooter_hud__get_subtitles_widget(this)
             f.give(f.heard.thing(given))
         }
         "AShooterHUD::IsChatBoxVisible" => {
             let this = blood_ark_client_core.AShooterHUD { b_chat_visible: f.bool(["this.bChatVisible"]) }
-            let given = blood_ark_client_core.AShooterHUD.is_chat_box_visible(this)
+            let given = a_shooter_hud__is_chat_box_visible(this)
             f.give(if given { "T" } else { "F" })
         }
         "AShooterHUD::IsMissionAlertVisible" => {
@@ -1649,12 +1649,12 @@ pub fn HUD_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool {
         }
         "URadialSelectorHUD::GetCurrentSelectionIndex" => {
             let this = blood_ark_client_core.URadialSelectorHUD { current_selection: f.number(["this.CurrentSelection"]).to_i32() }
-            let given = blood_ark_client_core.URadialSelectorHUD.get_current_selection_index(this)
+            let given = u_radial_selector_hud__get_current_selection_index(this)
             f.give("${given}")
         }
         "URadialSelectorHUD::GetNumDivisionScalar" => {
             let this = blood_ark_client_core.URadialSelectorHUD { num_divisions: f.number(["this.NumDivisions"]).to_i32() }
-            let given = blood_ark_client_core.URadialSelectorHUD.get_num_division_scalar(this)
+            let given = u_radial_selector_hud__get_num_division_scalar(this)
             f.give(f.heard.f32(given))
         }
         "URadialSelectorHUD::SetDirection" => {
@@ -1717,7 +1717,7 @@ pub fn HUD_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool {
                 row1.push(f.number(["this.IntActionBindings.$i"]).to_i32())
             }
             let this = blood_ark_client_core.URadialSelectorHUD_PlayerAction { current_selection: f.number(["this.CurrentSelection"]).to_i32(), int_action_bindings_: row1, int_action_bindings_count: f.number(["this.IntActionBindings#num"]).to_i32() }
-            let given = blood_ark_client_core.URadialSelectorHUD_PlayerAction.get_selected_action(this)
+            let given = u_radial_selector_hud_player_action__get_selected_action(this)
             f.give("${given}")
         }
         "UScriptStruct::TCppStructOps<FBoneModifierSlider>::Construct" => {

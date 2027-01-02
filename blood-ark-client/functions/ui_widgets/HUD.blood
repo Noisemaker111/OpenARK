@@ -118,7 +118,7 @@ pub fn blood_ark_client_core.ACustomGameState.on_draw_hud(this: blood_ark_client
 }
 
 /// @derived ShooterGame.exe AHUD::GetOwningPawn
-pub fn blood_ark_client_core.AHUD.get_owning_pawn(this: blood_ark_client_core.AHUD, this_player_owner: blood_ark_client_core.APlayerController) -> u64 {
+pub fn ahud__get_owning_pawn(this: blood_ark_client_core.AHUD, this_player_owner: blood_ark_client_core.APlayerController) -> u64 {
     (if (this.player_owner == 0u64) { this.player_owner } else { this_player_owner.pawn })
 }
 
@@ -1168,7 +1168,7 @@ pub fn a_shooter_hud__end_whistle_radial_selector(mut this: blood_ark_client_cor
 }
 
 /// @derived ShooterGame.exe AShooterHUD::GetChatBoxWidget
-pub fn blood_ark_client_core.AShooterHUD.get_chat_box_widget(this: blood_ark_client_core.AShooterHUD) -> u64 {
+pub fn a_shooter_hud__get_chat_box_widget(this: blood_ark_client_core.AShooterHUD) -> u64 {
     this.chat_box_ui
 }
 
@@ -1222,17 +1222,17 @@ pub fn blood_ark_client_core.AShooterHUD.get_player_action_radial_selection(this
 }
 
 /// @derived ShooterGame.exe AShooterHUD::GetPlayerOwner
-pub fn blood_ark_client_core.AShooterHUD.get_player_owner(this: blood_ark_client_core.AShooterHUD) -> u64 {
+pub fn a_shooter_hud__get_player_owner(this: blood_ark_client_core.AShooterHUD) -> u64 {
     this.player_owner
 }
 
 /// @derived ShooterGame.exe AShooterHUD::GetSubtitlesWidget
-pub fn blood_ark_client_core.AShooterHUD.get_subtitles_widget(this: blood_ark_client_core.AShooterHUD) -> u64 {
+pub fn a_shooter_hud__get_subtitles_widget(this: blood_ark_client_core.AShooterHUD) -> u64 {
     this.my_subtitles_hud
 }
 
 /// @derived ShooterGame.exe AShooterHUD::IsChatBoxVisible
-pub fn blood_ark_client_core.AShooterHUD.is_chat_box_visible(this: blood_ark_client_core.AShooterHUD) -> bool {
+pub fn a_shooter_hud__is_chat_box_visible(this: blood_ark_client_core.AShooterHUD) -> bool {
     this.b_chat_visible
 }
 
@@ -5398,12 +5398,12 @@ pub fn blood_ark_client_core.UPlayerHUDUI.update_extra_progress_bar(this: blood_
 }
 
 /// @derived ShooterGame.exe URadialSelectorHUD::GetCurrentSelectionIndex
-pub fn blood_ark_client_core.URadialSelectorHUD.get_current_selection_index(this: blood_ark_client_core.URadialSelectorHUD) -> i32 {
+pub fn u_radial_selector_hud__get_current_selection_index(this: blood_ark_client_core.URadialSelectorHUD) -> i32 {
     this.current_selection
 }
 
 /// @derived ShooterGame.exe URadialSelectorHUD::GetNumDivisionScalar
-pub fn blood_ark_client_core.URadialSelectorHUD.get_num_division_scalar(this: blood_ark_client_core.URadialSelectorHUD) -> f32 {
+pub fn u_radial_selector_hud__get_num_division_scalar(this: blood_ark_client_core.URadialSelectorHUD) -> f32 {
     let v1 = (this.num_divisions.to_f32() - 4.0f32) / 4.0f32
     (if (0.75f32 <= v1) { (if (1.0f32 <= v1) { 1.0f32 } else { v1 }) } else { 0.75f32 })
 }
@@ -5556,7 +5556,7 @@ pub fn blood_ark_client_core.URadialSelectorHUD_MultiUse.reset(mut this: blood_a
 }
 
 /// @derived ShooterGame.exe URadialSelectorHUD_PlayerAction::GetSelectedAction
-pub fn blood_ark_client_core.URadialSelectorHUD_PlayerAction.get_selected_action(this: blood_ark_client_core.URadialSelectorHUD_PlayerAction) -> i32 {
+pub fn u_radial_selector_hud_player_action__get_selected_action(this: blood_ark_client_core.URadialSelectorHUD_PlayerAction) -> i32 {
     (if (this.current_selection < 0i32) { 0i32 } else { (if (this.current_selection < this.int_action_bindings_count) { (this.int_action_bindings_.get_cloned(this.current_selection.to_i64().to_u64()) ?? 0i32) } else { 0i32 }) })
 }
 

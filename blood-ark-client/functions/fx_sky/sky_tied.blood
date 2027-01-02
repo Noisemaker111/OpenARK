@@ -75,7 +75,7 @@ pub fn sky_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let arg1 = f.thing(["arg1"])
             let arg2 = blood_ark_client_core.FVector {  }
             let arg3 = f.thing(["arg3"])
-            let given = blood_ark_client_core.ADayCycleManager.bp_adjust_temperature_implementation(this, arg0, arg1, arg2, arg3)
+            let given = a_day_cycle_manager__bp_adjust_temperature_implementation(this, arg0, arg1, arg2, arg3)
             f.give(f.heard.f32(given))
         }
         "ADayCycleManager::BPAllowSpawningCrate" => {
@@ -124,7 +124,7 @@ pub fn sky_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
             let this = blood_ark_client_core.ADayCycleManager {  }
             let arg0 = f.thing(["arg0"])
             let arg1 = f.f32(["arg1"])
-            let given = blood_ark_client_core.ADayCycleManager.bp_override_game_state_matinee_play_rate_implementation(this, arg0, arg1)
+            let given = a_day_cycle_manager__bp_override_game_state_matinee_play_rate_implementation(this, arg0, arg1)
             f.give(f.heard.f32(given))
         }
         "ADayCycleManager::BPOverrideItemAutoDecreaseDurability" => {
@@ -314,7 +314,7 @@ pub fn sky_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
         }
         "FCullObjectsForShadowCS<1>::GetTypeSize" => {
             let this = blood_ark_client_core.FCullObjectsForShadowCS_1 {  }
-            let given = blood_ark_client_core.FCullObjectsForShadowCS_1.get_type_size(this)
+            let given = f_cull_objects_for_shadow_cs_1__get_type_size(this)
             f.give("${given}")
         }
         "FExponentialHeightFogPS<1>::ConstructSerializedInstance" => {
@@ -433,7 +433,7 @@ pub fn sky_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
         }
         "FShader::GetTypeSize" => {
             let this = blood_ark_client_core.FShader {  }
-            let given = blood_ark_client_core.FShader.get_type_size(this)
+            let given = f_shader__get_type_size(this)
             f.give("${given}")
         }
         "FShaderParameterMap::ContainsParameterAllocation" => {
@@ -570,7 +570,7 @@ pub fn sky_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool {
         }
         "UAtmosphericFogComponent::GetComponentInstanceDataType" => {
             let this = blood_ark_client_core.UAtmosphericFogComponent {  }
-            let given = blood_ark_client_core.UAtmosphericFogComponent.get_component_instance_data_type(this)
+            let given = u_atmospheric_fog_component__get_component_instance_data_type(this)
             f.give("${f.heard.name(given)}")
         }
         "UExponentialHeightFogComponent::AddFogIfNeeded" => {

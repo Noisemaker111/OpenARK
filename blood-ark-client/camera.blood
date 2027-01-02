@@ -436,7 +436,7 @@ pub fn light_component_direction(qx: f32, qy: f32, qz: f32, qw: f32) -> math.Vec
 pub fn matrix_scale_and_extract(sx: f32, sy: f32, sz: f32) -> (math.Vec3, math.Vec3) {
     let m = blood_ark_client_core.FMatrix { m_0: sx, m_5: sy, m_10: sz, m_15: 1.0f32 }
     let sv = blood_ark_client_shared_base.f_matrix__get_scale_vector(m, 1.0e-8f32)
-    let ex = m.extract_scaling(1.0e-8f32)
+    let ex = blood_ark_client_shared_base.f_matrix__extract_scaling(mut m, 1.0e-8f32)
     (math.Vec3.new(sv.x, sv.y, sv.z), math.Vec3.new(ex.x, ex.y, ex.z))
 }
 
@@ -1834,11 +1834,11 @@ pub fn material_resource_pipeline(
     }
     (
         blood_ark_client_reading.f_material_resource__allow_full_trans_path(mr, mat),
-        mr.get_decal_blend_mode(mat),
-        mr.get_downsample_factor(mat),
-        mr.get_material_domain(mat),
-        mr.get_refraction_depth_bias_value(mat),
-        mr.get_tessellation_mode(mat),
+        blood_ark_client_reading.f_material_resource__get_decal_blend_mode(mr, mat),
+        blood_ark_client_reading.f_material_resource__get_downsample_factor(mr, mat),
+        blood_ark_client_reading.f_material_resource__get_material_domain(mr, mat),
+        blood_ark_client_reading.f_material_resource__get_refraction_depth_bias_value(mr, mat),
+        blood_ark_client_reading.f_material_resource__get_tessellation_mode(mr, mat),
     )
 }
 
@@ -1866,9 +1866,9 @@ pub fn material_resource_translucency(
     }
     let ext = blood_ark_client_reading.f_material_resource__get_translucent_multiple_scattering_extinction(mr, mat)
     (
-        mr.get_translucency_directional_lighting_intensity(mat),
-        mr.get_translucency_lighting_mode(mat),
-        mr.get_translucent_self_shadow_density_scale(mat),
+        blood_ark_client_reading.f_material_resource__get_translucency_directional_lighting_intensity(mr, mat),
+        blood_ark_client_reading.f_material_resource__get_translucency_lighting_mode(mr, mat),
+        blood_ark_client_reading.f_material_resource__get_translucent_self_shadow_density_scale(mr, mat),
         ext.r, ext.g, ext.b, ext.a,
     )
 }
@@ -1889,10 +1889,10 @@ pub fn material_resource_id(a: u32, b: u32, c: u32, d: u32) -> (u32, u32, u32, u
 pub fn preview_scene_config(audio: bool, fx: bool, phys: bool, brightness: f32) -> (bool, bool, bool, f32) {
     let cv = blood_ark_client_core.FPreviewScene_ConstructionValues {}
     let _ = blood_ark_client_screen.f_preview_scene_construction_values__allow_audio_playback(mut cv, audio)
-    let _ = cv.should_create_fx_system(fx)
-    let _ = cv.should_simulate_physics(phys)
+    let _ = blood_ark_client_screen.f_preview_scene_construction_values__should_create_fx_system(mut cv, fx)
+    let _ = blood_ark_client_screen.f_preview_scene_construction_values__should_simulate_physics(mut cv, phys)
     let dl = blood_ark_client_core.UDirectionalLightComponent {}
-    blood_ark_client_core.FPreviewScene {}.set_light_brightness(brightness, mut dl)
+    blood_ark_client_screen.f_preview_scene__set_light_brightness(blood_ark_client_core.FPreviewScene {}, brightness, mut dl)
     (cv.b_allow_audio_playback, cv.b_should_create_fx_system, cv.b_should_simulate_physics, dl.intensity)
 }
 
@@ -1924,7 +1924,7 @@ pub fn static_mesh_component_info(diffuse_boost: f32, emissive_boost: f32, shado
         lightmass_settings_b_shadow_indirect_only: shadow_indirect,
     }
     let sm = blood_ark_client_core.UStaticMesh { materials_count: mat_count, sockets_count: sock_count }
-    (blood_ark_client_drawing.u_static_mesh_component__get_diffuse_boost(smc, 0i32), smc.get_emissive_boost(0i32), smc.get_shadow_indirect_only(), smc.get_num_materials(sm), smc.has_any_sockets(sm))
+    (blood_ark_client_drawing.u_static_mesh_component__get_diffuse_boost(smc, 0i32), blood_ark_client_drawing.u_static_mesh_component__get_emissive_boost(smc, 0i32), blood_ark_client_drawing.u_static_mesh_component__get_shadow_indirect_only(smc), blood_ark_client_drawing.u_static_mesh_component__get_num_materials(smc, sm), blood_ark_client_drawing.u_static_mesh_component__has_any_sockets(smc, sm))
 }
 
 /// Checks text render scene proxy occlusion flag via lifted `ShooterGame.exe` `FTextRenderSceneProxy::CanBeOccluded`.
@@ -1944,7 +1944,7 @@ pub fn material_resource_extras(decal_resp: u8, allow_dev: bool, backscatter: f3
         b_allow_development_shader_compile: allow_dev,
         translucent_backscattering_exponent: backscatter,
     }
-    (blood_ark_client_reading.f_material_resource__get_material_decal_response(mr, mat), mr.get_allow_development_shader_compile(mat), mr.get_translucent_backscattering_exponent(mat))
+    (blood_ark_client_reading.f_material_resource__get_material_decal_response(mr, mat), blood_ark_client_reading.f_material_resource__get_allow_development_shader_compile(mr, mat), blood_ark_client_reading.f_material_resource__get_translucent_backscattering_exponent(mr, mat))
 }
 
 /// Reads interactive foliage impulse direction and rotation axis-angle via lifted `ShooterGame.exe`.
@@ -1989,11 +1989,11 @@ pub fn df_scene_has_pending_remove(queued_prim: u64, target_prim: u64) -> bool {
 pub fn gpu_vertex_factory_types() -> (u64, u64, u64, u64, u64, u64) {
     (
         blood_ark_client_drawing.f_instanced_static_mesh_vertex_factory__get_type(blood_ark_client_core.FInstancedStaticMeshVertexFactory {}),
-        blood_ark_client_core.FLandscapeVertexFactory {}.get_type(),
-        blood_ark_client_core.FLandscapeXYOffsetVertexFactory {}.get_type(),
-        blood_ark_client_core.FGPUSkinPassthroughVertexFactory {}.get_type(),
-        blood_ark_client_core.FGroundClutterVertexFactory {}.get_type(),
-        blood_ark_client_core.FParticleBeamTrailVertexFactory {}.get_type(),
+        blood_ark_client_drawing.f_landscape_vertex_factory__get_type(blood_ark_client_core.FLandscapeVertexFactory {}),
+        blood_ark_client_drawing.f_landscape_xy_offset_vertex_factory__get_type(blood_ark_client_core.FLandscapeXYOffsetVertexFactory {}),
+        blood_ark_client_drawing.fgpu_skin_passthrough_vertex_factory__get_type(blood_ark_client_core.FGPUSkinPassthroughVertexFactory {}),
+        blood_ark_client_drawing.f_ground_clutter_vertex_factory__get_type(blood_ark_client_core.FGroundClutterVertexFactory {}),
+        blood_ark_client_fx_sky.f_particle_beam_trail_vertex_factory__get_type(blood_ark_client_core.FParticleBeamTrailVertexFactory {}),
     )
 }
 
@@ -2005,7 +2005,7 @@ pub fn mesh_component_body_and_data_type(body_setup: u64) -> (u64, u64, u64) {
     let smc = blood_ark_client_core.UStaticMeshComponent { static_mesh: 1u64 }
     let spc = blood_ark_client_core.USplineMeshComponent { body_setup: 1u64 }
     let bs = blood_ark_client_core.UBodySetup {}
-    (blood_ark_client_drawing.u_static_mesh_component__get_body_setup(smc, sm), blood_ark_client_drawing.u_static_mesh_component__get_body_setup(spc, bs), smc.get_component_instance_data_type())
+    (blood_ark_client_drawing.u_static_mesh_component__get_body_setup(smc, sm), blood_ark_client_drawing.u_spline_mesh_component__get_body_setup(spc, bs), blood_ark_client_drawing.u_static_mesh_component__get_component_instance_data_type(smc))
 }
 
 /// Compares two camera views for equality via lifted `ShooterGame.exe` `FMinimalViewInfo::Equals`.
@@ -2029,7 +2029,7 @@ pub fn camera_shake_magnitudes(lx: f32, ly: f32, lz: f32, rp: f32, ry: f32, rr: 
         rot_oscillation_yaw_amplitude: ry,
         rot_oscillation_roll_amplitude: rr,
     }
-    (blood_ark_client_anim_move_cam_net.u_camera_shake__get_loc_oscillation_magnitude(cs), cs.get_rot_oscillation_magnitude())
+    (blood_ark_client_anim_move_cam_net.u_camera_shake__get_loc_oscillation_magnitude(cs), blood_ark_client_anim_move_cam_net.u_camera_shake__get_rot_oscillation_magnitude(cs))
 }
 
 /// Evaluates material pin-connection and domain flags via lifted `ShooterGame.exe` `FMaterialResource`.
@@ -2048,11 +2048,11 @@ pub fn material_shader_pin_flags(has_normal: bool, has_pdo: bool, has_wpo: bool,
     }
     (
         blood_ark_client_reading.f_material_resource__has_normal_connected(mr, mat),
-        mr.has_pixel_depth_offset_connected(mat),
-        mr.has_vertex_position_offset_connected(mat),
-        mr.is_light_function(mat),
-        mr.is_nonmetal(mat),
-        mr.is_tangent_space_normal(mat),
+        blood_ark_client_reading.f_material_resource__has_pixel_depth_offset_connected(mr, mat),
+        blood_ark_client_reading.f_material_resource__has_vertex_position_offset_connected(mr, mat),
+        blood_ark_client_reading.f_material_resource__is_light_function(mr, mat),
+        blood_ark_client_reading.f_material_resource__is_nonmetal(mr, mat),
+        blood_ark_client_reading.f_material_resource__is_tangent_space_normal(mr, mat),
     )
 }
 
@@ -2074,14 +2074,14 @@ pub fn material_render_feature_flags(distort: bool, rough: bool, sep_trans: bool
     }
     (
         blood_ark_client_reading.f_material_resource__is_distorted(mr, mat),
-        mr.is_fully_rough(mat),
-        mr.is_separate_translucency_enabled(mat),
-        mr.should_disable_depth_test(mat),
-        mr.should_do_ssr(mat),
-        mr.should_do_true_sky_scatter(mat),
-        mr.should_enable_responsive_aa(mat),
-        mr.should_inject_emissive_into_lpv(mat),
-        mr.uses_additional_sky_light_multiplier(mat),
+        blood_ark_client_reading.f_material_resource__is_fully_rough(mr, mat),
+        blood_ark_client_reading.f_material_resource__is_separate_translucency_enabled(mr, mat),
+        blood_ark_client_reading.f_material_resource__should_disable_depth_test(mr, mat),
+        blood_ark_client_reading.f_material_resource__should_do_ssr(mr, mat),
+        blood_ark_client_reading.f_material_resource__should_do_true_sky_scatter(mr, mat),
+        blood_ark_client_reading.f_material_resource__should_enable_responsive_aa(mr, mat),
+        blood_ark_client_reading.f_material_resource__should_inject_emissive_into_lpv(mr, mat),
+        blood_ark_client_reading.f_material_resource__uses_additional_sky_light_multiplier(mr, mat),
     )
 }
 
@@ -2103,14 +2103,14 @@ pub fn material_translucency_and_domain_props(domain: u8, decal_mode: u8, tess_m
     }
     (
         blood_ark_client_reading.f_material_resource__get_decal_blend_mode(mr, mat),
-        mr.get_material_domain(mat),
-        mr.get_refraction_depth_bias_value(mat),
-        mr.get_tessellation_mode(mat),
-        mr.get_translucency_directional_lighting_intensity(mat),
-        mr.get_translucency_lighting_mode(mat),
-        mr.get_translucent_self_shadow_density_scale(mat),
-        mr.get_translucent_shadow_density_scale(mat),
-        mr.get_translucent_shadow_start_offset(mat),
+        blood_ark_client_reading.f_material_resource__get_material_domain(mr, mat),
+        blood_ark_client_reading.f_material_resource__get_refraction_depth_bias_value(mr, mat),
+        blood_ark_client_reading.f_material_resource__get_tessellation_mode(mr, mat),
+        blood_ark_client_reading.f_material_resource__get_translucency_directional_lighting_intensity(mr, mat),
+        blood_ark_client_reading.f_material_resource__get_translucency_lighting_mode(mr, mat),
+        blood_ark_client_reading.f_material_resource__get_translucent_self_shadow_density_scale(mr, mat),
+        blood_ark_client_reading.f_material_resource__get_translucent_shadow_density_scale(mr, mat),
+        blood_ark_client_reading.f_material_resource__get_translucent_shadow_start_offset(mr, mat),
     )
 }
 
@@ -2131,13 +2131,13 @@ pub fn material_usage_flags(domain: u8, morph: bool, spline: bool, static_lit: b
     }
     (
         blood_ark_client_reading.f_material_resource__is_used_with_deferred_decal(mr, mat),
-        mr.is_used_with_morph_targets(mat),
-        mr.is_used_with_spline_meshes(mat),
-        mr.is_used_with_static_lighting(mat),
-        mr.is_used_with_ui(mat),
-        mr.is_wireframe(mat),
-        mr.use_lm_directionality(mat),
-        mr.use_translucency_vertex_fog(mat),
+        blood_ark_client_reading.f_material_resource__is_used_with_morph_targets(mr, mat),
+        blood_ark_client_reading.f_material_resource__is_used_with_spline_meshes(mr, mat),
+        blood_ark_client_reading.f_material_resource__is_used_with_static_lighting(mr, mat),
+        blood_ark_client_reading.f_material_resource__is_used_with_ui(mr, mat),
+        blood_ark_client_reading.f_material_resource__is_wireframe(mr, mat),
+        blood_ark_client_reading.f_material_resource__use_lm_directionality(mr, mat),
+        blood_ark_client_reading.f_material_resource__use_translucency_vertex_fog(mr, mat),
     )
 }
 
@@ -2453,7 +2453,7 @@ pub fn point_light_proxy_bounds_query(
         sphere_radius: bounds_sphere_radius,
     }
     let ref_v = blood_ark_client_core.FVector { x: sort_ref.x, y: sort_ref.y, z: sort_ref.z }
-    (blood_ark_client_drawing.f_point_light_scene_proxy_base__get_radius(pl), pl.get_source_radius(), pl.affects_bounds(bsb), pl.get_sort_priority(ref_v))
+    (blood_ark_client_drawing.f_point_light_scene_proxy_base__get_radius(pl), blood_ark_client_drawing.f_point_light_scene_proxy_base__get_source_radius(pl), blood_ark_client_drawing.f_point_light_scene_proxy_base__affects_bounds(pl, bsb), blood_ark_client_drawing.f_point_light_scene_proxy_base__get_sort_priority(pl, ref_v))
 }
 
 /// Computes the diagonal of the transpose-adjoint matrix via lifted `ShooterGame.exe` `FMatrix::TransposeAdjoint`.
@@ -2503,7 +2503,7 @@ pub fn spot_light_cone_params(outer_angle: f32, cos_shaft: f32, inv_cos_diff: f3
         inv_cos_light_shaft_cone_difference: inv_cos_diff,
     }
     let shaft = blood_ark_client_drawing.f_spot_light_scene_proxy__get_light_shaft_cone_params(sl)
-    (sl.get_outer_cone_angle(), shaft.x, shaft.y)
+    (blood_ark_client_drawing.f_spot_light_scene_proxy__get_outer_cone_angle(sl), shaft.x, shaft.y)
 }
 
 /// Computes a spotlight's bounding sphere and checks bounds intersection/priority via lifted `ShooterGame.exe`
@@ -2538,7 +2538,7 @@ pub fn spot_light_bounds_and_priority(
         sphere_radius: bounds_radius,
     }
     let ref_v = blood_ark_client_core.FVector { x: bounds_origin.x, y: bounds_origin.y, z: bounds_origin.z }
-    (math.Vec3.new(sp.center_x, sp.center_y, sp.center_z), sp.w, sl.affects_bounds(bsb), sl.get_sort_priority(ref_v))
+    (math.Vec3.new(sp.center_x, sp.center_y, sp.center_z), sp.w, blood_ark_client_drawing.f_spot_light_scene_proxy__affects_bounds(sl, bsb), blood_ark_client_drawing.f_spot_light_scene_proxy__get_sort_priority(sl, ref_v))
 }
 
 /// Queries static mesh proxy occlusion, shadow distance limit, and landscape-info flags via lifted
@@ -2560,9 +2560,9 @@ pub fn static_mesh_proxy_flags(
     }
     (
         blood_ark_client_drawing.f_static_mesh_scene_proxy__can_be_occluded(sm),
-        sm.is_over_directional_shadow_distance_limit(dist_sq),
-        sm.supports_landscape_info_drawing(),
-        sm.wants_directional_shadow_distance_limit(),
+        blood_ark_client_drawing.f_static_mesh_scene_proxy__is_over_directional_shadow_distance_limit(sm, dist_sq),
+        blood_ark_client_drawing.f_static_mesh_scene_proxy__supports_landscape_info_drawing(sm),
+        blood_ark_client_drawing.f_static_mesh_scene_proxy__wants_directional_shadow_distance_limit(sm),
     )
 }
 
@@ -2653,7 +2653,7 @@ pub fn reflection_capture_influence_radii(
         component_to_world_scale3_d_z: sz,
         influence_radius_scale: plane_scale,
     }
-    (blood_ark_client_drawing.u_box_reflection_capture_component__get_influence_bounding_radius(box_c), blood_ark_client_drawing.u_box_reflection_capture_component__get_influence_bounding_radius(plane_c))
+    (blood_ark_client_drawing.u_box_reflection_capture_component__get_influence_bounding_radius(box_c), blood_ark_client_drawing.u_plane_reflection_capture_component__get_influence_bounding_radius(plane_c))
 }
 
 /// Checks whether a UE4 material property pin is active via lifted `ShooterGame.exe`
@@ -2675,7 +2675,7 @@ pub fn material_property_active_and_flags(
         b_is_masked: is_masked,
         two_sided,
     }
-    (blood_ark_client_drawing.u_material__is_property_active(m, prop_idx), m.is_masked_internal(), m.is_two_sided_internal())
+    (blood_ark_client_drawing.u_material__is_property_active(m, prop_idx), blood_ark_client_drawing.u_material__is_masked_internal(m), blood_ark_client_drawing.u_material__is_two_sided_internal(m))
 }
 
 /// Checks `UMaterialInstance` masked and two-sided base property overrides via lifted `ShooterGame.exe`.
@@ -2697,7 +2697,7 @@ pub fn material_instance_base_overrides(
     let m_val = false
     let t_val = false
     let has_m = blood_ark_client_drawing.u_material_instance__is_masked_override(mi, mut m_val)
-    let has_t = mi.is_two_sided_override(mut t_val)
+    let has_t = blood_ark_client_drawing.u_material_instance__is_two_sided_override(mi, mut t_val)
     (has_m, m_val, has_t, t_val)
 }
 
@@ -2738,7 +2738,7 @@ pub fn scene_component_world_location_and_visible(
         b_visible: visible,
     }
     let loc = blood_ark_client_drawing.u_scene_component__get_world_location(sc)
-    (math.Vec3.new(loc.x, loc.y, loc.z), sc.is_visible())
+    (math.Vec3.new(loc.x, loc.y, loc.z), blood_ark_client_drawing.u_scene_component__is_visible(sc))
 }
 
 /// Queries static mesh lightmap resolution (with override handling) via lifted `ShooterGame.exe`
@@ -2775,7 +2775,7 @@ pub fn skinned_mesh_materials_and_sockets(has_mesh: bool, mat_count: i32, sock_c
         materials_count: mat_count,
         ref_skeleton_ref_bone_info_count: sock_count,
     }
-    (blood_ark_client_drawing.u_skinned_mesh_component__get_num_materials(skc, sk), skc.has_any_sockets(sk))
+    (blood_ark_client_drawing.u_skinned_mesh_component__get_num_materials(skc, sk), blood_ark_client_drawing.u_skinned_mesh_component__has_any_sockets(skc, sk))
 }
 
 /// Queries render target and dynamic texture surface dimensions via lifted `ShooterGame.exe`.
@@ -2784,7 +2784,7 @@ pub fn skinned_mesh_materials_and_sockets(has_mesh: bool, mat_count: i32, sock_c
 pub fn texture_surface_dimensions(rt_w: i32, rt_h: i32, dyn_w: i32, dyn_h: i32) -> (f32, f32, f32, f32) {
     let rt = blood_ark_client_core.UTextureRenderTarget2D { size_x: rt_w, size_y: rt_h }
     let dt = blood_ark_client_core.UTexture2DDynamic { size_x: dyn_w, size_y: dyn_h }
-    (blood_ark_client_drawing.u_texture_render_target2_d__get_surface_width(rt), rt.get_surface_height(), blood_ark_client_drawing.u_texture_render_target2_d__get_surface_width(dt), dt.get_surface_height())
+    (blood_ark_client_drawing.u_texture_render_target2_d__get_surface_width(rt), blood_ark_client_drawing.u_texture_render_target2_d__get_surface_height(rt), blood_ark_client_drawing.u_texture2_d_dynamic__get_surface_width(dt), blood_ark_client_drawing.u_texture2_d_dynamic__get_surface_height(dt))
 }
 
 /// Evaluates scene light presence, feature level, and directional wind aggregation via lifted
@@ -2818,7 +2818,7 @@ pub fn scene_lights_and_wind_summary(
         wind_sources_count: sources.len().to_i32(),
     }
     let w = blood_ark_client_drawing.f_scene__get_directional_wind_parameters(sc, sources)
-    (sc.has_any_lights(), sc.get_feature_level(), sc.get_atmospheric_fog_scene_info(), w.x, w.y, w.z, w.w)
+    (blood_ark_client_drawing.f_scene__has_any_lights(sc), blood_ark_client_drawing.f_scene__get_feature_level(sc), blood_ark_client_drawing.f_scene__get_atmospheric_fog_scene_info(sc), w.x, w.y, w.z, w.w)
 }
 
 /// Queries `UMaterialInterface` diffuse boost and export resolution scale, plus `FRuntimeMeshSceneProxy`
@@ -2836,7 +2836,7 @@ pub fn material_interface_and_proxy_occlusion(
     }
     let rm = blood_ark_client_core.FRuntimeMeshSceneProxy { material_relevance_b_disable_depth_test: disable_depth_test }
     let sk = blood_ark_client_core.FSkeletalMeshSceneProxy { material_relevance_b_disable_depth_test: disable_depth_test }
-    (blood_ark_client_drawing.u_material_interface__get_diffuse_boost(mi), mi.get_export_resolution_scale(), rm.can_be_occluded(), sk.can_be_occluded())
+    (blood_ark_client_drawing.u_material_interface__get_diffuse_boost(mi), blood_ark_client_drawing.u_material_interface__get_export_resolution_scale(mi), blood_ark_client_drawing.f_runtime_mesh_scene_proxy__can_be_occluded(rm), blood_ark_client_drawing.f_skeletal_mesh_scene_proxy__can_be_occluded(sk))
 }
 
 /// Checks whether a static mesh has a valid distance-field representation via lifted `ShooterGame.exe`
@@ -2883,12 +2883,12 @@ pub fn material_internal_properties(
     let out_ref = 0.0f32
     let _ = blood_ark_client_drawing.u_material__get_refraction_settings(m, mut out_ref)
     (
-        m.get_blend_mode_internal(),
-        m.get_shading_model_internal(),
-        m.get_downsample_factor_internal(),
-        m.get_opacity_mask_clip_value_internal(),
+        blood_ark_client_drawing.u_material__get_blend_mode_internal(m),
+        blood_ark_client_drawing.u_material__get_shading_model_internal(m),
+        blood_ark_client_drawing.u_material__get_downsample_factor_internal(m),
+        blood_ark_client_drawing.u_material__get_opacity_mask_clip_value_internal(m),
         out_ref,
-        m.is_secondary_target_internal(),
+        blood_ark_client_drawing.u_material__is_secondary_target_internal(m),
     )
 }
 
@@ -2915,8 +2915,8 @@ pub fn material_instance_overrides_full(
     let sm = 0u32
     let cv = 0.0f32
     let has_bm = blood_ark_client_drawing.u_material_instance__get_blend_mode_override(mi, mut bm)
-    let has_sm = mi.get_shading_model_override(mut sm)
-    let has_cv = mi.get_opacity_mask_clip_value_override(mut cv)
+    let has_sm = blood_ark_client_drawing.u_material_instance__get_shading_model_override(mi, mut sm)
+    let has_cv = blood_ark_client_drawing.u_material_instance__get_opacity_mask_clip_value_override(mi, mut cv)
     ((has_bm, bm), (has_sm, sm), (has_cv, cv))
 }
 
@@ -2931,7 +2931,7 @@ pub fn texture_resource_sizes_and_pool_bucket(
     let dt_res = blood_ark_client_core.FTexture2DDynamicResource {}
     let dt = blood_ark_client_core.UTexture2DDynamic { size_x: dyn_w, size_y: dyn_h }
     let bucket = blood_ark_client_drawing.f_shared_pool_policy_data__get_pool_bucket_index(blood_ark_client_core.FSharedPoolPolicyData {}, alloc_bytes)
-    (dt_res.get_size_x(dt), dt_res.get_size_y(dt), bucket)
+    (blood_ark_client_drawing.f_texture2_d_dynamic_resource__get_size_x(dt_res, dt), blood_ark_client_drawing.f_texture2_d_dynamic_resource__get_size_y(dt_res, dt), bucket)
 }
 
 /// Queries `FPrimitiveSceneProxy` static depth priority group and selection flag via lifted
@@ -2943,7 +2943,7 @@ pub fn primitive_proxy_dpg_and_selected(dpg: u8, selected: bool) -> (u8, bool) {
         static_depth_priority_group: dpg,
         b_selected: selected,
     }
-    (blood_ark_client_drawing.f_primitive_scene_proxy__get_static_depth_priority_group(p), p.is_selected())
+    (blood_ark_client_drawing.f_primitive_scene_proxy__get_static_depth_priority_group(p), blood_ark_client_drawing.f_primitive_scene_proxy__is_selected(p))
 }
 
 /// Extracts directional light shader parameters via lifted `ShooterGame.exe`
@@ -3044,8 +3044,8 @@ pub fn render_misc_proxy_and_policy_queries(
     let cpu_skin = blood_ark_client_core.FSkeletalMeshObjectCPUSkin { dynamic_data: dyn_ptr }
     let dyn_data = blood_ark_client_core.FDynamicSkelMeshObjectDataCPUSkin { lod_index }
     let sm_tex = blood_ark_client_drawing.f_shadow_map2_d__get_texture(blood_ark_client_core.FShadowMap2D { texture: shadow_tex })
-    let hash = blood_ark_client_core.FMeshDrawingPolicy { material_render_proxy: mat_proxy_ptr }.get_type_hash()
-    (cpu_skin.have_valid_dynamic_data(), cpu_skin.get_lod(dyn_data), sm_tex, hash)
+    let hash = blood_ark_client_drawing.f_mesh_drawing_policy__get_type_hash(blood_ark_client_core.FMeshDrawingPolicy { material_render_proxy: mat_proxy_ptr })
+    (blood_ark_client_drawing.f_skeletal_mesh_object_cpu_skin__have_valid_dynamic_data(cpu_skin), blood_ark_client_drawing.f_skeletal_mesh_object_cpu_skin__get_lod(cpu_skin, dyn_data), sm_tex, hash)
 }
 
 /// Extracts spotlight shader parameters via lifted `ShooterGame.exe`
@@ -3091,19 +3091,19 @@ pub fn render_target_and_material_usage_queries(
 ) -> (u32, i32, bool, bool, bool, bool) {
     let rt = blood_ark_client_core.FPooledRenderTarget { num_refs: initial_refs }
     let refs = blood_ark_client_drawing.f_pooled_render_target__add_ref(mut rt)
-    let mask = blood_ark_client_core.FStaticMeshSceneProxy { landscape_info_mask: landscape_mask }.get_landscape_info_mask()
-    let uni_shadow = blood_ark_client_core.FStaticMeshStaticLightingMesh {
+    let mask = blood_ark_client_drawing.f_static_mesh_scene_proxy__get_landscape_info_mask(blood_ark_client_core.FStaticMeshSceneProxy { landscape_info_mask: landscape_mask })
+    let uni_shadow = blood_ark_client_drawing.f_static_mesh_static_lighting_mesh__is_uniform_shadow_caster(blood_ark_client_core.FStaticMeshStaticLightingMesh {
         other_lo_ds_count: other_lods,
         b_cast_shadow: cast_shadow,
-    }.is_uniform_shadow_caster()
-    let m_opt = blood_ark_client_core.UMaterial {
+    })
+    let m_opt = blood_ark_client_drawing.u_material__get_used_with_flag_optimizations_opt_out_internal(blood_ark_client_core.UMaterial {
         b_opt_out_of_material_used_with_flag_optimizations: mat_opt_out,
-    }.get_used_with_flag_optimizations_opt_out_internal()
+    })
     let mi = blood_ark_client_core.UMaterialInstance {
         b_override_used_with_flags: mi_can_control,
         b_opt_out_of_material_used_with_flag_optimizations: mi_opt_out,
     }
-    (refs, mask, uni_shadow, m_opt, mi.can_control_usage(), mi.get_used_with_flag_optimizations_opt_out_internal())
+    (refs, mask, uni_shadow, m_opt, blood_ark_client_drawing.u_material_instance__can_control_usage(mi), blood_ark_client_drawing.u_material_instance__get_used_with_flag_optimizations_opt_out_internal(mi))
 }
 
 /// Evaluates UE4 texture sampler type from compression settings and sRGB flag, plus font sample
@@ -3131,7 +3131,7 @@ pub fn material_sampler_and_proxy_queries(
         resources_0: mat_proxy_primary,
         resources_2: mat_proxy_secondary,
     }
-    (sampler, blood_ark_client_drawing.u_material__get_render_proxy(m, false, use_secondary_proxy), blood_ark_client_drawing.u_material__get_render_proxy(mi, false, use_secondary_proxy))
+    (sampler, blood_ark_client_drawing.u_material__get_render_proxy(m, false, use_secondary_proxy), blood_ark_client_drawing.u_material_instance__get_render_proxy(mi, false, use_secondary_proxy))
 }
 
 /// Resolves a font sample expression's referenced texture page via lifted `ShooterGame.exe`
@@ -3200,9 +3200,9 @@ pub fn material_param_name_lookups(
     }
     (
         blood_ark_client_drawing.f_material_instance_resource__render_thread_find_parameter_by_name_float(mir, target_name),
-        mir.render_thread_find_parameter_by_name_f_linear_color(target_name),
-        mpc.get_scalar_parameter_by_name(target_name),
-        mpc.get_vector_parameter_by_name(target_name),
+        blood_ark_client_drawing.f_material_instance_resource__render_thread_find_parameter_by_name_f_linear_color(mir, target_name),
+        blood_ark_client_drawing.u_material_parameter_collection__get_scalar_parameter_by_name(mpc, target_name),
+        blood_ark_client_drawing.u_material_parameter_collection__get_vector_parameter_by_name(mpc, target_name),
     )
 }
 
@@ -3252,7 +3252,7 @@ pub fn skel_max_bones_and_texture_parent(
         nodes_allocator_instance_secondary_data_data: if nodes.is_empty() { 0u64 } else { 1u64 },
         nodes_allocator_instance_secondary_data_data_: nodes,
     }
-    (blood_ark_client_drawing.f_skeletal_mesh_resource__get_max_bones_per_chunk(res, lods), tl.find_parent_node(target_child))
+    (blood_ark_client_drawing.f_skeletal_mesh_resource__get_max_bones_per_chunk(res, lods), blood_ark_client_drawing.f_texture_layout__find_parent_node(tl, target_child))
 }
 
 /// Applies a scaled view rectangle to `FSceneView` via lifted `ShooterGame.exe` `FSceneView::SetScaledViewRect`.
@@ -3664,10 +3664,10 @@ pub fn drawing_scene_queries(
 
     let sv = blood_ark_client_core.FSceneView {}
     let batch = blood_ark_client_core.FMeshBatch { elements_array_num: batch_elements }
-    let vis_mask = blood_ark_client_core.FInstancedStaticMeshVertexFactory {}.get_static_batch_element_visibility(sv, 0u64, batch)
+    let vis_mask = blood_ark_client_drawing.f_instanced_static_mesh_vertex_factory__get_static_batch_element_visibility(blood_ark_client_core.FInstancedStaticMeshVertexFactory {}, sv, 0u64, batch)
 
     let prog = blood_ark_client_core.ArkProgram { g_max_rhi_feature_level: feature_level }
-    let fl = blood_ark_client_core.FSceneInterface {}.get_feature_level(prog)
+    let fl = blood_ark_client_drawing.f_scene_interface__get_feature_level(blood_ark_client_core.FSceneInterface {}, prog)
 
     (can_draw, lm_tex, max_scale, sprite_occ, vdecl, vkey, sm, vis_mask, fl)
 }
@@ -3684,9 +3684,9 @@ pub fn drawing_proxy_and_shaft_queries(
 ) -> (bool, f32, bool, bool, bool) {
     let model_occ = blood_ark_client_drawing.f_model_scene_proxy__can_be_occluded(blood_ark_client_core.FModelSceneProxy { material_relevance_b_disable_depth_test: disable_depth_test })
     let lp = blood_ark_client_core.FLightSceneProxy { position_x: lx, position_y: ly, position_z: lz }
-    let shaft = lp.get_light_position_for_light_shafts(blood_ark_client_core.FVector {})
-    let line_rel = blood_ark_client_core.FLineBatcherSceneProxy { view_relevance_b_render_in_main_pass: true }.get_view_relevance(0u64)
-    let prim_rel = blood_ark_client_core.FPrimitiveSceneProxy {}.get_view_relevance(0u64)
-    let shown = blood_ark_client_core.FOutputDeviceConsoleWindows { console_handle }.is_shown()
+    let shaft = blood_ark_client_drawing.f_light_scene_proxy__get_light_position_for_light_shafts(lp, blood_ark_client_core.FVector {})
+    let line_rel = blood_ark_client_drawing.f_line_batcher_scene_proxy__get_view_relevance(blood_ark_client_core.FLineBatcherSceneProxy { view_relevance_b_render_in_main_pass: true }, 0u64)
+    let prim_rel = blood_ark_client_drawing.f_primitive_scene_proxy__get_view_relevance(blood_ark_client_core.FPrimitiveSceneProxy {}, 0u64)
+    let shown = blood_ark_client_drawing.f_output_device_console_windows__is_shown(blood_ark_client_core.FOutputDeviceConsoleWindows { console_handle })
     (model_occ, shaft.z, line_rel.b_render_in_main_pass, prim_rel.b_render_in_main_pass, shown)
 }

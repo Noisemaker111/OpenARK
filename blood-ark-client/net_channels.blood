@@ -354,7 +354,7 @@ test "lifted network channel, dormancy, socket, server, and ping functions match
 pub fn beacon_full_and_timespan_secs(consumed: i32, max_res: i32, ticks: i64) -> (bool, i32) {
     let pb = blood_ark_client_core.UPartyBeaconState { num_consumed_reservations: consumed, max_reservations: max_res }
     let ts = blood_ark_client_core.FTimespan { ticks }
-    (blood_ark_client_answering.u_party_beacon_state__is_beacon_full(pb), ts.get_seconds())
+    (blood_ark_client_answering.u_party_beacon_state__is_beacon_full(pb), blood_ark_client_answering.f_timespan__get_seconds(ts))
 }
 
 /// Sets and reads beacon net connection via lifted `ShooterGame.exe` `AOnlineBeacon`.

@@ -107,7 +107,7 @@ pub fn widget_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "FButtonStyle::SetPressedPadding" => {
             let this = blood_ark_client_core.FButtonStyle { pressed_padding_left: f.f32(["this.PressedPadding.Left"]), pressed_padding_top: f.f32(["this.PressedPadding.Top"]), pressed_padding_right: f.f32(["this.PressedPadding.Right"]), pressed_padding_bottom: f.f32(["this.PressedPadding.Bottom"]) }
             let arg0 = blood_ark_client_core.FMargin { left: f.f32(["arg0.Left"]), top: f.f32(["arg0.Top"]), right: f.f32(["arg0.Right"]), bottom: f.f32(["arg0.Bottom"]) }
-            let given = blood_ark_client_core.FButtonStyle.set_pressed_padding(mut this, arg0)
+            let given = f_button_style__set_pressed_padding(mut this, arg0)
             f.put(["this.PressedPadding.Left"], f.heard.f32(this.pressed_padding_left))
             f.put(["this.PressedPadding.Top"], f.heard.f32(this.pressed_padding_top))
             f.put(["this.PressedPadding.Right"], f.heard.f32(this.pressed_padding_right))
@@ -140,7 +140,7 @@ pub fn widget_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "FDefaultLayoutBlock::GetSize" => {
             let this = blood_ark_client_core.FDefaultLayoutBlock { size_x: f.f32(["this.Size.X"]), size_y: f.f32(["this.Size.Y"]) }
-            let given = blood_ark_client_core.FDefaultLayoutBlock.get_size(this)
+            let given = f_default_layout_block__get_size(this)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
         }
         "FDefaultLayoutBlock::SetLocationOffset" => {
@@ -154,14 +154,14 @@ pub fn widget_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "FDockTabStyle::SetOverlapWidth" => {
             let this = blood_ark_client_core.FDockTabStyle { overlap_width: f.f32(["this.OverlapWidth"]) }
             let arg0 = f.f32(["arg0"])
-            let given = blood_ark_client_core.FDockTabStyle.set_overlap_width(mut this, arg0)
+            let given = f_dock_tab_style__set_overlap_width(mut this, arg0)
             f.put(["this.OverlapWidth"], f.heard.f32(this.overlap_width))
             f.give(f.heard.thing(given))
         }
         "FDockTabStyle::SetTabPadding" => {
             let this = blood_ark_client_core.FDockTabStyle { tab_padding_left: f.f32(["this.TabPadding.Left"]), tab_padding_top: f.f32(["this.TabPadding.Top"]), tab_padding_right: f.f32(["this.TabPadding.Right"]), tab_padding_bottom: f.f32(["this.TabPadding.Bottom"]) }
             let arg0 = blood_ark_client_core.FMargin { left: f.f32(["arg0.Left"]), top: f.f32(["arg0.Top"]), right: f.f32(["arg0.Right"]), bottom: f.f32(["arg0.Bottom"]) }
-            let given = blood_ark_client_core.FDockTabStyle.set_tab_padding(mut this, arg0)
+            let given = f_dock_tab_style__set_tab_padding(mut this, arg0)
             f.put(["this.TabPadding.Left"], f.heard.f32(this.tab_padding_left))
             f.put(["this.TabPadding.Top"], f.heard.f32(this.tab_padding_top))
             f.put(["this.TabPadding.Right"], f.heard.f32(this.tab_padding_right))
@@ -171,7 +171,7 @@ pub fn widget_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "FEditableTextBoxStyle::SetFont" => {
             let this = blood_ark_client_core.FEditableTextBoxStyle { font_font_object: f.thing(["this.Font.FontObject"]), font_font_draw_scalar: f.f32(["this.Font.FontDrawScalar"]), font_enable_outline_and_glow_in_shader: f.bool(["this.Font.EnableOutlineAndGlowInShader"]), font_font_name: f.name(["this.Font.FontName"]), font_size: f.number(["this.Font.Size"]).to_i32(), font_hinting: f.number(["this.Font.Hinting"]).to_u8() }
             let arg0 = blood_ark_client_core.FSlateFontInfo { font_object: f.thing(["arg0.FontObject"]), font_draw_scalar: f.f32(["arg0.FontDrawScalar"]), enable_outline_and_glow_in_shader: f.bool(["arg0.EnableOutlineAndGlowInShader"]), font_name: f.name(["arg0.FontName"]), size: f.number(["arg0.Size"]).to_i32(), hinting: f.number(["arg0.Hinting"]).to_u8() }
-            let given = blood_ark_client_core.FEditableTextBoxStyle.set_font(mut this, arg0)
+            let given = f_editable_text_box_style__set_font(mut this, arg0)
             f.put(["this.Font.FontObject"], f.heard.thing(this.font_font_object))
             f.put(["this.Font.FontDrawScalar"], f.heard.f32(this.font_font_draw_scalar))
             f.put(["this.Font.EnableOutlineAndGlowInShader"], if this.font_enable_outline_and_glow_in_shader { "T" } else { "F" })
@@ -299,7 +299,7 @@ pub fn widget_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "FSlateApplication::GetDeltaTime" => {
             let this = blood_ark_client_core.FSlateApplication { current_time: f.f64(["this.CurrentTime"]), last_tick_time: f.f64(["this.LastTickTime"]) }
-            let given = blood_ark_client_core.FSlateApplication.get_delta_time(this)
+            let given = f_slate_application__get_delta_time(this)
             f.give(f.heard.f32(given))
         }
         "FSlateApplication::GetGameViewport" => {
@@ -372,12 +372,12 @@ pub fn widget_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "FSlateApplication::IsExternalUIOpened" => {
             let this = blood_ark_client_core.FSlateApplication { b_is_external_ui_opened: f.bool(["this.bIsExternalUIOpened"]) }
-            let given = blood_ark_client_core.FSlateApplication.is_external_ui_opened(this)
+            let given = f_slate_application__is_external_ui_opened(this)
             f.give(if given { "T" } else { "F" })
         }
         "FSlateApplication::IsRedirectedControllerMouse" => {
             let this = blood_ark_client_core.FSlateApplication { b_redirected_controller_mouse: f.bool(["this.bRedirectedControllerMouse"]) }
-            let given = blood_ark_client_core.FSlateApplication.is_redirected_controller_mouse(this)
+            let given = f_slate_application__is_redirected_controller_mouse(this)
             f.give(if given { "T" } else { "F" })
         }
         "FSlateApplication::IsRunningAtTargetFrameRate" => {
@@ -683,7 +683,7 @@ pub fn widget_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "FSlateFontAtlasRHI::GetEngineTexture" => {
             let this = blood_ark_client_core.FSlateFontAtlasRHI { font_texture_ptr: f.thing(["this.FontTexture.Ptr"]) }
-            let given = blood_ark_client_core.FSlateFontAtlasRHI.get_engine_texture(this)
+            let given = f_slate_font_atlas_rhi__get_engine_texture(this)
             f.give(f.heard.thing(given))
         }
         "FSlateFontCache::ReleaseResources" => {
@@ -726,12 +726,12 @@ pub fn widget_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "FSlateImageRun::GetBaseLine" => {
             let this = blood_ark_client_core.FSlateImageRun { baseline: f.number(["this.Baseline"]).to_i16() }
             let arg0 = f.f32(["arg0"])
-            let given = blood_ark_client_core.FSlateImageRun.get_base_line(this, arg0)
+            let given = f_slate_image_run__get_base_line(this, arg0)
             f.give("${given}")
         }
         "FSlateMaterialResource::GetHeight" => {
             let this = blood_ark_client_core.FSlateMaterialResource { height: f.number(["this.Height"]).to_u32() }
-            let given = blood_ark_client_core.FSlateMaterialResource.get_height(this)
+            let given = f_slate_material_resource__get_height(this)
             f.give("${given}")
         }
         "FSlateRHIRenderer::GetViewportResource" => {
@@ -840,7 +840,7 @@ pub fn widget_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "FSlateRect::GetTopLeft" => {
             let this = blood_ark_client_core.FSlateRect { left: f.f32(["this.Left"]), top: f.f32(["this.Top"]) }
-            let given = blood_ark_client_core.FSlateRect.get_top_left(this)
+            let given = f_slate_rect__get_top_left(this)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
         }
         "FSlateRect::InsetBy" => {
@@ -857,7 +857,7 @@ pub fn widget_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "FSlateRect::IsEmpty" => {
             let this = blood_ark_client_core.FSlateRect { left: f.f32(["this.Left"]), top: f.f32(["this.Top"]), right: f.f32(["this.Right"]), bottom: f.f32(["this.Bottom"]) }
-            let given = blood_ark_client_core.FSlateRect.is_empty(this)
+            let given = f_slate_rect__is_empty(this)
             f.give(if given { "T" } else { "F" })
         }
         "FSlateRotatedRect::ToBoundingRect" => {
@@ -882,24 +882,24 @@ pub fn widget_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.FSlateUTextureResource {  }
             let this_texture_object = blood_ark_client_core.UTexture2D { platform_data: f.thing(["this.TextureObject.PlatformData"]) }
             let this_texture_object_platform_data = blood_ark_client_core.FTexturePlatformData { size_y: f.number(["this.TextureObject.PlatformData.SizeY"]).to_i32() }
-            let given = blood_ark_client_core.FSlateUTextureResource.get_height(this, this_texture_object, this_texture_object_platform_data)
+            let given = f_slate_u_texture_resource__get_height(this, this_texture_object, this_texture_object_platform_data)
             f.give("${given}")
         }
         "FSlateUTextureResource::GetWidth" => {
             let this = blood_ark_client_core.FSlateUTextureResource {  }
             let this_texture_object = blood_ark_client_core.UTexture2D { platform_data: f.thing(["this.TextureObject.PlatformData"]) }
             let this_texture_object_platform_data = blood_ark_client_core.FTexturePlatformData { size_x: f.number(["this.TextureObject.PlatformData.SizeX"]).to_i32() }
-            let given = blood_ark_client_core.FSlateUTextureResource.get_width(this, this_texture_object, this_texture_object_platform_data)
+            let given = f_slate_u_texture_resource__get_width(this, this_texture_object, this_texture_object_platform_data)
             f.give("${given}")
         }
         "FSlateWidgetRun::GetChildren" => {
             let this = blood_ark_client_core.FSlateWidgetRun {  }
-            let given = blood_ark_client_core.FSlateWidgetRun.get_children(this)
+            let given = f_slate_widget_run__get_children(this)
             f.give(f.heard.thing(given))
         }
         "FSlateWidgetRun::GetTextRange" => {
             let this = blood_ark_client_core.FSlateWidgetRun { range_begin_index: f.number(["this.Range.BeginIndex"]).to_i32(), range_end_index: f.number(["this.Range.EndIndex"]).to_i32() }
-            let given = blood_ark_client_core.FSlateWidgetRun.get_text_range(this)
+            let given = f_slate_widget_run__get_text_range(this)
             f.give("(TextRange BeginIndex=${given.begin_index},EndIndex=${given.end_index})")
         }
         "FSlateWidgetRun::SetTextRange" => {
@@ -913,7 +913,7 @@ pub fn widget_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "FSpinBoxStyle::SetTextPadding" => {
             let this = blood_ark_client_core.FSpinBoxStyle { text_padding_left: f.f32(["this.TextPadding.Left"]), text_padding_top: f.f32(["this.TextPadding.Top"]), text_padding_right: f.f32(["this.TextPadding.Right"]), text_padding_bottom: f.f32(["this.TextPadding.Bottom"]) }
             let arg0 = blood_ark_client_core.FMargin { left: f.f32(["arg0.Left"]), top: f.f32(["arg0.Top"]), right: f.f32(["arg0.Right"]), bottom: f.f32(["arg0.Bottom"]) }
-            let given = blood_ark_client_core.FSpinBoxStyle.set_text_padding(mut this, arg0)
+            let given = f_spin_box_style__set_text_padding(mut this, arg0)
             f.put(["this.TextPadding.Left"], f.heard.f32(this.text_padding_left))
             f.put(["this.TextPadding.Top"], f.heard.f32(this.text_padding_top))
             f.put(["this.TextPadding.Right"], f.heard.f32(this.text_padding_right))
@@ -952,7 +952,7 @@ pub fn widget_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "FTextBlockStyle::SetFont" => {
             let this = blood_ark_client_core.FTextBlockStyle { font_font_object: f.thing(["this.Font.FontObject"]), font_font_draw_scalar: f.f32(["this.Font.FontDrawScalar"]), font_enable_outline_and_glow_in_shader: f.bool(["this.Font.EnableOutlineAndGlowInShader"]), font_font_name: f.name(["this.Font.FontName"]), font_size: f.number(["this.Font.Size"]).to_i32(), font_hinting: f.number(["this.Font.Hinting"]).to_u8() }
             let arg0 = blood_ark_client_core.FSlateFontInfo { font_object: f.thing(["arg0.FontObject"]), font_draw_scalar: f.f32(["arg0.FontDrawScalar"]), enable_outline_and_glow_in_shader: f.bool(["arg0.EnableOutlineAndGlowInShader"]), font_name: f.name(["arg0.FontName"]), size: f.number(["arg0.Size"]).to_i32(), hinting: f.number(["arg0.Hinting"]).to_u8() }
-            let given = blood_ark_client_core.FTextBlockStyle.set_font(mut this, arg0)
+            let given = f_text_block_style__set_font(mut this, arg0)
             f.put(["this.Font.FontObject"], f.heard.thing(this.font_font_object))
             f.put(["this.Font.FontDrawScalar"], f.heard.f32(this.font_font_draw_scalar))
             f.put(["this.Font.EnableOutlineAndGlowInShader"], if this.font_enable_outline_and_glow_in_shader { "T" } else { "F" })
@@ -964,7 +964,7 @@ pub fn widget_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "FTextBlockStyle::SetHighlightColor" => {
             let this = blood_ark_client_core.FTextBlockStyle { highlight_color_r: f.f32(["this.HighlightColor.R"]), highlight_color_g: f.f32(["this.HighlightColor.G"]), highlight_color_b: f.f32(["this.HighlightColor.B"]), highlight_color_a: f.f32(["this.HighlightColor.A"]) }
             let arg0 = blood_ark_client_core.FLinearColor { r: f.f32(["arg0.R"]), g: f.f32(["arg0.G"]), b: f.f32(["arg0.B"]), a: f.f32(["arg0.A"]) }
-            let given = blood_ark_client_core.FTextBlockStyle.set_highlight_color(mut this, arg0)
+            let given = f_text_block_style__set_highlight_color(mut this, arg0)
             f.put(["this.HighlightColor.R"], f.heard.f32(this.highlight_color_r))
             f.put(["this.HighlightColor.G"], f.heard.f32(this.highlight_color_g))
             f.put(["this.HighlightColor.B"], f.heard.f32(this.highlight_color_b))
@@ -984,7 +984,7 @@ pub fn widget_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "FTextBlockStyle::SetShadowOffset" => {
             let this = blood_ark_client_core.FTextBlockStyle { shadow_offset_x: f.f32(["this.ShadowOffset.X"]), shadow_offset_y: f.f32(["this.ShadowOffset.Y"]) }
             let arg0 = blood_ark_client_core.FVector2D { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]) }
-            let given = blood_ark_client_core.FTextBlockStyle.set_shadow_offset(mut this, arg0)
+            let given = f_text_block_style__set_shadow_offset(mut this, arg0)
             f.put(["this.ShadowOffset.X"], f.heard.f32(this.shadow_offset_x))
             f.put(["this.ShadowOffset.Y"], f.heard.f32(this.shadow_offset_y))
             f.give(f.heard.thing(given))
@@ -995,7 +995,7 @@ pub fn widget_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row1.push(blood_ark_client_core.FTextLayout_FLineModel { has_wrapping_information: f.bool(["this.LineModels.$i.HasWrappingInformation"]) })
             }
             let this = blood_ark_client_core.FTextLayout { line_models: row1, line_models_count: f.number(["this.LineModels#num"]).to_i32() }
-            blood_ark_client_core.FTextLayout.clear_wrapping_cache(mut this)
+            f_text_layout__clear_wrapping_cache(mut this)
             for i in 0..this.line_models.len() {
                 f.put(["this.LineModels.$i.HasWrappingInformation"], if this.line_models[i].has_wrapping_information { "T" } else { "F" })
             }
@@ -1055,7 +1055,7 @@ pub fn widget_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             for i in 0..f.count("this.LineModels") {
                 this_line_models_each_text_object_at.push(blood_ark_client_core.FString { count: f.number(["this.LineModels.$i.Text.Object*#num"]).to_i32() })
             }
-            let given = blood_ark_client_core.FTextLayout.is_empty(this, this_line_models_each_text_object_at)
+            let given = f_text_layout__is_empty(this, this_line_models_each_text_object_at)
             f.give(if given { "T" } else { "F" })
         }
         "FTextStoreACP::AddRef" => {
@@ -1120,7 +1120,7 @@ pub fn widget_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "FWidgetLayoutBlock::GetLocationOffset" => {
             let this = blood_ark_client_core.FWidgetLayoutBlock { location_offset_x: f.f32(["this.LocationOffset.X"]), location_offset_y: f.f32(["this.LocationOffset.Y"]) }
-            let given = blood_ark_client_core.FWidgetLayoutBlock.get_location_offset(this)
+            let given = f_widget_layout_block__get_location_offset(this)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
         }
         "FWidgetLayoutBlock::GetRenderer" => {
@@ -1158,7 +1158,7 @@ pub fn widget_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "FWidgetStyle::SetForegroundColor" => {
             let this = blood_ark_client_core.FWidgetStyle { foreground_color_r: f.f32(["this.ForegroundColor.R"]), foreground_color_g: f.f32(["this.ForegroundColor.G"]), foreground_color_b: f.f32(["this.ForegroundColor.B"]), foreground_color_a: f.f32(["this.ForegroundColor.A"]), subdued_foreground_r: f.f32(["this.SubduedForeground.R"]), subdued_foreground_g: f.f32(["this.SubduedForeground.G"]), subdued_foreground_b: f.f32(["this.SubduedForeground.B"]), subdued_foreground_a: f.f32(["this.SubduedForeground.A"]) }
             let arg0 = blood_ark_client_core.FLinearColor { r: f.f32(["arg0.R"]), g: f.f32(["arg0.G"]), b: f.f32(["arg0.B"]), a: f.f32(["arg0.A"]) }
-            let given = blood_ark_client_core.FWidgetStyle.set_foreground_color(mut this, arg0)
+            let given = f_widget_style__set_foreground_color(mut this, arg0)
             f.put(["this.ForegroundColor.R"], f.heard.f32(this.foreground_color_r))
             f.put(["this.ForegroundColor.G"], f.heard.f32(this.foreground_color_g))
             f.put(["this.ForegroundColor.B"], f.heard.f32(this.foreground_color_b))
@@ -2427,7 +2427,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "USizeBox::ClearMaxDesiredHeight" => {
             let this = blood_ark_client_core.USizeBox { b_override_max_desired_height: f.bool(["this.bOverride_MaxDesiredHeight"]), my_size_box_object: f.thing(["this.MySizeBox.Object"]) }
             let this_my_size_box_object = blood_ark_client_core.SBox { max_desired_height_value_size: f.f32(["this.MySizeBox.Object.MaxDesiredHeight.Value.Size"]), max_desired_height_getter_delegate_instance: f.thing(["this.MySizeBox.Object.MaxDesiredHeight.Getter.DelegateInstance"]), max_desired_height_b_is_set: f.bool(["this.MySizeBox.Object.MaxDesiredHeight.bIsSet"]) }
-            blood_ark_client_core.USizeBox.clear_max_desired_height(mut this, mut this_my_size_box_object, mut f.heard)
+            u_size_box__clear_max_desired_height(mut this, mut this_my_size_box_object, mut f.heard)
             f.put(["this.bOverride_MaxDesiredHeight"], if this.b_override_max_desired_height { "T" } else { "F" })
             f.put(["this.MySizeBox.Object.MaxDesiredHeight.Value.Size"], f.heard.f32(this_my_size_box_object.max_desired_height_value_size))
             f.put(["this.MySizeBox.Object.MaxDesiredHeight.Getter.DelegateInstance"], f.heard.thing(this_my_size_box_object.max_desired_height_getter_delegate_instance))
@@ -2437,7 +2437,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "USizeBox::ClearMaxDesiredWidth" => {
             let this = blood_ark_client_core.USizeBox { b_override_max_desired_width: f.bool(["this.bOverride_MaxDesiredWidth"]), my_size_box_object: f.thing(["this.MySizeBox.Object"]) }
             let this_my_size_box_object = blood_ark_client_core.SBox { max_desired_width_value_size: f.f32(["this.MySizeBox.Object.MaxDesiredWidth.Value.Size"]), max_desired_width_getter_delegate_instance: f.thing(["this.MySizeBox.Object.MaxDesiredWidth.Getter.DelegateInstance"]), max_desired_width_b_is_set: f.bool(["this.MySizeBox.Object.MaxDesiredWidth.bIsSet"]) }
-            blood_ark_client_core.USizeBox.clear_max_desired_width(mut this, mut this_my_size_box_object, mut f.heard)
+            u_size_box__clear_max_desired_width(mut this, mut this_my_size_box_object, mut f.heard)
             f.put(["this.bOverride_MaxDesiredWidth"], if this.b_override_max_desired_width { "T" } else { "F" })
             f.put(["this.MySizeBox.Object.MaxDesiredWidth.Value.Size"], f.heard.f32(this_my_size_box_object.max_desired_width_value_size))
             f.put(["this.MySizeBox.Object.MaxDesiredWidth.Getter.DelegateInstance"], f.heard.thing(this_my_size_box_object.max_desired_width_getter_delegate_instance))
@@ -2447,7 +2447,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "USizeBox::ClearMinDesiredHeight" => {
             let this = blood_ark_client_core.USizeBox { b_override_min_desired_height: f.bool(["this.bOverride_MinDesiredHeight"]), my_size_box_object: f.thing(["this.MySizeBox.Object"]) }
             let this_my_size_box_object = blood_ark_client_core.SBox { min_desired_height_value_size: f.f32(["this.MySizeBox.Object.MinDesiredHeight.Value.Size"]), min_desired_height_getter_delegate_instance: f.thing(["this.MySizeBox.Object.MinDesiredHeight.Getter.DelegateInstance"]), min_desired_height_b_is_set: f.bool(["this.MySizeBox.Object.MinDesiredHeight.bIsSet"]) }
-            blood_ark_client_core.USizeBox.clear_min_desired_height(mut this, mut this_my_size_box_object, mut f.heard)
+            u_size_box__clear_min_desired_height(mut this, mut this_my_size_box_object, mut f.heard)
             f.put(["this.bOverride_MinDesiredHeight"], if this.b_override_min_desired_height { "T" } else { "F" })
             f.put(["this.MySizeBox.Object.MinDesiredHeight.Value.Size"], f.heard.f32(this_my_size_box_object.min_desired_height_value_size))
             f.put(["this.MySizeBox.Object.MinDesiredHeight.Getter.DelegateInstance"], f.heard.thing(this_my_size_box_object.min_desired_height_getter_delegate_instance))
@@ -2657,7 +2657,7 @@ pub fn widget_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UUserWidget::GetFullScreenZOrder" => {
             let this = blood_ark_client_core.UUserWidget { viewport_z_order: f.number(["this.ViewportZOrder"]).to_i32() }
-            let given = blood_ark_client_core.UUserWidget.get_full_screen_z_order(this)
+            let given = u_user_widget__get_full_screen_z_order(this)
             f.give("${given}")
         }
         "UUserWidget::GetHandleFromFName" => {
@@ -2707,7 +2707,7 @@ pub fn widget_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 every_u_local_player.insert(f.holder(who), blood_ark_client_core.ULocalPlayer { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["$who.PlayerController"]), viewport_client: f.thing(["$who.ViewportClient"]) })
             }
             let program = blood_ark_client_core.ArkProgram {}
-            let given = blood_ark_client_core.UUserWidget.get_owning_player(this, every_fu_object_item, every_u_game_viewport_client, every_u_local_player, program, mut f.heard)
+            let given = u_user_widget__get_owning_player(this, every_fu_object_item, every_u_game_viewport_client, every_u_local_player, program, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "UUserWidget::GetOwningPlayerPawn" => {
@@ -2729,7 +2729,7 @@ pub fn widget_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 every_u_local_player.insert(f.holder(who), blood_ark_client_core.ULocalPlayer { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), player_controller: f.thing(["$who.PlayerController"]), viewport_client: f.thing(["$who.ViewportClient"]) })
             }
             let program = blood_ark_client_core.ArkProgram {}
-            let given = blood_ark_client_core.UUserWidget.get_owning_player_pawn(this, every_a_player_controller, every_fu_object_item, every_u_game_viewport_client, every_u_local_player, program, mut f.heard)
+            let given = u_user_widget__get_owning_player_pawn(this, every_a_player_controller, every_fu_object_item, every_u_game_viewport_client, every_u_local_player, program, mut f.heard)
             f.give(f.heard.thing(given))
         }
         "UUserWidget::GetPlayerContext" => {
@@ -2748,7 +2748,7 @@ pub fn widget_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UUserWidget::GetViewportAnchors" => {
             let this = blood_ark_client_core.UUserWidget { viewport_anchors_minimum_x: f.f32(["this.ViewportAnchors.Minimum.X"]), viewport_anchors_minimum_y: f.f32(["this.ViewportAnchors.Minimum.Y"]), viewport_anchors_maximum_x: f.f32(["this.ViewportAnchors.Maximum.X"]), viewport_anchors_maximum_y: f.f32(["this.ViewportAnchors.Maximum.Y"]) }
-            let given = blood_ark_client_core.UUserWidget.get_viewport_anchors(this)
+            let given = u_user_widget__get_viewport_anchors(this)
             f.give("(Anchors Minimum=(Vector2D X=${f.heard.f32(given.minimum_x)},Y=${f.heard.f32(given.minimum_y)}),Maximum=(Vector2D X=${f.heard.f32(given.maximum_x)},Y=${f.heard.f32(given.maximum_y)}))")
         }
         "UUserWidget::GetWorld" => {
@@ -3144,7 +3144,7 @@ pub fn widget_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "UWidget::UseCustomToolTip" => {
             let this = blood_ark_client_core.UWidget { b_use_custom_tooltip: f.bool(["this.bUseCustomTooltip"]) }
             let arg0 = f.bool(["arg0"])
-            let given = blood_ark_client_core.UWidget.use_custom_tool_tip(this, arg0)
+            let given = u_widget__use_custom_tool_tip(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
         "UWidgetBlueprintLibrary::Handled" => {

@@ -139,7 +139,7 @@ pub fn AnimSpace.axis_to_scale_lifted(s: AnimSpace, axis_index: u8) -> u32 {
     if s.line {
         blood_ark_client_anim_move_cam_net.u_blend_space1_d__get_axis_to_scale(blood_ark_client_core.UBlendSpace1D { b_scale_animation: axis_index != 0u8 })
     } else {
-        blood_ark_client_core.UBlendSpace { axis_to_scale_animation: axis_index }.get_axis_to_scale()
+        blood_ark_client_anim_move_cam_net.u_blend_space__get_axis_to_scale(blood_ark_client_core.UBlendSpace { axis_to_scale_animation: axis_index })
     }
 }
 

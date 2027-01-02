@@ -3218,11 +3218,11 @@ pub fn UmgRect.intersect(a: UmgRect, b: UmgRect) -> UmgRect {
     let sa = blood_ark_client_core.FSlateRect { left: a.x, top: a.y, right: a.x + a.w, bottom: a.y + a.h }
     let sb = blood_ark_client_core.FSlateRect { left: b.x, top: b.y, right: b.x + b.w, bottom: b.y + b.h }
     let out = blood_ark_client_ui_widgets.f_slate_rect__intersection_with(sa, sb)
-    if out.is_empty() {
+    if blood_ark_client_ui_widgets.f_slate_rect__is_empty(out) {
         UmgRect.new(0.0f32, 0.0f32, 0.0f32, 0.0f32)
     } else {
-        let sz = out.get_size()
-        let tl = out.get_top_left()
+        let sz = blood_ark_client_shared_base.f_slate_rect__get_size(out)
+        let tl = blood_ark_client_ui_widgets.f_slate_rect__get_top_left(out)
         UmgRect.new(tl.x, tl.y, sz.x, sz.y)
     }
 }

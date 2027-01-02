@@ -4936,7 +4936,7 @@ pub fn blood_ark_client_core.APrimalBotCharacter.get_dino_riding_move_animation(
 }
 
 /// @derived ShooterGame.exe APrimalBotCharacter::GetMaxAttackRange
-pub fn blood_ark_client_core.APrimalBotCharacter.get_max_attack_range(this: blood_ark_client_core.APrimalBotCharacter) -> f32 {
+pub fn a_primal_bot_character__get_max_attack_range(this: blood_ark_client_core.APrimalBotCharacter) -> f32 {
     let x1: f32 = 0.0
     let x2: u32 = 0
     let v1 = this.current_attack_index == 255u8
@@ -4988,7 +4988,7 @@ pub fn a_primal_bot_character__get_min_attack_range(this: blood_ark_client_core.
 }
 
 /// @derived ShooterGame.exe APrimalBotCharacter::IsUsingAlternateSkelMesh
-pub fn blood_ark_client_core.APrimalBotCharacter.is_using_alternate_skel_mesh(this: blood_ark_client_core.APrimalBotCharacter) -> bool {
+pub fn a_primal_bot_character__is_using_alternate_skel_mesh(this: blood_ark_client_core.APrimalBotCharacter) -> bool {
     this.b_is_using_alternate_mesh
 }
 
@@ -11442,7 +11442,7 @@ pub fn a_primal_structure_turret__get_muzzle_flash_socket_name(this: blood_ark_c
 }
 
 /// @derived ShooterGame.exe APrimalStructureTurret::GetSkeletalMeshComponent
-pub fn blood_ark_client_core.APrimalStructureTurret.get_skeletal_mesh_component(this: blood_ark_client_core.APrimalStructureTurret) -> u64 {
+pub fn a_primal_structure_turret__get_skeletal_mesh_component(this: blood_ark_client_core.APrimalStructureTurret) -> u64 {
     this.my_skeletal_mesh_comp
 }
 
@@ -16241,7 +16241,7 @@ pub fn blood_ark_client_core.AShooterGameState.update_function_expense(mut this:
 }
 
 /// @derived ShooterGame.exe AShooterPlayerController::Clear3DValuesAreDirty
-pub fn blood_ark_client_core.AShooterPlayerController.clear3_d_values_are_dirty(mut this: blood_ark_client_core.AShooterPlayerController) {
+pub fn a_shooter_player_controller__clear3_d_values_are_dirty(mut this: blood_ark_client_core.AShooterPlayerController) {
     this.cached_position_m_dirty = false
     this.cached_forward_vector_m_dirty = false
     this.cached_up_vector_m_dirty = false
@@ -21909,7 +21909,7 @@ pub fn blood_ark_client_core.FRuntimeMeshBatchUpdateState.mark_section_created(m
 }
 
 /// @derived ShooterGame.exe FSlideData::ForceComplete
-pub fn blood_ark_client_core.FSlideData.force_complete(mut this: blood_ark_client_core.FSlideData) {
+pub fn f_slide_data__force_complete(mut this: blood_ark_client_core.FSlideData) {
     this.cur_time = (this.duration + 1.0f32)
 }
 
@@ -21960,7 +21960,7 @@ pub fn f_slide_data__is_active(this: blood_ark_client_core.FSlideData) -> bool {
 }
 
 /// @derived ShooterGame.exe FSlideData::IsComplete
-pub fn blood_ark_client_core.FSlideData.is_complete(this: blood_ark_client_core.FSlideData) -> bool {
+pub fn f_slide_data__is_complete(this: blood_ark_client_core.FSlideData) -> bool {
     !(this.cur_time < this.duration)
 }
 
@@ -21987,7 +21987,7 @@ pub fn blood_ark_client_core.FString.reverse_string(mut this: blood_ark_client_c
 }
 
 /// @derived ShooterGame.exe FTimespan::GetSeconds
-pub fn blood_ark_client_core.FTimespan.get_seconds(this: blood_ark_client_core.FTimespan) -> i32 {
+pub fn f_timespan__get_seconds(this: blood_ark_client_core.FTimespan) -> i32 {
     let v1 = this.ticks.to_u64().wrapping_add(blood_ark_client_core.ark_smulh((-2972493582642298179i64), this.ticks).to_u64())
     let v2 = (((v1 >> 23u64) << 23u64).to_i64() >> 23i64).to_u64().wrapping_add((if ((v1 & 0x8000000000000000u64) != 0u64) { 1u8 } else { 0u8 }).to_u64())
     let v3 = blood_ark_client_core.ark_smulh((-8608480567731124087i64), v2.to_i64()).to_u64().wrapping_add(v2)
@@ -22106,7 +22106,7 @@ pub fn blood_ark_client_core.FTribeData.has_tribe_war_request(this: blood_ark_cl
 }
 
 /// @derived ShooterGame.exe UActorComponent::IsPhysicsStateCreated
-pub fn blood_ark_client_core.UActorComponent.is_physics_state_created(this: blood_ark_client_core.UActorComponent) -> bool {
+pub fn u_actor_component__is_physics_state_created(this: blood_ark_client_core.UActorComponent) -> bool {
     this.b_physics_state_created
 }
 
@@ -23983,7 +23983,7 @@ pub fn blood_ark_client_core.UPawnActionsComponent.on_event(mut this: blood_ark_
 }
 
 /// @derived ShooterGame.exe UPreviewImage::GetPreviewMesh
-pub fn blood_ark_client_core.UPreviewImage.get_preview_mesh(this: blood_ark_client_core.UPreviewImage) -> u64 {
+pub fn u_preview_image__get_preview_mesh(this: blood_ark_client_core.UPreviewImage) -> u64 {
     this.preview_mesh
 }
 

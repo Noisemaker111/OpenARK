@@ -163,7 +163,7 @@ pub fn f_button_style__set_normal_padding(mut this: blood_ark_client_core.FButto
 }
 
 /// @derived ShooterGame.exe FButtonStyle::SetPressedPadding
-pub fn blood_ark_client_core.FButtonStyle.set_pressed_padding(mut this: blood_ark_client_core.FButtonStyle, arg0: blood_ark_client_core.FMargin) -> u64 {
+pub fn f_button_style__set_pressed_padding(mut this: blood_ark_client_core.FButtonStyle, arg0: blood_ark_client_core.FMargin) -> u64 {
     this.pressed_padding_left = arg0.left
     this.pressed_padding_top = arg0.top
     this.pressed_padding_right = arg0.right
@@ -196,7 +196,7 @@ pub fn blood_ark_client_core.FDefaultLayoutBlock.get_renderer(this: blood_ark_cl
 }
 
 /// @derived ShooterGame.exe FDefaultLayoutBlock::GetSize
-pub fn blood_ark_client_core.FDefaultLayoutBlock.get_size(this: blood_ark_client_core.FDefaultLayoutBlock) -> blood_ark_client_core.FVector2D {
+pub fn f_default_layout_block__get_size(this: blood_ark_client_core.FDefaultLayoutBlock) -> blood_ark_client_core.FVector2D {
     blood_ark_client_core.FVector2D { x: this.size_x, y: this.size_y }
 }
 
@@ -207,13 +207,13 @@ pub fn f_default_layout_block__set_location_offset(mut this: blood_ark_client_co
 }
 
 /// @derived ShooterGame.exe FDockTabStyle::SetOverlapWidth
-pub fn blood_ark_client_core.FDockTabStyle.set_overlap_width(mut this: blood_ark_client_core.FDockTabStyle, arg0: f32) -> u64 {
+pub fn f_dock_tab_style__set_overlap_width(mut this: blood_ark_client_core.FDockTabStyle, arg0: f32) -> u64 {
     this.overlap_width = arg0
     blood_ark_client_core.ark_place(1, 0)
 }
 
 /// @derived ShooterGame.exe FDockTabStyle::SetTabPadding
-pub fn blood_ark_client_core.FDockTabStyle.set_tab_padding(mut this: blood_ark_client_core.FDockTabStyle, arg0: blood_ark_client_core.FMargin) -> u64 {
+pub fn f_dock_tab_style__set_tab_padding(mut this: blood_ark_client_core.FDockTabStyle, arg0: blood_ark_client_core.FMargin) -> u64 {
     this.tab_padding_left = arg0.left
     this.tab_padding_top = arg0.top
     this.tab_padding_right = arg0.right
@@ -222,7 +222,7 @@ pub fn blood_ark_client_core.FDockTabStyle.set_tab_padding(mut this: blood_ark_c
 }
 
 /// @derived ShooterGame.exe FEditableTextBoxStyle::SetFont
-pub fn blood_ark_client_core.FEditableTextBoxStyle.set_font(mut this: blood_ark_client_core.FEditableTextBoxStyle, arg0: blood_ark_client_core.FSlateFontInfo) -> u64 {
+pub fn f_editable_text_box_style__set_font(mut this: blood_ark_client_core.FEditableTextBoxStyle, arg0: blood_ark_client_core.FSlateFontInfo) -> u64 {
     this.font_font_object = arg0.font_object
     this.font_font_draw_scalar = arg0.font_draw_scalar
     this.font_enable_outline_and_glow_in_shader = arg0.enable_outline_and_glow_in_shader
@@ -473,7 +473,7 @@ pub fn blood_ark_client_core.FSlateApplication.get_controller_active(this: blood
 }
 
 /// @derived ShooterGame.exe FSlateApplication::GetDeltaTime
-pub fn blood_ark_client_core.FSlateApplication.get_delta_time(this: blood_ark_client_core.FSlateApplication) -> f32 {
+pub fn f_slate_application__get_delta_time(this: blood_ark_client_core.FSlateApplication) -> f32 {
     (this.current_time - this.last_tick_time).to_f32()
 }
 
@@ -646,12 +646,12 @@ pub fn f_slate_application__get_tick_count(this: blood_ark_client_core.FSlateApp
 }
 
 /// @derived ShooterGame.exe FSlateApplication::IsExternalUIOpened
-pub fn blood_ark_client_core.FSlateApplication.is_external_ui_opened(this: blood_ark_client_core.FSlateApplication) -> bool {
+pub fn f_slate_application__is_external_ui_opened(this: blood_ark_client_core.FSlateApplication) -> bool {
     this.b_is_external_ui_opened
 }
 
 /// @derived ShooterGame.exe FSlateApplication::IsRedirectedControllerMouse
-pub fn blood_ark_client_core.FSlateApplication.is_redirected_controller_mouse(this: blood_ark_client_core.FSlateApplication) -> bool {
+pub fn f_slate_application__is_redirected_controller_mouse(this: blood_ark_client_core.FSlateApplication) -> bool {
     this.b_redirected_controller_mouse
 }
 
@@ -1117,7 +1117,7 @@ pub fn blood_ark_client_core.FSlateElementIndexBuffer.get_friendly_name(this: bl
 }
 
 /// @derived ShooterGame.exe FSlateFontAtlasRHI::GetEngineTexture
-pub fn blood_ark_client_core.FSlateFontAtlasRHI.get_engine_texture(this: blood_ark_client_core.FSlateFontAtlasRHI) -> u64 {
+pub fn f_slate_font_atlas_rhi__get_engine_texture(this: blood_ark_client_core.FSlateFontAtlasRHI) -> u64 {
     (if (this.font_texture_ptr == 0u64) { this.font_texture_ptr } else { this.font_texture_ptr.wrapping_add(16u64) })
 }
 
@@ -1173,12 +1173,12 @@ pub fn f_slate_hyperlink_run__set_text_range(mut this: blood_ark_client_core.FSl
 }
 
 /// @derived ShooterGame.exe FSlateImageRun::GetBaseLine
-pub fn blood_ark_client_core.FSlateImageRun.get_base_line(this: blood_ark_client_core.FSlateImageRun, arg0: f32) -> i16 {
+pub fn f_slate_image_run__get_base_line(this: blood_ark_client_core.FSlateImageRun, arg0: f32) -> i16 {
     blood_ark_client_core.ark_whole_32_32((this.baseline.to_i32().to_f32() * arg0)).to_u32().to_u16().to_i16()
 }
 
 /// @derived ShooterGame.exe FSlateMaterialResource::GetHeight
-pub fn blood_ark_client_core.FSlateMaterialResource.get_height(this: blood_ark_client_core.FSlateMaterialResource) -> u32 {
+pub fn f_slate_material_resource__get_height(this: blood_ark_client_core.FSlateMaterialResource) -> u32 {
     this.height
 }
 
@@ -1518,7 +1518,7 @@ pub fn blood_ark_client_core.FSlateRHIRenderingPolicy.get_material_pixel_shader(
 }
 
 /// @derived ShooterGame.exe FSlateRect::GetTopLeft
-pub fn blood_ark_client_core.FSlateRect.get_top_left(this: blood_ark_client_core.FSlateRect) -> blood_ark_client_core.FVector2D {
+pub fn f_slate_rect__get_top_left(this: blood_ark_client_core.FSlateRect) -> blood_ark_client_core.FVector2D {
     blood_ark_client_core.FVector2D { x: this.left, y: this.top }
 }
 
@@ -1539,7 +1539,7 @@ pub fn f_slate_rect__intersection_with(this: blood_ark_client_core.FSlateRect, a
 }
 
 /// @derived ShooterGame.exe FSlateRect::IsEmpty
-pub fn blood_ark_client_core.FSlateRect.is_empty(this: blood_ark_client_core.FSlateRect) -> bool {
+pub fn f_slate_rect__is_empty(this: blood_ark_client_core.FSlateRect) -> bool {
     let v1 = this.bottom - this.top
     let v2 = this.right - this.left
     let v3 = std.f32.sqrt(((v1 * v1) + (v2 * v2)))
@@ -1577,22 +1577,22 @@ pub fn f_slate_text_run__set_text_range(mut this: blood_ark_client_core.FSlateTe
 }
 
 /// @derived ShooterGame.exe FSlateUTextureResource::GetHeight
-pub fn blood_ark_client_core.FSlateUTextureResource.get_height(this: blood_ark_client_core.FSlateUTextureResource, this_texture_object: blood_ark_client_core.UTexture2D, this_texture_object_platform_data: blood_ark_client_core.FTexturePlatformData) -> u32 {
+pub fn f_slate_u_texture_resource__get_height(this: blood_ark_client_core.FSlateUTextureResource, this_texture_object: blood_ark_client_core.UTexture2D, this_texture_object_platform_data: blood_ark_client_core.FTexturePlatformData) -> u32 {
     (if (this_texture_object.platform_data == 0u64) { 0u32 } else { this_texture_object_platform_data.size_y.to_u32() })
 }
 
 /// @derived ShooterGame.exe FSlateUTextureResource::GetWidth
-pub fn blood_ark_client_core.FSlateUTextureResource.get_width(this: blood_ark_client_core.FSlateUTextureResource, this_texture_object: blood_ark_client_core.UTexture2D, this_texture_object_platform_data: blood_ark_client_core.FTexturePlatformData) -> u32 {
+pub fn f_slate_u_texture_resource__get_width(this: blood_ark_client_core.FSlateUTextureResource, this_texture_object: blood_ark_client_core.UTexture2D, this_texture_object_platform_data: blood_ark_client_core.FTexturePlatformData) -> u32 {
     (if (this_texture_object.platform_data == 0u64) { 0u32 } else { this_texture_object_platform_data.size_x.to_u32() })
 }
 
 /// @derived ShooterGame.exe FSlateWidgetRun::GetChildren
-pub fn blood_ark_client_core.FSlateWidgetRun.get_children(this: blood_ark_client_core.FSlateWidgetRun) -> u64 {
+pub fn f_slate_widget_run__get_children(this: blood_ark_client_core.FSlateWidgetRun) -> u64 {
     blood_ark_client_core.ark_place(1, 192)
 }
 
 /// @derived ShooterGame.exe FSlateWidgetRun::GetTextRange
-pub fn blood_ark_client_core.FSlateWidgetRun.get_text_range(this: blood_ark_client_core.FSlateWidgetRun) -> blood_ark_client_core.FTextRange {
+pub fn f_slate_widget_run__get_text_range(this: blood_ark_client_core.FSlateWidgetRun) -> blood_ark_client_core.FTextRange {
     blood_ark_client_core.FTextRange { begin_index: this.range_begin_index, end_index: this.range_end_index }
 }
 
@@ -1603,7 +1603,7 @@ pub fn f_slate_widget_run__set_text_range(mut this: blood_ark_client_core.FSlate
 }
 
 /// @derived ShooterGame.exe FSpinBoxStyle::SetTextPadding
-pub fn blood_ark_client_core.FSpinBoxStyle.set_text_padding(mut this: blood_ark_client_core.FSpinBoxStyle, arg0: blood_ark_client_core.FMargin) -> u64 {
+pub fn f_spin_box_style__set_text_padding(mut this: blood_ark_client_core.FSpinBoxStyle, arg0: blood_ark_client_core.FMargin) -> u64 {
     this.text_padding_left = arg0.left
     this.text_padding_top = arg0.top
     this.text_padding_right = arg0.right
@@ -1734,7 +1734,7 @@ pub fn blood_ark_client_core.FTSFActivationProxy.add_ref(mut this: blood_ark_cli
 }
 
 /// @derived ShooterGame.exe FTextBlockStyle::SetFont
-pub fn blood_ark_client_core.FTextBlockStyle.set_font(mut this: blood_ark_client_core.FTextBlockStyle, arg0: blood_ark_client_core.FSlateFontInfo) -> u64 {
+pub fn f_text_block_style__set_font(mut this: blood_ark_client_core.FTextBlockStyle, arg0: blood_ark_client_core.FSlateFontInfo) -> u64 {
     this.font_font_object = arg0.font_object
     this.font_font_draw_scalar = arg0.font_draw_scalar
     this.font_enable_outline_and_glow_in_shader = arg0.enable_outline_and_glow_in_shader
@@ -1745,7 +1745,7 @@ pub fn blood_ark_client_core.FTextBlockStyle.set_font(mut this: blood_ark_client
 }
 
 /// @derived ShooterGame.exe FTextBlockStyle::SetHighlightColor
-pub fn blood_ark_client_core.FTextBlockStyle.set_highlight_color(mut this: blood_ark_client_core.FTextBlockStyle, arg0: blood_ark_client_core.FLinearColor) -> u64 {
+pub fn f_text_block_style__set_highlight_color(mut this: blood_ark_client_core.FTextBlockStyle, arg0: blood_ark_client_core.FLinearColor) -> u64 {
     this.highlight_color_r = arg0.r
     this.highlight_color_g = arg0.g
     this.highlight_color_b = arg0.b
@@ -1763,14 +1763,14 @@ pub fn f_text_block_style__set_shadow_color_and_opacity(mut this: blood_ark_clie
 }
 
 /// @derived ShooterGame.exe FTextBlockStyle::SetShadowOffset
-pub fn blood_ark_client_core.FTextBlockStyle.set_shadow_offset(mut this: blood_ark_client_core.FTextBlockStyle, arg0: blood_ark_client_core.FVector2D) -> u64 {
+pub fn f_text_block_style__set_shadow_offset(mut this: blood_ark_client_core.FTextBlockStyle, arg0: blood_ark_client_core.FVector2D) -> u64 {
     this.shadow_offset_x = arg0.x
     this.shadow_offset_y = arg0.y
     blood_ark_client_core.ark_place(1, 0)
 }
 
 /// @derived ShooterGame.exe FTextLayout::ClearWrappingCache
-pub fn blood_ark_client_core.FTextLayout.clear_wrapping_cache(mut this: blood_ark_client_core.FTextLayout) {
+pub fn f_text_layout__clear_wrapping_cache(mut this: blood_ark_client_core.FTextLayout) {
     let round1: u64 = 0
     round1 = 0u64
     loop {
@@ -1887,7 +1887,7 @@ pub fn f_text_layout__get_wrapping_draw_width(this: blood_ark_client_core.FTextL
 }
 
 /// @derived ShooterGame.exe FTextLayout::IsEmpty
-pub fn blood_ark_client_core.FTextLayout.is_empty(this: blood_ark_client_core.FTextLayout, this_line_models_each_text_object_at: Vec<blood_ark_client_core.FString>) -> bool {
+pub fn f_text_layout__is_empty(this: blood_ark_client_core.FTextLayout, this_line_models_each_text_object_at: Vec<blood_ark_client_core.FString>) -> bool {
     let v1 = (this_line_models_each_text_object_at.get_cloned(0u64) ?? blood_ark_client_core.FString {}).count
     ((this.line_models_count == 0i32) || ((this.line_models_count == 1i32) && ((v1.to_u32() == 0u32) || (v1.to_u32() == 1u32))))
 }
@@ -1935,7 +1935,7 @@ pub fn blood_ark_client_core.FUMGViewportClient.get_world(this: blood_ark_client
 }
 
 /// @derived ShooterGame.exe FWidgetLayoutBlock::GetLocationOffset
-pub fn blood_ark_client_core.FWidgetLayoutBlock.get_location_offset(this: blood_ark_client_core.FWidgetLayoutBlock) -> blood_ark_client_core.FVector2D {
+pub fn f_widget_layout_block__get_location_offset(this: blood_ark_client_core.FWidgetLayoutBlock) -> blood_ark_client_core.FVector2D {
     blood_ark_client_core.FVector2D { x: this.location_offset_x, y: this.location_offset_y }
 }
 
@@ -1969,7 +1969,7 @@ pub fn f_widget_style__blend_color_and_opacity_tint(mut this: blood_ark_client_c
 }
 
 /// @derived ShooterGame.exe FWidgetStyle::SetForegroundColor
-pub fn blood_ark_client_core.FWidgetStyle.set_foreground_color(mut this: blood_ark_client_core.FWidgetStyle, arg0: blood_ark_client_core.FLinearColor) -> u64 {
+pub fn f_widget_style__set_foreground_color(mut this: blood_ark_client_core.FWidgetStyle, arg0: blood_ark_client_core.FLinearColor) -> u64 {
     this.foreground_color_r = arg0.r
     this.foreground_color_g = arg0.g
     this.foreground_color_b = arg0.b
@@ -4848,7 +4848,7 @@ pub fn blood_ark_client_core.UScrollBoxSlot.synchronize_properties(this: blood_a
 
 /// @derived ShooterGame.exe USizeBox::ClearMaxDesiredHeight
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.USizeBox.clear_max_desired_height(mut this: blood_ark_client_core.USizeBox, mut this_my_size_box_object: blood_ark_client_core.SBox, mut heard: blood_ark_client_core.Heard) {
+pub fn u_size_box__clear_max_desired_height(mut this: blood_ark_client_core.USizeBox, mut this_my_size_box_object: blood_ark_client_core.SBox, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.my_size_box_object == 0u64
     let v2 = this.my_size_box_object.wrapping_add(672u64)
     if this.my_size_box_object != 0u64 {
@@ -4875,7 +4875,7 @@ pub fn blood_ark_client_core.USizeBox.clear_max_desired_height(mut this: blood_a
 
 /// @derived ShooterGame.exe USizeBox::ClearMaxDesiredWidth
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.USizeBox.clear_max_desired_width(mut this: blood_ark_client_core.USizeBox, mut this_my_size_box_object: blood_ark_client_core.SBox, mut heard: blood_ark_client_core.Heard) {
+pub fn u_size_box__clear_max_desired_width(mut this: blood_ark_client_core.USizeBox, mut this_my_size_box_object: blood_ark_client_core.SBox, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.my_size_box_object == 0u64
     let v2 = this.my_size_box_object.wrapping_add(648u64)
     if this.my_size_box_object != 0u64 {
@@ -4902,7 +4902,7 @@ pub fn blood_ark_client_core.USizeBox.clear_max_desired_width(mut this: blood_ar
 
 /// @derived ShooterGame.exe USizeBox::ClearMinDesiredHeight
 /// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.USizeBox.clear_min_desired_height(mut this: blood_ark_client_core.USizeBox, mut this_my_size_box_object: blood_ark_client_core.SBox, mut heard: blood_ark_client_core.Heard) {
+pub fn u_size_box__clear_min_desired_height(mut this: blood_ark_client_core.USizeBox, mut this_my_size_box_object: blood_ark_client_core.SBox, mut heard: blood_ark_client_core.Heard) {
     let v1 = this.my_size_box_object == 0u64
     let v2 = this.my_size_box_object.wrapping_add(624u64)
     if this.my_size_box_object != 0u64 {
@@ -5480,7 +5480,7 @@ pub fn u_user_widget__get_full_screen_alignment(this: blood_ark_client_core.UUse
 }
 
 /// @derived ShooterGame.exe UUserWidget::GetFullScreenZOrder
-pub fn blood_ark_client_core.UUserWidget.get_full_screen_z_order(this: blood_ark_client_core.UUserWidget) -> i32 {
+pub fn u_user_widget__get_full_screen_z_order(this: blood_ark_client_core.UUserWidget) -> i32 {
     this.viewport_z_order
 }
 
@@ -5558,7 +5558,7 @@ pub fn u_user_widget__get_owning_local_player(this: blood_ark_client_core.UUserW
 /// Holds where a `UGameViewportClient` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `ULocalPlayer` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a read from the null page ends the program.
-pub fn blood_ark_client_core.UUserWidget.get_owning_player(this: blood_ark_client_core.UUserWidget, every_fu_object_item: Map<u64, blood_ark_client_core.FUObjectItem>, every_u_game_viewport_client: Map<u64, blood_ark_client_core.UGameViewportClient>, every_u_local_player: Map<u64, blood_ark_client_core.ULocalPlayer>, program: blood_ark_client_core.ArkProgram, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn u_user_widget__get_owning_player(this: blood_ark_client_core.UUserWidget, every_fu_object_item: Map<u64, blood_ark_client_core.FUObjectItem>, every_u_game_viewport_client: Map<u64, blood_ark_client_core.UGameViewportClient>, every_u_local_player: Map<u64, blood_ark_client_core.ULocalPlayer>, program: blood_ark_client_core.ArkProgram, mut heard: blood_ark_client_core.Heard) -> u64 {
     let v1 = this.player_context_local_player_object_index < program.gu_object_array_obj_objects_num_elements
     let v2 = this.player_context_local_player_object_index.to_u32().wrapping_add((if (this.player_context_local_player_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
     let v3 = program.gu_object_array_obj_objects_objects.get_cloned((v2 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
@@ -5608,7 +5608,7 @@ pub fn blood_ark_client_core.UUserWidget.get_owning_player(this: blood_ark_clien
 /// Holds where a `UGameViewportClient` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a `ULocalPlayer` is taken to be of that class itself: one of a class made from it may do something else.
 /// Holds where a read from the null page ends the program.
-pub fn blood_ark_client_core.UUserWidget.get_owning_player_pawn(this: blood_ark_client_core.UUserWidget, every_a_player_controller: Map<u64, blood_ark_client_core.APlayerController>, every_fu_object_item: Map<u64, blood_ark_client_core.FUObjectItem>, every_u_game_viewport_client: Map<u64, blood_ark_client_core.UGameViewportClient>, every_u_local_player: Map<u64, blood_ark_client_core.ULocalPlayer>, program: blood_ark_client_core.ArkProgram, mut heard: blood_ark_client_core.Heard) -> u64 {
+pub fn u_user_widget__get_owning_player_pawn(this: blood_ark_client_core.UUserWidget, every_a_player_controller: Map<u64, blood_ark_client_core.APlayerController>, every_fu_object_item: Map<u64, blood_ark_client_core.FUObjectItem>, every_u_game_viewport_client: Map<u64, blood_ark_client_core.UGameViewportClient>, every_u_local_player: Map<u64, blood_ark_client_core.ULocalPlayer>, program: blood_ark_client_core.ArkProgram, mut heard: blood_ark_client_core.Heard) -> u64 {
     let v1 = this.player_context_local_player_object_index < program.gu_object_array_obj_objects_num_elements
     let v2 = this.player_context_local_player_object_index.to_u32().wrapping_add((if (this.player_context_local_player_object_index < 0i32) { -1i16 } else { 0i16 }).to_u16().to_u32())
     let v3 = program.gu_object_array_obj_objects_objects.get_cloned((v2 >> 16u32).to_u16().to_i16().to_i64().to_u64()) ?? 0u64
@@ -5665,7 +5665,7 @@ pub fn blood_ark_client_core.UUserWidget.get_root_widget_component(this: blood_a
 }
 
 /// @derived ShooterGame.exe UUserWidget::GetViewportAnchors
-pub fn blood_ark_client_core.UUserWidget.get_viewport_anchors(this: blood_ark_client_core.UUserWidget) -> blood_ark_client_core.FAnchors {
+pub fn u_user_widget__get_viewport_anchors(this: blood_ark_client_core.UUserWidget) -> blood_ark_client_core.FAnchors {
     blood_ark_client_core.FAnchors { minimum_x: this.viewport_anchors_minimum_x, minimum_y: this.viewport_anchors_minimum_y, maximum_x: this.viewport_anchors_maximum_x, maximum_y: this.viewport_anchors_maximum_y }
 }
 
@@ -7218,7 +7218,7 @@ pub fn blood_ark_client_core.UWidget.update_render_transform(this: blood_ark_cli
 }
 
 /// @derived ShooterGame.exe UWidget::UseCustomToolTip
-pub fn blood_ark_client_core.UWidget.use_custom_tool_tip(this: blood_ark_client_core.UWidget, arg0: bool) -> bool {
+pub fn u_widget__use_custom_tool_tip(this: blood_ark_client_core.UWidget, arg0: bool) -> bool {
     this.b_use_custom_tooltip
 }
 

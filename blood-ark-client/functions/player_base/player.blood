@@ -5346,7 +5346,7 @@ pub fn blood_ark_client_core.APrimalStructureTripwire.disconnect_me_implementati
 }
 
 /// @derived ShooterGame.exe APrimalStructureTripwire::IsDoingWireCheck
-pub fn blood_ark_client_core.APrimalStructureTripwire.is_doing_wire_check(this: blood_ark_client_core.APrimalStructureTripwire) -> bool {
+pub fn a_primal_structure_tripwire__is_doing_wire_check(this: blood_ark_client_core.APrimalStructureTripwire) -> bool {
     this.b_doing_wire_check
 }
 
@@ -7617,7 +7617,7 @@ pub fn a_primal_weapon_bow__server_clamp_projectile_speed(this: blood_ark_client
 }
 
 /// @derived ShooterGame.exe APrimalWeaponBow::UseAlternateAimOffsetAnim
-pub fn blood_ark_client_core.APrimalWeaponBow.use_alternate_aim_offset_anim(this: blood_ark_client_core.APrimalWeaponBow) -> bool {
+pub fn a_primal_weapon_bow__use_alternate_aim_offset_anim(this: blood_ark_client_core.APrimalWeaponBow) -> bool {
     this.b_is_pulling_string
 }
 
@@ -9491,7 +9491,7 @@ pub fn a_primal_weapon_gps__force_first_person(this: blood_ark_client_core.APrim
 }
 
 /// @derived ShooterGame.exe APrimalWeaponGPS::IsShowingGPS
-pub fn blood_ark_client_core.APrimalWeaponGPS.is_showing_gps(this: blood_ark_client_core.APrimalWeaponGPS) -> bool {
+pub fn a_primal_weapon_gps__is_showing_gps(this: blood_ark_client_core.APrimalWeaponGPS) -> bool {
     this.b_show_gps
 }
 
@@ -11685,7 +11685,7 @@ pub fn a_shooter_player_controller__force_craft_pressed(mut this: blood_ark_clie
 }
 
 /// @derived ShooterGame.exe AShooterPlayerController::ForceCraftReleased
-pub fn blood_ark_client_core.AShooterPlayerController.force_craft_released(mut this: blood_ark_client_core.AShooterPlayerController) {
+pub fn a_shooter_player_controller__force_craft_released(mut this: blood_ark_client_core.AShooterPlayerController) {
     this.b_force_craft_button_held = false
 }
 
@@ -28284,7 +28284,7 @@ pub fn a_shooter_weapon_climb__allow_status_recovery(this: blood_ark_client_core
 }
 
 /// @derived ShooterGame.exe AShooterWeapon_Climb::AllowUnequip_Implementation
-pub fn blood_ark_client_core.AShooterWeapon_Climb.allow_unequip_implementation(this: blood_ark_client_core.AShooterWeapon_Climb) -> bool {
+pub fn a_shooter_weapon_climb__allow_unequip_implementation(this: blood_ark_client_core.AShooterWeapon_Climb) -> bool {
     (this.climbing_mode == 0u8)
 }
 
@@ -28313,7 +28313,7 @@ pub fn blood_ark_client_core.AShooterWeapon_Climb.bp_update_climb_target(this: b
 }
 
 /// @derived ShooterGame.exe AShooterWeapon_Climb::IsClimbing
-pub fn blood_ark_client_core.AShooterWeapon_Climb.is_climbing(this: blood_ark_client_core.AShooterWeapon_Climb) -> bool {
+pub fn a_shooter_weapon_climb__is_climbing(this: blood_ark_client_core.AShooterWeapon_Climb) -> bool {
     (this.climbing_mode != 0u8)
 }
 
@@ -34591,7 +34591,7 @@ pub fn blood_ark_client_core.FRotationMatrix.make_from_z(arg0: blood_ark_client_
 }
 
 /// @derived ShooterGame.exe FTickFunction::ForcedReset
-pub fn blood_ark_client_core.FTickFunction.forced_reset(mut this: blood_ark_client_core.FTickFunction) {
+pub fn f_tick_function__forced_reset(mut this: blood_ark_client_core.FTickFunction) {
     this.b_registered = false
     this.tick_task_level = 0u64
 }
@@ -34664,12 +34664,12 @@ pub fn blood_ark_client_core.UActorComponent.added_as_primal_item_attachment(thi
 }
 
 /// @derived ShooterGame.exe UActorComponent::GetIsReplicated
-pub fn blood_ark_client_core.UActorComponent.get_is_replicated(this: blood_ark_client_core.UActorComponent) -> bool {
+pub fn u_actor_component__get_is_replicated(this: blood_ark_client_core.UActorComponent) -> bool {
     this.b_replicates
 }
 
 /// @derived ShooterGame.exe UAssetObjectProperty::GetID
-pub fn blood_ark_client_core.UAssetObjectProperty.get_id(this: blood_ark_client_core.UAssetObjectProperty) -> u64 {
+pub fn u_asset_object_property__get_id(this: blood_ark_client_core.UAssetObjectProperty) -> u64 {
     0x80000174u64
 }
 
@@ -35205,7 +35205,7 @@ pub fn blood_ark_client_core.UPlayerInput.is_shift_pressed(this: blood_ark_clien
 }
 
 /// @derived ShooterGame.exe UPrimalCharacterStatusComponent::AllowTaming
-pub fn blood_ark_client_core.UPrimalCharacterStatusComponent.allow_taming(this: blood_ark_client_core.UPrimalCharacterStatusComponent) -> bool {
+pub fn u_primal_character_status_component__allow_taming(this: blood_ark_client_core.UPrimalCharacterStatusComponent) -> bool {
     let x1: u32 = 0
     let way1: u8 = 0
     x1 = 0u32
@@ -35935,13 +35935,13 @@ pub fn u_primal_character_status_component__bp_get_current_status_value(this: bl
 
 /// @derived ShooterGame.exe UPrimalCharacterStatusComponent::BPGetMaxStatusValue
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.UPrimalCharacterStatusComponent.bp_get_max_status_value(this: blood_ark_client_core.UPrimalCharacterStatusComponent, arg0: u32) -> f32 {
+pub fn u_primal_character_status_component__bp_get_max_status_value(this: blood_ark_client_core.UPrimalCharacterStatusComponent, arg0: u32) -> f32 {
     (if (arg0.to_i32().to_i64().to_u64() == 0u64) { this.max_status_values_0 } else { (if (arg0.to_i32().to_i64().to_u64() == 1u64) { this.max_status_values_1 } else { (if (arg0.to_i32().to_i64().to_u64() == 2u64) { this.max_status_values_2 } else { (if (arg0.to_i32().to_i64().to_u64() == 3u64) { this.max_status_values_3 } else { (if (arg0.to_i32().to_i64().to_u64() == 4u64) { this.max_status_values_4 } else { (if (arg0.to_i32().to_i64().to_u64() == 5u64) { this.max_status_values_5 } else { (if (arg0.to_i32().to_i64().to_u64() == 6u64) { this.max_status_values_6 } else { (if (arg0.to_i32().to_i64().to_u64() == 7u64) { this.max_status_values_7 } else { (if (arg0.to_i32().to_i64().to_u64() == 8u64) { this.max_status_values_8 } else { (if (arg0.to_i32().to_i64().to_u64() == 9u64) { this.max_status_values_9 } else { (if (arg0.to_i32().to_i64().to_u64() == 10u64) { this.max_status_values_10 } else { this.max_status_values_11 }) }) }) }) }) }) }) }) }) }) })
 }
 
 /// @derived ShooterGame.exe UPrimalCharacterStatusComponent::BPGetPercentStatusValue
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.UPrimalCharacterStatusComponent.bp_get_percent_status_value(this: blood_ark_client_core.UPrimalCharacterStatusComponent, arg0: u32) -> f32 {
+pub fn u_primal_character_status_component__bp_get_percent_status_value(this: blood_ark_client_core.UPrimalCharacterStatusComponent, arg0: u32) -> f32 {
     let v1 = arg0.to_i32().to_i64().to_u64() == 0u64
     let v2 = arg0.to_i32().to_i64().to_u64() == 1u64
     let v3 = arg0.to_i32().to_i64().to_u64() == 2u64
@@ -36049,7 +36049,7 @@ pub fn blood_ark_client_core.UPrimalCharacterStatusComponent.bp_modify_max_exper
 }
 
 /// @derived ShooterGame.exe UPrimalCharacterStatusComponent::BPModifyMaxExperiencePoints_Implementation
-pub fn blood_ark_client_core.UPrimalCharacterStatusComponent.bp_modify_max_experience_points_implementation(this: blood_ark_client_core.UPrimalCharacterStatusComponent, arg0: f32) -> f32 {
+pub fn u_primal_character_status_component__bp_modify_max_experience_points_implementation(this: blood_ark_client_core.UPrimalCharacterStatusComponent, arg0: f32) -> f32 {
     arg0
 }
 
@@ -36597,13 +36597,13 @@ pub fn blood_ark_client_core.UPrimalCharacterStatusComponent.get_experience_requ
 }
 
 /// @derived ShooterGame.exe UPrimalCharacterStatusComponent::GetExtraCharacterLevel
-pub fn blood_ark_client_core.UPrimalCharacterStatusComponent.get_extra_character_level(this: blood_ark_client_core.UPrimalCharacterStatusComponent) -> i32 {
+pub fn u_primal_character_status_component__get_extra_character_level(this: blood_ark_client_core.UPrimalCharacterStatusComponent) -> i32 {
     this.extra_character_level.to_u32().to_i32()
 }
 
 /// @derived ShooterGame.exe UPrimalCharacterStatusComponent::GetLevelUpPoints
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.UPrimalCharacterStatusComponent.get_level_up_points(this: blood_ark_client_core.UPrimalCharacterStatusComponent, arg0: u32, arg1: bool) -> i32 {
+pub fn u_primal_character_status_component__get_level_up_points(this: blood_ark_client_core.UPrimalCharacterStatusComponent, arg0: u32, arg1: bool) -> i32 {
     let v1 = arg0.to_i32().to_i64().to_u64() == 0u64
     let v2 = arg0.to_i32().to_i64().to_u64() == 1u64
     let v3 = arg0.to_i32().to_i64().to_u64() == 2u64
@@ -38967,7 +38967,7 @@ pub fn blood_ark_client_core.UPrimalInventoryComponent.allow_crafting_resource_c
 }
 
 /// @derived ShooterGame.exe UPrimalInventoryComponent::AllowOwnerStasis
-pub fn blood_ark_client_core.UPrimalInventoryComponent.allow_owner_stasis(this: blood_ark_client_core.UPrimalInventoryComponent) -> bool {
+pub fn u_primal_inventory_component__allow_owner_stasis(this: blood_ark_client_core.UPrimalInventoryComponent) -> bool {
     (this.crafting_items_count == 0i32)
 }
 
@@ -50118,7 +50118,7 @@ pub fn blood_ark_client_core.UPrimalItem.allow_remote_add_to_inventory(this: blo
 }
 
 /// @derived ShooterGame.exe UPrimalItem::AllowSlotting
-pub fn blood_ark_client_core.UPrimalItem.allow_slotting(this: blood_ark_client_core.UPrimalItem, arg0: u64, arg1: bool) -> bool {
+pub fn u_primal_item__allow_slotting(this: blood_ark_client_core.UPrimalItem, arg0: u64, arg1: bool) -> bool {
     let v1 = if this.b_is_blueprint { 1u8 } else { 0u8 }
     !(if this.b_can_slot { ((this.my_item_type == 1u8) && !this.b_is_blueprint) } else { !this.b_is_blueprint })
 }
@@ -60147,7 +60147,7 @@ pub fn blood_ark_client_core.UPrimalItem.override_crouching_sound(this: blood_ar
 }
 
 /// @derived ShooterGame.exe UPrimalItem::OverrideCrouchingSound_Implementation
-pub fn blood_ark_client_core.UPrimalItem.override_crouching_sound_implementation(this: blood_ark_client_core.UPrimalItem, arg0: u64, arg1: bool, arg2: i32) -> u64 {
+pub fn u_primal_item__override_crouching_sound_implementation(this: blood_ark_client_core.UPrimalItem, arg0: u64, arg1: bool, arg2: i32) -> u64 {
     arg0
 }
 
@@ -60977,7 +60977,7 @@ pub fn u_primal_item__uses_durability(this: blood_ark_client_core.UPrimalItem, m
 }
 
 /// @derived ShooterGame.exe UPrimalLocalProfile::GetMapMarkers
-pub fn blood_ark_client_core.UPrimalLocalProfile.get_map_markers(this: blood_ark_client_core.UPrimalLocalProfile) -> u64 {
+pub fn u_primal_local_profile__get_map_markers(this: blood_ark_client_core.UPrimalLocalProfile) -> u64 {
     blood_ark_client_core.ark_place(1, 104)
 }
 

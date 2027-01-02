@@ -1192,7 +1192,7 @@ pub fn player_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "APrimalStructureTripwire::IsDoingWireCheck" => {
             let this = blood_ark_client_core.APrimalStructureTripwire { b_doing_wire_check: f.bool(["this.bDoingWireCheck"]) }
-            let given = blood_ark_client_core.APrimalStructureTripwire.is_doing_wire_check(this)
+            let given = a_primal_structure_tripwire__is_doing_wire_check(this)
             f.give(if given { "T" } else { "F" })
         }
         "APrimalWeaponBoomerang::CanReload" => {
@@ -1289,7 +1289,7 @@ pub fn player_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "APrimalWeaponBow::UseAlternateAimOffsetAnim" => {
             let this = blood_ark_client_core.APrimalWeaponBow { b_is_pulling_string: f.bool(["this.bIsPullingString"]) }
-            let given = blood_ark_client_core.APrimalWeaponBow.use_alternate_aim_offset_anim(this)
+            let given = a_primal_weapon_bow__use_alternate_aim_offset_anim(this)
             f.give(if given { "T" } else { "F" })
         }
         "APrimalWeaponElectronicBinoculars::GetPC" => {
@@ -1346,7 +1346,7 @@ pub fn player_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "APrimalWeaponGPS::IsShowingGPS" => {
             let this = blood_ark_client_core.APrimalWeaponGPS { b_show_gps: f.bool(["this.bShowGPS"]) }
-            let given = blood_ark_client_core.APrimalWeaponGPS.is_showing_gps(this)
+            let given = a_primal_weapon_gps__is_showing_gps(this)
             f.give(if given { "T" } else { "F" })
         }
         "APrimalWeaponGPS::IsShowingMap" => {
@@ -1742,7 +1742,7 @@ pub fn player_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "AShooterPlayerController::ForceCraftReleased" => {
             let this = blood_ark_client_core.AShooterPlayerController { b_force_craft_button_held: f.bool(["this.bForceCraftButtonHeld"]) }
-            blood_ark_client_core.AShooterPlayerController.force_craft_released(mut this)
+            a_shooter_player_controller__force_craft_released(mut this)
             f.put(["this.bForceCraftButtonHeld"], if this.b_force_craft_button_held { "T" } else { "F" })
             f.give("-")
         }
@@ -3328,7 +3328,7 @@ pub fn player_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "AShooterWeapon_Climb::AllowUnequip_Implementation" => {
             let this = blood_ark_client_core.AShooterWeapon_Climb { climbing_mode: f.number(["this.ClimbingMode"]).to_u8() }
-            let given = blood_ark_client_core.AShooterWeapon_Climb.allow_unequip_implementation(this)
+            let given = a_shooter_weapon_climb__allow_unequip_implementation(this)
             f.give(if given { "T" } else { "F" })
         }
         "AShooterWeapon_Climb::BPUpdateClimbTarget" => {
@@ -3351,7 +3351,7 @@ pub fn player_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "AShooterWeapon_Climb::IsClimbing" => {
             let this = blood_ark_client_core.AShooterWeapon_Climb { climbing_mode: f.number(["this.ClimbingMode"]).to_u8() }
-            let given = blood_ark_client_core.AShooterWeapon_Climb.is_climbing(this)
+            let given = a_shooter_weapon_climb__is_climbing(this)
             f.give(if given { "T" } else { "F" })
         }
         "AShooterWeapon_Climb::IsClimbingUp" => {
@@ -3998,7 +3998,7 @@ pub fn player_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "FTickFunction::ForcedReset" => {
             let this = blood_ark_client_core.FTickFunction { b_registered: f.bool(["this.bRegistered"]), tick_task_level: f.thing(["this.TickTaskLevel"]) }
-            blood_ark_client_core.FTickFunction.forced_reset(mut this)
+            f_tick_function__forced_reset(mut this)
             f.put(["this.bRegistered"], if this.b_registered { "T" } else { "F" })
             f.put(["this.TickTaskLevel"], f.heard.thing(this.tick_task_level))
             f.give("-")
@@ -4024,12 +4024,12 @@ pub fn player_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UActorComponent::GetIsReplicated" => {
             let this = blood_ark_client_core.UActorComponent { b_replicates: f.bool(["this.bReplicates"]) }
-            let given = blood_ark_client_core.UActorComponent.get_is_replicated(this)
+            let given = u_actor_component__get_is_replicated(this)
             f.give(if given { "T" } else { "F" })
         }
         "UAssetObjectProperty::GetID" => {
             let this = blood_ark_client_core.UAssetObjectProperty {  }
-            let given = blood_ark_client_core.UAssetObjectProperty.get_id(this)
+            let given = u_asset_object_property__get_id(this)
             f.give("${f.heard.name(given)}")
         }
         "UCameraModifier_Climbing::StaticConfigName" => {
@@ -4151,7 +4151,7 @@ pub fn player_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row1.push(blood_ark_client_core.FPrimalCharacterStatusValueModifier { b_make_untameable: f.bool(["this.StatusValueModifiers.$i.bMakeUntameable"]) })
             }
             let this = blood_ark_client_core.UPrimalCharacterStatusComponent { status_value_modifiers: row1, status_value_modifiers_count: f.number(["this.StatusValueModifiers#num"]).to_i32() }
-            let given = blood_ark_client_core.UPrimalCharacterStatusComponent.allow_taming(this)
+            let given = u_primal_character_status_component__allow_taming(this)
             f.give(if given { "T" } else { "F" })
         }
         "UPrimalCharacterStatusComponent::ApplyTamingStatModifiers" => {
@@ -4241,13 +4241,13 @@ pub fn player_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "UPrimalCharacterStatusComponent::BPGetMaxStatusValue" => {
             let this = blood_ark_client_core.UPrimalCharacterStatusComponent { max_status_values_0: f.f32(["this.MaxStatusValues.0"]), max_status_values_1: f.f32(["this.MaxStatusValues.1"]), max_status_values_2: f.f32(["this.MaxStatusValues.2"]), max_status_values_3: f.f32(["this.MaxStatusValues.3"]), max_status_values_4: f.f32(["this.MaxStatusValues.4"]), max_status_values_5: f.f32(["this.MaxStatusValues.5"]), max_status_values_6: f.f32(["this.MaxStatusValues.6"]), max_status_values_7: f.f32(["this.MaxStatusValues.7"]), max_status_values_8: f.f32(["this.MaxStatusValues.8"]), max_status_values_9: f.f32(["this.MaxStatusValues.9"]), max_status_values_10: f.f32(["this.MaxStatusValues.10"]), max_status_values_11: f.f32(["this.MaxStatusValues.11"]) }
             let arg0 = f.number(["arg0"]).to_u32()
-            let given = blood_ark_client_core.UPrimalCharacterStatusComponent.bp_get_max_status_value(this, arg0)
+            let given = u_primal_character_status_component__bp_get_max_status_value(this, arg0)
             f.give(f.heard.f32(given))
         }
         "UPrimalCharacterStatusComponent::BPGetPercentStatusValue" => {
             let this = blood_ark_client_core.UPrimalCharacterStatusComponent { max_status_values_0: f.f32(["this.MaxStatusValues.0"]), max_status_values_1: f.f32(["this.MaxStatusValues.1"]), max_status_values_2: f.f32(["this.MaxStatusValues.2"]), max_status_values_3: f.f32(["this.MaxStatusValues.3"]), max_status_values_4: f.f32(["this.MaxStatusValues.4"]), max_status_values_5: f.f32(["this.MaxStatusValues.5"]), max_status_values_6: f.f32(["this.MaxStatusValues.6"]), max_status_values_7: f.f32(["this.MaxStatusValues.7"]), max_status_values_8: f.f32(["this.MaxStatusValues.8"]), max_status_values_9: f.f32(["this.MaxStatusValues.9"]), max_status_values_10: f.f32(["this.MaxStatusValues.10"]), max_status_values_11: f.f32(["this.MaxStatusValues.11"]), current_status_values_0: f.f32(["this.CurrentStatusValues.0"]), current_status_values_1: f.f32(["this.CurrentStatusValues.1"]), current_status_values_2: f.f32(["this.CurrentStatusValues.2"]), current_status_values_3: f.f32(["this.CurrentStatusValues.3"]), current_status_values_4: f.f32(["this.CurrentStatusValues.4"]), current_status_values_5: f.f32(["this.CurrentStatusValues.5"]), current_status_values_6: f.f32(["this.CurrentStatusValues.6"]), current_status_values_7: f.f32(["this.CurrentStatusValues.7"]), current_status_values_8: f.f32(["this.CurrentStatusValues.8"]), current_status_values_9: f.f32(["this.CurrentStatusValues.9"]), current_status_values_10: f.f32(["this.CurrentStatusValues.10"]), current_status_values_11: f.f32(["this.CurrentStatusValues.11"]) }
             let arg0 = f.number(["arg0"]).to_u32()
-            let given = blood_ark_client_core.UPrimalCharacterStatusComponent.bp_get_percent_status_value(this, arg0)
+            let given = u_primal_character_status_component__bp_get_percent_status_value(this, arg0)
             f.give(f.heard.f32(given))
         }
         "UPrimalCharacterStatusComponent::BPModifyMaxExperiencePoints" => {
@@ -4268,7 +4268,7 @@ pub fn player_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "UPrimalCharacterStatusComponent::BPModifyMaxExperiencePoints_Implementation" => {
             let this = blood_ark_client_core.UPrimalCharacterStatusComponent {  }
             let arg0 = f.f32(["arg0"])
-            let given = blood_ark_client_core.UPrimalCharacterStatusComponent.bp_modify_max_experience_points_implementation(this, arg0)
+            let given = u_primal_character_status_component__bp_modify_max_experience_points_implementation(this, arg0)
             f.give(f.heard.f32(given))
         }
         "UPrimalCharacterStatusComponent::BPModifyMaxLevel" => {
@@ -4481,14 +4481,14 @@ pub fn player_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UPrimalCharacterStatusComponent::GetExtraCharacterLevel" => {
             let this = blood_ark_client_core.UPrimalCharacterStatusComponent { extra_character_level: f.number(["this.ExtraCharacterLevel"]).to_u16() }
-            let given = blood_ark_client_core.UPrimalCharacterStatusComponent.get_extra_character_level(this)
+            let given = u_primal_character_status_component__get_extra_character_level(this)
             f.give("${given}")
         }
         "UPrimalCharacterStatusComponent::GetLevelUpPoints" => {
             let this = blood_ark_client_core.UPrimalCharacterStatusComponent { number_of_level_up_points_applied_0: f.number(["this.NumberOfLevelUpPointsApplied.0"]).to_u8(), number_of_level_up_points_applied_1: f.number(["this.NumberOfLevelUpPointsApplied.1"]).to_u8(), number_of_level_up_points_applied_2: f.number(["this.NumberOfLevelUpPointsApplied.2"]).to_u8(), number_of_level_up_points_applied_3: f.number(["this.NumberOfLevelUpPointsApplied.3"]).to_u8(), number_of_level_up_points_applied_4: f.number(["this.NumberOfLevelUpPointsApplied.4"]).to_u8(), number_of_level_up_points_applied_5: f.number(["this.NumberOfLevelUpPointsApplied.5"]).to_u8(), number_of_level_up_points_applied_6: f.number(["this.NumberOfLevelUpPointsApplied.6"]).to_u8(), number_of_level_up_points_applied_7: f.number(["this.NumberOfLevelUpPointsApplied.7"]).to_u8(), number_of_level_up_points_applied_8: f.number(["this.NumberOfLevelUpPointsApplied.8"]).to_u8(), number_of_level_up_points_applied_9: f.number(["this.NumberOfLevelUpPointsApplied.9"]).to_u8(), number_of_level_up_points_applied_10: f.number(["this.NumberOfLevelUpPointsApplied.10"]).to_u8(), number_of_level_up_points_applied_11: f.number(["this.NumberOfLevelUpPointsApplied.11"]).to_u8(), number_of_level_up_points_applied_tamed_0: f.number(["this.NumberOfLevelUpPointsAppliedTamed.0"]).to_u8(), number_of_level_up_points_applied_tamed_1: f.number(["this.NumberOfLevelUpPointsAppliedTamed.1"]).to_u8(), number_of_level_up_points_applied_tamed_2: f.number(["this.NumberOfLevelUpPointsAppliedTamed.2"]).to_u8(), number_of_level_up_points_applied_tamed_3: f.number(["this.NumberOfLevelUpPointsAppliedTamed.3"]).to_u8(), number_of_level_up_points_applied_tamed_4: f.number(["this.NumberOfLevelUpPointsAppliedTamed.4"]).to_u8(), number_of_level_up_points_applied_tamed_5: f.number(["this.NumberOfLevelUpPointsAppliedTamed.5"]).to_u8(), number_of_level_up_points_applied_tamed_6: f.number(["this.NumberOfLevelUpPointsAppliedTamed.6"]).to_u8(), number_of_level_up_points_applied_tamed_7: f.number(["this.NumberOfLevelUpPointsAppliedTamed.7"]).to_u8(), number_of_level_up_points_applied_tamed_8: f.number(["this.NumberOfLevelUpPointsAppliedTamed.8"]).to_u8(), number_of_level_up_points_applied_tamed_9: f.number(["this.NumberOfLevelUpPointsAppliedTamed.9"]).to_u8(), number_of_level_up_points_applied_tamed_10: f.number(["this.NumberOfLevelUpPointsAppliedTamed.10"]).to_u8(), number_of_level_up_points_applied_tamed_11: f.number(["this.NumberOfLevelUpPointsAppliedTamed.11"]).to_u8() }
             let arg0 = f.number(["arg0"]).to_u32()
             let arg1 = f.bool(["arg1"])
-            let given = blood_ark_client_core.UPrimalCharacterStatusComponent.get_level_up_points(this, arg0, arg1)
+            let given = u_primal_character_status_component__get_level_up_points(this, arg0, arg1)
             f.give("${given}")
         }
         "UPrimalCharacterStatusComponent::GetPrimalCharacter" => {
@@ -4875,7 +4875,7 @@ pub fn player_tied_7(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UPrimalInventoryComponent::AllowOwnerStasis" => {
             let this = blood_ark_client_core.UPrimalInventoryComponent { crafting_items_count: f.number(["this.CraftingItems#num"]).to_i32() }
-            let given = blood_ark_client_core.UPrimalInventoryComponent.allow_owner_stasis(this)
+            let given = u_primal_inventory_component__allow_owner_stasis(this)
             f.give(if given { "T" } else { "F" })
         }
         "UPrimalInventoryComponent::BPAccessedInventory" => {
@@ -6762,7 +6762,7 @@ pub fn player_tied_8(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.UPrimalItem { b_can_slot: f.bool(["this.bCanSlot"]), b_is_blueprint: f.bool(["this.bIsBlueprint"]), my_item_type: f.number(["this.MyItemType"]).to_u8() }
             let arg0 = f.thing(["arg0"])
             let arg1 = f.bool(["arg1"])
-            let given = blood_ark_client_core.UPrimalItem.allow_slotting(this, arg0, arg1)
+            let given = u_primal_item__allow_slotting(this, arg0, arg1)
             f.give(if given { "T" } else { "F" })
         }
         "UPrimalItem::AllowUseInInventory" => {
@@ -8365,7 +8365,7 @@ pub fn player_tied_11(function: str, mut f: blood_ark_client_core.Frame) -> bool
             let arg0 = f.thing(["arg0"])
             let arg1 = f.bool(["arg1"])
             let arg2 = f.number(["arg2"]).to_i32()
-            let given = blood_ark_client_core.UPrimalItem.override_crouching_sound_implementation(this, arg0, arg1, arg2)
+            let given = u_primal_item__override_crouching_sound_implementation(this, arg0, arg1, arg2)
             f.give(f.heard.thing(given))
         }
         "UPrimalItem::PickupAlertDinos" => {
@@ -8579,7 +8579,7 @@ pub fn player_tied_11(function: str, mut f: blood_ark_client_core.Frame) -> bool
         }
         "UPrimalLocalProfile::GetMapMarkers" => {
             let this = blood_ark_client_core.UPrimalLocalProfile {  }
-            let given = blood_ark_client_core.UPrimalLocalProfile.get_map_markers(this)
+            let given = u_primal_local_profile__get_map_markers(this)
             f.give(f.heard.thing(given))
         }
         "UScriptStruct::TCppStructOps<FAnimGroupInfo>::Construct" => {

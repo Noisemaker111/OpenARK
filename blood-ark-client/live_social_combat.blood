@@ -348,7 +348,7 @@ pub fn mission_type_is_active(state: u8) -> bool {
 @budget(max_heap_allocs: 0)
 pub fn player_controller_ui_handles(hud: u64, pawn: u64, spectator: u64) -> (i32, u64, u64) {
     let pc = blood_ark_client_core.APlayerController { my_hud: hud, pawn, spectator_pawn: spectator }
-    (blood_ark_client_shared_base.a_player_controller__get_current_multi_use_wheel_category(pc), pc.get_hud(), pc.get_pawn_or_spectator())
+    (blood_ark_client_shared_base.a_player_controller__get_current_multi_use_wheel_category(pc), blood_ark_client_shared_base.a_player_controller__get_hud(pc), blood_ark_client_shared_base.a_player_controller__get_pawn_or_spectator(pc))
 }
 
 /// Interactive whistle, dino, fast-travel, folder, pin, tribe, war, order-group, and DM actions.

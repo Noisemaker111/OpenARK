@@ -140,13 +140,13 @@ pub fn shared_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "AActor::GetActorRightVector" => {
             let this = blood_ark_client_core.AActor { root_component: f.thing(["this.RootComponent"]) }
             let this_root_component = blood_ark_client_core.USceneComponent { component_to_world_rotation_x: f.f32(["this.RootComponent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["this.RootComponent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["this.RootComponent.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["this.RootComponent.ComponentToWorld.Rotation.W"]), component_to_world_translation_x: f.f32(["this.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.RootComponent.ComponentToWorld.Translation.Z"]) }
-            let given = blood_ark_client_core.AActor.get_actor_right_vector(this, this_root_component)
+            let given = a_actor__get_actor_right_vector(this, this_root_component)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
         "AActor::GetActorUpVector" => {
             let this = blood_ark_client_core.AActor { root_component: f.thing(["this.RootComponent"]) }
             let this_root_component = blood_ark_client_core.USceneComponent { component_to_world_rotation_x: f.f32(["this.RootComponent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["this.RootComponent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["this.RootComponent.ComponentToWorld.Rotation.Z"]), component_to_world_rotation_w: f.f32(["this.RootComponent.ComponentToWorld.Rotation.W"]), component_to_world_translation_x: f.f32(["this.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.RootComponent.ComponentToWorld.Translation.Z"]) }
-            let given = blood_ark_client_core.AActor.get_actor_up_vector(this, this_root_component)
+            let given = a_actor__get_actor_up_vector(this, this_root_component)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
         "AActor::GetComponentByCustomTag" => {
@@ -788,7 +788,7 @@ pub fn shared_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "APawn::GetCharacterController" => {
             let this = blood_ark_client_core.APawn { controller: f.thing(["this.Controller"]) }
-            let given = blood_ark_client_core.APawn.get_character_controller(this)
+            let given = a_pawn__get_character_controller(this)
             f.give(f.heard.thing(given))
         }
         "APawn::GetControlRotation" => {
@@ -874,7 +874,7 @@ pub fn shared_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "APlayerController::GetHUD" => {
             let this = blood_ark_client_core.APlayerController { my_hud: f.thing(["this.MyHUD"]) }
-            let given = blood_ark_client_core.APlayerController.get_hud(this)
+            let given = a_player_controller__get_hud(this)
             f.give(f.heard.thing(given))
         }
         "APlayerController::GetMousePosition" => {
@@ -890,7 +890,7 @@ pub fn shared_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "APlayerController::GetPawnOrSpectator" => {
             let this = blood_ark_client_core.APlayerController { pawn: f.thing(["this.Pawn"]), spectator_pawn: f.thing(["this.SpectatorPawn"]) }
-            let given = blood_ark_client_core.APlayerController.get_pawn_or_spectator(this)
+            let given = a_player_controller__get_pawn_or_spectator(this)
             f.give(f.heard.thing(given))
         }
         "APlayerController::IsPaused" => {
@@ -928,7 +928,7 @@ pub fn shared_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "APointOfInterestActor::GetMyPointOfInterestData" => {
             let this = blood_ark_client_core.APointOfInterestActor {  }
-            let given = blood_ark_client_core.APointOfInterestActor.get_my_point_of_interest_data(this)
+            let given = a_point_of_interest_actor__get_my_point_of_interest_data(this)
             f.give(f.heard.thing(given))
         }
         "APrimalBuff::BPActivated" => {
@@ -1245,7 +1245,7 @@ pub fn shared_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "APrimalBuff_MissionData::GetActiveMission" => {
             let this = blood_ark_client_core.APrimalBuff_MissionData { active_mission: f.thing(["this.ActiveMission"]) }
-            let given = blood_ark_client_core.APrimalBuff_MissionData.get_active_mission(this)
+            let given = a_primal_buff_mission_data__get_active_mission(this)
             f.give(f.heard.thing(given))
         }
         "APrimalBuff_MissionData::IsMissionTypeActive" => {
@@ -1748,12 +1748,12 @@ pub fn shared_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "APrimalCharacter::IsSimulated" => {
             let this = blood_ark_client_core.APrimalCharacter { role: f.number(["this.Role"]).to_u8() }
-            let given = blood_ark_client_core.APrimalCharacter.is_simulated(this)
+            let given = a_primal_character__is_simulated(this)
             f.give(if given { "T" } else { "F" })
         }
         "APrimalCharacter::IsWildSlow" => {
             let this = blood_ark_client_core.APrimalCharacter { targeting_team: f.number(["this.TargetingTeam"]).to_i32() }
-            let given = blood_ark_client_core.APrimalCharacter.is_wild_slow(this)
+            let given = a_primal_character__is_wild_slow(this)
             f.give(if given { "T" } else { "F" })
         }
         "APrimalCharacter::OnAltFirePressed" => {
@@ -2191,7 +2191,7 @@ pub fn shared_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "APrimalDinoAIController::GetTarget" => {
             let this = blood_ark_client_core.APrimalDinoAIController { target: f.thing(["this.Target"]) }
-            let given = blood_ark_client_core.APrimalDinoAIController.get_target(this)
+            let given = a_primal_dino_ai_controller__get_target(this)
             f.give(f.heard.thing(given))
         }
         "APrimalDinoCharacter::AddDinoToActiveTamingArray" => {
@@ -6957,7 +6957,7 @@ pub fn shared_tied_9(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "FMatrix::ExtractScaling" => {
             let this = blood_ark_client_core.FMatrix { m_0: f.f32(["this.M.0"]), m_1: f.f32(["this.M.1"]), m_2: f.f32(["this.M.2"]), m_4: f.f32(["this.M.4"]), m_5: f.f32(["this.M.5"]), m_6: f.f32(["this.M.6"]), m_8: f.f32(["this.M.8"]), m_9: f.f32(["this.M.9"]), m_10: f.f32(["this.M.10"]) }
             let arg0 = f.f32(["arg0"])
-            let given = blood_ark_client_core.FMatrix.extract_scaling(mut this, arg0)
+            let given = f_matrix__extract_scaling(mut this, arg0)
             f.put(["this.M.0"], f.heard.f32(this.m_0))
             f.put(["this.M.1"], f.heard.f32(this.m_1))
             f.put(["this.M.2"], f.heard.f32(this.m_2))
@@ -7834,7 +7834,7 @@ pub fn shared_tied_11(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "FSingleThreadEvent::Create" => {
             let this = blood_ark_client_core.FSingleThreadEvent { b_manual_reset: f.bool(["this.bManualReset"]) }
             let arg0 = f.bool(["arg0"])
-            let given = blood_ark_client_core.FSingleThreadEvent.create(mut this, arg0)
+            let given = f_single_thread_event__create(mut this, arg0)
             f.put(["this.bManualReset"], if this.b_manual_reset { "T" } else { "F" })
             f.give(if given { "T" } else { "F" })
         }
@@ -7922,7 +7922,7 @@ pub fn shared_tied_11(function: str, mut f: blood_ark_client_core.Frame) -> bool
         }
         "FSlateRect::GetSize" => {
             let this = blood_ark_client_core.FSlateRect { left: f.f32(["this.Left"]), top: f.f32(["this.Top"]), right: f.f32(["this.Right"]), bottom: f.f32(["this.Bottom"]) }
-            let given = blood_ark_client_core.FSlateRect.get_size(this)
+            let given = f_slate_rect__get_size(this)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
         }
         "FSlideData::GetTime" => {
@@ -9483,7 +9483,7 @@ pub fn shared_tied_13(function: str, mut f: blood_ark_client_core.Frame) -> bool
             for who in f.holders() {
                 every_u_object.insert(f.holder(who), blood_ark_client_core.UObject { outer: f.thing(["$who.Outer"]) })
             }
-            let given = blood_ark_client_core.UActorComponent.get_owner(mut this, every_u_object, mut f.heard)
+            let given = u_actor_component__get_owner(mut this, every_u_object, mut f.heard)
             f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
             f.give(f.heard.thing(given))
         }

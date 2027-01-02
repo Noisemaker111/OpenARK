@@ -2141,7 +2141,7 @@ pub fn controller_shooter_hud_ptr(hud_ptr: u64) -> u64 {
 @budget(max_heap_allocs: 0)
 pub fn controller_force_craft_state(pressed: bool) -> bool {
     let pc = blood_ark_client_core.AShooterPlayerController {}
-    if pressed { blood_ark_client_player_base.a_shooter_player_controller__force_craft_pressed(mut pc) } else { pc.force_craft_released() }
+    if pressed { blood_ark_client_player_base.a_shooter_player_controller__force_craft_pressed(mut pc) } else { blood_ark_client_player_base.a_shooter_player_controller__force_craft_released(mut pc) }
     pc.b_force_craft_button_held
 }
 

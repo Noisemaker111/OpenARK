@@ -1114,7 +1114,7 @@ pub fn blood_ark_client_core.FDynamicMeshEmitterReplayData.serialize(mut this: b
 }
 
 /// @derived ShooterGame.exe FDynamicRibbonEmitterData::GetSourceData
-pub fn blood_ark_client_core.FDynamicRibbonEmitterData.get_source_data(this: blood_ark_client_core.FDynamicRibbonEmitterData) -> u64 {
+pub fn f_dynamic_ribbon_emitter_data__get_source_data(this: blood_ark_client_core.FDynamicRibbonEmitterData) -> u64 {
     blood_ark_client_core.ark_place(1, 712)
 }
 
@@ -7834,7 +7834,7 @@ pub fn blood_ark_client_core.FParticleBeam2EmitterInstance.update_dynamic_data(t
 }
 
 /// @derived ShooterGame.exe FParticleBeamTrailVertexFactory::GetType
-pub fn blood_ark_client_core.FParticleBeamTrailVertexFactory.get_type(this: blood_ark_client_core.FParticleBeamTrailVertexFactory) -> u64 {
+pub fn f_particle_beam_trail_vertex_factory__get_type(this: blood_ark_client_core.FParticleBeamTrailVertexFactory) -> u64 {
     blood_ark_client_core.ark_place(3, 640)
 }
 
@@ -8354,12 +8354,12 @@ pub fn blood_ark_client_core.FParticleEmitterInstance.get_particle(this: blood_a
 }
 
 /// @derived ShooterGame.exe FParticleEmitterInstance::GetParticleDirect
-pub fn blood_ark_client_core.FParticleEmitterInstance.get_particle_direct(this: blood_ark_client_core.FParticleEmitterInstance, arg0: i32) -> u64 {
+pub fn f_particle_emitter_instance__get_particle_direct(this: blood_ark_client_core.FParticleEmitterInstance, arg0: i32) -> u64 {
     (if (arg0 < this.max_active_particles) { this.particle_stride.wrapping_mul(arg0).to_i64().to_u64().wrapping_add(this.particle_data) } else { 0u64 })
 }
 
 /// @derived ShooterGame.exe FParticleEmitterInstance::GetTypeDataModuleInstanceData
-pub fn blood_ark_client_core.FParticleEmitterInstance.get_type_data_module_instance_data(this: blood_ark_client_core.FParticleEmitterInstance) -> u64 {
+pub fn f_particle_emitter_instance__get_type_data_module_instance_data(this: blood_ark_client_core.FParticleEmitterInstance) -> u64 {
     (if (this.instance_data == 0u64) { 0u64 } else { (if (this.type_data_instance_offset == (-1i32)) { 0u64 } else { this.type_data_instance_offset.to_i64().to_u64().wrapping_add(this.instance_data) }) })
 }
 
@@ -9194,7 +9194,7 @@ pub fn f_raw_distribution_float__get_fast_raw_distribution(this: blood_ark_clien
 }
 
 /// @derived ShooterGame.exe FRawDistributionVector::GetFastRawDistribution
-pub fn blood_ark_client_core.FRawDistributionVector.get_fast_raw_distribution(this: blood_ark_client_core.FRawDistributionVector) -> u64 {
+pub fn f_raw_distribution_vector__get_fast_raw_distribution(this: blood_ark_client_core.FRawDistributionVector) -> u64 {
     let v1 = if (this.distribution == 0u64) { blood_ark_client_core.ark_place(1, 0) } else { 0u64 }
     (if (this.lookup_table_op == 1u8) { (if (this.lookup_table_values_count == 0i32) { v1 } else { (if (this.lookup_table_entry_count == 0u8) { v1 } else { blood_ark_client_core.ark_place(1, 0) }) }) } else { 0u64 })
 }
@@ -9379,7 +9379,7 @@ pub fn blood_ark_client_core.UDistributionFloatUniformCurve.get_min_max_value(th
 }
 
 /// @derived ShooterGame.exe UDistributionFloatUniformCurve::GetOperation
-pub fn blood_ark_client_core.UDistributionFloatUniformCurve.get_operation(this: blood_ark_client_core.UDistributionFloatUniformCurve) -> u32 {
+pub fn u_distribution_float_uniform_curve__get_operation(this: blood_ark_client_core.UDistributionFloatUniformCurve) -> u32 {
     let v1 = (this.constant_curve_points.get_cloned(0u64) ?? blood_ark_client_core.FInterpCurvePoint_FVector2D {}).out_val_y
     let v2 = (this.constant_curve_points.get_cloned(0u64) ?? blood_ark_client_core.FInterpCurvePoint_FVector2D {}).out_val_x
     (if (this.constant_curve_points_count == 1i32) { (if ((v1 == v2) || (std.f32.is_nan(v1) || std.f32.is_nan(v2))) { 1u32 } else { 2u32 }) } else { 2u32 })
@@ -9481,7 +9481,7 @@ pub fn blood_ark_client_core.UDistributionVectorConstant.get_num_sub_curves(this
 }
 
 /// @derived ShooterGame.exe UDistributionVectorConstant::GetRange
-pub fn blood_ark_client_core.UDistributionVectorConstant.get_range(this: blood_ark_client_core.UDistributionVectorConstant, mut arg0: blood_ark_client_core.FVector, mut arg1: blood_ark_client_core.FVector) {
+pub fn u_distribution_vector_constant__get_range(this: blood_ark_client_core.UDistributionVectorConstant, mut arg0: blood_ark_client_core.FVector, mut arg1: blood_ark_client_core.FVector) {
     arg0.x = this.constant_x
     arg0.y = this.constant_y
     arg0.z = this.constant_z
@@ -9629,7 +9629,7 @@ pub fn blood_ark_client_core.UDistributionVectorUniformCurve.get_min_max_value(t
 }
 
 /// @derived ShooterGame.exe UDistributionVectorUniformCurve::GetOperation
-pub fn blood_ark_client_core.UDistributionVectorUniformCurve.get_operation(this: blood_ark_client_core.UDistributionVectorUniformCurve) -> u32 {
+pub fn u_distribution_vector_uniform_curve__get_operation(this: blood_ark_client_core.UDistributionVectorUniformCurve) -> u32 {
     let v1 = this.constant_curve_points_count == 1i32
     let v2 = (this.constant_curve_points.get_cloned(0u64) ?? blood_ark_client_core.FInterpCurvePoint_FTwoVectors {}).out_val_v2_x
     let v3 = (this.constant_curve_points.get_cloned(0u64) ?? blood_ark_client_core.FInterpCurvePoint_FTwoVectors {}).out_val_v1_x
@@ -9881,7 +9881,7 @@ pub fn blood_ark_client_core.UDistributionVectorUniformCurve.lock_and_mirror(thi
 }
 
 /// @derived ShooterGame.exe UParticleLODLevel::GetModuleAtIndex
-pub fn blood_ark_client_core.UParticleLODLevel.get_module_at_index(this: blood_ark_client_core.UParticleLODLevel, arg0: i32) -> u64 {
+pub fn u_particle_lod_level__get_module_at_index(this: blood_ark_client_core.UParticleLODLevel, arg0: i32) -> u64 {
     (if ((-1i32) < arg0) { (if (arg0 < this.modules_count) { (this.modules_.get_cloned(arg0.to_i64().to_u64()) ?? 0u64) } else { 0u64 }) } else { (if (arg0 == (-4i32)) { this.spawn_module } else { (if (arg0 == (-3i32)) { this.required_module } else { (if (arg0 == (-2i32)) { this.type_data_module } else { 0u64 }) }) }) })
 }
 
@@ -10192,12 +10192,12 @@ pub fn blood_ark_client_core.UParticleModule.is_used_in_gpu_emitter(this: blood_
 }
 
 /// @derived ShooterGame.exe UParticleModule::IsUsedInLODLevel
-pub fn blood_ark_client_core.UParticleModule.is_used_in_lod_level(this: blood_ark_client_core.UParticleModule, arg0: i32) -> bool {
+pub fn u_particle_module__is_used_in_lod_level(this: blood_ark_client_core.UParticleModule, arg0: i32) -> bool {
     !((7u32 < arg0.to_u32()) || ((this.lod_validity & (1u32 << (arg0.to_u32() & 0x1fu32)).to_u8()) == 0u8))
 }
 
 /// @derived ShooterGame.exe UParticleModule::WillGeneratedModuleBeIdentical
-pub fn blood_ark_client_core.UParticleModule.will_generated_module_be_identical(this: blood_ark_client_core.UParticleModule, arg0: u64, arg1: u64, arg2: f32) -> bool {
+pub fn u_particle_module__will_generated_module_be_identical(this: blood_ark_client_core.UParticleModule, arg0: u64, arg1: u64, arg2: f32) -> bool {
     (((arg2 == 100.0f32) || std.f32.is_nan(arg2)) || this.lod_duplicate)
 }
 
@@ -10267,7 +10267,7 @@ pub fn u_particle_module_color_seeded__required_bytes_per_instance(this: blood_a
 }
 
 /// @derived ShooterGame.exe UParticleModuleEventReceiverBase::WillProcessParticleEvent
-pub fn blood_ark_client_core.UParticleModuleEventReceiverBase.will_process_particle_event(this: blood_ark_client_core.UParticleModuleEventReceiverBase, arg0: u32) -> bool {
+pub fn u_particle_module_event_receiver_base__will_process_particle_event(this: blood_ark_client_core.UParticleModuleEventReceiverBase, arg0: u32) -> bool {
     ((this.event_generator_type == 0u8) || ((arg0.to_u8() == this.event_generator_type) && ((arg0 >> 8u32) == 0u32)))
 }
 
@@ -10288,7 +10288,7 @@ pub fn blood_ark_client_core.UParticleModuleLifetime.set_to_sensible_defaults(th
 }
 
 /// @derived ShooterGame.exe UParticleModuleLifetime_Seeded::RequiredBytesPerInstance
-pub fn blood_ark_client_core.UParticleModuleLifetime_Seeded.required_bytes_per_instance(this: blood_ark_client_core.UParticleModuleLifetime_Seeded, arg0: u64) -> u32 {
+pub fn u_particle_module_lifetime_seeded__required_bytes_per_instance(this: blood_ark_client_core.UParticleModuleLifetime_Seeded, arg0: u64) -> u32 {
     (if (0i32 < this.random_seed_info_random_seeds_count) { 8u32 } else { 0u32 })
 }
 
@@ -10303,12 +10303,12 @@ pub fn blood_ark_client_core.UParticleModuleLight_Seeded.get_random_seed_info(th
 }
 
 /// @derived ShooterGame.exe UParticleModuleLight_Seeded::RequiredBytesPerInstance
-pub fn blood_ark_client_core.UParticleModuleLight_Seeded.required_bytes_per_instance(this: blood_ark_client_core.UParticleModuleLight_Seeded, arg0: u64) -> u32 {
+pub fn u_particle_module_light_seeded__required_bytes_per_instance(this: blood_ark_client_core.UParticleModuleLight_Seeded, arg0: u64) -> u32 {
     (if (0i32 < this.random_seed_info_random_seeds_count) { 8u32 } else { 0u32 })
 }
 
 /// @derived ShooterGame.exe UParticleModuleLocationBoneSocket::RequiredBytesPerInstance
-pub fn blood_ark_client_core.UParticleModuleLocationBoneSocket.required_bytes_per_instance(this: blood_ark_client_core.UParticleModuleLocationBoneSocket, arg0: u64) -> u32 {
+pub fn u_particle_module_location_bone_socket__required_bytes_per_instance(this: blood_ark_client_core.UParticleModuleLocationBoneSocket, arg0: u64) -> u32 {
     ((this.source_locations_count.to_u32().wrapping_add(((this.source_locations_count.to_u32() & 0x7fffffffu32) << 1u32)) & 0x1fffffffu32) << 3u32).wrapping_add(48u32)
 }
 
@@ -10405,7 +10405,7 @@ pub fn blood_ark_client_core.UParticleModuleLocationPrimitiveCylinder_Seeded.get
 }
 
 /// @derived ShooterGame.exe UParticleModuleLocationPrimitiveCylinder_Seeded::RequiredBytesPerInstance
-pub fn blood_ark_client_core.UParticleModuleLocationPrimitiveCylinder_Seeded.required_bytes_per_instance(this: blood_ark_client_core.UParticleModuleLocationPrimitiveCylinder_Seeded, arg0: u64) -> u32 {
+pub fn u_particle_module_location_primitive_cylinder_seeded__required_bytes_per_instance(this: blood_ark_client_core.UParticleModuleLocationPrimitiveCylinder_Seeded, arg0: u64) -> u32 {
     (if (0i32 < this.random_seed_info_random_seeds_count) { 8u32 } else { 0u32 })
 }
 
@@ -10415,12 +10415,12 @@ pub fn blood_ark_client_core.UParticleModuleLocationPrimitiveSphere_Seeded.get_r
 }
 
 /// @derived ShooterGame.exe UParticleModuleLocationPrimitiveSphere_Seeded::RequiredBytesPerInstance
-pub fn blood_ark_client_core.UParticleModuleLocationPrimitiveSphere_Seeded.required_bytes_per_instance(this: blood_ark_client_core.UParticleModuleLocationPrimitiveSphere_Seeded, arg0: u64) -> u32 {
+pub fn u_particle_module_location_primitive_sphere_seeded__required_bytes_per_instance(this: blood_ark_client_core.UParticleModuleLocationPrimitiveSphere_Seeded, arg0: u64) -> u32 {
     (if (0i32 < this.random_seed_info_random_seeds_count) { 8u32 } else { 0u32 })
 }
 
 /// @derived ShooterGame.exe UParticleModuleLocationSkelVertSurface::RequiredBytesPerInstance
-pub fn blood_ark_client_core.UParticleModuleLocationSkelVertSurface.required_bytes_per_instance(this: blood_ark_client_core.UParticleModuleLocationSkelVertSurface, arg0: u64) -> u32 {
+pub fn u_particle_module_location_skel_vert_surface__required_bytes_per_instance(this: blood_ark_client_core.UParticleModuleLocationSkelVertSurface, arg0: u64) -> u32 {
     ((this.valid_associated_bones_count.to_u32() & 0x3fffffffu32) << 2u32).wrapping_add(64u32).wrapping_add(((this.valid_associated_bones_count.to_u32().wrapping_add(((this.valid_associated_bones_count.to_u32() & 0x7fffffffu32) << 1u32)) & 0x1fffffffu32) << 3u32))
 }
 
@@ -10928,7 +10928,7 @@ pub fn blood_ark_client_core.UParticleModuleMeshRotationRateOverLife.set_to_sens
 }
 
 /// @derived ShooterGame.exe UParticleModuleMeshRotation_Seeded::RequiredBytesPerInstance
-pub fn blood_ark_client_core.UParticleModuleMeshRotation_Seeded.required_bytes_per_instance(this: blood_ark_client_core.UParticleModuleMeshRotation_Seeded, arg0: u64) -> u32 {
+pub fn u_particle_module_mesh_rotation_seeded__required_bytes_per_instance(this: blood_ark_client_core.UParticleModuleMeshRotation_Seeded, arg0: u64) -> u32 {
     (if (0i32 < this.random_seed_info_random_seeds_count) { 8u32 } else { 0u32 })
 }
 
@@ -10938,12 +10938,12 @@ pub fn u_particle_module_orientation_axis_lock__set_lock_axis(mut this: blood_ar
 }
 
 /// @derived ShooterGame.exe UParticleModuleParameterDynamic_Seeded::RequiredBytesPerInstance
-pub fn blood_ark_client_core.UParticleModuleParameterDynamic_Seeded.required_bytes_per_instance(this: blood_ark_client_core.UParticleModuleParameterDynamic_Seeded, arg0: u64) -> u32 {
+pub fn u_particle_module_parameter_dynamic_seeded__required_bytes_per_instance(this: blood_ark_client_core.UParticleModuleParameterDynamic_Seeded, arg0: u64) -> u32 {
     (if (0i32 < this.random_seed_info_random_seeds_count) { 8u32 } else { 0u32 })
 }
 
 /// @derived ShooterGame.exe UParticleModulePivotOffset::CompileModule
-pub fn blood_ark_client_core.UParticleModulePivotOffset.compile_module(this: blood_ark_client_core.UParticleModulePivotOffset, mut arg0: blood_ark_client_core.FParticleEmitterBuildInfo) {
+pub fn u_particle_module_pivot_offset__compile_module(this: blood_ark_client_core.UParticleModulePivotOffset, mut arg0: blood_ark_client_core.FParticleEmitterBuildInfo) {
     arg0.pivot_offset_x = (this.pivot_offset_x - 0.5f32)
     arg0.pivot_offset_y = (this.pivot_offset_y - 0.5f32)
 }
@@ -10992,7 +10992,7 @@ pub fn blood_ark_client_core.UParticleModuleSpawn.generate_lod_module_values(thi
 }
 
 /// @derived ShooterGame.exe UParticleModuleSpawn::GetMaximumBurstCount
-pub fn blood_ark_client_core.UParticleModuleSpawn.get_maximum_burst_count(this: blood_ark_client_core.UParticleModuleSpawn) -> i32 {
+pub fn u_particle_module_spawn__get_maximum_burst_count(this: blood_ark_client_core.UParticleModuleSpawn) -> i32 {
     let round1: u64 = 0
     let x1: u32 = 0
     let v1 = 0i32 < this.burst_list_count
@@ -11483,7 +11483,7 @@ pub fn blood_ark_client_core.UParticleSystem.compute_can_tick_in_any_thread(mut 
 }
 
 /// @derived ShooterGame.exe UParticleSystemComponent::AdditionalStatObject
-pub fn blood_ark_client_core.UParticleSystemComponent.additional_stat_object(this: blood_ark_client_core.UParticleSystemComponent) -> u64 {
+pub fn u_particle_system_component__additional_stat_object(this: blood_ark_client_core.UParticleSystemComponent) -> u64 {
     this.template
 }
 
@@ -12433,7 +12433,7 @@ pub fn blood_ark_client_core.UParticleSystemComponent.get_named_material(this: b
 }
 
 /// @derived ShooterGame.exe UParticleSystemComponent::GetNamedMaterialIndex
-pub fn blood_ark_client_core.UParticleSystemComponent.get_named_material_index(this: blood_ark_client_core.UParticleSystemComponent, arg0: u64, this_template: blood_ark_client_core.UParticleSystem) -> i32 {
+pub fn u_particle_system_component__get_named_material_index(this: blood_ark_client_core.UParticleSystemComponent, arg0: u64, this_template: blood_ark_client_core.UParticleSystem) -> i32 {
     let round1: u64 = 0
     let way1: u8 = 0
     let v1 = (this_template.named_material_slots_count < 0i32) || (this_template.named_material_slots_count == 0i32)

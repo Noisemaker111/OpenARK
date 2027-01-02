@@ -2062,7 +2062,7 @@ pub fn u_character_movement_component__can_walk_off_ledges(this: blood_ark_clien
 
 /// @derived ShooterGame.exe UCharacterMovementComponent::ComputeAnalogInputModifier
 /// Holds where a `UCharacterMovementComponent` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UCharacterMovementComponent.compute_analog_input_modifier(this: blood_ark_client_core.UCharacterMovementComponent, this_character_owner: blood_ark_client_core.ACharacter, mut heard: blood_ark_client_core.Heard) -> f32 {
+pub fn u_character_movement_component__compute_analog_input_modifier(this: blood_ark_client_core.UCharacterMovementComponent, this_character_owner: blood_ark_client_core.ACharacter, mut heard: blood_ark_client_core.Heard) -> f32 {
     let v1 = ((this.acceleration_x * this.acceleration_x) + (this.acceleration_y * this.acceleration_y)) + (this.acceleration_z * this.acceleration_z)
     let v2 = if (this.character_owner == 0u64) { (1.0f32 * this.max_acceleration) } else { (this_character_owner.extra_max_acceleration_modifier * this.max_acceleration) }
     let v3 = std.f32.sqrt(v1) / v2
@@ -2940,7 +2940,7 @@ pub fn u_character_movement_component__has_prediction_data_client(this: blood_ar
 }
 
 /// @derived ShooterGame.exe UCharacterMovementComponent::HasPredictionData_Server
-pub fn blood_ark_client_core.UCharacterMovementComponent.has_prediction_data_server(this: blood_ark_client_core.UCharacterMovementComponent) -> bool {
+pub fn u_character_movement_component__has_prediction_data_server(this: blood_ark_client_core.UCharacterMovementComponent) -> bool {
     !((this.current_floor_hit_result_actor_object_index == 0i32) && (this.current_floor_hit_result_actor_object_serial_number == 0i32))
 }
 
@@ -2955,7 +2955,7 @@ pub fn u_character_movement_component__is_crouching(this: blood_ark_client_core.
 }
 
 /// @derived ShooterGame.exe UCharacterMovementComponent::IsFalling
-pub fn blood_ark_client_core.UCharacterMovementComponent.is_falling(this: blood_ark_client_core.UCharacterMovementComponent, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn u_character_movement_component__is_falling(this: blood_ark_client_core.UCharacterMovementComponent, mut heard: blood_ark_client_core.Heard) -> bool {
     let v1 = this.character_owner == 0u64
     let v2 = this.updated_component == 0u64
     if this.character_owner != 0u64 {
@@ -2967,7 +2967,7 @@ pub fn blood_ark_client_core.UCharacterMovementComponent.is_falling(this: blood_
 }
 
 /// @derived ShooterGame.exe UCharacterMovementComponent::IsFlying
-pub fn blood_ark_client_core.UCharacterMovementComponent.is_flying(this: blood_ark_client_core.UCharacterMovementComponent, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn u_character_movement_component__is_flying(this: blood_ark_client_core.UCharacterMovementComponent, mut heard: blood_ark_client_core.Heard) -> bool {
     let v1 = this.character_owner == 0u64
     let v2 = this.updated_component == 0u64
     if this.character_owner != 0u64 {
@@ -3016,7 +3016,7 @@ pub fn u_character_movement_component__is_prone(this: blood_ark_client_core.UCha
 }
 
 /// @derived ShooterGame.exe UCharacterMovementComponent::IsSwimming
-pub fn blood_ark_client_core.UCharacterMovementComponent.is_swimming(this: blood_ark_client_core.UCharacterMovementComponent, mut heard: blood_ark_client_core.Heard) -> bool {
+pub fn u_character_movement_component__is_swimming(this: blood_ark_client_core.UCharacterMovementComponent, mut heard: blood_ark_client_core.Heard) -> bool {
     let v1 = this.character_owner == 0u64
     let v2 = this.updated_component == 0u64
     if this.character_owner != 0u64 {
@@ -3038,7 +3038,7 @@ pub fn u_character_movement_component__is_within_edge_tolerance(this: blood_ark_
 
 /// @derived ShooterGame.exe UCharacterMovementComponent::K2_GetModifiedMaxAcceleration
 /// Holds where a `UCharacterMovementComponent` is taken to be of that class itself: one of a class made from it may do something else.
-pub fn blood_ark_client_core.UCharacterMovementComponent.k2_get_modified_max_acceleration(this: blood_ark_client_core.UCharacterMovementComponent, this_character_owner: blood_ark_client_core.ACharacter, mut heard: blood_ark_client_core.Heard) -> f32 {
+pub fn u_character_movement_component__k2_get_modified_max_acceleration(this: blood_ark_client_core.UCharacterMovementComponent, this_character_owner: blood_ark_client_core.ACharacter, mut heard: blood_ark_client_core.Heard) -> f32 {
     let v1 = this.character_owner == 0u64
     heard.call(">UCharacterMovementComponent::GetModifiedMaxAcceleration(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
     if this.character_owner != 0u64 {
@@ -3952,7 +3952,7 @@ pub fn u_character_movement_component__update_from_compressed_flags(mut this: bl
 }
 
 /// @derived ShooterGame.exe UCharacterMovementComponent::VerifyClientTimeStamp
-pub fn blood_ark_client_core.UCharacterMovementComponent.verify_client_time_stamp(this: blood_ark_client_core.UCharacterMovementComponent, arg0: f32, mut arg1: blood_ark_client_core.FNetworkPredictionData_Server_Character) -> bool {
+pub fn u_character_movement_component__verify_client_time_stamp(this: blood_ark_client_core.UCharacterMovementComponent, arg0: f32, mut arg1: blood_ark_client_core.FNetworkPredictionData_Server_Character) -> bool {
     let was_current_client_time_stamp = arg1.current_client_time_stamp
     let v1 = arg0 - was_current_client_time_stamp
     let v2 = (this.min_time_between_time_stamp_resets * 0.5f32) < std.f32.from_bits(std.f32.to_bits(v1) & 0x7fffffffu32)

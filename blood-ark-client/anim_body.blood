@@ -265,7 +265,7 @@ pub fn AnimBody.active_montage_handles(b: AnimBody) -> (u64, u64) {
         montage_instances_count: insts.len().to_i32(),
         montage_instances_: ptrs,
     }
-    (blood_ark_client_anim_move_cam_net.u_anim_instance__get_active_montage_instance(ai, insts), ai.get_current_active_montage(insts))
+    (blood_ark_client_anim_move_cam_net.u_anim_instance__get_active_montage_instance(ai, insts), blood_ark_client_anim_move_cam_net.u_anim_instance__get_current_active_montage(ai, insts))
 }
 
 /// Initializes a transition pose evaluator node's cache frame counter via lifted `ShooterGame.exe`.

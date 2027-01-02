@@ -2373,7 +2373,7 @@ pub fn reading_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "FMaterialResource::GetAllowDevelopmentShaderCompile" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { b_allow_development_shader_compile: f.bool(["this.Material.bAllowDevelopmentShaderCompile"]) }
-            let given = blood_ark_client_core.FMaterialResource.get_allow_development_shader_compile(this, this_material)
+            let given = f_material_resource__get_allow_development_shader_compile(this, this_material)
             f.give(if given { "T" } else { "F" })
         }
         "FMaterialResource::GetDecalBlendMode" => {
@@ -2385,7 +2385,7 @@ pub fn reading_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "FMaterialResource::GetDownsampleFactor" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { downsample_factor: f.number(["this.Material.DownsampleFactor"]).to_i32() }
-            let given = blood_ark_client_core.FMaterialResource.get_downsample_factor(this, this_material)
+            let given = f_material_resource__get_downsample_factor(this, this_material)
             f.give("${given}")
         }
         "FMaterialResource::GetMaterialDecalResponse" => {
@@ -2397,7 +2397,7 @@ pub fn reading_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "FMaterialResource::GetMaterialDomain" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { material_domain: f.number(["this.Material.MaterialDomain"]).to_u8() }
-            let given = blood_ark_client_core.FMaterialResource.get_material_domain(this, this_material)
+            let given = f_material_resource__get_material_domain(this, this_material)
             f.give("${given}")
         }
         "FMaterialResource::GetMaterialId" => {
@@ -2421,31 +2421,31 @@ pub fn reading_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "FMaterialResource::GetRefractionDepthBiasValue" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { refraction_depth_bias: f.f32(["this.Material.RefractionDepthBias"]) }
-            let given = blood_ark_client_core.FMaterialResource.get_refraction_depth_bias_value(this, this_material)
+            let given = f_material_resource__get_refraction_depth_bias_value(this, this_material)
             f.give(f.heard.f32(given))
         }
         "FMaterialResource::GetTessellationMode" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { d3_d11_tessellation_mode: f.number(["this.Material.D3D11TessellationMode"]).to_u8() }
-            let given = blood_ark_client_core.FMaterialResource.get_tessellation_mode(this, this_material)
+            let given = f_material_resource__get_tessellation_mode(this, this_material)
             f.give("${given}")
         }
         "FMaterialResource::GetTranslucencyDirectionalLightingIntensity" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { translucency_directional_lighting_intensity: f.f32(["this.Material.TranslucencyDirectionalLightingIntensity"]) }
-            let given = blood_ark_client_core.FMaterialResource.get_translucency_directional_lighting_intensity(this, this_material)
+            let given = f_material_resource__get_translucency_directional_lighting_intensity(this, this_material)
             f.give(f.heard.f32(given))
         }
         "FMaterialResource::GetTranslucencyLightingMode" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { translucency_lighting_mode: f.number(["this.Material.TranslucencyLightingMode"]).to_u8() }
-            let given = blood_ark_client_core.FMaterialResource.get_translucency_lighting_mode(this, this_material)
+            let given = f_material_resource__get_translucency_lighting_mode(this, this_material)
             f.give("${given}")
         }
         "FMaterialResource::GetTranslucentBackscatteringExponent" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { translucent_backscattering_exponent: f.f32(["this.Material.TranslucentBackscatteringExponent"]) }
-            let given = blood_ark_client_core.FMaterialResource.get_translucent_backscattering_exponent(this, this_material)
+            let given = f_material_resource__get_translucent_backscattering_exponent(this, this_material)
             f.give(f.heard.f32(given))
         }
         "FMaterialResource::GetTranslucentMultipleScatteringExtinction" => {
@@ -2457,7 +2457,7 @@ pub fn reading_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "FMaterialResource::GetTranslucentSelfShadowDensityScale" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { translucent_self_shadow_density_scale: f.f32(["this.Material.TranslucentSelfShadowDensityScale"]) }
-            let given = blood_ark_client_core.FMaterialResource.get_translucent_self_shadow_density_scale(this, this_material)
+            let given = f_material_resource__get_translucent_self_shadow_density_scale(this, this_material)
             f.give(f.heard.f32(given))
         }
         "FMaterialResource::GetTranslucentSelfShadowSecondDensityScale" => {
@@ -2475,13 +2475,13 @@ pub fn reading_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "FMaterialResource::GetTranslucentShadowDensityScale" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { translucent_shadow_density_scale: f.f32(["this.Material.TranslucentShadowDensityScale"]) }
-            let given = blood_ark_client_core.FMaterialResource.get_translucent_shadow_density_scale(this, this_material)
+            let given = f_material_resource__get_translucent_shadow_density_scale(this, this_material)
             f.give(f.heard.f32(given))
         }
         "FMaterialResource::GetTranslucentShadowStartOffset" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { translucent_shadow_start_offset: f.f32(["this.Material.TranslucentShadowStartOffset"]) }
-            let given = blood_ark_client_core.FMaterialResource.get_translucent_shadow_start_offset(this, this_material)
+            let given = f_material_resource__get_translucent_shadow_start_offset(this, this_material)
             f.give(f.heard.f32(given))
         }
         "FMaterialResource::GetUsedWithFlagOptimizationsOptOut" => {
@@ -2506,13 +2506,13 @@ pub fn reading_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "FMaterialResource::HasPixelDepthOffsetConnected" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { pixel_depth_offset_expression: f.thing(["this.Material.PixelDepthOffset.Expression"]), b_use_material_attributes: f.bool(["this.Material.bUseMaterialAttributes"]) }
-            let given = blood_ark_client_core.FMaterialResource.has_pixel_depth_offset_connected(this, this_material)
+            let given = f_material_resource__has_pixel_depth_offset_connected(this, this_material)
             f.give(if given { "T" } else { "F" })
         }
         "FMaterialResource::HasVertexPositionOffsetConnected" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { world_position_offset_expression: f.thing(["this.Material.WorldPositionOffset.Expression"]), b_use_material_attributes: f.bool(["this.Material.bUseMaterialAttributes"]) }
-            let given = blood_ark_client_core.FMaterialResource.has_vertex_position_offset_connected(this, this_material)
+            let given = f_material_resource__has_vertex_position_offset_connected(this, this_material)
             f.give(if given { "T" } else { "F" })
         }
         "FMaterialResource::IsAdaptiveTessellationEnabled" => {
@@ -2542,19 +2542,19 @@ pub fn reading_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "FMaterialResource::IsFullyRough" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { b_fully_rough: f.bool(["this.Material.bFullyRough"]) }
-            let given = blood_ark_client_core.FMaterialResource.is_fully_rough(this, this_material)
+            let given = f_material_resource__is_fully_rough(this, this_material)
             f.give(if given { "T" } else { "F" })
         }
         "FMaterialResource::IsLightFunction" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { material_domain: f.number(["this.Material.MaterialDomain"]).to_u8() }
-            let given = blood_ark_client_core.FMaterialResource.is_light_function(this, this_material)
+            let given = f_material_resource__is_light_function(this, this_material)
             f.give(if given { "T" } else { "F" })
         }
         "FMaterialResource::IsNonmetal" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { metallic_expression: f.thing(["this.Material.Metallic.Expression"]), specular_expression: f.thing(["this.Material.Specular.Expression"]) }
-            let given = blood_ark_client_core.FMaterialResource.is_nonmetal(this, this_material)
+            let given = f_material_resource__is_nonmetal(this, this_material)
             f.give(if given { "T" } else { "F" })
         }
         "FMaterialResource::IsSecondaryTarget" => {
@@ -2573,7 +2573,7 @@ pub fn reading_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "FMaterialResource::IsSeparateTranslucencyEnabled" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { b_enable_separate_translucency: f.bool(["this.Material.bEnableSeparateTranslucency"]) }
-            let given = blood_ark_client_core.FMaterialResource.is_separate_translucency_enabled(this, this_material)
+            let given = f_material_resource__is_separate_translucency_enabled(this, this_material)
             f.give(if given { "T" } else { "F" })
         }
         "FMaterialResource::IsSpecialEngineMaterial" => {
@@ -2585,7 +2585,7 @@ pub fn reading_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "FMaterialResource::IsTangentSpaceNormal" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { normal_expression: f.thing(["this.Material.Normal.Expression"]), b_tangent_space_normal: f.bool(["this.Material.bTangentSpaceNormal"]) }
-            let given = blood_ark_client_core.FMaterialResource.is_tangent_space_normal(this, this_material)
+            let given = f_material_resource__is_tangent_space_normal(this, this_material)
             f.give(if given { "T" } else { "F" })
         }
         "FMaterialResource::IsUsedWithAPEXCloth" => {
@@ -2638,7 +2638,7 @@ pub fn reading_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "FMaterialResource::IsUsedWithMorphTargets" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { b_used_with_morph_targets: f.bool(["this.Material.bUsedWithMorphTargets"]) }
-            let given = blood_ark_client_core.FMaterialResource.is_used_with_morph_targets(this, this_material)
+            let given = f_material_resource__is_used_with_morph_targets(this, this_material)
             f.give(if given { "T" } else { "F" })
         }
         "FMaterialResource::IsUsedWithParticleSprites" => {
@@ -2665,13 +2665,13 @@ pub fn reading_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "FMaterialResource::IsUsedWithSplineMeshes" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { b_used_with_spline_meshes: f.bool(["this.Material.bUsedWithSplineMeshes"]) }
-            let given = blood_ark_client_core.FMaterialResource.is_used_with_spline_meshes(this, this_material)
+            let given = f_material_resource__is_used_with_spline_meshes(this, this_material)
             f.give(if given { "T" } else { "F" })
         }
         "FMaterialResource::IsUsedWithStaticLighting" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { b_used_with_static_lighting: f.bool(["this.Material.bUsedWithStaticLighting"]) }
-            let given = blood_ark_client_core.FMaterialResource.is_used_with_static_lighting(this, this_material)
+            let given = f_material_resource__is_used_with_static_lighting(this, this_material)
             f.give(if given { "T" } else { "F" })
         }
         "FMaterialResource::IsUsedWithStaticMeshes" => {
@@ -2684,37 +2684,37 @@ pub fn reading_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "FMaterialResource::IsUsedWithUI" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { b_used_with_ui: f.bool(["this.Material.bUsedWithUI"]) }
-            let given = blood_ark_client_core.FMaterialResource.is_used_with_ui(this, this_material)
+            let given = f_material_resource__is_used_with_ui(this, this_material)
             f.give(if given { "T" } else { "F" })
         }
         "FMaterialResource::IsWireframe" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { wireframe: f.bool(["this.Material.Wireframe"]) }
-            let given = blood_ark_client_core.FMaterialResource.is_wireframe(this, this_material)
+            let given = f_material_resource__is_wireframe(this, this_material)
             f.give(if given { "T" } else { "F" })
         }
         "FMaterialResource::ShouldDisableDepthTest" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { b_disable_depth_test: f.bool(["this.Material.bDisableDepthTest"]) }
-            let given = blood_ark_client_core.FMaterialResource.should_disable_depth_test(this, this_material)
+            let given = f_material_resource__should_disable_depth_test(this, this_material)
             f.give(if given { "T" } else { "F" })
         }
         "FMaterialResource::ShouldDoSSR" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { b_screen_space_reflections: f.bool(["this.Material.bScreenSpaceReflections"]) }
-            let given = blood_ark_client_core.FMaterialResource.should_do_ssr(this, this_material)
+            let given = f_material_resource__should_do_ssr(this, this_material)
             f.give(if given { "T" } else { "F" })
         }
         "FMaterialResource::ShouldDoTrueSkyScatter" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { b_used_with_true_sky_scatter: f.bool(["this.Material.bUsedWithTrueSkyScatter"]) }
-            let given = blood_ark_client_core.FMaterialResource.should_do_true_sky_scatter(this, this_material)
+            let given = f_material_resource__should_do_true_sky_scatter(this, this_material)
             f.give(if given { "T" } else { "F" })
         }
         "FMaterialResource::ShouldEnableResponsiveAA" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { b_enable_responsive_aa: f.bool(["this.Material.bEnableResponsiveAA"]) }
-            let given = blood_ark_client_core.FMaterialResource.should_enable_responsive_aa(this, this_material)
+            let given = f_material_resource__should_enable_responsive_aa(this, this_material)
             f.give(if given { "T" } else { "F" })
         }
         "FMaterialResource::ShouldGenerateSphericalParticleNormals" => {
@@ -2726,25 +2726,25 @@ pub fn reading_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "FMaterialResource::ShouldInjectEmissiveIntoLPV" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { b_use_emissive_for_dynamic_area_lighting: f.bool(["this.Material.bUseEmissiveForDynamicAreaLighting"]) }
-            let given = blood_ark_client_core.FMaterialResource.should_inject_emissive_into_lpv(this, this_material)
+            let given = f_material_resource__should_inject_emissive_into_lpv(this, this_material)
             f.give(if given { "T" } else { "F" })
         }
         "FMaterialResource::UseLmDirectionality" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { b_use_lightmap_directionality: f.bool(["this.Material.bUseLightmapDirectionality"]) }
-            let given = blood_ark_client_core.FMaterialResource.use_lm_directionality(this, this_material)
+            let given = f_material_resource__use_lm_directionality(this, this_material)
             f.give(if given { "T" } else { "F" })
         }
         "FMaterialResource::UseTranslucencyVertexFog" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { b_use_translucency_vertex_fog: f.bool(["this.Material.bUseTranslucencyVertexFog"]) }
-            let given = blood_ark_client_core.FMaterialResource.use_translucency_vertex_fog(this, this_material)
+            let given = f_material_resource__use_translucency_vertex_fog(this, this_material)
             f.give(if given { "T" } else { "F" })
         }
         "FMaterialResource::UsesAdditionalSkyLightMultiplier" => {
             let this = blood_ark_client_core.FMaterialResource {  }
             let this_material = blood_ark_client_core.UMaterial { b_allow_additional_sky_light_multiplier: f.bool(["this.Material.bAllowAdditionalSkyLightMultiplier"]) }
-            let given = blood_ark_client_core.FMaterialResource.uses_additional_sky_light_multiplier(this, this_material)
+            let given = f_material_resource__uses_additional_sky_light_multiplier(this, this_material)
             f.give(if given { "T" } else { "F" })
         }
         "FMaterialUniformExpressionConstant::Serialize" => {

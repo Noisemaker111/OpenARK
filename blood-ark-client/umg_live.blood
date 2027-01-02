@@ -60,7 +60,7 @@ pub fn UmgLiveScreen.mount(
     let uw = blood_ark_client_core.UUserWidget { dpi_scaler: umg_dpi_scale_for_viewport(width, height) }
     blood_ark_client_ui_widgets.u_user_widget__set_z_order_in_viewport(mut uw, base_z)
     let ui_scale = blood_ark_client_ui_widgets.u_user_widget__get_dpi_scale(uw)
-    let z = uw.get_full_screen_z_order()
+    let z = blood_ark_client_ui_widgets.u_user_widget__get_full_screen_z_order(uw)
     let viewport = UmgRect.new(0.0f32, 0.0f32, width.to_f32(), height.to_f32())
     let painted = umg_layout_paint(doc, root, viewport, UmgColor.white(), ui_scale, content_root, mut bank)
     UmgLiveScreen { doc, painted, pointer: UmgPointer.new(), width, height, base_z: z, ui_scale }
@@ -218,8 +218,8 @@ pub fn UmgLiveScreen.viewport_layout(s: UmgLiveScreen) -> (f32, i32, f32, f32, f
         viewport_anchors_maximum_y: 1.0f32,
     }
     let align = blood_ark_client_ui_widgets.u_user_widget__get_full_screen_alignment(uw)
-    let anc = uw.get_viewport_anchors()
-    (uw.get_dpi_scale(), uw.get_full_screen_z_order(), align.x, align.y, anc.maximum_x, anc.maximum_y)
+    let anc = blood_ark_client_ui_widgets.u_user_widget__get_viewport_anchors(uw)
+    (blood_ark_client_ui_widgets.u_user_widget__get_dpi_scale(uw), blood_ark_client_ui_widgets.u_user_widget__get_full_screen_z_order(uw), align.x, align.y, anc.maximum_x, anc.maximum_y)
 }
 
 /// Queries design-time and custom-tooltip flags via lifted `ShooterGame.exe` `UWidget`.
@@ -228,7 +228,7 @@ pub fn UmgLiveScreen.viewport_layout(s: UmgLiveScreen) -> (f32, i32, f32, f32, f
 pub fn umg_widget_design_and_tooltip(design_time: bool, custom_tooltip: bool) -> (bool, bool) {
     let w = blood_ark_client_core.UWidget { b_use_custom_tooltip: custom_tooltip }
     blood_ark_client_ui_widgets.u_widget__set_is_design_time(mut w, design_time)
-    (blood_ark_client_ui_widgets.u_widget__is_design_time(w), w.use_custom_tool_tip(false))
+    (blood_ark_client_ui_widgets.u_widget__is_design_time(w), blood_ark_client_ui_widgets.u_widget__use_custom_tool_tip(w, false))
 }
 
 /// Classifies whether a Windows message ID is an input event via lifted `ShooterGame.exe`
@@ -249,7 +249,7 @@ pub fn umg_slate_app_flags(scale: f32, now: f64, last: f64, ext_ui: bool, redir_
         b_is_external_ui_opened: ext_ui, b_redirected_controller_mouse: redir_mouse,
     }
     let kbd = blood_ark_client_ui_widgets.f_slate_application__set_forced_virtualized_show_keyboard(mut app, virt_kbd)
-    (app.get_application_scale(), app.get_delta_time(), app.get_tick_count(), app.is_external_ui_opened(), app.is_redirected_controller_mouse(), kbd)
+    (blood_ark_client_ui_widgets.f_slate_application__get_application_scale(app), blood_ark_client_ui_widgets.f_slate_application__get_delta_time(app), blood_ark_client_ui_widgets.f_slate_application__get_tick_count(app), blood_ark_client_ui_widgets.f_slate_application__is_external_ui_opened(app), blood_ark_client_ui_widgets.f_slate_application__is_redirected_controller_mouse(app), kbd)
 }
 
 /// Drop capture and keyboard focus from the screen, returning the commit its focused box hears.

@@ -1188,8 +1188,8 @@ pub fn actor_basis_vectors(qx: f32, qy: f32, qz: f32, qw: f32) -> (math.Vec3, ma
         component_to_world_rotation_w: qw,
     }
     let f = blood_ark_client_shared_base.a_actor__get_actor_forward_vector(a, rc)
-    let r = a.get_actor_right_vector(rc)
-    let u = a.get_actor_up_vector(rc)
+    let r = blood_ark_client_shared_base.a_actor__get_actor_right_vector(a, rc)
+    let u = blood_ark_client_shared_base.a_actor__get_actor_up_vector(a, rc)
     (math.Vec3.new(f.x, f.y, f.z), math.Vec3.new(r.x, r.y, r.z), math.Vec3.new(u.x, u.y, u.z))
 }
 
@@ -1242,18 +1242,18 @@ pub fn movement_max_accel_and_perch(max_accel: f32, accel_mod: f32, perch_thresh
         root_motion_params_b_has_root_motion: has_root_motion,
     }
     let ch = blood_ark_client_core.ACharacter { extra_max_acceleration_modifier: accel_mod }
-    (blood_ark_client_anim_move_cam_net.u_character_movement_component__get_max_acceleration(mc, ch), mc.get_perch_radius_threshold(), mc.has_root_motion())
+    (blood_ark_client_anim_move_cam_net.u_character_movement_component__get_max_acceleration(mc, ch), blood_ark_client_anim_move_cam_net.u_character_movement_component__get_perch_radius_threshold(mc), blood_ark_client_anim_move_cam_net.u_character_movement_component__has_root_motion(mc))
 }
 
 /// Checks whether a physics body is actively simulating via lifted `ShooterGame.exe` `FBodyInstance::IsInstanceSimulatingPhysics`.
 /// @derived ShooterGame.exe FBodyInstance::IsInstanceSimulatingPhysics
 @budget(max_heap_allocs: 0)
 pub fn body_is_simulating_physics(sim_flag: bool, sync_actor: u64, async_actor: u64) -> bool {
-    blood_ark_client_core.FBodyInstance {
+    blood_ark_client_anim_move_cam_net.f_body_instance__is_instance_simulating_physics(blood_ark_client_core.FBodyInstance {
         b_simulate_physics: sim_flag,
         rigid_actor_sync: sync_actor,
         rigid_actor_async: async_actor,
-    }.is_instance_simulating_physics()
+    })
 }
 
 /// Closest point on finite line segment `a..b` to `pt` via lifted `ShooterGame.exe` `FMath::ClosestPointOnLine`.
@@ -1316,7 +1316,7 @@ pub fn movement_has_prediction_data(phys_mat_idx: i32, actor_idx: i32) -> (bool,
         current_floor_hit_result_phys_material_object_index: phys_mat_idx,
         current_floor_hit_result_actor_object_index: actor_idx,
     }
-    (blood_ark_client_anim_move_cam_net.u_character_movement_component__has_prediction_data_client(mc), mc.has_prediction_data_server())
+    (blood_ark_client_anim_move_cam_net.u_character_movement_component__has_prediction_data_client(mc), blood_ark_client_anim_move_cam_net.u_character_movement_component__has_prediction_data_server(mc))
 }
 
 /// Tests sphere physics volume containment via lifted `ShooterGame.exe` `ASpherePhysicsVolume::EncompassesPoint`.
@@ -1520,9 +1520,9 @@ pub fn movement_mode_state(mode: u8) -> (bool, bool, bool, bool) {
     let heard = blood_ark_client_core.Heard { on: false }
     (
         blood_ark_client_anim_move_cam_net.u_character_movement_component__is_moving_on_ground(cmc, mut heard),
-        cmc.is_falling(mut heard),
-        cmc.is_swimming(mut heard),
-        cmc.is_flying(mut heard),
+        blood_ark_client_anim_move_cam_net.u_character_movement_component__is_falling(cmc, mut heard),
+        blood_ark_client_anim_move_cam_net.u_character_movement_component__is_swimming(cmc, mut heard),
+        blood_ark_client_anim_move_cam_net.u_character_movement_component__is_flying(cmc, mut heard),
     )
 }
 
@@ -1659,7 +1659,7 @@ pub fn movement_scale_input_accel(
     let ch = blood_ark_client_core.ACharacter { extra_max_acceleration_modifier: accel_mod }
     let heard = blood_ark_client_core.Heard { on: false }
     let scaled = blood_ark_client_anim_move_cam_net.u_character_movement_component__scale_input_acceleration(cmc, blood_ark_client_core.FVector { x: ax, y: ay, z: az }, ch, mut heard)
-    let analog = cmc.compute_analog_input_modifier(ch, mut heard)
+    let analog = blood_ark_client_anim_move_cam_net.u_character_movement_component__compute_analog_input_modifier(cmc, ch, mut heard)
     (scaled.x, scaled.y, scaled.z, analog)
 }
 
@@ -1832,7 +1832,7 @@ pub fn movement_modified_max_accel(max_accel: f32, accel_mod: f32) -> (f32, f32)
     }
     let ch = blood_ark_client_core.ACharacter { extra_max_acceleration_modifier: accel_mod }
     let heard = blood_ark_client_core.Heard { on: false }
-    (blood_ark_client_anim_move_cam_net.u_character_movement_component__get_modified_max_acceleration(cmc, ch, mut heard), cmc.k2_get_modified_max_acceleration(ch, mut heard))
+    (blood_ark_client_anim_move_cam_net.u_character_movement_component__get_modified_max_acceleration(cmc, ch, mut heard), blood_ark_client_anim_move_cam_net.u_character_movement_component__k2_get_modified_max_acceleration(cmc, ch, mut heard))
 }
 
 /// Reads the root motion anim montage instance pointer via lifted `ShooterGame.exe`
@@ -1868,5 +1868,5 @@ pub fn movement_base_and_verify_ts(base_ptr: u64, prev_ts: f32, new_ts: f32) -> 
     }
     let ch = blood_ark_client_core.ACharacter { based_movement_movement_base: base_ptr }
     let srv = blood_ark_client_core.FNetworkPredictionData_Server_Character { current_client_time_stamp: prev_ts }
-    (blood_ark_client_anim_move_cam_net.u_character_movement_component__get_movement_base(mc, ch), mc.verify_client_time_stamp(new_ts, mut srv))
+    (blood_ark_client_anim_move_cam_net.u_character_movement_component__get_movement_base(mc, ch), blood_ark_client_anim_move_cam_net.u_character_movement_component__verify_client_time_stamp(mc, new_ts, mut srv))
 }

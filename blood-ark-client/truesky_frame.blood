@@ -427,10 +427,10 @@ pub fn ts_day_cycle_is_raining(raining: bool) -> bool {
 pub fn ts_sky_type_metadata() -> (u64, u64, u64, u32, u32) {
     (
         blood_ark_client_fx_sky.f_true_sky_plugin__get_active_sequence(blood_ark_client_core.FTrueSkyPlugin {}),
-        blood_ark_client_core.UAtmosphericFogComponent {}.get_component_instance_data_type(),
-        blood_ark_client_core.USkyLightComponent {}.get_component_instance_data_type(),
-        blood_ark_client_core.FCullObjectsForShadowCS_1 {}.get_type_size(),
-        blood_ark_client_core.FShader {}.get_type_size(),
+        blood_ark_client_fx_sky.u_atmospheric_fog_component__get_component_instance_data_type(blood_ark_client_core.UAtmosphericFogComponent {}),
+        blood_ark_client_fx_sky.u_sky_light_component__get_component_instance_data_type(blood_ark_client_core.USkyLightComponent {}),
+        blood_ark_client_fx_sky.f_cull_objects_for_shadow_cs_1__get_type_size(blood_ark_client_core.FCullObjectsForShadowCS_1 {}),
+        blood_ark_client_fx_sky.f_shader__get_type_size(blood_ark_client_core.FShader {}),
     )
 }
 
@@ -441,8 +441,8 @@ pub fn ts_day_cycle_adjust_hooks(insulation: f32, temp: f32, play_rate: f32) -> 
     let dcm = blood_ark_client_core.ADayCycleManager {}
     (
         blood_ark_client_fx_sky.a_day_cycle_manager__adjust_structure_item_insulation_implementation(dcm, 0u64, 0u64, 0u32, insulation),
-        dcm.bp_adjust_temperature_implementation(temp, 0u64, blood_ark_client_core.FVector {}, 0u64),
-        dcm.bp_override_game_state_matinee_play_rate_implementation(0u64, play_rate),
+        blood_ark_client_fx_sky.a_day_cycle_manager__bp_adjust_temperature_implementation(dcm, temp, 0u64, blood_ark_client_core.FVector {}, 0u64),
+        blood_ark_client_fx_sky.a_day_cycle_manager__bp_override_game_state_matinee_play_rate_implementation(dcm, 0u64, play_rate),
     )
 }
 

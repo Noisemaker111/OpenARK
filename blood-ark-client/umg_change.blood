@@ -252,19 +252,19 @@ pub fn UmgDocument.hold_size(mut doc: UmgDocument, id: u64, kind: UmgSizeKind, s
             doc.nodes[id].height_override = if nbox.b_override_height_override { .Some(nbox.height_override) } else { .None }
         }
         .MinWidth => {
-            if size is .Some(v) { blood_ark_client_ui_widgets.u_size_box__set_min_desired_width(mut box, v, mut sbox, mut heard) } else { box.clear_min_desired_width(mut sbox, mut heard) }
+            if size is .Some(v) { blood_ark_client_ui_widgets.u_size_box__set_min_desired_width(mut box, v, mut sbox, mut heard) } else { blood_ark_client_ui_widgets.u_size_box__clear_min_desired_width(mut box, mut sbox, mut heard) }
             doc.nodes[id].min_desired_w = if box.b_override_min_desired_width { .Some(box.min_desired_width) } else { .None }
         }
         .MinHeight => {
-            if size is .Some(v) { blood_ark_client_ui_widgets.u_size_box__set_min_desired_height(mut box, v, mut sbox, mut heard) } else { box.clear_min_desired_height(mut sbox, mut heard) }
+            if size is .Some(v) { blood_ark_client_ui_widgets.u_size_box__set_min_desired_height(mut box, v, mut sbox, mut heard) } else { blood_ark_client_ui_widgets.u_size_box__clear_min_desired_height(mut box, mut sbox, mut heard) }
             doc.nodes[id].min_desired_h = if box.b_override_min_desired_height { .Some(box.min_desired_height) } else { .None }
         }
         .MaxWidth => {
-            if size is .Some(v) { blood_ark_client_ui_widgets.u_size_box__set_max_desired_width(mut box, v, mut sbox, mut heard) } else { box.clear_max_desired_width(mut sbox, mut heard) }
+            if size is .Some(v) { blood_ark_client_ui_widgets.u_size_box__set_max_desired_width(mut box, v, mut sbox, mut heard) } else { blood_ark_client_ui_widgets.u_size_box__clear_max_desired_width(mut box, mut sbox, mut heard) }
             doc.nodes[id].max_desired_w = if box.b_override_max_desired_width { .Some(box.max_desired_width) } else { .None }
         }
         .MaxHeight => {
-            if size is .Some(v) { blood_ark_client_ui_widgets.u_size_box__set_max_desired_height(mut box, v, mut sbox, mut heard) } else { box.clear_max_desired_height(mut sbox, mut heard) }
+            if size is .Some(v) { blood_ark_client_ui_widgets.u_size_box__set_max_desired_height(mut box, v, mut sbox, mut heard) } else { blood_ark_client_ui_widgets.u_size_box__clear_max_desired_height(mut box, mut sbox, mut heard) }
             doc.nodes[id].max_desired_h = if box.b_override_max_desired_height { .Some(box.max_desired_height) } else { .None }
         }
     }
@@ -628,9 +628,9 @@ pub fn umg_layout_block_offsets(ox: f32, oy: f32, sx: f32, sy: f32) -> (f32, f32
     let wb = blood_ark_client_core.FWidgetLayoutBlock {}
     blood_ark_client_ui_widgets.f_widget_layout_block__set_location_offset(mut wb, blood_ark_client_core.FVector2D { x: ox, y: oy })
     let db = blood_ark_client_core.FDefaultLayoutBlock { size_x: sx, size_y: sy }
-    blood_ark_client_ui_widgets.f_default_layout_block__set_location_offset(mut db, wb.get_location_offset())
+    blood_ark_client_ui_widgets.f_default_layout_block__set_location_offset(mut db, blood_ark_client_ui_widgets.f_widget_layout_block__get_location_offset(wb))
     let lo = blood_ark_client_ui_widgets.f_default_layout_block__get_location_offset(db)
-    let sz = db.get_size()
+    let sz = blood_ark_client_ui_widgets.f_default_layout_block__get_size(db)
     (lo.x, lo.y, sz.x, sz.y)
 }
 

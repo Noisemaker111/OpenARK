@@ -314,7 +314,7 @@ pub fn movement_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> boo
         "UCharacterMovementComponent::ComputeAnalogInputModifier" => {
             let this = blood_ark_client_core.UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), max_acceleration: f.f32(["this.MaxAcceleration"]), acceleration_x: f.f32(["this.Acceleration.X"]), acceleration_y: f.f32(["this.Acceleration.Y"]), acceleration_z: f.f32(["this.Acceleration.Z"]) }
             let this_character_owner = blood_ark_client_core.ACharacter { extra_max_acceleration_modifier: f.f32(["this.CharacterOwner.ExtraMaxAccelerationModifier"]) }
-            let given = blood_ark_client_core.UCharacterMovementComponent.compute_analog_input_modifier(this, this_character_owner, mut f.heard)
+            let given = u_character_movement_component__compute_analog_input_modifier(this, this_character_owner, mut f.heard)
             f.give(f.heard.f32(given))
         }
         "UCharacterMovementComponent::ComputeOrientToMovementRotation" => {
@@ -451,7 +451,7 @@ pub fn movement_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> boo
         }
         "UCharacterMovementComponent::HasPredictionData_Server" => {
             let this = blood_ark_client_core.UCharacterMovementComponent { current_floor_hit_result_actor_object_index: f.number(["this.CurrentFloor.HitResult.Actor.ObjectIndex"]).to_i32(), current_floor_hit_result_actor_object_serial_number: f.number(["this.CurrentFloor.HitResult.Actor.ObjectSerialNumber"]).to_i32() }
-            let given = blood_ark_client_core.UCharacterMovementComponent.has_prediction_data_server(this)
+            let given = u_character_movement_component__has_prediction_data_server(this)
             f.give(if given { "T" } else { "F" })
         }
         "UCharacterMovementComponent::HasRootMotion" => {
@@ -467,12 +467,12 @@ pub fn movement_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> boo
         }
         "UCharacterMovementComponent::IsFalling" => {
             let this = blood_ark_client_core.UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8() }
-            let given = blood_ark_client_core.UCharacterMovementComponent.is_falling(this, mut f.heard)
+            let given = u_character_movement_component__is_falling(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UCharacterMovementComponent::IsFlying" => {
             let this = blood_ark_client_core.UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8() }
-            let given = blood_ark_client_core.UCharacterMovementComponent.is_flying(this, mut f.heard)
+            let given = u_character_movement_component__is_flying(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UCharacterMovementComponent::IsFlyingOrControlledFalling" => {
@@ -499,7 +499,7 @@ pub fn movement_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> boo
         }
         "UCharacterMovementComponent::IsSwimming" => {
             let this = blood_ark_client_core.UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), character_owner: f.thing(["this.CharacterOwner"]), movement_mode: f.number(["this.MovementMode"]).to_u8() }
-            let given = blood_ark_client_core.UCharacterMovementComponent.is_swimming(this, mut f.heard)
+            let given = u_character_movement_component__is_swimming(this, mut f.heard)
             f.give(if given { "T" } else { "F" })
         }
         "UCharacterMovementComponent::IsWithinEdgeTolerance" => {
@@ -513,7 +513,7 @@ pub fn movement_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> boo
         "UCharacterMovementComponent::K2_GetModifiedMaxAcceleration" => {
             let this = blood_ark_client_core.UCharacterMovementComponent { character_owner: f.thing(["this.CharacterOwner"]), max_acceleration: f.f32(["this.MaxAcceleration"]) }
             let this_character_owner = blood_ark_client_core.ACharacter { extra_max_acceleration_modifier: f.f32(["this.CharacterOwner.ExtraMaxAccelerationModifier"]) }
-            let given = blood_ark_client_core.UCharacterMovementComponent.k2_get_modified_max_acceleration(this, this_character_owner, mut f.heard)
+            let given = u_character_movement_component__k2_get_modified_max_acceleration(this, this_character_owner, mut f.heard)
             f.give(f.heard.f32(given))
         }
         "UCharacterMovementComponent::Launch" => {
@@ -710,7 +710,7 @@ pub fn movement_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> boo
             let this = blood_ark_client_core.UCharacterMovementComponent { min_time_between_time_stamp_resets: f.f32(["this.MinTimeBetweenTimeStampResets"]) }
             let arg0 = f.f32(["arg0"])
             let arg1 = blood_ark_client_core.FNetworkPredictionData_Server_Character { current_client_time_stamp: f.f32(["arg1.CurrentClientTimeStamp"]) }
-            let given = blood_ark_client_core.UCharacterMovementComponent.verify_client_time_stamp(this, arg0, mut arg1)
+            let given = u_character_movement_component__verify_client_time_stamp(this, arg0, mut arg1)
             f.put(["arg1.CurrentClientTimeStamp"], f.heard.f32(arg1.current_client_time_stamp))
             f.give(if given { "T" } else { "F" })
         }

@@ -210,10 +210,10 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
         max_desired_width_value_size: 100.0f32, max_desired_height_value_size: 60.0f32,
     }
     let ch_d = blood_ark_client_core.SWidget { desired_size_x: 20.0f32, desired_size_y: 80.0f32 }
-    let dsz = sbox_d.compute_desired_size(ch_d, mut heard)
+    let dsz = blood_ark_client_ui_widgets.s_box__compute_desired_size(sbox_d, ch_d, mut heard)
     assert dsz.x == 40.0f32 && dsz.y == 60.0f32
     let ch_col = blood_ark_client_core.SWidget { visibility_value_value: 2u32, desired_size_x: 20.0f32, desired_size_y: 80.0f32 }
-    let csz = sbox_d.compute_desired_size(ch_col, mut heard)
+    let csz = blood_ark_client_ui_widgets.s_box__compute_desired_size(sbox_d, ch_col, mut heard)
     assert csz.x == 0.0f32 && csz.y == 0.0f32
 
     let gclip = blood_ark_client_core.FGeometry {
@@ -222,42 +222,42 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
         accumulated_render_transform_m_m_0: 2.0f32, accumulated_render_transform_m_m_3: 2.0f32,
         accumulated_render_transform_trans_x: 10.0f32, accumulated_render_transform_trans_y: 20.0f32,
     }
-    let cr = gclip.get_clipping_rect(mut heard)
+    let cr = blood_ark_client_shared_base.f_geometry__get_clipping_rect(gclip, mut heard)
     assert cr.left == 10.0f32 && cr.top == 20.0f32 && cr.right == 210.0f32 && cr.bottom == 120.0f32
-    let sr = gclip.get_clipping_rect_with_render_transform()
+    let sr = blood_ark_client_ui_widgets.f_geometry__get_clipping_rect_with_render_transform(gclip)
     assert sr.left == 10.0f32 && sr.top == 20.0f32 && sr.right == 210.0f32 && sr.bottom == 120.0f32
-    assert (blood_ark_client_core.SWidget { enabled_state_value: true }).should_be_enabled(true, mut heard)
-    assert !(blood_ark_client_core.SWidget { enabled_state_value: false }).should_be_enabled(true, mut heard)
+    assert blood_ark_client_ui_widgets.s_widget__should_be_enabled((blood_ark_client_core.SWidget { enabled_state_value: true }), true, mut heard)
+    assert !blood_ark_client_ui_widgets.s_widget__should_be_enabled((blood_ark_client_core.SWidget { enabled_state_value: false }), true, mut heard)
     let sp = blood_ark_client_core.SScrollPanel {
         orientation: 1u32, num_widgets_before_wrapping: 2i32,
         widget_size_x: 50.0f32, widget_size_y: 50.0f32, widget_horizontal_alignment: 2u32,
     }
-    let woff = sp.calculate_wrapping_alignment(blood_ark_client_core.FVector2D { x: 200.0f32, y: 100.0f32 }, 4i32)
+    let woff = blood_ark_client_ui_widgets.s_scroll_panel__calculate_wrapping_alignment(sp, blood_ark_client_core.FVector2D { x: 200.0f32, y: 100.0f32 }, 4i32)
     assert std.f32.abs(woff.x - 50.0f32) < 0.001f32 && woff.y == 0.0f32
 
     let pq = blood_ark_client_core.FQuat {}
-    (blood_ark_client_core.FQuatFloat32NoW { packed: 0u32 }).to_quat(mut pq)
+    blood_ark_client_anim_move_cam_net.f_quat_float32_no_w__to_quat(blood_ark_client_core.FQuatFloat32NoW { packed: 0u32 }, mut pq)
     assert pq.x == 0.0f32 && pq.y == 0.0f32 && pq.z == 0.0f32 && std.f32.abs(pq.w - 1.0f32) < 0.001f32
 
-    assert (blood_ark_client_core.UPrimalItem { item_quantity: 42i32 }).get_item_quantity() == 42i32
+    assert blood_ark_client_player_base.u_primal_item__get_item_quantity((blood_ark_client_core.UPrimalItem { item_quantity: 42i32 })) == 42i32
     let sc = blood_ark_client_core.USceneComponent {
         relative_location_x: 10.0f32, relative_location_y: 20.0f32, relative_location_z: 30.0f32,
         relative_scale3_d_x: 2.0f32, relative_scale3_d_y: 3.0f32, relative_scale3_d_z: 4.0f32,
     }
-    let rel_ft = sc.get_relative_transform(mut heard)
+    let rel_ft = blood_ark_client_drawing.u_scene_component__get_relative_transform(sc, mut heard)
     assert rel_ft.translation_x == 10.0f32 && rel_ft.translation_y == 20.0f32 && rel_ft.translation_z == 30.0f32
     assert rel_ft.scale3_d_x == 2.0f32 && rel_ft.scale3_d_y == 3.0f32 && rel_ft.scale3_d_z == 4.0f32
 
-    assert (blood_ark_client_core.SWidget { enabled_state_value: true }).is_enabled(mut heard)
-    assert !(blood_ark_client_core.SWidget { enabled_state_value: false }).is_enabled(mut heard)
+    assert blood_ark_client_screen.s_widget__is_enabled(blood_ark_client_core.SWidget { enabled_state_value: true }, mut heard)
+    assert !blood_ark_client_screen.s_widget__is_enabled(blood_ark_client_core.SWidget { enabled_state_value: false }, mut heard)
 
     let (gf, gl) = umg_grid_reach([10.0f32, 20.0f32, 30.0f32], 1i32, 2i32)
     assert std.f32.abs(gf - 10.0f32) < 0.001f32 && std.f32.abs(gl - 50.0f32) < 0.001f32
-    assert (blood_ark_client_core.SCircularThrobber { radius: 8.0f32 }).compute_desired_size().x == 16.0f32
-    assert (blood_ark_client_core.SCustomPaintWidget {}).compute_desired_size().x == 128.0f32
-    assert (blood_ark_client_core.SDockingCross {}).compute_desired_size().x == 16.0f32
-    assert (blood_ark_client_core.SPopupLayer {}).compute_desired_size().x == 100.0f32
-    assert (blood_ark_client_core.SThemeColorBlocksBar {}).compute_desired_size().x == 64.0f32
+    assert blood_ark_client_ui_widgets.s_circular_throbber__compute_desired_size(blood_ark_client_core.SCircularThrobber { radius: 8.0f32 }).x == 16.0f32
+    assert blood_ark_client_ui_widgets.s_custom_paint_widget__compute_desired_size(blood_ark_client_core.SCustomPaintWidget {}).x == 128.0f32
+    assert blood_ark_client_ui_widgets.s_docking_cross__compute_desired_size(blood_ark_client_core.SDockingCross {}).x == 16.0f32
+    assert blood_ark_client_ui_widgets.s_popup_layer__compute_desired_size(blood_ark_client_core.SPopupLayer {}).x == 100.0f32
+    assert blood_ark_client_ui_widgets.s_theme_color_blocks_bar__compute_desired_size(blood_ark_client_core.SThemeColorBlocksBar {}).x == 64.0f32
 
     let (dt, tt) = umg_widget_design_and_tooltip(true, true)
     assert dt && tt

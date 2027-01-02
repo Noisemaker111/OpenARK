@@ -439,7 +439,7 @@ pub fn fx_mesh_emitter_rotation(active: bool, offset: i32) -> (bool, i32) {
         mesh_rotation_active: active,
         mesh_rotation_offset: offset,
     }
-    (blood_ark_client_fx_sky.f_particle_mesh_emitter_instance__is_mesh_rotation_active(inst), inst.get_mesh_rotation_offset())
+    (blood_ark_client_fx_sky.f_particle_mesh_emitter_instance__is_mesh_rotation_active(inst), blood_ark_client_fx_sky.f_particle_mesh_emitter_instance__get_mesh_rotation_offset(inst))
 }
 
 /// Checks whether a particle system scene proxy can be occluded via lifted `ShooterGame.exe`.
@@ -480,7 +480,7 @@ pub fn fx_proxy_custom_occlusion_bounds(
     let h = blood_ark_client_core.Heard { on: false }
     let b = blood_ark_client_fx_sky.f_particle_system_occlusion_scene_proxy__get_custom_occlusion_bounds(proxy, mut h)
     (
-        proxy.has_custom_occlusion_bounds(),
+        blood_ark_client_fx_sky.f_particle_system_occlusion_scene_proxy__has_custom_occlusion_bounds(proxy),
         (b.origin_x, b.origin_y, b.origin_z),
         (b.box_extent_x, b.box_extent_y, b.box_extent_z),
         b.sphere_radius,
@@ -496,7 +496,7 @@ pub fn fx_mesh_and_ribbon_flags(rot_offset: i32, rot_active: bool, render_axis_o
         mesh_rotation_active: rot_active,
     }
     let rib = blood_ark_client_core.FDynamicRibbonEmitterData { render_axis_option }
-    (blood_ark_client_fx_sky.f_particle_mesh_emitter_instance__get_mesh_rotation_offset(mesh), mesh.is_mesh_rotation_active(), rib.should_use_prerender_view())
+    (blood_ark_client_fx_sky.f_particle_mesh_emitter_instance__get_mesh_rotation_offset(mesh), blood_ark_client_fx_sky.f_particle_mesh_emitter_instance__is_mesh_rotation_active(mesh), blood_ark_client_fx_sky.f_dynamic_ribbon_emitter_data__should_use_prerender_view(rib))
 }
 
 /// Evaluates whether a particle system component should activate via lifted `ShooterGame.exe`
@@ -531,8 +531,8 @@ pub fn fx_system_materials_and_module_filters(
     let ev = blood_ark_client_core.UParticleModuleEventReceiverBase { event_generator_type: event_gen_type }
     (
         blood_ark_client_fx_sky.u_particle_system_component__get_num_materials(psc, ps),
-        pm.is_used_in_lod_level(lod_index),
-        ev.will_process_particle_event(event_type),
+        blood_ark_client_fx_sky.u_particle_module__is_used_in_lod_level(pm, lod_index),
+        blood_ark_client_fx_sky.u_particle_module_event_receiver_base__will_process_particle_event(ev, event_type),
     )
 }
 
@@ -570,7 +570,7 @@ pub fn fx_distribution_vector_constant(
     let val = blood_ark_client_fx_sky.u_distribution_vector_constant__get_value(d, 0.0f32, 0u64, 0i32, 0u64)
     let lo = blood_ark_client_core.FVector {}
     let hi = blood_ark_client_core.FVector {}
-    d.get_range(mut lo, mut hi)
+    blood_ark_client_fx_sky.u_distribution_vector_constant__get_range(d, mut lo, mut hi)
     ((val.x, val.y, val.z), (lo.x, lo.y, lo.z), (hi.x, hi.y, hi.z))
 }
 
@@ -586,7 +586,7 @@ pub fn fx_module_light_type_and_max_burst(burst_counts: Vec<i32>) -> (u32, i32) 
         burst_list: bursts,
     }
     let lt = blood_ark_client_fx_sky.u_particle_module_light__get_module_type(blood_ark_client_core.UParticleModuleLight {})
-    (lt, sp.get_maximum_burst_count())
+    (lt, blood_ark_client_fx_sky.u_particle_module_spawn__get_maximum_burst_count(sp))
 }
 
 /// Evaluates seeded particle module per-instance byte sizes and LOD module identity via lifted
@@ -604,9 +604,9 @@ pub fn fx_seeded_module_bytes_and_lod_identity(
     let pm = blood_ark_client_core.UParticleModule { lod_duplicate }
     (
         blood_ark_client_fx_sky.u_particle_module_color_seeded__required_bytes_per_instance(col, 0u64),
-        life.required_bytes_per_instance(0u64),
-        lgt.required_bytes_per_instance(0u64),
-        pm.will_generated_module_be_identical(0u64, 0u64, lod_percentage),
+        blood_ark_client_fx_sky.u_particle_module_lifetime_seeded__required_bytes_per_instance(life, 0u64),
+        blood_ark_client_fx_sky.u_particle_module_light_seeded__required_bytes_per_instance(lgt, 0u64),
+        blood_ark_client_fx_sky.u_particle_module__will_generated_module_be_identical(pm, 0u64, 0u64, lod_percentage),
     )
 }
 
@@ -637,8 +637,8 @@ pub fn fx_distribution_curve_ops(
         constant_curve_points: f_pts,
     }
     let rf = blood_ark_client_fx_sky.f_raw_distribution_float__get_fast_raw_distribution(blood_ark_client_core.FRawDistributionFloat {})
-    let rv = blood_ark_client_core.FRawDistributionVector {}.get_fast_raw_distribution()
-    (vu.get_operation(), fu.get_operation(), rf, rv)
+    let rv = blood_ark_client_fx_sky.f_raw_distribution_vector__get_fast_raw_distribution(blood_ark_client_core.FRawDistributionVector {})
+    (blood_ark_client_fx_sky.u_distribution_vector_uniform_curve__get_operation(vu), blood_ark_client_fx_sky.u_distribution_float_uniform_curve__get_operation(fu), rf, rv)
 }
 
 /// Queries particle module per-particle/per-instance byte requirements and pivot offset centering
@@ -653,12 +653,12 @@ pub fn fx_module_bytes_and_pivot_offset(
     pivot_y: f32,
 ) -> (u32, u32, u32, u32, u32, f32, f32) {
     let cam_off = blood_ark_client_fx_sky.u_particle_module_camera_offset__required_bytes(blood_ark_client_core.UParticleModuleCameraOffset {}, 0u64, blood_ark_client_core.FParticleEmitterInstance {})
-    let bs_bytes = blood_ark_client_core.UParticleModuleLocationBoneSocket { source_locations_count: bone_sources }.required_bytes_per_instance(0u64)
-    let sk_bytes = blood_ark_client_core.UParticleModuleLocationSkelVertSurface { valid_associated_bones_count: valid_bones }.required_bytes_per_instance(0u64)
-    let mr_bytes = blood_ark_client_core.UParticleModuleMeshRotation_Seeded { random_seed_info_random_seeds_count: seed_count }.required_bytes_per_instance(0u64)
-    let pd_bytes = blood_ark_client_core.UParticleModuleParameterDynamic_Seeded { random_seed_info_random_seeds_count: seed_count }.required_bytes_per_instance(0u64)
+    let bs_bytes = blood_ark_client_fx_sky.u_particle_module_location_bone_socket__required_bytes_per_instance(blood_ark_client_core.UParticleModuleLocationBoneSocket { source_locations_count: bone_sources }, 0u64)
+    let sk_bytes = blood_ark_client_fx_sky.u_particle_module_location_skel_vert_surface__required_bytes_per_instance(blood_ark_client_core.UParticleModuleLocationSkelVertSurface { valid_associated_bones_count: valid_bones }, 0u64)
+    let mr_bytes = blood_ark_client_fx_sky.u_particle_module_mesh_rotation_seeded__required_bytes_per_instance(blood_ark_client_core.UParticleModuleMeshRotation_Seeded { random_seed_info_random_seeds_count: seed_count }, 0u64)
+    let pd_bytes = blood_ark_client_fx_sky.u_particle_module_parameter_dynamic_seeded__required_bytes_per_instance(blood_ark_client_core.UParticleModuleParameterDynamic_Seeded { random_seed_info_random_seeds_count: seed_count }, 0u64)
     let info = blood_ark_client_core.FParticleEmitterBuildInfo {}
-    blood_ark_client_core.UParticleModulePivotOffset { pivot_offset_x: pivot_x, pivot_offset_y: pivot_y }.compile_module(mut info)
+    blood_ark_client_fx_sky.u_particle_module_pivot_offset__compile_module(blood_ark_client_core.UParticleModulePivotOffset { pivot_offset_x: pivot_x, pivot_offset_y: pivot_y }, mut info)
     (cam_off, bs_bytes, sk_bytes, mr_bytes, pd_bytes, info.pivot_offset_x, info.pivot_offset_y)
 }
 
@@ -694,9 +694,9 @@ pub fn fx_replay_slot_and_primitive_seed_bytes(
     let sph = blood_ark_client_core.UParticleModuleLocationPrimitiveSphere_Seeded { random_seed_info_random_seeds_count: seed_count }
     (
         blood_ark_client_fx_sky.u_particle_system_component__find_replay_clip_for_id_number(psc, target_clip_id, clips),
-        psc.get_named_material_index(target_slot, ps),
-        cyl.required_bytes_per_instance(0u64),
-        sph.required_bytes_per_instance(0u64),
+        blood_ark_client_fx_sky.u_particle_system_component__get_named_material_index(psc, target_slot, ps),
+        blood_ark_client_fx_sky.u_particle_module_location_primitive_cylinder_seeded__required_bytes_per_instance(cyl, 0u64),
+        blood_ark_client_fx_sky.u_particle_module_location_primitive_sphere_seeded__required_bytes_per_instance(sph, 0u64),
     )
 }
 
@@ -765,7 +765,7 @@ pub fn fx_emitter_source_handles(inst_data: u64, offset: i32) -> (u64, u64, u64)
     let b = blood_ark_client_core.FDynamicBeam2EmitterData {}
     let r = blood_ark_client_core.FDynamicRibbonEmitterData {}
     let e = blood_ark_client_core.FParticleEmitterInstance { instance_data: inst_data, type_data_instance_offset: offset }
-    (blood_ark_client_fx_sky.f_dynamic_beam2_emitter_data__get_source(b), r.get_source_data(), e.get_type_data_module_instance_data())
+    (blood_ark_client_fx_sky.f_dynamic_beam2_emitter_data__get_source(b), blood_ark_client_fx_sky.f_dynamic_ribbon_emitter_data__get_source_data(r), blood_ark_client_fx_sky.f_particle_emitter_instance__get_type_data_module_instance_data(e))
 }
 
 /// Computes active byte footprints for beam, mesh, ribbon, and sprite emitters via lifted `ShooterGame.exe`.
@@ -979,11 +979,11 @@ pub fn fx_system_module_info(lod_level: i32, template_ptr: u64, spawn_mod: u64, 
     let sp = blood_ark_client_core.UParticleModuleSpawn { burst_list_count: 2i32, burst_list: bursts }
     (
         blood_ark_client_fx_sky.u_particle_system_component__get_lod_level(psc),
-        psc.additional_stat_object(),
-        lod.get_module_at_index(-4i32),
-        lm.get_module_type(),
+        blood_ark_client_fx_sky.u_particle_system_component__additional_stat_object(psc),
+        blood_ark_client_fx_sky.u_particle_lod_level__get_module_at_index(lod, -4i32),
+        blood_ark_client_fx_sky.u_particle_module_light__get_module_type(lm),
         ax.lock_axis_flags,
-        sp.get_maximum_burst_count(),
+        blood_ark_client_fx_sky.u_particle_module_spawn__get_maximum_burst_count(sp),
     )
 }
 
@@ -1000,7 +1000,7 @@ pub fn fx_system_active_and_materials(active_particles: i32, emitters_count: i32
         emitter_instances___: [1u64],
     }
     let sys = blood_ark_client_core.UParticleSystem { emitters_count }
-    (blood_ark_client_fx_sky.u_particle_system_component__get_num_active_particles(psc, insts), psc.get_num_materials(sys))
+    (blood_ark_client_fx_sky.u_particle_system_component__get_num_active_particles(psc, insts), blood_ark_client_fx_sky.u_particle_system_component__get_num_materials(psc, sys))
 }
 
 /// Checks whether a particle occlusion proxy uses custom occlusion bounds via lifted
@@ -1034,10 +1034,10 @@ pub fn fx_emitter_instance_and_module_checks(
     let cam = blood_ark_client_core.UParticleModuleCameraOffset {}
     (
         blood_ark_client_fx_sky.f_particle_emitter_instance__get_current_lod_level_checked(inst),
-        inst.get_particle_direct(0i32),
-        recv.will_process_particle_event(event_type),
-        col.required_bytes_per_instance(0u64),
-        cam.required_bytes(0u64, inst),
+        blood_ark_client_fx_sky.f_particle_emitter_instance__get_particle_direct(inst, 0i32),
+        blood_ark_client_fx_sky.u_particle_module_event_receiver_base__will_process_particle_event(recv, event_type),
+        blood_ark_client_fx_sky.u_particle_module_color_seeded__required_bytes_per_instance(col, 0u64),
+        blood_ark_client_fx_sky.u_particle_module_camera_offset__required_bytes(cam, 0u64, inst),
     )
 }
 

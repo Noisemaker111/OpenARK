@@ -601,7 +601,7 @@ pub fn a_shooter_player_controller__get_is_mission_waypoint_active(this: blood_a
 }
 
 /// @derived ShooterGame.exe AShooterPlayerController::GetMissionWaypointID
-pub fn blood_ark_client_core.AShooterPlayerController.get_mission_waypoint_id(this: blood_ark_client_core.AShooterPlayerController) -> u64 {
+pub fn a_shooter_player_controller__get_mission_waypoint_id(this: blood_ark_client_core.AShooterPlayerController) -> u64 {
     this.mission_waypoint_waypoint_id
 }
 
@@ -1511,12 +1511,12 @@ pub fn f_input_event__is_alt_down(this: blood_ark_client_core.FInputEvent) -> bo
 }
 
 /// @derived ShooterGame.exe FInputEvent::IsControlDown
-pub fn blood_ark_client_core.FInputEvent.is_control_down(this: blood_ark_client_core.FInputEvent) -> bool {
+pub fn f_input_event__is_control_down(this: blood_ark_client_core.FInputEvent) -> bool {
     (this.modifier_keys_b_is_left_control_down || this.modifier_keys_b_is_right_control_down)
 }
 
 /// @derived ShooterGame.exe FInputEvent::IsShiftDown
-pub fn blood_ark_client_core.FInputEvent.is_shift_down(this: blood_ark_client_core.FInputEvent) -> bool {
+pub fn f_input_event__is_shift_down(this: blood_ark_client_core.FInputEvent) -> bool {
     (this.modifier_keys_b_is_left_shift_down || this.modifier_keys_b_is_right_shift_down)
 }
 
@@ -1682,19 +1682,19 @@ pub fn f_preview_scene_construction_values__allow_audio_playback(mut this: blood
 }
 
 /// @derived ShooterGame.exe FPreviewScene::ConstructionValues::ShouldCreateFXSystem
-pub fn blood_ark_client_core.FPreviewScene_ConstructionValues.should_create_fx_system(mut this: blood_ark_client_core.FPreviewScene_ConstructionValues, arg0: bool) -> u64 {
+pub fn f_preview_scene_construction_values__should_create_fx_system(mut this: blood_ark_client_core.FPreviewScene_ConstructionValues, arg0: bool) -> u64 {
     this.b_should_create_fx_system = arg0
     blood_ark_client_core.ark_place(1, 0)
 }
 
 /// @derived ShooterGame.exe FPreviewScene::ConstructionValues::ShouldSimulatePhysics
-pub fn blood_ark_client_core.FPreviewScene_ConstructionValues.should_simulate_physics(mut this: blood_ark_client_core.FPreviewScene_ConstructionValues, arg0: bool) -> u64 {
+pub fn f_preview_scene_construction_values__should_simulate_physics(mut this: blood_ark_client_core.FPreviewScene_ConstructionValues, arg0: bool) -> u64 {
     this.b_should_simulate_physics = arg0
     blood_ark_client_core.ark_place(1, 0)
 }
 
 /// @derived ShooterGame.exe FPreviewScene::SetLightBrightness
-pub fn blood_ark_client_core.FPreviewScene.set_light_brightness(this: blood_ark_client_core.FPreviewScene, arg0: f32, mut this_directional_light: blood_ark_client_core.UDirectionalLightComponent) {
+pub fn f_preview_scene__set_light_brightness(this: blood_ark_client_core.FPreviewScene, arg0: f32, mut this_directional_light: blood_ark_client_core.UDirectionalLightComponent) {
     this_directional_light.intensity = arg0
 }
 
@@ -1704,7 +1704,7 @@ pub fn f_raw_static_index_buffer__get_array_view(this: blood_ark_client_core.FRa
 }
 
 /// @derived ShooterGame.exe FReply::IsEventHandled
-pub fn blood_ark_client_core.FReply.is_event_handled(this: blood_ark_client_core.FReply) -> bool {
+pub fn f_reply__is_event_handled(this: blood_ark_client_core.FReply) -> bool {
     this.b_is_handled
 }
 
@@ -1884,7 +1884,7 @@ pub fn u_button__get_button_ref(this: blood_ark_client_core.UButton) -> u64 {
 }
 
 /// @derived ShooterGame.exe UCharacterViewPanelWidget::GetPreviewWidget
-pub fn blood_ark_client_core.UCharacterViewPanelWidget.get_preview_widget(this: blood_ark_client_core.UCharacterViewPanelWidget) -> u64 {
+pub fn u_character_view_panel_widget__get_preview_widget(this: blood_ark_client_core.UCharacterViewPanelWidget) -> u64 {
     this.preview_widget
 }
 
@@ -1897,7 +1897,7 @@ pub fn blood_ark_client_core.UCheckBox.get_s_widget(this: blood_ark_client_core.
 }
 
 /// @derived ShooterGame.exe UComboBoxString::GetOptionsCount
-pub fn blood_ark_client_core.UComboBoxString.get_options_count(this: blood_ark_client_core.UComboBoxString) -> i32 {
+pub fn u_combo_box_string__get_options_count(this: blood_ark_client_core.UComboBoxString) -> i32 {
     this.options_count
 }
 
@@ -1923,7 +1923,7 @@ pub fn blood_ark_client_core.UComboBoxString.get_selected_index(this: blood_ark_
 }
 
 /// @derived ShooterGame.exe UContextMenu::GetActiveItem
-pub fn blood_ark_client_core.UContextMenu.get_active_item(this: blood_ark_client_core.UContextMenu) -> u64 {
+pub fn u_context_menu__get_active_item(this: blood_ark_client_core.UContextMenu) -> u64 {
     this.active_item
 }
 
@@ -2018,7 +2018,7 @@ pub fn blood_ark_client_core.UContextMenu.initialize_me(mut this: blood_ark_clie
 }
 
 /// @derived ShooterGame.exe UContextMenuItem::GetSubmenuAnchor
-pub fn blood_ark_client_core.UContextMenuItem.get_submenu_anchor(this: blood_ark_client_core.UContextMenuItem) -> u64 {
+pub fn u_context_menu_item__get_submenu_anchor(this: blood_ark_client_core.UContextMenuItem) -> u64 {
     this.submenu_anchor
 }
 
@@ -2349,7 +2349,7 @@ pub fn blood_ark_client_core.UDataListEntryButton.is_double_click(this: blood_ar
 }
 
 /// @derived ShooterGame.exe UDataListEntryButton::IsEnabled
-pub fn blood_ark_client_core.UDataListEntryButton.is_enabled(this: blood_ark_client_core.UDataListEntryButton) -> bool {
+pub fn u_data_list_entry_button__is_enabled(this: blood_ark_client_core.UDataListEntryButton) -> bool {
     this.b_enabled
 }
 
@@ -2437,12 +2437,12 @@ pub fn u_data_list_entry_button_host_session__get_button(this: blood_ark_client_
 }
 
 /// @derived ShooterGame.exe UDataListEntryButton_HostSession::GetSaveDataButton
-pub fn blood_ark_client_core.UDataListEntryButton_HostSession.get_save_data_button(this: blood_ark_client_core.UDataListEntryButton_HostSession) -> u64 {
+pub fn u_data_list_entry_button_host_session__get_save_data_button(this: blood_ark_client_core.UDataListEntryButton_HostSession) -> u64 {
     this.delete_save_data_button
 }
 
 /// @derived ShooterGame.exe UDataListEntryButton_HostSession::GetServerDataButton
-pub fn blood_ark_client_core.UDataListEntryButton_HostSession.get_server_data_button(this: blood_ark_client_core.UDataListEntryButton_HostSession) -> u64 {
+pub fn u_data_list_entry_button_host_session__get_server_data_button(this: blood_ark_client_core.UDataListEntryButton_HostSession) -> u64 {
     this.delete_server_data_button
 }
 
@@ -2852,7 +2852,7 @@ pub fn blood_ark_client_core.UDataListEntryButton_ListSession.clicked_button(thi
 }
 
 /// @derived ShooterGame.exe UDataListEntryButton_ListSession::GetButton
-pub fn blood_ark_client_core.UDataListEntryButton_ListSession.get_button(this: blood_ark_client_core.UDataListEntryButton_ListSession) -> u64 {
+pub fn u_data_list_entry_button_list_session__get_button(this: blood_ark_client_core.UDataListEntryButton_ListSession) -> u64 {
     this.button
 }
 
@@ -3091,7 +3091,7 @@ pub fn blood_ark_client_core.UDataListEntryButton_MainMenu.clicked_button(this: 
 }
 
 /// @derived ShooterGame.exe UDataListEntryButton_MainMenu::GetButton
-pub fn blood_ark_client_core.UDataListEntryButton_MainMenu.get_button(this: blood_ark_client_core.UDataListEntryButton_MainMenu) -> u64 {
+pub fn u_data_list_entry_button_main_menu__get_button(this: blood_ark_client_core.UDataListEntryButton_MainMenu) -> u64 {
     this.button
 }
 
@@ -3119,7 +3119,7 @@ pub fn blood_ark_client_core.UDataListEntryButton_MainMenu.set_selected(this: bl
 }
 
 /// @derived ShooterGame.exe UDataListEntryButton_PrimalFolder::AllowDragging
-pub fn blood_ark_client_core.UDataListEntryButton_PrimalFolder.allow_dragging(this: blood_ark_client_core.UDataListEntryButton_PrimalFolder) -> bool {
+pub fn u_data_list_entry_button_primal_folder__allow_dragging(this: blood_ark_client_core.UDataListEntryButton_PrimalFolder) -> bool {
     (this.folder_type == 2u8)
 }
 
@@ -3852,12 +3852,12 @@ pub fn blood_ark_client_core.UDataListEntryButton_PrimalItem.is_egg_incubation_b
 }
 
 /// @derived ShooterGame.exe UDataListEntryButton_PrimalItem::IsRepairingBarVisible
-pub fn blood_ark_client_core.UDataListEntryButton_PrimalItem.is_repairing_bar_visible(this: blood_ark_client_core.UDataListEntryButton_PrimalItem, arg0: blood_ark_client_core.UPrimalItem) -> bool {
+pub fn u_data_list_entry_button_primal_item__is_repairing_bar_visible(this: blood_ark_client_core.UDataListEntryButton_PrimalItem, arg0: blood_ark_client_core.UPrimalItem) -> bool {
     arg0.b_is_repairing
 }
 
 /// @derived ShooterGame.exe UDataListEntryButton_PrimalItem::IsSpoilingBarVisible
-pub fn blood_ark_client_core.UDataListEntryButton_PrimalItem.is_spoiling_bar_visible(this: blood_ark_client_core.UDataListEntryButton_PrimalItem, arg0: blood_ark_client_core.UPrimalItem) -> bool {
+pub fn u_data_list_entry_button_primal_item__is_spoiling_bar_visible(this: blood_ark_client_core.UDataListEntryButton_PrimalItem, arg0: blood_ark_client_core.UPrimalItem) -> bool {
     !((arg0.spoiling_time <= 0.0f32) || arg0.b_is_blueprint)
 }
 
@@ -3867,7 +3867,7 @@ pub fn u_data_list_entry_engram_list__get_engram_level(this: blood_ark_client_co
 }
 
 /// @derived ShooterGame.exe UDataListEntryEngramList::IsFull
-pub fn blood_ark_client_core.UDataListEntryEngramList.is_full(this: blood_ark_client_core.UDataListEntryEngramList) -> bool {
+pub fn u_data_list_entry_engram_list__is_full(this: blood_ark_client_core.UDataListEntryEngramList) -> bool {
     !(this.entry_count < this.widget_limit)
 }
 
@@ -6140,7 +6140,7 @@ pub fn u_dino_list_button_widget__get_button(this: blood_ark_client_core.UDinoLi
 }
 
 /// @derived ShooterGame.exe UDinoListButtonWidget::GetDinoInfo
-pub fn blood_ark_client_core.UDinoListButtonWidget.get_dino_info(this: blood_ark_client_core.UDinoListButtonWidget) -> u64 {
+pub fn u_dino_list_button_widget__get_dino_info(this: blood_ark_client_core.UDinoListButtonWidget) -> u64 {
     blood_ark_client_core.ark_place(1, 1384)
 }
 
@@ -6200,7 +6200,7 @@ pub fn blood_ark_client_core.UDinoListButtonWidget.is_selected(this: blood_ark_c
 }
 
 /// @derived ShooterGame.exe UDinoListButtonWidget::IsValidForUpload
-pub fn blood_ark_client_core.UDinoListButtonWidget.is_valid_for_upload(this: blood_ark_client_core.UDinoListButtonWidget) -> bool {
+pub fn u_dino_list_button_widget__is_valid_for_upload(this: blood_ark_client_core.UDinoListButtonWidget) -> bool {
     this.b_is_ready_to_upload
 }
 
@@ -7429,7 +7429,7 @@ pub fn u_inventory_panel_widget__get_ark_creatures_panel(this: blood_ark_client_
 }
 
 /// @derived ShooterGame.exe UInventoryPanelWidget::GetCraftingDataList
-pub fn blood_ark_client_core.UInventoryPanelWidget.get_crafting_data_list(this: blood_ark_client_core.UInventoryPanelWidget) -> u64 {
+pub fn u_inventory_panel_widget__get_crafting_data_list(this: blood_ark_client_core.UInventoryPanelWidget) -> u64 {
     this.crafting_data_list
 }
 
@@ -7439,7 +7439,7 @@ pub fn blood_ark_client_core.UInventoryPanelWidget.get_creatures_tab_button(this
 }
 
 /// @derived ShooterGame.exe UInventoryPanelWidget::GetInventoryDataList
-pub fn blood_ark_client_core.UInventoryPanelWidget.get_inventory_data_list(this: blood_ark_client_core.UInventoryPanelWidget) -> u64 {
+pub fn u_inventory_panel_widget__get_inventory_data_list(this: blood_ark_client_core.UInventoryPanelWidget) -> u64 {
     this.inventory_data_list
 }
 
@@ -7449,7 +7449,7 @@ pub fn blood_ark_client_core.UInventoryPanelWidget.get_parent_primal_ui(this: bl
 }
 
 /// @derived ShooterGame.exe UInventoryPanelWidget::GetSearchTextBox
-pub fn blood_ark_client_core.UInventoryPanelWidget.get_search_text_box(this: blood_ark_client_core.UInventoryPanelWidget) -> u64 {
+pub fn u_inventory_panel_widget__get_search_text_box(this: blood_ark_client_core.UInventoryPanelWidget) -> u64 {
     this.search_text_box
 }
 
@@ -7580,7 +7580,7 @@ pub fn blood_ark_client_core.UInventoryPanelWidget.get_selected_item(this: blood
 }
 
 /// @derived ShooterGame.exe UInventoryPanelWidget::GetSortMenuButton
-pub fn blood_ark_client_core.UInventoryPanelWidget.get_sort_menu_button(this: blood_ark_client_core.UInventoryPanelWidget) -> u64 {
+pub fn u_inventory_panel_widget__get_sort_menu_button(this: blood_ark_client_core.UInventoryPanelWidget) -> u64 {
     this.sort_menu_button
 }
 
@@ -7594,7 +7594,7 @@ pub fn blood_ark_client_core.UInventoryPanelWidget.get_sort_type(this: blood_ark
 }
 
 /// @derived ShooterGame.exe UInventoryPanelWidget::GetTooltipToggleButton
-pub fn blood_ark_client_core.UInventoryPanelWidget.get_tooltip_toggle_button(this: blood_ark_client_core.UInventoryPanelWidget) -> u64 {
+pub fn u_inventory_panel_widget__get_tooltip_toggle_button(this: blood_ark_client_core.UInventoryPanelWidget) -> u64 {
     this.tooltip_toggle_button
 }
 
@@ -8311,17 +8311,17 @@ pub fn blood_ark_client_core.UInventoryStatsPanel.get_currently_viewing_inventor
 }
 
 /// @derived ShooterGame.exe UInventoryStatsPanel::GetParentPrimalUI
-pub fn blood_ark_client_core.UInventoryStatsPanel.get_parent_primal_ui(this: blood_ark_client_core.UInventoryStatsPanel) -> u64 {
+pub fn u_inventory_stats_panel__get_parent_primal_ui(this: blood_ark_client_core.UInventoryStatsPanel) -> u64 {
     this.inventory_ui
 }
 
 /// @derived ShooterGame.exe UInventoryStatsPanel::GetPlayerStatsPanel
-pub fn blood_ark_client_core.UInventoryStatsPanel.get_player_stats_panel(this: blood_ark_client_core.UInventoryStatsPanel) -> u64 {
+pub fn u_inventory_stats_panel__get_player_stats_panel(this: blood_ark_client_core.UInventoryStatsPanel) -> u64 {
     this.player_stats_panel
 }
 
 /// @derived ShooterGame.exe UInventoryStatsPanel::GetRemoteStatsPanel
-pub fn blood_ark_client_core.UInventoryStatsPanel.get_remote_stats_panel(this: blood_ark_client_core.UInventoryStatsPanel) -> u64 {
+pub fn u_inventory_stats_panel__get_remote_stats_panel(this: blood_ark_client_core.UInventoryStatsPanel) -> u64 {
     this.remote_stats_panel
 }
 
@@ -8437,12 +8437,12 @@ pub fn blood_ark_client_core.UMissionBiomeCompletionWidget.set_selected(this: bl
 }
 
 /// @derived ShooterGame.exe UMissionListEntryWidget::GetButton
-pub fn blood_ark_client_core.UMissionListEntryWidget.get_button(this: blood_ark_client_core.UMissionListEntryWidget) -> u64 {
+pub fn u_mission_list_entry_widget__get_button(this: blood_ark_client_core.UMissionListEntryWidget) -> u64 {
     this.button
 }
 
 /// @derived ShooterGame.exe UMissionListEntryWidget::GetDistanceToDispatcher
-pub fn blood_ark_client_core.UMissionListEntryWidget.get_distance_to_dispatcher(this: blood_ark_client_core.UMissionListEntryWidget) -> f32 {
+pub fn u_mission_list_entry_widget__get_distance_to_dispatcher(this: blood_ark_client_core.UMissionListEntryWidget) -> f32 {
     this.distance_to_dispatcher
 }
 
@@ -9265,7 +9265,7 @@ pub fn blood_ark_client_core.UPrimalItemToolTipWidget.init_tool_tip(mut this: bl
 }
 
 /// @derived ShooterGame.exe UPrimalSubMenuUI::GetParentHub
-pub fn blood_ark_client_core.UPrimalSubMenuUI.get_parent_hub(this: blood_ark_client_core.UPrimalSubMenuUI) -> u64 {
+pub fn u_primal_sub_menu_ui__get_parent_hub(this: blood_ark_client_core.UPrimalSubMenuUI) -> u64 {
     this.parent_hub_ui
 }
 
@@ -9616,7 +9616,7 @@ pub fn blood_ark_client_core.UPrimalUI.get_pc(this: blood_ark_client_core.UPrima
 }
 
 /// @derived ShooterGame.exe UPrimalUI::GetParentPrimalUI#1
-pub fn blood_ark_client_core.UPrimalUI.get_parent_primal_ui_1(this: blood_ark_client_core.UPrimalUI) -> u64 {
+pub fn u_primal_ui__get_parent_primal_ui_1(this: blood_ark_client_core.UPrimalUI) -> u64 {
     0u64
 }
 
@@ -11461,7 +11461,7 @@ pub fn blood_ark_client_core.UShooterGameUserSettings.bp_get_screen_resolution(t
 }
 
 /// @derived ShooterGame.exe UShooterGameUserSettings::GetAmbientSoundVolume
-pub fn blood_ark_client_core.UShooterGameUserSettings.get_ambient_sound_volume(this: blood_ark_client_core.UShooterGameUserSettings) -> f32 {
+pub fn u_shooter_game_user_settings__get_ambient_sound_volume(this: blood_ark_client_core.UShooterGameUserSettings) -> f32 {
     this.ambient_sound_volume
 }
 
@@ -11471,17 +11471,17 @@ pub fn blood_ark_client_core.UShooterGameUserSettings.get_ambient_sound_volume(t
 /// Holds where it runs on the game's own thread.
 /// Holds where its statics are taken as set up, as they are from the second call on.
 /// Holds where the allocator is initialized.
-pub fn blood_ark_client_core.UShooterGameUserSettings.get_current_fullscreen_mode(this: blood_ark_client_core.UShooterGameUserSettings) -> u32 {
+pub fn u_shooter_game_user_settings__get_current_fullscreen_mode(this: blood_ark_client_core.UShooterGameUserSettings) -> u32 {
     2u32
 }
 
 /// @derived ShooterGame.exe UShooterGameUserSettings::GetMasterAudioVolume
-pub fn blood_ark_client_core.UShooterGameUserSettings.get_master_audio_volume(this: blood_ark_client_core.UShooterGameUserSettings) -> f32 {
+pub fn u_shooter_game_user_settings__get_master_audio_volume(this: blood_ark_client_core.UShooterGameUserSettings) -> f32 {
     this.master_audio_volume
 }
 
 /// @derived ShooterGame.exe UShooterGameUserSettings::GetQualityLevelPostprocessing
-pub fn blood_ark_client_core.UShooterGameUserSettings.get_quality_level_postprocessing(this: blood_ark_client_core.UShooterGameUserSettings) -> i32 {
+pub fn u_shooter_game_user_settings__get_quality_level_postprocessing(this: blood_ark_client_core.UShooterGameUserSettings) -> i32 {
     this.scalability_quality_post_process_quality
 }
 
@@ -11536,7 +11536,7 @@ pub fn blood_ark_client_core.USizeBox.get_max_desired_height(this: blood_ark_cli
 }
 
 /// @derived ShooterGame.exe USizeBox::GetSlotClass
-pub fn blood_ark_client_core.USizeBox.get_slot_class(this: blood_ark_client_core.USizeBox) -> u64 {
+pub fn u_size_box__get_slot_class(this: blood_ark_client_core.USizeBox) -> u64 {
     blood_ark_client_core.ark_place(5, 126)
 }
 
@@ -11639,7 +11639,7 @@ pub fn blood_ark_client_core.USpawnMapWidget.set_bed_name_filter(mut this: blood
 }
 
 /// @derived ShooterGame.exe UStatWidget::GetUpgradeButton
-pub fn blood_ark_client_core.UStatWidget.get_upgrade_button(this: blood_ark_client_core.UStatWidget) -> u64 {
+pub fn u_stat_widget__get_upgrade_button(this: blood_ark_client_core.UStatWidget) -> u64 {
     this.stat_upgrade_button
 }
 
@@ -11732,7 +11732,7 @@ pub fn blood_ark_client_core.UStatsPanelWidget.set_inventory_comp(mut this: bloo
 }
 
 /// @derived ShooterGame.exe UStatsPanelWidget_Character::GetEquipmentDataList
-pub fn blood_ark_client_core.UStatsPanelWidget_Character.get_equipment_data_list(this: blood_ark_client_core.UStatsPanelWidget_Character) -> u64 {
+pub fn u_stats_panel_widget_character__get_equipment_data_list(this: blood_ark_client_core.UStatsPanelWidget_Character) -> u64 {
     this.equipment_data_list_panel
 }
 
@@ -12403,7 +12403,7 @@ pub fn blood_ark_client_core.UStatsPanelWidget_Obelisk.enable_refresh_ark_button
 }
 
 /// @derived ShooterGame.exe UStatsPanelWidget_Structure::GetEquipmentDataList
-pub fn blood_ark_client_core.UStatsPanelWidget_Structure.get_equipment_data_list(this: blood_ark_client_core.UStatsPanelWidget_Structure) -> u64 {
+pub fn u_stats_panel_widget_structure__get_equipment_data_list(this: blood_ark_client_core.UStatsPanelWidget_Structure) -> u64 {
     this.equipment_data_list_panel
 }
 
@@ -12580,7 +12580,7 @@ pub fn blood_ark_client_core.UTradeItemButtonWidget.clicked_button(this: blood_a
 }
 
 /// @derived ShooterGame.exe UTradeItemButtonWidget::GetButton
-pub fn blood_ark_client_core.UTradeItemButtonWidget.get_button(this: blood_ark_client_core.UTradeItemButtonWidget) -> u64 {
+pub fn u_trade_item_button_widget__get_button(this: blood_ark_client_core.UTradeItemButtonWidget) -> u64 {
     this.button
 }
 
@@ -12714,7 +12714,7 @@ pub fn blood_ark_client_core.UTribeManagerListButton.set_selected(this: blood_ar
 }
 
 /// @derived ShooterGame.exe UTribeMemberButtonWidget::GetIndex
-pub fn blood_ark_client_core.UTribeMemberButtonWidget.get_index(this: blood_ark_client_core.UTribeMemberButtonWidget) -> i32 {
+pub fn u_tribe_member_button_widget__get_index(this: blood_ark_client_core.UTribeMemberButtonWidget) -> i32 {
     this.index
 }
 

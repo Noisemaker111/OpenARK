@@ -146,7 +146,7 @@ pub fn particles_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bo
         }
         "FDynamicRibbonEmitterData::GetSourceData" => {
             let this = blood_ark_client_core.FDynamicRibbonEmitterData {  }
-            let given = blood_ark_client_core.FDynamicRibbonEmitterData.get_source_data(this)
+            let given = f_dynamic_ribbon_emitter_data__get_source_data(this)
             f.give(f.heard.thing(given))
         }
         "FDynamicRibbonEmitterData::ShouldUsePrerenderView" => {
@@ -1011,7 +1011,7 @@ pub fn particles_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bo
         }
         "FParticleBeamTrailVertexFactory::GetType" => {
             let this = blood_ark_client_core.FParticleBeamTrailVertexFactory {  }
-            let given = blood_ark_client_core.FParticleBeamTrailVertexFactory.get_type(this)
+            let given = f_particle_beam_trail_vertex_factory__get_type(this)
             f.give(f.heard.thing(given))
         }
         "FParticleDynamicData::ClearEmitterDataArray" => {
@@ -1193,12 +1193,12 @@ pub fn particles_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bo
         "FParticleEmitterInstance::GetParticleDirect" => {
             let this = blood_ark_client_core.FParticleEmitterInstance { particle_data: f.thing(["this.ParticleData"]), particle_stride: f.number(["this.ParticleStride"]).to_i32(), max_active_particles: f.number(["this.MaxActiveParticles"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
-            let given = blood_ark_client_core.FParticleEmitterInstance.get_particle_direct(this, arg0)
+            let given = f_particle_emitter_instance__get_particle_direct(this, arg0)
             f.give(f.heard.thing(given))
         }
         "FParticleEmitterInstance::GetTypeDataModuleInstanceData" => {
             let this = blood_ark_client_core.FParticleEmitterInstance { type_data_instance_offset: f.number(["this.TypeDataInstanceOffset"]).to_i32(), instance_data: f.thing(["this.InstanceData"]) }
-            let given = blood_ark_client_core.FParticleEmitterInstance.get_type_data_module_instance_data(this)
+            let given = f_particle_emitter_instance__get_type_data_module_instance_data(this)
             f.give(f.heard.thing(given))
         }
         "FParticleEmitterInstance::HasCompleted" => {
@@ -1557,7 +1557,7 @@ pub fn particles_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bo
         }
         "FRawDistributionVector::GetFastRawDistribution" => {
             let this = blood_ark_client_core.FRawDistributionVector { lookup_table_op: f.number(["this.LookupTable.Op"]).to_u8(), lookup_table_entry_count: f.number(["this.LookupTable.EntryCount"]).to_u8(), lookup_table_values_count: f.number(["this.LookupTable.Values#num"]).to_i32(), distribution: f.thing(["this.Distribution"]) }
-            let given = blood_ark_client_core.FRawDistributionVector.get_fast_raw_distribution(this)
+            let given = f_raw_distribution_vector__get_fast_raw_distribution(this)
             f.give(f.heard.thing(given))
         }
         "UDistributionFloatParameterBase::GetValue" => {
@@ -1602,7 +1602,7 @@ pub fn particles_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bo
                 row1.push(blood_ark_client_core.FInterpCurvePoint_FVector2D { out_val_x: f.f32(["this.ConstantCurve.Points.$i.OutVal.X"]), out_val_y: f.f32(["this.ConstantCurve.Points.$i.OutVal.Y"]) })
             }
             let this = blood_ark_client_core.UDistributionFloatUniformCurve { constant_curve_points: row1, constant_curve_points_count: f.number(["this.ConstantCurve.Points#num"]).to_i32() }
-            let given = blood_ark_client_core.UDistributionFloatUniformCurve.get_operation(this)
+            let given = u_distribution_float_uniform_curve__get_operation(this)
             f.give("${given}")
         }
         "UDistributionFloatUniformCurve::GetValue" => {
@@ -1663,7 +1663,7 @@ pub fn particles_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bo
             let was_3 = arg1.x
             let was_4 = arg1.y
             let was_5 = arg1.z
-            blood_ark_client_core.UDistributionVectorConstant.get_range(this, mut arg0, mut arg1)
+            u_distribution_vector_constant__get_range(this, mut arg0, mut arg1)
             if arg0.x.to_bits() != was_0.to_bits() { f.put(["arg0.X"], f.heard.f32(arg0.x)) }
             if arg0.y.to_bits() != was_1.to_bits() { f.put(["arg0.Y"], f.heard.f32(arg0.y)) }
             if arg0.z.to_bits() != was_2.to_bits() { f.put(["arg0.Z"], f.heard.f32(arg0.z)) }
@@ -1752,7 +1752,7 @@ pub fn particles_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bo
                 row1.push(blood_ark_client_core.FInterpCurvePoint_FTwoVectors { out_val_v1_x: f.f32(["this.ConstantCurve.Points.$i.OutVal.v1.X"]), out_val_v1_y: f.f32(["this.ConstantCurve.Points.$i.OutVal.v1.Y"]), out_val_v1_z: f.f32(["this.ConstantCurve.Points.$i.OutVal.v1.Z"]), out_val_v2_x: f.f32(["this.ConstantCurve.Points.$i.OutVal.v2.X"]), out_val_v2_y: f.f32(["this.ConstantCurve.Points.$i.OutVal.v2.Y"]), out_val_v2_z: f.f32(["this.ConstantCurve.Points.$i.OutVal.v2.Z"]) })
             }
             let this = blood_ark_client_core.UDistributionVectorUniformCurve { constant_curve_points: row1, constant_curve_points_count: f.number(["this.ConstantCurve.Points#num"]).to_i32(), b_use_extremes: f.bool(["this.bUseExtremes"]) }
-            let given = blood_ark_client_core.UDistributionVectorUniformCurve.get_operation(this)
+            let given = u_distribution_vector_uniform_curve__get_operation(this)
             f.give("${given}")
         }
         "UDistributionVectorUniformCurve::GetValue" => {
@@ -1791,7 +1791,7 @@ pub fn particles_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bo
             }
             let this = blood_ark_client_core.UParticleLODLevel { required_module: f.thing(["this.RequiredModule"]), modules_: row1, modules_count: f.number(["this.Modules#num"]).to_i32(), type_data_module: f.thing(["this.TypeDataModule"]), spawn_module: f.thing(["this.SpawnModule"]) }
             let arg0 = f.number(["arg0"]).to_i32()
-            let given = blood_ark_client_core.UParticleLODLevel.get_module_at_index(this, arg0)
+            let given = u_particle_lod_level__get_module_at_index(this, arg0)
             f.give(f.heard.thing(given))
         }
         "UParticleModule::CompileModule" => {
@@ -1844,7 +1844,7 @@ pub fn particles_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bo
         "UParticleModule::IsUsedInLODLevel" => {
             let this = blood_ark_client_core.UParticleModule { lod_validity: f.number(["this.LODValidity"]).to_u8() }
             let arg0 = f.number(["arg0"]).to_i32()
-            let given = blood_ark_client_core.UParticleModule.is_used_in_lod_level(this, arg0)
+            let given = u_particle_module__is_used_in_lod_level(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
         "UParticleModule::WillGeneratedModuleBeIdentical" => {
@@ -1852,7 +1852,7 @@ pub fn particles_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bo
             let arg0 = f.thing(["arg0"])
             let arg1 = f.thing(["arg1"])
             let arg2 = f.f32(["arg2"])
-            let given = blood_ark_client_core.UParticleModule.will_generated_module_be_identical(this, arg0, arg1, arg2)
+            let given = u_particle_module__will_generated_module_be_identical(this, arg0, arg1, arg2)
             f.give(if given { "T" } else { "F" })
         }
         "UParticleModuleAccelerationBase::SetToSensibleDefaults" => {
@@ -1927,7 +1927,7 @@ pub fn particles_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bo
         "UParticleModuleEventReceiverBase::WillProcessParticleEvent" => {
             let this = blood_ark_client_core.UParticleModuleEventReceiverBase { event_generator_type: f.number(["this.EventGeneratorType"]).to_u8() }
             let arg0 = f.number(["arg0"]).to_u32()
-            let given = blood_ark_client_core.UParticleModuleEventReceiverBase.will_process_particle_event(this, arg0)
+            let given = u_particle_module_event_receiver_base__will_process_particle_event(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
         "UParticleModuleLifetime::SetToSensibleDefaults" => {
@@ -1943,7 +1943,7 @@ pub fn particles_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bo
         "UParticleModuleLifetime_Seeded::RequiredBytesPerInstance" => {
             let this = blood_ark_client_core.UParticleModuleLifetime_Seeded { random_seed_info_random_seeds_count: f.number(["this.RandomSeedInfo.RandomSeeds#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])
-            let given = blood_ark_client_core.UParticleModuleLifetime_Seeded.required_bytes_per_instance(this, arg0)
+            let given = u_particle_module_lifetime_seeded__required_bytes_per_instance(this, arg0)
             f.give("${given}")
         }
         "UParticleModuleLight::GetModuleType" => {
@@ -1959,13 +1959,13 @@ pub fn particles_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bo
         "UParticleModuleLight_Seeded::RequiredBytesPerInstance" => {
             let this = blood_ark_client_core.UParticleModuleLight_Seeded { random_seed_info_random_seeds_count: f.number(["this.RandomSeedInfo.RandomSeeds#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])
-            let given = blood_ark_client_core.UParticleModuleLight_Seeded.required_bytes_per_instance(this, arg0)
+            let given = u_particle_module_light_seeded__required_bytes_per_instance(this, arg0)
             f.give("${given}")
         }
         "UParticleModuleLocationBoneSocket::RequiredBytesPerInstance" => {
             let this = blood_ark_client_core.UParticleModuleLocationBoneSocket { source_locations_count: f.number(["this.SourceLocations#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])
-            let given = blood_ark_client_core.UParticleModuleLocationBoneSocket.required_bytes_per_instance(this, arg0)
+            let given = u_particle_module_location_bone_socket__required_bytes_per_instance(this, arg0)
             f.give("${given}")
         }
         "UParticleModuleLocationPrimitiveBase::DetermineUnitDirection" => {
@@ -1992,7 +1992,7 @@ pub fn particles_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bo
         "UParticleModuleLocationPrimitiveCylinder_Seeded::RequiredBytesPerInstance" => {
             let this = blood_ark_client_core.UParticleModuleLocationPrimitiveCylinder_Seeded { random_seed_info_random_seeds_count: f.number(["this.RandomSeedInfo.RandomSeeds#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])
-            let given = blood_ark_client_core.UParticleModuleLocationPrimitiveCylinder_Seeded.required_bytes_per_instance(this, arg0)
+            let given = u_particle_module_location_primitive_cylinder_seeded__required_bytes_per_instance(this, arg0)
             f.give("${given}")
         }
         "UParticleModuleLocationPrimitiveSphere_Seeded::GetRandomSeedInfo" => {
@@ -2003,13 +2003,13 @@ pub fn particles_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bo
         "UParticleModuleLocationPrimitiveSphere_Seeded::RequiredBytesPerInstance" => {
             let this = blood_ark_client_core.UParticleModuleLocationPrimitiveSphere_Seeded { random_seed_info_random_seeds_count: f.number(["this.RandomSeedInfo.RandomSeeds#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])
-            let given = blood_ark_client_core.UParticleModuleLocationPrimitiveSphere_Seeded.required_bytes_per_instance(this, arg0)
+            let given = u_particle_module_location_primitive_sphere_seeded__required_bytes_per_instance(this, arg0)
             f.give("${given}")
         }
         "UParticleModuleLocationSkelVertSurface::RequiredBytesPerInstance" => {
             let this = blood_ark_client_core.UParticleModuleLocationSkelVertSurface { valid_associated_bones_count: f.number(["this.ValidAssociatedBones#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])
-            let given = blood_ark_client_core.UParticleModuleLocationSkelVertSurface.required_bytes_per_instance(this, arg0)
+            let given = u_particle_module_location_skel_vert_surface__required_bytes_per_instance(this, arg0)
             f.give("${given}")
         }
         "UParticleModuleMeshMaterial::RequiredBytesPerInstance" => {
@@ -2083,7 +2083,7 @@ pub fn particles_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bo
         "UParticleModuleMeshRotation_Seeded::RequiredBytesPerInstance" => {
             let this = blood_ark_client_core.UParticleModuleMeshRotation_Seeded { random_seed_info_random_seeds_count: f.number(["this.RandomSeedInfo.RandomSeeds#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])
-            let given = blood_ark_client_core.UParticleModuleMeshRotation_Seeded.required_bytes_per_instance(this, arg0)
+            let given = u_particle_module_mesh_rotation_seeded__required_bytes_per_instance(this, arg0)
             f.give("${given}")
         }
         "UParticleModuleOrientationAxisLock::SetLockAxis" => {
@@ -2096,13 +2096,13 @@ pub fn particles_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bo
         "UParticleModuleParameterDynamic_Seeded::RequiredBytesPerInstance" => {
             let this = blood_ark_client_core.UParticleModuleParameterDynamic_Seeded { random_seed_info_random_seeds_count: f.number(["this.RandomSeedInfo.RandomSeeds#num"]).to_i32() }
             let arg0 = f.thing(["arg0"])
-            let given = blood_ark_client_core.UParticleModuleParameterDynamic_Seeded.required_bytes_per_instance(this, arg0)
+            let given = u_particle_module_parameter_dynamic_seeded__required_bytes_per_instance(this, arg0)
             f.give("${given}")
         }
         "UParticleModulePivotOffset::CompileModule" => {
             let this = blood_ark_client_core.UParticleModulePivotOffset { pivot_offset_x: f.f32(["this.PivotOffset.X"]), pivot_offset_y: f.f32(["this.PivotOffset.Y"]) }
             let arg0 = blood_ark_client_core.FParticleEmitterBuildInfo { pivot_offset_x: f.f32(["arg0.PivotOffset.X"]), pivot_offset_y: f.f32(["arg0.PivotOffset.Y"]) }
-            blood_ark_client_core.UParticleModulePivotOffset.compile_module(this, mut arg0)
+            u_particle_module_pivot_offset__compile_module(this, mut arg0)
             f.put(["arg0.PivotOffset.X"], f.heard.f32(arg0.pivot_offset_x))
             f.put(["arg0.PivotOffset.Y"], f.heard.f32(arg0.pivot_offset_y))
             f.give("-")
@@ -2157,7 +2157,7 @@ pub fn particles_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bo
                 row1.push(blood_ark_client_core.FParticleBurst { count: f.number(["this.BurstList.$i.Count"]).to_i32() })
             }
             let this = blood_ark_client_core.UParticleModuleSpawn { burst_list: row1, burst_list_count: f.number(["this.BurstList#num"]).to_i32() }
-            let given = blood_ark_client_core.UParticleModuleSpawn.get_maximum_burst_count(this)
+            let given = u_particle_module_spawn__get_maximum_burst_count(this)
             f.give("${given}")
         }
         "UParticleModuleSpawnBase::GetBurstCount" => {
@@ -2334,7 +2334,7 @@ pub fn particles_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bo
         }
         "UParticleSystemComponent::AdditionalStatObject" => {
             let this = blood_ark_client_core.UParticleSystemComponent { template: f.thing(["this.Template"]) }
-            let given = blood_ark_client_core.UParticleSystemComponent.additional_stat_object(this)
+            let given = u_particle_system_component__additional_stat_object(this)
             f.give(f.heard.thing(given))
         }
         "UParticleSystemComponent::CalcBounds" => {
@@ -2514,7 +2514,7 @@ pub fn particles_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bo
                 row1.push(blood_ark_client_core.FNamedEmitterMaterial { name: f.name(["this.Template.NamedMaterialSlots.$i.Name"]) })
             }
             let this_template = blood_ark_client_core.UParticleSystem { named_material_slots_: row1, named_material_slots_count: f.number(["this.Template.NamedMaterialSlots#num"]).to_i32() }
-            let given = blood_ark_client_core.UParticleSystemComponent.get_named_material_index(this, arg0, this_template)
+            let given = u_particle_system_component__get_named_material_index(this, arg0, this_template)
             f.give("${given}")
         }
         "UParticleSystemComponent::GetNumActiveParticles" => {
