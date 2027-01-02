@@ -276,3 +276,28 @@ test "symbol_table reads @slot rows and finds mangled aliases with zero size" {
     assert(st.mangled_at(0x4000u64, "TEnumAsByte<enum ENetDormancy>::operator enum ENetDormancy") == "??B?$$TEnumAsByte@W4ENetDormancy@@@@QEBA?AW4ENetDormancy@@XZ")
     assert(st.has_name_at(0x4000u64, "TEnumAsByte<enum ENetDormancy>::operator enum ENetDormancy"))
 }
+
+test "UActorComponent::GetOwner preserves AActor class tag on untyped owner pointer" {
+    let r = SymReader.new()
+    let pe = PeImage.empty()
+    let syms = SymbolTable.empty()
+    let pl = Places.empty()
+    let s = SymState.new()
+    let comp_sym = r.arena.intern_sym("comp")
+    let comp_ptr = r.arena.ptr_sym(comp_sym, 0i64)
+    s.set_reg(mut r.arena, REG_RCX, comp_ptr)
+    let handled = r.try_intrinsic(pe, syms, mut pl, "UActorComponent::GetOwner", mut s) catch { _ => false }
+    assert(handled)
+    let owner = s.get_reg(mut r.arena, REG_RAX)
+    assert(!r.arena.is_const_val(owner, 0u64))
+    let .Some(opair) = r.resolve_ptr(owner) else { assert(false); return }
+    assert((r.base_kinds.lookup(opair.0) ?? "") == "AActor")
+
+    // Null component returns null owner.
+    let s2 = SymState.new()
+    let z = r.arena.const_u64(0u64, 64u32)
+    s2.set_reg(mut r.arena, REG_RCX, z)
+    let handled2 = r.try_intrinsic(pe, syms, mut pl, "UActorComponent::GetOwner", mut s2) catch { _ => false }
+    assert(handled2)
+    assert(r.arena.is_const_val(s2.get_reg(mut r.arena, REG_RAX), 0u64))
+}

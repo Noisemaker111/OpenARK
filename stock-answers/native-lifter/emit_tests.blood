@@ -157,3 +157,31 @@ test "emit_typed_fn decodes packed bool bitfields for raw and legacy leaves" {
     assert(src2.contains("b_auto_activate"))
     assert(!src2.contains("(if this.b_auto_activate { 1u8 } else { 0u8 }) & 0x40u8"))
 }
+
+test "emit_typed_fn emits program global leaves as program fields instead of this.f_0x" {
+    let dump = "struct FUObjectArray  // size 0x60 (96)\n  0x024     +0x4     int NumElements;\nclass AActor  // size 0x10 (16)\n  0x008     +0x4     int Tag;\n"
+    let r = SymReader.new()
+    let prog_sym = r.arena.intern_sym("program")
+    let lf = LeafDef { at: 0x24u32 * 8u32, width: 32u32, kind: "int", to: "", paths: ["ObjObjects.NumElements"] }
+    let lid = r.intern_leaf(prog_sym, "FUObjectArray", lf)
+    let goa_node = r.arena.leaf(32u32, prog_sym, lid, false)
+    let raw_node = r.arena.leaf(32u32, prog_sym, 0x4ba658cu32, false)
+    let sum = r.arena.add(goa_node, raw_node)
+    let lifted = LiftedFunction {
+        name: "AActor::ReadGlobals"
+        start: 0x1000u64
+        ret_rax: sum
+        ret_xmm0: r.arena.unk(128u32)
+        writes: Map.new<MemKey, u32>()
+        calls: Vec.new<CallRecord>()
+        insns_executed: 1u64
+    }
+    let sig = parse_msvc_sig("?ReadGlobals@AActor@@QEBAHXZ", true)
+    let pl = Places.new(PdbTypeIndex.from_bytes(std.bytes.of_str(dump)))
+    let mp = MadePackage.new("client", "ShooterGame.pdb", "probe")
+    let res = emit_typed_fn(mut r.arena, r.leaf_meta, lifted, "AActor", mut pl, mut mp, sig) catch { _ => { assert(false); return } }
+    let src = res.0
+    assert(src.contains("program.gu_object_array_obj_objects_num_elements"))
+    assert(src.contains("program.f_0x4ba658c"))
+    assert(!src.contains("this.f_0x4ba658c"))
+}

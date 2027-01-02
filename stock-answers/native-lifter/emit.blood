@@ -618,7 +618,11 @@ pub fn emit_typed_fn(
                     } else {
                         snake(obj_name)
                     }
-                    if obj_name == "arg0" {
+                    if obj_name == "program" {
+                        let gname = if lm.obj_class == "FUObjectArray" { "gu_object_array_${fname}" } else { fname.clone() }
+                        w.leaf_names.insert(leaf_id, "program.${gname}")
+                        w.leaf_kinds.insert(leaf_id, fkind.clone())
+                    } else if obj_name == "arg0" {
                         let canon_k = existing_kinds.lookup(fname.clone()) ?? fkind.clone()
                         let canon_frk = if frkind == "thing" && canon_k == "u64" { "thing" } else { canon_k.clone() }
                         w.leaf_names.insert(leaf_id, "${prefix}.${fname}")
@@ -695,15 +699,24 @@ pub fn emit_typed_fn(
                     resolved = true
                 }
                 if !resolved {
+                    let obj_name_fb = match arena.nodes[i].op.clone() {
+                        .Leaf { obj, .. } => arena.sym_str(obj)
+                        _ => ""
+                    }
                     let fname = "f_${format_hex_u64(leaf_id.to_u64())}"
                     let fkind = "u${wide(arena.nodes[i].w)}"
-                    let canon_k = existing_kinds.lookup(fname.clone()) ?? fkind.clone()
-                    w.leaf_names.insert(leaf_id, "this.${fname}")
-                    w.leaf_kinds.insert(leaf_id, canon_k.clone())
-                    if !bclass.is_empty() && !seen_names.contains(fname.clone()) {
-                        let _ = seen_names.insert(fname.clone())
-                        existing_kinds.insert(fname.clone(), canon_k.clone())
-                        existing.push(FieldSpec { off: leaf_id.to_i64(), width: arena.nodes[i].w, name: fname, kind: canon_k })
+                    if obj_name_fb == "program" {
+                        w.leaf_names.insert(leaf_id, "program.${fname}")
+                        w.leaf_kinds.insert(leaf_id, fkind)
+                    } else {
+                        let canon_k = existing_kinds.lookup(fname.clone()) ?? fkind.clone()
+                        w.leaf_names.insert(leaf_id, "this.${fname}")
+                        w.leaf_kinds.insert(leaf_id, canon_k.clone())
+                        if !bclass.is_empty() && !seen_names.contains(fname.clone()) {
+                            let _ = seen_names.insert(fname.clone())
+                            existing_kinds.insert(fname.clone(), canon_k.clone())
+                            existing.push(FieldSpec { off: leaf_id.to_i64(), width: arena.nodes[i].w, name: fname, kind: canon_k })
+                        }
                     }
                 }
             }

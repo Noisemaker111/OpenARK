@@ -731,6 +731,14 @@ pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
                         && rva >= syms.guobject_array_rva
                         && rva < syms.guobject_array_rva + syms.guobject_array_size
                     if (nbytes == 8u32 || in_guobject_array) && c_lo == 0u64 && !pe.is_readonly_rva(rva, nbytes.to_u64()) {
+                        if in_guobject_array && r.has_places {
+                            let goa_off = (rva - syms.guobject_array_rva) * 8u64
+                            let pcs = pl.pieces("FUObjectArray", goa_off.to_u32(), nbytes * 8u32) catch { _ => Vec.new<LeafDef>() }
+                            if !pcs.is_empty() {
+                                let lid = r.intern_leaf(prog_sym, "FUObjectArray", pcs[0u64].clone())
+                                return r.arena.leaf(nbytes * 8u32, prog_sym, lid, nbytes == 8u32)
+                            }
+                        }
                         return r.arena.leaf(nbytes * 8u32, prog_sym, rva.to_u32(), nbytes == 8u32)
                     }
                     return r.arena.const_u128(c_lo, c_hi, nbytes * 8u32)
@@ -3075,7 +3083,6 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "USkeletalMeshComponent::SetAllBodiesSleepThreshold"
         || cname == "USkeletalMeshComponent::SetAnimInstanceClass"
         || cname == "USkeletalMeshComponent::ClearAnimScriptInstance"
-        || cname == "UPrimitiveComponent::GetCollisionEnabled"
         || cname == "UPrimitiveComponent::CreatePhysicsState"
         || cname == "UPrimitiveComponent::OnRegister"
         || cname == "USceneComponent::AttachTo"
@@ -3500,7 +3507,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, sret)
         return true
     }
-    if cname.starts_with("FBodyInstance::") {
+    if cname.starts_with("FBodyInstance::") && cname != "FBodyInstance::GetCollisionEnabled" && cname != "FBodyInstance::GetWalkableSlopeOverride" {
         // All remaining FBodyInstance methods wrap external PhysX3_x64.dll PxRigidActor/PxScene virtual calls.
         let args = Vec.new<u32>()
         args.push(s.get_reg(mut r.arena, REG_RCX))
@@ -3616,6 +3623,20 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         let owner_v = r.fetch_mem(pe, syms, mut pl, owner_addr, 8u32, s) catch {
             LiftError.NullRead { .. } => z64
             e => fail e
+        }
+        // Preserve the C++ return type `AActor*` across virtual dispatch when the component
+        // pointer or loaded CachedOwner slot lacked a PDB class tag.
+        if !r.arena.is_const_val(owner_v, 0u64) {
+            if r.resolve_ptr(owner_v) is .Some(opair) {
+                let (osym, ooff) = opair
+                if ooff == 0i64 && !r.base_kinds.contains(osym) {
+                    r.base_kinds.insert(osym, "AActor")
+                }
+            } else {
+                let osym = r.arena.intern_sym("owner_${rcx}")
+                if !r.base_kinds.contains(osym) { r.base_kinds.insert(osym, "AActor") }
+                owner_v = r.arena.ptr_sym(osym, 0i64)
+            }
         }
         s.set_reg(mut r.arena, REG_RAX, owner_v)
         return true
