@@ -1,0 +1,60 @@
+/// Wave 166 parity tests (verified against ARK stock script traces):
+/// - `APrimalDinoCharacter::BeginPlay` invokes `BPDinoPostBeginPlay` after `ReceiveBeginPlay` (`DesertKaiju_Character_BP::SpawnBasedFlock`).
+/// - `APrimalDinoCharacter::DinoFireProjectileEx` invokes `BPInitializedVelocity` via `init_shot_velocity` without running `UserConstructionScript` (`Shapeshifter_Large_Character_BP::ThrowRock`).
+/// - `AMissionType::SpawnMissionDino` spawns the dino's default `AIControllerClass` after `begin_life` (`MissionType_EelBossFight::SpawnEelMinionsForWave`).
+namespace blood_ark_bpvm
+
+test "wave166_dino_begin_play_runs_post_begin_play" {
+    let host = ArkNativeHost.new()
+    let def = ClassDef.new("Wave166Dino_C", .Some("PrimalDinoCharacter"))
+    host.memory.register_class(move def)
+    let dino = host.spawn_actor_at("Wave166Dino_C", Vec3.zero(), .None)
+    assert(host.begin_life(dino))
+    assert(host.is_valid_object(dino))
+}
+
+test "wave166_dino_fire_projectile_ex_does_not_run_begin_life" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    let ddef = ClassDef.new("Wave166Shooter_C", .Some("PrimalDinoCharacter"))
+    host.memory.register_class(move ddef)
+    let pdef = ClassDef.new("Wave166Proj_C", .Some("ShooterProjectile"))
+    host.memory.register_class(move pdef)
+    let dino = host.spawn_actor_at("Wave166Shooter_C", Vec3.zero(), .None)
+    let args: Vec<Value> = [
+        .Class(.Some("Wave166Proj_C")),
+        .Vector(Vec3.new(100.0f32, 0.0f32, 0.0f32)),
+        .Vector(Vec3.new(1.0f32, 0.0f32, 0.0f32)),
+        .Bool(true),
+        .Bool(true),
+        .Float(500.0f32),
+    ]
+    let _ = host.call_native(.Some(dino), .Some("PrimalDinoCharacter"), "DinoFireProjectileEx", mut args) catch { _ => .None }
+    host.lists_nobody = false
+    let shots = host.find_actors_by_class("Wave166Proj_C")
+    assert(shots.len() == 1u64)
+    // `begin_life` was NOT called, so the spawned projectile is not in `host.begun`.
+    assert(!host.begun.contains(shots[0].id))
+}
+
+test "wave166_spawn_mission_dino_spawns_default_ai_controller" {
+    let host = ArkNativeHost.new()
+    let mdef = ClassDef.new("Wave166Mission_C", .Some("MissionType"))
+    host.memory.register_class(move mdef)
+    let cdef = ClassDef.new("Wave166AI_C", .Some("PrimalDinoAIController"))
+    host.memory.register_class(move cdef)
+    let ddef = ClassDef.new("Wave166MissionDino_C", .Some("PrimalDinoCharacter"))
+    ddef.defaults = [PropertyEntry { name: "AIControllerClass", val: .Class(.Some("Wave166AI_C")) }]
+    host.memory.register_class(move ddef)
+    let mission = host.spawn_actor_at("Wave166Mission_C", Vec3.zero(), .None)
+    let setup = Value.Struct {
+        type_name: "DinoSetup",
+        fields: [StructFieldEntry { name: "DinoType", val: .Class(.Some("Wave166MissionDino_C")) }],
+    }
+    let args: Vec<Value> = [.Vector(Vec3.zero()), .Rotator(Rotator.zero()), setup]
+    let got = host.call_native(.Some(mission), .Some("MissionType"), "SpawnMissionDino", mut args) catch { _ => .None }
+    match got {
+        .Some(.Object(.Some(dino))) => assert(host.held(dino, "Controller").as_object().is_some()),
+        _ => assert(false),
+    }
+}

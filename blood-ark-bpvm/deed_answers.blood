@@ -389,7 +389,6 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             host.keep(shot, "DamageCauser", .Object(.Some(id)))
             host.init_shot_velocity(shot, dir, arg_at(args, 5).as_f32())
             let _ = host.raise_if(id, "bUseBPOnDinoFiredProjectile", "BPOnDinoFiredProjectile", [.Object(.Some(shot))])
-            let _ = host.begin_life(shot)
             .None
         }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::FireMultipleProjectilesEx_Implementation (0x654fb0)

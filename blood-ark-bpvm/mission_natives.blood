@@ -324,6 +324,7 @@ fn ArkNativeHost.mission_native(mut host: ArkNativeHost, id: ObjectId, lower: st
                 let _ = host.raise_if(made, "bUseBPPreventOrderAllowed", "BPPreventOrderAllowed", heard)
             }
             let _ = host.begin_life(made)
+            let _ = host.try_native(made, "SpawnDefaultController", [])
             .Some(.Object(.Some(made)))
         }
         // @derived ShooterGameServer.pdb AMissionType::SpawnMissionStructure (0x0038d750) MissionStructures, OwnerMission

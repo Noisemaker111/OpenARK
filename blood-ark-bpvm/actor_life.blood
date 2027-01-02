@@ -80,9 +80,12 @@ priv fn ArkNativeHost.begin_play(mut host: ArkNativeHost, who: ObjectId) -> bool
     let class = host.memory.get_class_name(who) ?? ""
     if host.class_feels(class) && !host.class_is_child_of(class, "PrimalStructure") && !host.class_is_child_of(class, "PrimalBuff") && !host.class_is_child_of(class, "PrimalCharacter") && !host.class_is_child_of(class, "ShooterProjectile") { host.newly_feeling.push(who) }
     if host.is_a(who, "MissionType") { host.listen_for_mission_events(who, true) }
-    // @derived ShooterGameServer.pdb APrimalRift::BeginPlay, ARiftSpawningVolume::BeginPlay
-    // @runs APrimalRift::ReceiveBeginPlay
+    // @derived ShooterGameServer.pdb APrimalRift::BeginPlay, ARiftSpawningVolume::BeginPlay, APrimalDinoCharacter::BeginPlay
+    // @runs APrimalRift::ReceiveBeginPlay APrimalDinoCharacter::BPDinoPostBeginPlay
     let _ = host.raise(who, "ReceiveBeginPlay", [])
+    if host.is_a(who, "PrimalDinoCharacter") && host.is_valid_object(who) {
+        let _ = host.raise(who, "BPDinoPostBeginPlay", [])
+    }
     if host.is_a(who, "RiftSpawningVolume") { host.begin_rift_volume(who) }
     if host.is_a(who, "ShooterCharacter") {
         host.notify_day_cycle_character(who, false)
