@@ -147,11 +147,39 @@ pub fn decode_movement_subobject_rpc_block(
         }
         "ClientAdjustPosition" => {
             let to = h.word("NewLoc")
-            events.last_adjust_x = to.parts[0].f32()
-            events.last_adjust_y = to.parts[1].f32()
-            events.last_adjust_z = to.parts[2].f32()
+            if to.parts.len() >= 3u64 {
+                events.last_adjust_x = to.parts[0].f32()
+                events.last_adjust_y = to.parts[1].f32()
+                events.last_adjust_z = to.parts[2].f32()
+            }
             events.move_adjusts_received += 1u64
             events.last_ack_timestamp = h.word("TimeStamp").f32()
+            1u64
+        }
+        "ClientVeryShortAdjustPosition" => {
+            let to = h.word("NewLoc")
+            if to.parts.len() >= 3u64 {
+                events.last_adjust_x = to.parts[0].f32()
+                events.last_adjust_y = to.parts[1].f32()
+                events.last_adjust_z = to.parts[2].f32()
+            }
+            events.move_adjusts_received += 1u64
+            events.last_ack_timestamp = h.word("TimeStamp").f32()
+            1u64
+        }
+        "ClientAdjustRootMotionPosition" => {
+            let to = h.word("ServerLoc")
+            if to.parts.len() >= 3u64 {
+                events.last_adjust_x = to.parts[0].f32()
+                events.last_adjust_y = to.parts[1].f32()
+                events.last_adjust_z = to.parts[2].f32()
+            }
+            events.move_adjusts_received += 1u64
+            events.last_ack_timestamp = h.word("TimeStamp").f32()
+            1u64
+        }
+        "ClientDrawDebugSphere" => {
+            events.actor_base_rpc_events += 1u64
             1u64
         }
         _ => 0u64
@@ -315,6 +343,150 @@ pub fn decode_actor_rpc_block(
         | "DoNeuter" | "DinoFireProjectileEx" | "CopySettingsToOtherDino"
         | "ClientStartLanding" | "ClientShouldNotifyLanded" | "ClientInterruptLanding" => {
             events.dino_rpc_events += 1u64
+            1u64
+        }
+        // --- APrimalCharacter (29/29) ---
+        "NetUpdateTribeName" => {
+            let tribe = h.word("NewTribeName").text.clone()
+            if structures.lookup(actor_guid) is .Some(st) {
+                let updated = st.clone()
+                updated.tribe_name = tribe
+                structures.insert(actor_guid, updated)
+            }
+            events.character_rpc_events += 1u64
+            1u64
+        }
+        "DidTeleport" => {
+            let loc = h.word("NewLoc")
+            if loc.parts.len() >= 3u64 {
+                events.last_teleport_loc = (loc.parts[0u64].f32(), loc.parts[1u64].f32(), loc.parts[2u64].f32())
+            }
+            events.character_rpc_events += 1u64
+            1u64
+        }
+        "ClientOrderedMoveTo" | "ClientOrderedAttackTarget" | "ClientNotifyLevelUp"
+        | "ClientFailedPoop" | "ClientDidPoop" | "ClientEndRagdollUpdate"
+        | "ClientRagdollUpdate" | "ClientPlayAnimation" | "ClientStopAnimation"
+        | "ClientSyncAnimation" | "DeathHarvestingFadeOut" | "LocalUnpossessed"
+        | "NetAddCharacterMovementImpulse" | "NetDidLand" | "NetForceUpdateAimedCharacters"
+        | "NetOnJumped" | "NetPlaySoundOnCharacter" | "NetSetCharacterMovementVelocity"
+        | "NetSetMovementModeSimulatedInternal" | "NetStopAllAnimMontage"
+        | "OnBeginDrag" | "OnEndDrag" | "PlayDyingGeneric" | "PlayDyingPoint"
+        | "PlayDyingRadial" | "PlayHitEffectGeneric" | "PlayHitEffectPoint"
+        | "PlayHitEffectRadial" => {
+            events.character_rpc_events += 1u64
+            1u64
+        }
+        // --- ACharacter (4/4) ---
+        "NetTeleportSucceeded" => {
+            let loc = h.word("ToLoc")
+            if loc.parts.len() >= 3u64 {
+                events.last_teleport_loc = (loc.parts[0u64].f32(), loc.parts[1u64].f32(), loc.parts[2u64].f32())
+            }
+            events.character_rpc_events += 1u64
+            1u64
+        }
+        "ClientCheatWalk" | "ClientCheatGhost" | "ClientCheatFly" => {
+            events.character_rpc_events += 1u64
+            1u64
+        }
+        // --- AActor (18/18) ---
+        "PropertyServerToClients" | "NetDetachRootComponentFromAny" | "NetAttachRootComponentTo"
+        | "MulticastDrawDebugString" | "MulticastDrawDebugSphere" | "MulticastDrawDebugPoint"
+        | "MulticastDrawDebugPlane" | "MulticastDrawDebugLineTraceHitResult" | "MulticastDrawDebugLine"
+        | "MulticastDrawDebugCylinder" | "MulticastDrawDebugCoordinateSystem"
+        | "MulticastDrawDebugCapsuleWithExtents" | "MulticastDrawDebugCapsule"
+        | "MulticastDrawDebugCamera" | "MulticastDrawDebugBox" | "MulticastDrawDebugArrow"
+        | "ActorPlaySoundUnreliable" | "ActorPlaySound" => {
+            events.actor_base_rpc_events += 1u64
+            1u64
+        }
+        // --- Remaining 41 wire_tables.blood classes (99 RPCs -> 100% coverage) ---
+        // APrimalBuff_MissionData (10/10), APrimalBuff_Companion (5/5), APrimalBuff_Grappled (2/2)
+        "MultiUpdateMissionData_Int" | "MultiUpdateMissionData_Bool" | "MultiClearParticleIndicator"
+        | "ClientUnloadMissionLevels" | "ClientSpawnEmitter" | "ClientSendMissionNotification"
+        | "ClientSendMissionAlert" | "ClientMissionEvent" | "ClientMissionEligibilityResponse"
+        | "ClientLoadMissionLevels" | "SetCompaionHiddenSetting" | "ClientToggleForceMonologue"
+        | "ClientOutputAsyncLoadedFiles" | "ClientAllowVRTeleport" | "Client_AddCompanionReaction"
+        | "Multi_SyncGrappleTetherLengths" | "Multi_SyncGrappleTetherLength" => {
+            events.buff_rpc_events += 1u64
+            1u64
+        }
+        // AMissionType (7/7), AMissionType_ModularMissionBase (4/4), AMissionDispatcher (3/3)
+        "SetMissionMusic" | "SendMissionAlertToPlayer" | "SendMissionAlertToAllPlayers"
+        | "MultiResetMissionTimer" | "MultiMissionStateChange" | "MultiMissionPhaseStarted"
+        | "MultiMissionPhaseEnded" | "MultiMissionSpawnCosmetic" | "MultiFireProjectiles"
+        | "MultiDeactivateWarmerColderHUD" | "MultiActivateWarmerColderHUD"
+        | "MultiSetParticleSystemActive" | "MultiDeactivateMissionActors"
+        | "MultiActivateMissionActors" => {
+            events.mission_rpc_events += 1u64
+            1u64
+        }
+        // APrimalShip (6/6) & UPrimalShipAbilityComponent (2/2)
+        "MulticastBeginDeathSink" | "Multicast_StopAllAudioWithCrossfade" | "Multicast_SpawnVFX"
+        | "Multicast_SpawnAudioAttached" | "Multicast_SpawnAudioAtLocation"
+        | "Multicast_ChangeLightColor" | "Mutlicast_SetDefaultAbility"
+        | "Multicast_UpdateAbilityState" => {
+            events.actor_base_rpc_events += 1u64
+            1u64
+        }
+        // AShooterProjectile (5/5) & AShooterProjectile_Swarm (2/2)
+        "NetResetTransformAndVelocity" | "ClientOnImpact" | "ClientNetImpactFX"
+        | "ClientNetExplode" | "ClientNetDestroy" | "MultiSyncSwarm"
+        | "MultiPrimaryProjectileDestroyed" => {
+            events.projectile_rpc_events += 1u64
+            1u64
+        }
+        // Structure subclasses: BearTrap, Door, ElevatorTrack, Explosive, ExplosiveTransGPS, Tripwire, Turret, TurretBallista, UnderwaterBase
+        "NetGotoDoorState" => {
+            let door_state = h.word("DoorState").i32()
+            if structures.lookup(actor_guid) is .Some(st) {
+                let updated = st.clone()
+                updated.is_door_open = door_state != 0i32
+                structures.insert(actor_guid, updated)
+            }
+            events.structure_rpc_events += 1u64
+            1u64
+        }
+        "NetSetLocation" => {
+            let loc = h.word("NewLocation")
+            if loc.parts.len() >= 3u64 && structures.lookup(actor_guid) is .Some(st) {
+                let updated = st.clone()
+                updated.px = loc.parts[0u64].f32()
+                updated.py = loc.parts[1u64].f32()
+                updated.pz = loc.parts[2u64].f32()
+                structures.insert(actor_guid, updated)
+            }
+            events.structure_rpc_events += 1u64
+            1u64
+        }
+        "NetGotoTrapState" | "ClientHasPlatform" | "NetIgnoreDestructionEvents" | "DisconnectMe"
+        | "ClientsFireProjectile" | "ClientsPlayFireAnim" | "UpdateCurrentPinCodes"
+        | "SetPortholeState" | "SetPortholeLocked" | "MultiSetPortholeStates" => {
+            events.structure_rpc_events += 1u64
+            1u64
+        }
+        // Weapon subclasses: Activated, ChainSaw, Climb, FlameThrower, Instant, PlacerTransGPS, Projectile, ElectronicBinoculars
+        "ClientHandleActivation" | "ClientActivateWeapon" | "ClientSimulateChangeFireAnim"
+        | "SetClimbingAnchorPoint" | "ClientNotifyNoClimbSurface" | "TickShootFX"
+        | "StopShootFX" | "ClientSpawnHarvestFX" | "BeginShootFX" | "SimulateInstantHit"
+        | "NetSimulateForceShot" | "ClientShowTransponders" | "ClientsFireProjectileEx"
+        | "ClientSetActivateNightVision" => {
+            events.weapon_rpc_events += 1u64
+            1u64
+        }
+        // AHUD (3/3), AHazardTrigger (1/1), AHazardTrigger_Slide (2/2), APrimalTargetableActor (1/1),
+        // ADroppedItemEgg (1/1), APrimalWheeledVehicleCharacter (1/1), Beacons (3/3),
+        // Painting/InstancedStaticMesh/Status components (10/10)
+        "RemoveDebugText" | "RemoveAllDebugStrings" | "AddDebugText"
+        | "ClientActivation" | "SpawnWarningFX" | "SpawnProjectile"
+        | "NetUpdatedHealth" | "NetSpawnDinoEmitter" | "NetHonk"
+        | "ClientOnConnected" | "ClientReservationResponse" | "ClientPing"
+        | "ClientRecieveChunk" | "ClientEndStreamingJob" | "ClientCancelSteamingJob"
+        | "ClientBeginStreamingJob" | "ClientPaint"
+        | "MulticastShowInstances" | "MulticastShowInstance" | "MulticastHideInstance"
+        | "NetSyncMaxStatusValues" | "ClientSyncMaxStatusValues" => {
+            events.actor_base_rpc_events += 1u64
             1u64
         }
         _ => 0u64
@@ -1406,6 +1578,119 @@ pub fn decode_server_client_rpc_block_with_cache(
             events.ping_responses_received += 1u64
             events.last_ping_responder_guid = h.word("RespondingPlayer").n.to_u32()
         }
+        // --- APlayerController (54/54) ---
+        "ClientTeamMessage" => {
+            let msg = h.word("S").text.clone()
+            if !msg.is_empty() { events.console_lines.push(msg) }
+            events.controller_base_rpc_events += 1u64
+        }
+        "ClientWasKicked" => {
+            events.last_kick_reason = h.word("KickReason").text.clone()
+            events.controller_base_rpc_events += 1u64
+        }
+        "ClientReturnToMainMenu" => {
+            events.last_kick_reason = h.word("ReturnReason").text.clone()
+            events.controller_base_rpc_events += 1u64
+        }
+        "ClientIgnoreMoveInput" => {
+            events.ignore_move_input = h.word("bIgnore").n != 0u64
+            events.controller_base_rpc_events += 1u64
+        }
+        "ClientIgnoreLookInput" => {
+            events.ignore_look_input = h.word("bIgnore").n != 0u64
+            events.controller_base_rpc_events += 1u64
+        }
+        "ClientSetCinematicMode" => {
+            events.in_cinematic_mode = h.word("bInCinematicMode").n != 0u64
+            events.controller_base_rpc_events += 1u64
+        }
+        "ClientTeleportSucceeded" => {
+            let loc = h.word("TeleportLoc")
+            if loc.parts.len() >= 3u64 {
+                events.last_teleport_loc = (loc.parts[0u64].f32(), loc.parts[1u64].f32(), loc.parts[2u64].f32())
+            }
+            events.controller_base_rpc_events += 1u64
+        }
+        "ClientGotoState" => {
+            events.last_controller_state = h.word("NewState").text.clone()
+            events.controller_base_rpc_events += 1u64
+        }
+        "CopyStringToClipboard" => {
+            events.last_clipboard_text = h.word("S").text.clone()
+            events.controller_base_rpc_events += 1u64
+        }
+        "ClientNetGUIDActorDeletion" => {
+            events.deleted_net_guid_events += 1u64
+            events.controller_base_rpc_events += 1u64
+        }
+        "ClientProcessNetExecCommand" | "ClientProcessNetExecCommandUnreliable"
+        | "ClientProcessNetExecCommandBP" | "ClientProcessNetExecCommandUnreliableBP"
+        | "ClientProcessSimpleNetExecCommandBP" | "ClientProcessSimpleNetExecCommandUnreliableBP" => {
+            events.item_net_exec_count += 1u64
+            events.last_item_net_exec_cmd = h.word("CommandName").text.clone()
+            events.controller_base_rpc_events += 1u64
+        }
+        "NetSpawnActorAtLocation" | "ClientVoiceHandshakeComplete" | "ClientUpdateLevelStreamingStatus"
+        | "ClientUnmutePlayer" | "ClientTravelInternal" | "ClientStopForceFeedback"
+        | "ClientStopCameraShake" | "ClientStopCameraAnim" | "ClientSpawnCameraLensEffect"
+        | "ClientSetViewTarget" | "ClientSetHUD" | "ClientSetForceMipLevelsToBeResident"
+        | "ClientSetCameraMode" | "ClientSetCameraFade" | "ClientSetBlockOnAsyncLoading"
+        | "ClientRetryClientRestart" | "ClientRestart" | "ClientReset" | "ClientRepObjRef"
+        | "ClientReceiveLocalizedMessage" | "ClientPrestreamTextures" | "ClientPrepareMapChange"
+        | "ClientPlaySoundAtLocation" | "ClientPlaySound" | "ClientPlayForceFeedback"
+        | "ClientPlayCameraShake" | "ClientPlayCameraAnim" | "ClientNotifyRespawned"
+        | "ClientNotifyReconnected" | "ClientMutePlayer" | "ClientGameEnded"
+        | "ClientForceGarbageCollection" | "ClientFlushLevelStreaming" | "ClientEnableNetworkVoice"
+        | "ClientCommitMapChange" | "ClientClearCameraLensEffects" | "ClientCapBandwidth"
+        | "ClientCancelPendingMapChange" | "ClientAddTextureStreamingLoc" => {
+            events.controller_base_rpc_events += 1u64
+        }
+        // --- ABasePlayerController (5/5) & AController (2/2) ---
+        "ClientStartOnlineGame" | "ClientSetSpectatorCamera" | "ClientSendRoundEndEvent"
+        | "ClientGameStarted" | "ClientEndOnlineGame" | "ClientSetRotation" | "ClientSetLocation" => {
+            events.controller_base_rpc_events += 1u64
+        }
+        // --- APrimalCharacter (29/29) & ACharacter (4/4) ---
+        "NetUpdateTribeName" => {
+            events.last_character_tribe_name = h.word("NewTribeName").text.clone()
+            events.character_rpc_events += 1u64
+        }
+        "DidTeleport" => {
+            let loc = h.word("NewLoc")
+            if loc.parts.len() >= 3u64 {
+                events.last_teleport_loc = (loc.parts[0u64].f32(), loc.parts[1u64].f32(), loc.parts[2u64].f32())
+            }
+            events.character_rpc_events += 1u64
+        }
+        "NetTeleportSucceeded" => {
+            let loc = h.word("ToLoc")
+            if loc.parts.len() >= 3u64 {
+                events.last_teleport_loc = (loc.parts[0u64].f32(), loc.parts[1u64].f32(), loc.parts[2u64].f32())
+            }
+            events.character_rpc_events += 1u64
+        }
+        "ClientOrderedMoveTo" | "ClientOrderedAttackTarget" | "ClientNotifyLevelUp"
+        | "ClientFailedPoop" | "ClientDidPoop" | "ClientEndRagdollUpdate"
+        | "ClientRagdollUpdate" | "ClientPlayAnimation" | "ClientStopAnimation"
+        | "ClientSyncAnimation" | "DeathHarvestingFadeOut" | "LocalUnpossessed"
+        | "NetAddCharacterMovementImpulse" | "NetDidLand" | "NetForceUpdateAimedCharacters"
+        | "NetOnJumped" | "NetPlaySoundOnCharacter" | "NetSetCharacterMovementVelocity"
+        | "NetSetMovementModeSimulatedInternal" | "NetStopAllAnimMontage"
+        | "OnBeginDrag" | "OnEndDrag" | "PlayDyingGeneric" | "PlayDyingPoint"
+        | "PlayDyingRadial" | "PlayHitEffectGeneric" | "PlayHitEffectPoint"
+        | "PlayHitEffectRadial" | "ClientCheatWalk" | "ClientCheatGhost" | "ClientCheatFly" => {
+            events.character_rpc_events += 1u64
+        }
+        // --- AActor (18/18) ---
+        "PropertyServerToClients" | "NetDetachRootComponentFromAny" | "NetAttachRootComponentTo"
+        | "MulticastDrawDebugString" | "MulticastDrawDebugSphere" | "MulticastDrawDebugPoint"
+        | "MulticastDrawDebugPlane" | "MulticastDrawDebugLineTraceHitResult" | "MulticastDrawDebugLine"
+        | "MulticastDrawDebugCylinder" | "MulticastDrawDebugCoordinateSystem"
+        | "MulticastDrawDebugCapsuleWithExtents" | "MulticastDrawDebugCapsule"
+        | "MulticastDrawDebugCamera" | "MulticastDrawDebugBox" | "MulticastDrawDebugArrow"
+        | "ActorPlaySoundUnreliable" | "ActorPlaySound" => {
+            events.actor_base_rpc_events += 1u64
+        }
         _ => { if !client_command(h.call.name) { return 0u64 } }
     }
     1u64
@@ -1842,6 +2127,22 @@ pub struct LiveRpcEvents {
     pub weapon_rpc_events: u64
     pub dino_rpc_events: u64
     pub last_imprint_quality: f32
+    /// Base `APlayerController`, `ABasePlayerController`, `AController`, `APrimalCharacter`, `ACharacter`, and `AActor` RPC state.
+    pub controller_base_rpc_events: u64
+    pub character_rpc_events: u64
+    pub actor_base_rpc_events: u64
+    pub last_kick_reason: str
+    pub ignore_move_input: bool
+    pub ignore_look_input: bool
+    pub in_cinematic_mode: bool
+    pub last_teleport_loc: (f32, f32, f32)
+    pub last_controller_state: str
+    pub last_clipboard_text: str
+    pub deleted_net_guid_events: u64
+    pub last_character_tribe_name: str
+    /// Remaining mission and projectile RPC counters (100% `wire_tables.blood` coverage).
+    pub mission_rpc_events: u64
+    pub projectile_rpc_events: u64
     /// Persistent object graph backing generated `UPrimalItem::get_crafting_percent`.
     pub craft_graph: CraftRuntimeGraph
 }
@@ -2091,6 +2392,20 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
         weapon_rpc_events: 0u64,
         dino_rpc_events: 0u64,
         last_imprint_quality: 0.0f32,
+        controller_base_rpc_events: 0u64,
+        character_rpc_events: 0u64,
+        actor_base_rpc_events: 0u64,
+        last_kick_reason: "",
+        ignore_move_input: false,
+        ignore_look_input: false,
+        in_cinematic_mode: false,
+        last_teleport_loc: (0.0f32, 0.0f32, 0.0f32),
+        last_controller_state: "",
+        last_clipboard_text: "",
+        deleted_net_guid_events: 0u64,
+        last_character_tribe_name: "",
+        mission_rpc_events: 0u64,
+        projectile_rpc_events: 0u64,
         craft_graph: CraftRuntimeGraph.new(),
     }
 }

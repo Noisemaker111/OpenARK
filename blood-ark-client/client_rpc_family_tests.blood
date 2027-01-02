@@ -501,3 +501,83 @@ test "AShooterPlayerState, AShooterWeapon, and APrimalDinoCharacter RPCs decode 
     assert decode_actor_rpc_block("APrimalDinoCharacter", 800u32, mut impr, imp.buf.view_of(), mut ev, mut structures)? == 1u64
     assert rep_abs_close(ev.last_imprint_quality, 0.85f32)
 }
+
+test "APlayerController, ABasePlayerController, AController, APrimalCharacter, ACharacter, and AActor RPCs decode live" {
+    let ev = LiveRpcEvents.empty()
+    let gc = ClientNetGuidCache.new()
+    let structures = Map.new<u32, ReplicatedStructureState>()
+
+    // APlayerController RPCs on channel 5 (inherited by AShooterPlayerController)
+    let tm = inner_actor_rpc("AShooterPlayerController", "ClientTeamMessage", [wire_object(0u32), wire_text("Base under attack"), wire_name("Tribe"), wire_float(5.0f32)])?
+    let tmr = ClientBitReader.new(tm.num_bits)
+    assert decode_server_client_rpc_block_with_cache(CLIENT_CH_PLAYER_CONTROLLER, mut tmr, tm.buf.view_of(), gc, mut ev)? == 1u64
+    assert ev.console_lines.len() == 1u64 && ev.console_lines[0u64] == "Base under attack"
+
+    let im = inner_actor_rpc("AShooterPlayerController", "ClientIgnoreMoveInput", [wire_bit(true)])?
+    let imr = ClientBitReader.new(im.num_bits)
+    assert decode_server_client_rpc_block_with_cache(CLIENT_CH_PLAYER_CONTROLLER, mut imr, im.buf.view_of(), gc, mut ev)? == 1u64
+    assert ev.ignore_move_input
+
+    let il = inner_actor_rpc("AShooterPlayerController", "ClientIgnoreLookInput", [wire_bit(true)])?
+    let ilr = ClientBitReader.new(il.num_bits)
+    assert decode_server_client_rpc_block_with_cache(CLIENT_CH_PLAYER_CONTROLLER, mut ilr, il.buf.view_of(), gc, mut ev)? == 1u64
+    assert ev.ignore_look_input
+
+    let cm = inner_actor_rpc("AShooterPlayerController", "ClientSetCinematicMode", [wire_bit(true), wire_bit(true), wire_bit(false), wire_bit(true)])?
+    let cmr = ClientBitReader.new(cm.num_bits)
+    assert decode_server_client_rpc_block_with_cache(CLIENT_CH_PLAYER_CONTROLLER, mut cmr, cm.buf.view_of(), gc, mut ev)? == 1u64
+    assert ev.in_cinematic_mode
+
+    let tp = inner_actor_rpc("AShooterPlayerController", "ClientTeleportSucceeded", [wire_vector(100.0f32, 200.0f32, 300.0f32), wire_vector(0.0f32, 90.0f32, 0.0f32), wire_bit(false)])?
+    let tpr = ClientBitReader.new(tp.num_bits)
+    assert decode_server_client_rpc_block_with_cache(CLIENT_CH_PLAYER_CONTROLLER, mut tpr, tp.buf.view_of(), gc, mut ev)? == 1u64
+    assert rep_abs_close(ev.last_teleport_loc.0, 100.0f32) && rep_abs_close(ev.last_teleport_loc.2, 300.0f32)
+
+    let kk = inner_actor_rpc("AShooterPlayerController", "ClientWasKicked", [wire_text("Server restart")])?
+    let kkr = ClientBitReader.new(kk.num_bits)
+    assert decode_server_client_rpc_block_with_cache(CLIENT_CH_PLAYER_CONTROLLER, mut kkr, kk.buf.view_of(), gc, mut ev)? == 1u64
+    assert ev.last_kick_reason == "Server restart"
+
+    let gs = inner_actor_rpc("AShooterPlayerController", "ClientGotoState", [wire_name("Spectating")])?
+    let gsr = ClientBitReader.new(gs.num_bits)
+    assert decode_server_client_rpc_block_with_cache(CLIENT_CH_PLAYER_CONTROLLER, mut gsr, gs.buf.view_of(), gc, mut ev)? == 1u64
+    assert ev.last_controller_state == "Spectating"
+
+    let cp = inner_actor_rpc("AShooterPlayerController", "CopyStringToClipboard", [wire_text("12345")])?
+    let cpr = ClientBitReader.new(cp.num_bits)
+    assert decode_server_client_rpc_block_with_cache(CLIENT_CH_PLAYER_CONTROLLER, mut cpr, cp.buf.view_of(), gc, mut ev)? == 1u64
+    assert ev.last_clipboard_text == "12345"
+
+    // ABasePlayerController & AController inherited RPCs on ch 5
+    let st = inner_actor_rpc("AShooterPlayerController", "ClientGameStarted", [])?
+    let str_r = ClientBitReader.new(st.num_bits)
+    assert decode_server_client_rpc_block_with_cache(CLIENT_CH_PLAYER_CONTROLLER, mut str_r, st.buf.view_of(), gc, mut ev)? == 1u64
+    assert ev.controller_base_rpc_events == 9u64
+
+    // APrimalCharacter, ACharacter, and AActor RPCs on ch 7
+    let tr = inner_actor_rpc("AShooterCharacter", "NetUpdateTribeName", [wire_text("AlphaTribe")])?
+    let trr = ClientBitReader.new(tr.num_bits)
+    assert decode_server_client_rpc_block_with_cache(CLIENT_CH_SHOOTER_CHARACTER, mut trr, tr.buf.view_of(), gc, mut ev)? == 1u64
+    assert ev.last_character_tribe_name == "AlphaTribe"
+
+    let cw = inner_actor_rpc("AShooterCharacter", "ClientCheatWalk", [])?
+    let cwr = ClientBitReader.new(cw.num_bits)
+    assert decode_server_client_rpc_block_with_cache(CLIENT_CH_SHOOTER_CHARACTER, mut cwr, cw.buf.view_of(), gc, mut ev)? == 1u64
+    assert ev.character_rpc_events == 2u64
+
+    let snd = inner_actor_rpc("AActor", "ActorPlaySound", [wire_object(0u32), wire_bit(false), wire_name("None"), wire_vector(0.0f32, 0.0f32, 0.0f32)])?
+    let sndr = ClientBitReader.new(snd.num_bits)
+    assert decode_actor_rpc_block("AActor", 900u32, mut sndr, snd.buf.view_of(), mut ev, mut structures)? == 1u64
+    assert ev.actor_base_rpc_events == 1u64
+
+    // Remaining mission, projectile, door, and movement RPCs
+    let ms = inner_actor_rpc("AMissionType", "MultiMissionStateChange", [wire_whole(2i32)])?
+    let msr = ClientBitReader.new(ms.num_bits)
+    assert decode_actor_rpc_block("AMissionType", 901u32, mut msr, ms.buf.view_of(), mut ev, mut structures)? == 1u64
+    assert ev.mission_rpc_events == 1u64
+
+    let prj = inner_actor_rpc("AShooterProjectile", "ClientNetDestroy", [])?
+    let prjr = ClientBitReader.new(prj.num_bits)
+    assert decode_actor_rpc_block("AShooterProjectile", 902u32, mut prjr, prj.buf.view_of(), mut ev, mut structures)? == 1u64
+    assert ev.projectile_rpc_events == 1u64
+}
