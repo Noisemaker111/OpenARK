@@ -539,7 +539,7 @@ priv fn ArkServer.answered(mut srv: ArkServer, place: ModPlace, q: [str]) -> Vec
         let what = q[1].clone()
         let all = Vec.new<(str, Thing)>()
         if what == "creatures" { for i in 0..std.num.min(srv.gameplay.is_dead.len(), srv.metadata.len()) { if srv.is_creature(i) { all.push(("creature:${srv.dino_key(i)}", Thing.Creature { i })) } } }
-        else if what == "tames" { for i in 0..std.num.min(srv.gameplay.is_dead.len(), srv.metadata.len()) { if srv.is_creature(i) && srv.gameplay.targeting_team[i] >= 50000 { all.push(("creature:${srv.dino_key(i)}", Thing.Creature { i })) } } }
+        else if what == "tames" { for i in 0..std.num.min(srv.gameplay.is_dead.len(), srv.metadata.len()) { if srv.is_creature(i) && (APrimalDinoCharacter { targeting_team: srv.gameplay.targeting_team[i] }).bp_is_tamed() { all.push(("creature:${srv.dino_key(i)}", Thing.Creature { i })) } } }
         else if what == "bags" { for k in 0..srv.structures.death_bags.len() { if !srv.structures.death_bags[k].consumed { all.push(("bag:${srv.structures.death_bags[k].bag_id}", Thing.Bag { k })) } } }
         else if what == "players" {
             for pi in 0..srv.peers.len() {

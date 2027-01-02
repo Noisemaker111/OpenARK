@@ -357,7 +357,8 @@ priv fn ArkServer.pack_count(srv: ArkServer, i: u64, radius: f32, most: u64) -> 
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::UpdateGang (0x006d0800)
 priv fn ArkServer.gang_count(srv: ArkServer, i: u64, range: f32, most: u64) -> i32 {
     let gp = srv.gameplay
-    if gp.targeting_team[i] >= 50000i32 || gp.is_dead[i] != 0u8 || gp.unconscious[i] != 0u8 { return 0i32 }
+    let dino = APrimalDinoCharacter { targeting_team: gp.targeting_team[i] }
+    if dino.bp_is_tamed() || gp.is_dead[i] != 0u8 || gp.unconscious[i] != 0u8 { return 0i32 }
     let count = 0u64
     for j in 0..srv.actors.len() {
         if count >= most { break }

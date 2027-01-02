@@ -57,7 +57,7 @@ priv fn fits_under(most: f32, load: f32, it: Incoming, want: u32) -> Option<u32>
 /// it takes none. `bears` is the most it may weigh, `limit` how many stacks it holds, if it has one.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::RemoteInventoryAllowAddItems (0x00766f80) bRemoteInventoryAllowAddItems, bCanInventoryItems, AbsoluteMaxInventoryItems, bAllowItemStacking, ForceAllowItemStackings, RemoteAddItemOnlyAllowItemClasses, bRemoteOnlyAllowBlueprintsOrItemClasses, RemoteAddItemPreventItemClasses, MaxItemTemplateQuantities
 fn takes_in(bag: ClassSettings, c: ClassSettings, it: Incoming, now: BagNow, limit: Option<i32>, bears: f32, want: u32) -> Option<u32> {
-    if !bag.on("bRemoteInventoryAllowAddItems") || !bag.on("bCanInventoryItems") || now.stacks >= bag.whole("AbsoluteMaxInventoryItems") { return .None }
+    if !c.allow_inventory_item(0u64) || !bag.on("bRemoteInventoryAllowAddItems") || !bag.on("bCanInventoryItems") || now.stacks >= bag.whole("AbsoluteMaxInventoryItems") { return .None }
     // Full: only onto a stack that has room.
     if limit is .Some(most) && now.stacks >= most && !(now.room && (bag.on("bAllowItemStacking") || is_the_very(c, bag.list("ForceAllowItemStackings")))) { return .None }
     let .Some(some) = fits_under(bears, now.load, it, want) else { return .None }

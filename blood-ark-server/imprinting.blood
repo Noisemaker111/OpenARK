@@ -221,7 +221,8 @@ pub fn ArkServer.cuddle(mut srv: ArkServer, pi: u64, me: u64, di: u64) needs { s
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::ServerUpdateBabyAge (0x006c7c70) BabyCuddleLoseImpringQualityPerSecond, BeginPlay BabyCuddleGracePeriodMultiplier, BabyCuddleLoseImprintQualitySpeedMultiplier
 fn ArkServer.neglect(mut srv: ArkServer, di: u64, secs: f32) {
     let species = srv.gameplay.species_id[di].to_u64()
-    if srv.gameplay.targeting_team[di] < 50000i32 || di >= srv.metadata.len() || species >= srv.care_facts.len() { return }
+    let dino = APrimalDinoCharacter { targeting_team: srv.gameplay.targeting_team[di] }
+    if !dino.bp_is_tamed() || di >= srv.metadata.len() || species >= srv.care_facts.len() { return }
     let lost: Option<(f32, f32)> = if srv.care_facts[species] is .Some(f) && f.lost_per_sec > 0.0f32 { .Some((f.grace, f.lost_per_sec)) } else { .None }
     let .Some((grace, each)) = lost else { return }
     if srv.metadata[di].care.next_cuddle + (grace * srv.mode_number("BabyCuddleGracePeriodMultiplier", 1.0f32)).to_f64() >= srv.world_time_secs() { return }
