@@ -1007,3 +1007,51 @@ test "Remaining controller, player-state, character, grapple, ship-inv, and vehi
         assert b.num_bits > 0u64
     }
 }
+
+priv fn blank_struct(word: str) -> WireValue {
+    wire_type(word).nothing()
+}
+
+test "Final 36 struct-parameter outgoing RPC builders encode cleanly" {
+    let bunches = [
+        build_pc_set_item_balloon_location_rpc_bunch(10u32, blank_struct("{PrimalMapMarkerEntryData}")),
+        build_pc_send_ark_payload_end_rpc_bunch(blank_struct("{Guid}"), 1u8),
+        build_pc_send_ark_payload_begin_rpc_bunch(blank_struct("{Guid}"), 1u8, "D", "T", "N", [], 1u32, 2u32),
+        build_pc_send_ark_payload_rpc_bunch(blank_struct("{Guid}"), 1u8, []),
+        build_pc_request_structures_on_floor_rpc_bunch([wire_object(10u32)]),
+        build_pc_use_item_with_transform_rpc_bunch(500u32, 65537u32, 1u32, blank_struct("{Transform}")),
+        build_pc_download_player_char_rpc_bunch(blank_struct("{ArkTributePlayerData}"), 0i32, 0i32),
+        build_pc_download_dino_rpc_bunch(blank_struct("{ARKTributeDino}")),
+        build_pc_item_net_exec_unreliable_bp_rpc_bunch(500u32, 65537u32, 1u32, false, "Cmd", blank_struct("{BPNetExecParams}")),
+        build_pc_item_net_exec_bp_rpc_bunch(500u32, 65537u32, 1u32, false, "Cmd", blank_struct("{BPNetExecParams}")),
+        build_pc_server_paint_rpc_bunch(900u32, [], true, false),
+        build_pc_load_ark_inv_items_rpc_bunch([], true),
+        build_pc_data_set_rpc_bunch([]),
+        build_pc_check_valid_player_download_rpc_bunch(blank_struct("{ArkTributePlayerData}")),
+        build_pc_char_upload_item_rpc_bunch(42u64, blank_struct("{ItemNetInfo}")),
+        build_pc_char_upload_start_rpc_bunch(42u64, blank_struct("{ArkTributePlayerData}")),
+        build_pc_char_upload_payload_rpc_bunch(42u64, []),
+        build_pc_async_load_ark_inv_items_rpc_bunch([], true),
+        build_pc_respond_to_ping_rpc_bunch(blank_struct("{ReplicatePingData}")),
+        build_pc_server_ping_rpc_bunch(blank_struct("{ReplicatePingData}")),
+        build_pc_base_view_self_rpc_bunch(blank_struct("{ViewTargetTransitionParams}")),
+        build_pc_base_unmute_player_rpc_bunch(blank_struct("{UniqueNetIdRepl}")),
+        build_pc_base_mute_player_rpc_bunch(blank_struct("{UniqueNetIdRepl}")),
+        build_pc_base_process_net_exec_reliable_rpc_bunch(10u32, "Cmd", blank_struct("{BPNetExecParams}")),
+        build_ps_apply_rank_group_settings_rpc_bunch(0i32, blank_struct("{TribeRankGroup}")),
+        build_ps_set_tribe_government_rpc_bunch(blank_struct("{TribeGovernment}")),
+        build_ps_create_new_tribe_rpc_bunch("Alpha", blank_struct("{TribeGovernment}")),
+        build_ps_create_new_player_rpc_bunch(blank_struct("{PrimalPlayerCharacterConfigStructReplicated}")),
+        build_party_beacon_reservation_req_rpc_bunch("sess", blank_struct("{PartyReservation}")),
+        build_party_beacon_cancel_reservation_rpc_bunch(blank_struct("{UniqueNetIdRepl}")),
+        build_weapon_instant_notify_shot_origin_rpc_bunch(700u32, 0.0f32, 0.0f32, 0.0f32, [], []),
+        build_weapon_instant_notify_shot_rpc_bunch(700u32, [], []),
+        build_grapple_suggest_lengths_rpc_bunch([wire_float(100.0f32)]),
+        build_ship_change_light_color_rpc_bunch(blank_struct("{Color}")),
+        build_char_notify_ballista_shot_rpc_bunch(blank_struct("{HitResult}"), 1.0f32, 0.0f32, 0.0f32),
+        build_inv_make_recipe_item_rpc_bunch(500u32, 501u32, 65537u32, 1u32, 323u32, "Stew", "Yum", [], []),
+    ]
+    for b in bunches {
+        assert b.num_bits > 0u64
+    }
+}
