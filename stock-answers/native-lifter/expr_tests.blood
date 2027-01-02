@@ -111,3 +111,26 @@ test "expr linear memoizes deep shared DAG in O(N)" {
     assert(coeff == (1i64 << 40i64))
     assert(lf.offset == 0i64)
 }
+
+test "expr cat merges contiguous raw byte leaves into one scalar leaf" {
+    let a = ExprArena.new()
+    let obj = a.intern_sym("arg0")
+    let parts = Vec.new<u32>()
+    let base_lid = 0x80000000u32 | 0x48u32
+    let i = 0u32
+    while i < 8u32 {
+        parts.push(a.leaf(8u32, obj, base_lid + i, false))
+        i += 1u32
+    }
+    let merged = a.cat(parts)
+    assert(a.width(merged) == 64u32)
+    let is_merged_leaf = match a.nodes[merged.to_u64()].op {
+        .Leaf { obj: o, leaf_id, is_ptr_kind } => o == obj && leaf_id == base_lid && !is_ptr_kind
+        _ => false
+    }
+    assert(is_merged_leaf)
+    // Non-contiguous raw leaves must not merge.
+    let gap = a.cat2(a.leaf(8u32, obj, base_lid, false), a.leaf(8u32, obj, base_lid + 2u32, false))
+    let is_cat = match a.nodes[gap.to_u64()].op { .Cat { .. } => true, _ => false }
+    assert(is_cat)
+}

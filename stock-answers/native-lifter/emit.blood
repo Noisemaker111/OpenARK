@@ -206,6 +206,35 @@ fn rewrite_promoted_refs(code: str, cur_stg: u64, var_stage: Map<str, u64>, prom
     out.to_str() catch { _ => code }
 }
 
+fn can_emit_node(arena: ExprArena, n: u32, mut memo: Map<u32, bool>) -> bool {
+    if memo.lookup(n) is .Some(ok) {
+        return ok
+    }
+    let ok = match arena.nodes[n.to_u64()].op.clone() {
+        .Const { .. } | .Leaf { .. } | .Named { .. } | .Ptr { .. } | .Text { .. } | .Var { .. } | .Registered { .. } => true
+        .Elem { arr, idx, .. } => can_emit_node(arena, arr, mut memo) && can_emit_node(arena, idx, mut memo)
+        .Unary { a, .. } => can_emit_node(arena, a, mut memo)
+        .Binary { a, b, .. } => can_emit_node(arena, a, mut memo) && can_emit_node(arena, b, mut memo)
+        .Ite { cond, t, f } => can_emit_node(arena, cond, mut memo) && can_emit_node(arena, t, mut memo) && can_emit_node(arena, f, mut memo)
+        .Ext { src, .. } => can_emit_node(arena, src, mut memo)
+        .Cat { parts } => {
+            let all_ok = true
+            let pi = 0u64
+            while pi < parts.len() {
+                if !can_emit_node(arena, parts[pi], mut memo) { all_ok = false; break }
+                pi += 1u64
+            }
+            all_ok
+        }
+        .Table { idx, .. } => can_emit_node(arena, idx, mut memo)
+        .Math { a, b, has_b, .. } => can_emit_node(arena, a, mut memo) && (!has_b || can_emit_node(arena, b, mut memo))
+        .Isa { obj, .. } => can_emit_node(arena, obj, mut memo)
+        .Unk { .. } | .NameText { .. } | .NameLen { .. } => false
+    }
+    memo.insert(n, ok)
+    ok
+}
+
 fn is_raw_leaf(arena: ExprArena, id: u32) -> bool {
     match arena.nodes[id.to_u64()].op {
         .Leaf { leaf_id, .. } => leaf_id >= 0x80000000u32
@@ -852,6 +881,7 @@ pub fn emit_typed_fn(
     // Collect field writes on `this` (`arg0`) and emit real assignments + `f.put(...)` Frame bindings!
     let write_specs = Vec.new<(str, str, u32)>() // (fname, fkind, fval)
     let write_fvals = Vec.new<u32>()
+    let ce_memo = Map.new<u32, bool>()
     let written_fields = Vec.new<(str, str, str)>() // (blood_name, blood_kind, cpp_path)
     if !this_kind.is_empty() && !lifted.writes.is_empty() {
         let written_offs = Set.new<i64>()
@@ -896,21 +926,15 @@ pub fn emit_typed_fn(
                 let raw_p = if !lf.paths.is_empty() { lf.paths[0u64].clone() } else { "f_${format_hex_u64(b0.to_u64())}" }
                 let fname = snake(raw_p.replace("#num", " count").replace("#max", " room").replace("#data", " data"))
                 let fkind = blood_kind_of(lf.clone())
-                let rhs_opt: Option<str> = try {
-                    let rs = if fkind == "f32" || fkind == "f64" {
-                        w.f(arena, fval)?
-                    } else if fkind == "bool" {
-                        let b1n = if arena.width(fval) == 1u32 { fval } else { arena.ext(fval, 0u32, 1u32) }
-                        w.b(arena, b1n)?
-                    } else if fkind.starts_with("i") {
-                        w.s(arena, fval)?
-                    } else {
-                        w.u(arena, fval)?
+                let chk_node = if fkind == "bool" && arena.width(fval) != 1u32 { arena.ext(fval, 0u32, 1u32) } else { fval }
+                let plain_ok = can_emit_node(arena, chk_node, mut ce_memo)
+                if plain_ok {
+                    // Skip trivial no-op self-writes (`this.X = this.X`) without exponential string expansion
+                    let is_self = match arena.nodes[chk_node.to_u64()].op.clone() {
+                        .Leaf { leaf_id, .. } => (w.leaf_names.lookup(leaf_id) ?? "") == "this.${fname}"
+                        _ => false
                     }
-                    .Some(rs)
-                } catch { _ => .None }
-                if rhs_opt is .Some(rhs) {
-                    if rhs == "this.${fname}" { continue }
+                    if is_self { continue }
                     if !seen_names.contains(fname.clone()) {
                         let _ = seen_names.insert(fname.clone())
                         existing.push(FieldSpec { off: b0, width: lf.width, name: fname.clone(), kind: fkind.clone() })
@@ -980,21 +1004,13 @@ pub fn emit_typed_fn(
                 let raw_p = if !lf.paths.is_empty() { lf.paths[0u64].clone() } else { "f_${format_hex_u64(b0.to_u64())}" }
                 let fname = snake(raw_p.replace("#num", " count").replace("#max", " room").replace("#data", " data"))
                 let fkind = blood_kind_of(lf.clone())
-                let rhs_opt: Option<str> = try {
-                    let rs = if fkind == "f32" || fkind == "f64" {
-                        w.f(arena, fval)?
-                    } else if fkind == "bool" {
-                        let b1n = if arena.width(fval) == 1u32 { fval } else { arena.ext(fval, 0u32, 1u32) }
-                        w.b(arena, b1n)?
-                    } else if fkind.starts_with("i") {
-                        w.s(arena, fval)?
-                    } else {
-                        w.u(arena, fval)?
-                    }
-                    .Some(rs)
-                } catch { _ => .None }
-                let rhs_check = rhs_opt ?? ""
-                if rhs_check == "${prefix}.${fname}" { continue }
+                let chk_node = if fkind == "bool" && arena.width(fval) != 1u32 { arena.ext(fval, 0u32, 1u32) } else { fval }
+                if !can_emit_node(arena, chk_node, mut ce_memo) { continue }
+                let is_self = match arena.nodes[chk_node.to_u64()].op.clone() {
+                    .Leaf { leaf_id, .. } => (w.leaf_names.lookup(leaf_id) ?? "") == "${prefix}.${fname}"
+                    _ => false
+                }
+                if is_self { continue }
                 let sub_bclass = extra_types.lookup(prefix.clone()) ?? ""
                 if !sub_bclass.is_empty() {
                     if sub_bclass == bclass {

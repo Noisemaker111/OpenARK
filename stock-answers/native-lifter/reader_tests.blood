@@ -677,3 +677,43 @@ test "try_intrinsic handles v5 CRT, Win32, WinINet, and MSVC std imports" {
     assert(r.try_intrinsic(pe, syms, mut pl, "??0?$$basic_iostream@DU?$$char_traits@D@std@@@std@@QEAA@PEAV?$$basic_streambuf@DU?$$char_traits@D@std@@@1@@Z", mut s) catch { _ => false })
     assert(s.calls.len() == 8u64)
 }
+
+test "try_intrinsic records towupper/towlower CRT calls and folds ASCII constants" {
+    let pe = PeImage.empty()
+    let syms = SymbolTable.from_tsv("")
+    let pl = Places.empty()
+    let r = SymReader.new()
+    let s = SymState.new()
+    let c_o = r.arena.const_u64(111u64, 64u32) // 'o'
+    s.set_reg(mut r.arena, REG_RCX, c_o)
+    assert(r.try_intrinsic(pe, syms, mut pl, "towupper", mut s) catch { _ => false })
+    let r0 = s.get_reg(mut r.arena, REG_RAX)
+    assert(r.arena.is_const_val(r0, 79u64)) // 'O'
+    let c_up = r.arena.const_u64(80u64, 64u32) // 'P'
+    s.set_reg(mut r.arena, REG_RCX, c_up)
+    assert(r.try_intrinsic(pe, syms, mut pl, "towupper", mut s) catch { _ => false })
+    let r1 = s.get_reg(mut r.arena, REG_RAX)
+    assert(r.arena.is_const_val(r1, 80u64)) // 'P'
+    let c_ua = r.arena.const_u64(65u64, 64u32) // 'A'
+    s.set_reg(mut r.arena, REG_RCX, c_ua)
+    assert(r.try_intrinsic(pe, syms, mut pl, "towlower", mut s) catch { _ => false })
+    let r2 = s.get_reg(mut r.arena, REG_RAX)
+    assert(r.arena.is_const_val(r2, 97u64)) // 'a'
+    assert(s.calls.len() == 3u64)
+    assert(s.calls[0u64].name == ">MSVCR120!towupper")
+    assert(s.calls[1u64].name == ">MSVCR120!towupper")
+    assert(s.calls[2u64].name == ">MSVCR120!towlower")
+}
+
+test "try_intrinsic handles InternetConnectW and general MSVC std::basic_streambuf ctors" {
+    let pe = PeImage.empty()
+    let syms = SymbolTable.from_tsv("")
+    let pl = Places.empty()
+    let r = SymReader.new()
+    let s = SymState.new()
+    assert(r.try_intrinsic(pe, syms, mut pl, "InternetConnectW", mut s) catch { _ => false })
+    assert(r.try_intrinsic(pe, syms, mut pl, "??0?$$basic_streambuf@DU?$$char_traits@D@std@@@std@@IEAA@XZ", mut s) catch { _ => false })
+    assert(r.try_intrinsic(pe, syms, mut pl, "??0?$$basic_streambuf@_WU?$$char_traits@_W@std@@@std@@IEAA@XZ", mut s) catch { _ => false })
+    assert(r.try_intrinsic(pe, syms, mut pl, "??0?$$basic_ios@_WU?$$char_traits@_W@std@@@std@@IEAA@XZ", mut s) catch { _ => false })
+    assert(s.calls.len() == 4u64)
+}

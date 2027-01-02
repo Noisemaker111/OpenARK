@@ -559,6 +559,20 @@ fn ExprArena.joined(mut ea: ExprArena, parts: Vec<u32>) -> u32 {
             }
         }
 
+        // 3b. Contiguous raw byte leaves (`leaf_id >= 0x80000000`) on same `obj`
+        if !merged {
+            if lop is .Leaf { obj: lobj, leaf_id: llid, is_ptr_kind: lpk } {
+                if qop is .Leaf { obj: qobj, leaf_id: qlid, is_ptr_kind: qpk } {
+                    if lobj == qobj && lpk == qpk && llid >= 0x80000000u32 && qlid >= 0x80000000u32 && (lw % 8u32) == 0u32 {
+                        if llid.wrapping_add(lw / 8u32) == qlid {
+                            out[last_idx] = ea.leaf(lw + qw, lobj, llid, lpk)
+                            merged = true
+                        }
+                    }
+                }
+            }
+        }
+
         // 4. Sext(1-bit) + Sext(same 1-bit)
         if !merged {
             if lop is .Unary { op: lop_u, a: la } {

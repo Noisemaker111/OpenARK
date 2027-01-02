@@ -3688,7 +3688,8 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "GetWindowRect" || cname == "GetKeyboardLayout"
         || cname == "GetWindowInfo" || cname == "IsIconic"
         || cname == "InternetCloseHandle" || cname == "WaitForSingleObject"
-        || cname == "InternetCrackUrlW" || cname == "GetUserNameW"
+        || cname == "InternetCrackUrlW" || cname == "InternetConnectW"
+        || cname == "GetUserNameW"
         || cname == "_fpclass" || cname == "fclose" {
         let args = Vec.new<u32>()
         args.push(s.get_reg(mut r.arena, REG_RCX))
@@ -3697,10 +3698,13 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, rv)
         return true
     }
-    // 0f. MSVC C++ runtime `std::exception` / `std::basic_ios` / `std::basic_iostream` import ctors/dtors.
+    // 0f. MSVC C++ runtime `std::exception` / `std::basic_*` stream import ctors/dtors.
     if cname == "??0exception@std@@QEAA@XZ"
-        || cname == "??0?$$basic_ios@DU?$$char_traits@D@std@@@std@@IEAA@XZ"
-        || cname == "??0?$$basic_iostream@DU?$$char_traits@D@std@@@std@@QEAA@PEAV?$$basic_streambuf@DU?$$char_traits@D@std@@@1@@Z" {
+        || (cname.starts_with("??0?$$basic_streambuf@") && cname.ends_with("@std@@IEAA@XZ"))
+        || (cname.starts_with("??0?$$basic_ios@") && cname.ends_with("@std@@IEAA@XZ"))
+        || (cname.starts_with("??0?$$basic_iostream@") && cname.ends_with("1@@Z"))
+        || (cname.starts_with("??0?$$basic_istream@") && cname.ends_with("1@@Z"))
+        || (cname.starts_with("??0?$$basic_ostream@") && cname.ends_with("1@@Z")) {
         let rcx = s.get_reg(mut r.arena, REG_RCX)
         let args = Vec.new<u32>()
         args.push(rcx)
@@ -5378,10 +5382,30 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
     }
     if cname.starts_with("DefaultCalculateSlack<") || cname.ends_with("::CalculateSlack")
         || cname == "CheckVA"
-        || cname == "FVector::FVector"
-        || cname == "towupper" || cname == "toupper" || cname == "towlower" || cname == "tolower" {
+        || cname == "FVector::FVector" {
         let rcx = s.get_reg(mut r.arena, REG_RCX)
         s.set_reg(mut r.arena, REG_RAX, rcx)
+        return true
+    }
+    if cname == "towupper" || cname == "toupper" || cname == "towlower" || cname == "tolower" {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let args = Vec.new<u32>()
+        args.push(rcx)
+        s.calls.push(CallRecord { cond: NODE_ONE, name: ">MSVCR120!${cname}", args: args, arg_kinds: ["u32"] })
+        let res = if r.arena.is_const_any(rcx) {
+            let cv = r.arena.const_val(rcx)
+            let is_up = cname == "towupper" || cname == "toupper"
+            if is_up && cv >= 97u64 && cv <= 122u64 {
+                r.arena.const_u64(cv - 32u64, 64u32)
+            } else if !is_up && cv >= 65u64 && cv <= 90u64 {
+                r.arena.const_u64(cv + 32u64, 64u32)
+            } else {
+                rcx
+            }
+        } else {
+            rcx
+        }
+        s.set_reg(mut r.arena, REG_RAX, res)
         return true
     }
     if cname == "FDelegateHandle::FDelegateHandle" {

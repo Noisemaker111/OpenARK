@@ -234,3 +234,18 @@ test "emit_frame_binding_full emits program ArkProgram argument and preserves f.
     assert(joined.contains("u_primal_item_initialize_item(mut this, program, mut f.heard)"))
     assert(joined.contains("f.put([\"this.bInitializedItem\"], if this.b_initialized_item { \"T\" } else { \"F\" })"))
 }
+
+test "can_emit_node checks deep shared DAGs linearly and rejects unk" {
+    let a = ExprArena.new()
+    let x = a.named(64u32, "x")
+    let cur = x
+    let i = 0u32
+    while i < 40u32 {
+        cur = a.raw_node(64u32, ExprOp.Binary { op: BOP_ADD, a: cur, b: cur })
+        i += 1u32
+    }
+    let memo = Map.new<u32, bool>()
+    assert(can_emit_node(a, cur, mut memo))
+    let bad = a.raw_node(64u32, ExprOp.Binary { op: BOP_ADD, a: cur, b: a.unk(64u32) })
+    assert(!can_emit_node(a, bad, mut memo))
+}
