@@ -975,6 +975,195 @@ pub fn build_cheat_toggle_ai_logging_rpc_bunch() -> ClientBitWriter {
     wire_send("UCheatManager", "ServerToggleAILogging", [])
 }
 
+/// Encodes wire-exact Client -> Server remaining controller, player-state, character, grapple, ship-inv, and vehicle RPCs.
+pub fn build_pc_verify_placement_item_rpc_bunch(id1: u32, id2: u32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerVerifyStructurePlacementItemData", [wire_pair(id1, id2)])
+}
+
+pub fn build_pc_upload_dino_rpc_bunch(dino_guid: u32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerUploadDino", [wire_object(dino_guid)])
+}
+
+pub fn build_pc_transferred_player_confirm_rpc_bunch(accept: bool) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerTransferredPlayerConfirmationResult", [wire_bit(accept)])
+}
+
+pub fn build_pc_logged_into_vivox_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerSuccessfullyLoggedIntoVivox", [])
+}
+
+pub fn build_pc_set_vr_player_rpc_bunch(is_vr: bool) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerSetVRPlayer", [wire_bit(is_vr)])
+}
+
+pub fn build_pc_suppress_admin_icon_rpc_bunch(suppress: bool) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerSetSupressAdminIcon", [wire_bit(suppress)])
+}
+
+pub fn build_pc_set_subscribed_app_rpc_bunch(app_id: i32, prevent_default: bool) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerSetSubscribedApp", [wire_whole(app_id), wire_bit(prevent_default)])
+}
+
+pub fn build_pc_custom_item_action_rpc_bunch(inv_guid: u32, id1: u32, id2: u32, option: str) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerSelectedCustomItemAction", [wire_object(inv_guid), wire_pair(id1, id2), wire_name(option)])
+}
+
+pub fn build_pc_update_active_mission_tags_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRequestUpdateActiveMissionTags", [])
+}
+
+pub fn build_pc_show_leaderboards_rpc_bunch(lb_class_guid: u32, mission_tag: str) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRequestShowLeaderboards", [wire_object(lb_class_guid), wire_name(mission_tag)])
+}
+
+pub fn build_pc_remove_weapon_accessory_only_rpc_bunch(inv_guid: u32, id1: u32, id2: u32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRequestRemoveWeaponAccessoryOnly", [wire_object(inv_guid), wire_pair(id1, id2)])
+}
+
+pub fn build_pc_remove_item_skin_only_rpc_bunch(inv_guid: u32, id1: u32, id2: u32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRequestRemoveItemSkinOnly", [wire_object(inv_guid), wire_pair(id1, id2)])
+}
+
+pub fn build_pc_use_item_with_item_rpc_bunch(inv_guid: u32, id1_a: u32, id1_b: u32, id2_a: u32, id2_b: u32, extra: i32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRequestInventoryUseItemWithItem", [wire_object(inv_guid), wire_pair(id1_a, id1_b), wire_pair(id2_a, id2_b), wire_whole(extra)])
+}
+
+pub fn build_pc_use_item_with_actor_rpc_bunch(actor_guid: u32, inv_guid: u32, id1: u32, id2: u32, extra: i32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRequestInventoryUseItemWithActor", [wire_object(actor_guid), wire_object(inv_guid), wire_pair(id1, id2), wire_whole(extra)])
+}
+
+pub fn build_pc_create_mission_data_buff_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRequestCreateMissionDataBuff", [])
+}
+
+pub fn build_pc_remove_steam_item_succeeded_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRemoveSteamItemSucceeded", [])
+}
+
+pub fn build_pc_remove_steam_item_rpc_bunch(def_id: u32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRemoveSteamItem", [wire_whole(def_id.to_i32())])
+}
+
+pub fn build_pc_refresh_steam_inventory_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRefreshSteamInventory", [])
+}
+
+pub fn build_pc_spectator_loc_rot_rpc_bunch(lx: f32, ly: f32, lz: f32, pitch: f32, yaw: f32, roll: f32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRecieveSpectatorLocationAndRotation", [wire_vector(lx, ly, lz), wire_vector(pitch, yaw, roll)])
+}
+
+pub fn build_pc_perma_attach_confirm_rpc_bunch(accept: bool) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerPermaAttachConfirmationResult", [wire_bit(accept)])
+}
+
+pub fn build_pc_notify_edit_text_rpc_bunch(text: str, checked: bool, cls_guid: u32, id1: u32, id2: u32, obj_guid: u32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerNotifyEditText", [wire_text(text), wire_bit(checked), wire_object(cls_guid), wire_object(id1), wire_object(id2), wire_object(obj_guid)])
+}
+
+pub fn build_pc_login_to_vivox_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerLoginToVivox", [])
+}
+
+pub fn build_pc_drop_all_not_ready_upload_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerDropAllNotReadyForUploadItems", [])
+}
+
+pub fn build_pc_dpc_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerDPC", [])
+}
+
+pub fn build_pc_download_transferred_player_rpc_bunch(spawn_id: i32, region_idx: i32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerDownloadTransferredPlayer", [wire_whole(spawn_id), wire_whole(region_idx)])
+}
+
+pub fn build_pc_char_upload_finish_rpc_bunch(player_data_id: u64) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerCharacterUploadWithItems_FinishAndCreateCharacter", [wire_number(player_data_id)])
+}
+
+pub fn build_pc_init_char_painting_rpc_bunch(char_guid: u32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "InitCharacterPainting", [wire_object(char_guid)])
+}
+
+pub fn build_pc_check_request_spectator_rpc_bunch(pass: str) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "CheckRequestSpectator", [wire_text(pass)])
+}
+
+pub fn build_pc_update_level_visibility_rpc_bunch(pkg_name: str, visible: bool) -> ClientBitWriter {
+    wire_send("APlayerController", "ServerUpdateLevelVisibility", [wire_name(pkg_name), wire_bit(visible)])
+}
+
+pub fn build_pc_update_camera_rpc_bunch(cx: f32, cy: f32, cz: f32, pitch_yaw: i32) -> ClientBitWriter {
+    wire_send("APlayerController", "ServerUpdateCamera", [wire_vector(cx, cy, cz), wire_whole(pitch_yaw)])
+}
+
+pub fn build_pc_short_timeout_rpc_bunch() -> ClientBitWriter {
+    wire_send("APlayerController", "ServerShortTimeout", [])
+}
+
+pub fn build_pc_received_ack_rpc_bunch() -> ClientBitWriter {
+    wire_send("APlayerController", "ServerReceivedPlayerControllerAck", [])
+}
+
+pub fn build_pc_check_client_possession_rpc_bunch() -> ClientBitWriter {
+    wire_send("APlayerController", "ServerCheckClientPossession", [])
+}
+
+pub fn build_ps_set_default_item_slot_class_rpc_bunch(slot_num: i32, class_guid: u32, is_engram: bool) -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerSetDefaultItemSlotClass", [wire_whole(slot_num), wire_object(class_guid), wire_bit(is_engram)])
+}
+
+pub fn build_ps_spawn_points_downloaded_rpc_bunch(player_data_id: u64, ignore_bed_id: i32) -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerRequestSpawnPointsForDownloadedCharacters", [wire_number(player_data_id), wire_whole(ignore_bed_id)])
+}
+
+pub fn build_ps_order_group_toggle_class_rpc_bunch(group_idx: i32, class_guid: u32, add: bool) -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerDinoOrderGroup_AddOrRemoveDinoClass", [wire_whole(group_idx), wire_object(class_guid), wire_bit(add)])
+}
+
+pub fn build_char_switch_ballista_ammo_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterCharacter", "ServerSwitchBallistaAmmo", [])
+}
+
+pub fn build_char_stop_fire_ballista_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterCharacter", "ServerStopFireBallista", [])
+}
+
+pub fn build_char_surface_camera_passenger_rpc_bunch(yaw: f32, pitch: f32, roll: f32, invert: bool) -> ClientBitWriter {
+    wire_send("AShooterCharacter", "ServerStartSurfaceCameraForPassenger", [wire_float(yaw), wire_float(pitch), wire_float(roll), wire_bit(invert)])
+}
+
+pub fn build_char_play_fire_ballista_anim_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterCharacter", "ServerPlayFireBallistaAnimation", [])
+}
+
+pub fn build_char_fire_ballista_projectile_rpc_bunch(ox: f32, oy: f32, oz: f32, dx: f32, dy: f32, dz: f32) -> ClientBitWriter {
+    wire_send("AShooterCharacter", "ServerFireBallistaProjectile", [wire_vector(ox, oy, oz), wire_vector(dx, dy, dz)])
+}
+
+pub fn build_grapple_sync_inputs_rpc_bunch(ix: f32, iy: f32) -> ClientBitWriter {
+    wire_send("APrimalBuff_Grappled", "Server_SyncOwnerInputs", [wire_group([wire_float(ix), wire_float(iy)])])
+}
+
+pub fn build_grapple_suggest_length_rpc_bunch(length: f32) -> ClientBitWriter {
+    wire_send("APrimalBuff_Grappled", "Server_SuggestTetherLength", [wire_float(length)])
+}
+
+pub fn build_grapple_set_state_rpc_bunch(state: u8, force_update: bool) -> ClientBitWriter {
+    wire_send("APrimalBuff_Grappled", "Server_SetGrappleState", [wire_whole(state.to_i32()), wire_bit(force_update)])
+}
+
+pub fn build_ship_handle_item_removed_rpc_bunch(inv_guid: u32, item_guid: u32, amount: i32) -> ClientBitWriter {
+    wire_send("APrimalStingerShip", "HandleInventoryItemRemoved", [wire_object(inv_guid), wire_object(item_guid), wire_whole(amount)])
+}
+
+pub fn build_ship_handle_item_added_rpc_bunch(inv_guid: u32, item_guid: u32, amount: i32, equipped: bool) -> ClientBitWriter {
+    wire_send("APrimalStingerShip", "HandleInventoryItemAdded", [wire_object(inv_guid), wire_object(item_guid), wire_whole(amount), wire_bit(equipped)])
+}
+
+pub fn build_wheeled_vehicle_update_state_rpc_bunch(steer: f32, throttle: f32, brake: f32, handbrake: f32, gear: i32) -> ClientBitWriter {
+    wire_send("UWheeledVehicleMovementComponent", "ServerUpdateState", [wire_float(steer), wire_float(throttle), wire_float(brake), wire_float(handbrake), wire_whole(gear)])
+}
+
 /// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerStartWeaponAltFire` (RPC 342)
 /// to trigger authoritative foliage/resource harvesting on `blood-ark-server`.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerStartWeaponAltFire_Implementation

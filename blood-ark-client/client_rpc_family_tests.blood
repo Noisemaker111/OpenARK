@@ -952,3 +952,58 @@ test "Outgoing ship, mission, weapon-subclass, painting, and cheat RPC builders 
         assert b.num_bits > 0u64
     }
 }
+
+test "Remaining controller, player-state, character, grapple, ship-inv, and vehicle outgoing RPC builders encode cleanly" {
+    let bunches = [
+        build_pc_verify_placement_item_rpc_bunch(65537u32, 1u32),
+        build_pc_upload_dino_rpc_bunch(800u32),
+        build_pc_transferred_player_confirm_rpc_bunch(true),
+        build_pc_logged_into_vivox_rpc_bunch(),
+        build_pc_set_vr_player_rpc_bunch(false),
+        build_pc_suppress_admin_icon_rpc_bunch(true),
+        build_pc_set_subscribed_app_rpc_bunch(346110i32, false),
+        build_pc_custom_item_action_rpc_bunch(500u32, 65537u32, 2u32, "Toggle"),
+        build_pc_update_active_mission_tags_rpc_bunch(),
+        build_pc_show_leaderboards_rpc_bunch(600u32, "Boss"),
+        build_pc_remove_weapon_accessory_only_rpc_bunch(500u32, 65537u32, 3u32),
+        build_pc_remove_item_skin_only_rpc_bunch(500u32, 65537u32, 4u32),
+        build_pc_use_item_with_item_rpc_bunch(500u32, 65537u32, 1u32, 65537u32, 2u32, 0i32),
+        build_pc_use_item_with_actor_rpc_bunch(800u32, 500u32, 65537u32, 1u32, 0i32),
+        build_pc_create_mission_data_buff_rpc_bunch(),
+        build_pc_remove_steam_item_succeeded_rpc_bunch(),
+        build_pc_remove_steam_item_rpc_bunch(100u32),
+        build_pc_refresh_steam_inventory_rpc_bunch(),
+        build_pc_spectator_loc_rot_rpc_bunch(1.0f32, 2.0f32, 3.0f32, 0.0f32, 90.0f32, 0.0f32),
+        build_pc_perma_attach_confirm_rpc_bunch(true),
+        build_pc_notify_edit_text_rpc_bunch("Base", true, 10u32, 1u32, 2u32, 900u32),
+        build_pc_login_to_vivox_rpc_bunch(),
+        build_pc_drop_all_not_ready_upload_rpc_bunch(),
+        build_pc_dpc_rpc_bunch(),
+        build_pc_download_transferred_player_rpc_bunch(1i32, 0i32),
+        build_pc_char_upload_finish_rpc_bunch(42u64),
+        build_pc_init_char_painting_rpc_bunch(10u32),
+        build_pc_check_request_spectator_rpc_bunch("pass"),
+        build_pc_update_level_visibility_rpc_bunch("TheIsland", true),
+        build_pc_update_camera_rpc_bunch(1.0f32, 2.0f32, 3.0f32, 0i32),
+        build_pc_short_timeout_rpc_bunch(),
+        build_pc_received_ack_rpc_bunch(),
+        build_pc_check_client_possession_rpc_bunch(),
+        build_ps_set_default_item_slot_class_rpc_bunch(0i32, 323u32, false),
+        build_ps_spawn_points_downloaded_rpc_bunch(42u64, -1i32),
+        build_ps_order_group_toggle_class_rpc_bunch(1i32, 800u32, true),
+        build_char_switch_ballista_ammo_rpc_bunch(),
+        build_char_stop_fire_ballista_rpc_bunch(),
+        build_char_surface_camera_passenger_rpc_bunch(0.0f32, 0.0f32, 0.0f32, false),
+        build_char_play_fire_ballista_anim_rpc_bunch(),
+        build_char_fire_ballista_projectile_rpc_bunch(0.0f32, 0.0f32, 0.0f32, 1.0f32, 0.0f32, 0.0f32),
+        build_grapple_sync_inputs_rpc_bunch(1.0f32, 0.0f32),
+        build_grapple_suggest_length_rpc_bunch(250.0f32),
+        build_grapple_set_state_rpc_bunch(1u8, false),
+        build_ship_handle_item_removed_rpc_bunch(500u32, 600u32, 1i32),
+        build_ship_handle_item_added_rpc_bunch(500u32, 600u32, 1i32, false),
+        build_wheeled_vehicle_update_state_rpc_bunch(0.0f32, 1.0f32, 0.0f32, 0.0f32, 1i32),
+    ]
+    for b in bunches {
+        assert b.num_bits > 0u64
+    }
+}
