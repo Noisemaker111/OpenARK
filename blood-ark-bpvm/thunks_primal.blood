@@ -401,6 +401,7 @@ pub fn route_primal(
             if args.len() > 9u64 && arg_at(args, 9).as_bool() { host_set_prop_quiet(mut host, dino, "bNPCDontWander", .Bool(true)) }
             if args.len() > 10u64 { host_set_prop_quiet(mut host, dino, "AIRangeMultiplier", .Float(arg_at(args, 10).as_f32())) }
             if args.len() > 11u64 { host_set_prop_quiet(mut host, dino, "AbsoluteBaseLevel", .Int(arg_at(args, 11).as_i32())) }
+            let _ = host.begin_life(dino)
             .Some(.Object(.Some(dino)))
         }
         "setvalueasbool" => {

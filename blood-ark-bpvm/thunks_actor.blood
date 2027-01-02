@@ -635,7 +635,11 @@ pub fn route_actor(
             if target is .Some(id) {
                 let tf = arg_at(args, 0).as_transform()
                 host.keep(id, "RelativeLocation", .Vector(tf.translation))
-                host.keep(id, "RelativeRotation", .Rotator(quat_to_rotator(tf.rotation)))
+                let new_rot = quat_to_rotator(tf.rotation)
+                let cur_rot = host.held(id, "RelativeRotation").as_rotator()
+                if !(new_rot.pitch == cur_rot.pitch && new_rot.yaw == cur_rot.yaw && new_rot.roll == cur_rot.roll) {
+                    host.keep(id, "RelativeRotation", .Rotator(new_rot))
+                }
                 host.keep(id, "RelativeScale3D", .Vector(tf.scale3d))
                 if host.is_a(id, "SceneComponent") { host.place_part(id) }
             }
@@ -685,7 +689,7 @@ pub fn route_actor(
                 .Some(id) => if host.is_a(id, "SceneComponent") {
                     let turned = host.held(id, "RelativeRotation")
                     Transform {
-                        rotation: if turned is .None { Quat.identity() } else { rotator_to_quat(turned.as_rotator()) },
+                        rotation: if turned is .None { rotator_to_quat(Rotator.zero()) } else { rotator_to_quat(turned.as_rotator()) },
                         translation: host.held(id, "RelativeLocation").as_vector(),
                         scale3d: match host.held(id, "RelativeScale3D") { .Vector(v) => v, _ => Vec3.one() },
                     }
