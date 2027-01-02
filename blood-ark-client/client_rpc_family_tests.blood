@@ -592,3 +592,34 @@ test "APlayerController, ABasePlayerController, AController, APrimalCharacter, A
     assert ui.in_cinematic_mode
     assert ui.last_kick_reason == "Server restart"
 }
+
+test "Outgoing inventory, folder, pin, tribe, and spawn RPC builders encode non-empty wire bunches" {
+    let bunches = [
+        build_server_repair_item_rpc_bunch(500u32, 65537u32, 1u32),
+        build_server_swap_items_rpc_bunch(500u32, 65537u32, 1u32, 65537u32, 2u32),
+        build_server_drop_all_items_rpc_bunch("Tools", "Pick"),
+        build_server_drop_from_remote_rpc_bunch(501u32, 65537u32, 3u32),
+        build_server_remote_drop_all_items_rpc_bunch(501u32, "", ""),
+        build_server_transfer_all_to_remote_rpc_bunch(501u32, "", "", "Loot", true),
+        build_server_transfer_all_from_remote_rpc_bunch(501u32, "", "", "", false),
+        build_server_equip_to_remote_rpc_bunch(501u32, 65537u32, 4u32),
+        build_server_remove_pawn_item_rpc_bunch(65537u32, 5u32, false),
+        build_server_split_item_stack_rpc_bunch(500u32, 65537u32, 6u32, 10i32),
+        build_server_merge_item_stack_rpc_bunch(500u32, 65537u32, 6u32),
+        build_server_force_merge_item_stack_rpc_bunch(500u32, 65537u32, 6u32, 65537u32, 7u32),
+        build_server_remove_item_from_slot_rpc_bunch(500u32, 65537u32, 6u32),
+        build_server_add_item_to_custom_folder_rpc_bunch(500u32, "Tools", 0i32, 65537u32, 1u32),
+        build_server_delete_item_from_custom_folder_rpc_bunch(500u32, "Tools", 0i32, 65537u32, 1u32),
+        build_server_delete_custom_folder_rpc_bunch(500u32, "Tools", 0i32),
+        build_server_request_set_pin_rpc_bunch(700u32, 1234i32, true, 0i32),
+        build_server_request_tribe_log_rpc_bunch(),
+        build_server_request_my_tribe_online_list_rpc_bunch(),
+        build_server_suicide_rpc_bunch(),
+        build_server_request_leave_tribe_rpc_bunch(),
+        build_server_request_rename_tribe_rpc_bunch("Alpha"),
+        build_server_request_my_spawn_points_rpc_bunch(-1i32),
+    ]
+    for b in bunches {
+        assert b.num_bits > 0u64
+    }
+}

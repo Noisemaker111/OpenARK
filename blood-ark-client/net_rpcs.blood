@@ -96,6 +96,101 @@ pub fn build_server_request_respawn_at_point_rpc_bunch(spawn_point_id: i32, spaw
     wire_send("AShooterPlayerController", "ServerRequestRespawnAtPoint", [wire_whole(spawn_point_id), wire_whole(spawn_region_index)])
 }
 
+/// Encodes wire-exact Client -> Server inventory/item action RPCs (`wire_tables.blood`).
+pub fn build_server_repair_item_rpc_bunch(inv_comp_guid: u32, item_id1: u32, item_id2: u32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRepairItem", [wire_object(inv_comp_guid), wire_pair(item_id1, item_id2)])
+}
+
+pub fn build_server_swap_items_rpc_bunch(inv_comp_guid: u32, id1_a: u32, id1_b: u32, id2_a: u32, id2_b: u32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRequestInventorySwapItems", [wire_object(inv_comp_guid), wire_pair(id1_a, id1_b), wire_pair(id2_a, id2_b)])
+}
+
+pub fn build_server_drop_all_items_rpc_bunch(folder_filter: str, name_filter: str) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRequestDropAllItems", [wire_text(folder_filter), wire_text(name_filter)])
+}
+
+pub fn build_server_drop_from_remote_rpc_bunch(inv_comp_guid: u32, item_id1: u32, item_id2: u32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerDropFromRemoteInventory", [wire_object(inv_comp_guid), wire_pair(item_id1, item_id2)])
+}
+
+pub fn build_server_remote_drop_all_items_rpc_bunch(inv_comp_guid: u32, folder_filter: str, name_filter: str) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRequestRemoteDropAllItems", [wire_object(inv_comp_guid), wire_text(folder_filter), wire_text(name_filter)])
+}
+
+pub fn build_server_transfer_all_to_remote_rpc_bunch(inv_comp_guid: u32, folder_filter: str, name_filter: str, dest_folder: str, no_folder_view: bool) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerTransferAllToRemoteInventory", [wire_object(inv_comp_guid), wire_text(folder_filter), wire_text(name_filter), wire_text(dest_folder), wire_bit(no_folder_view)])
+}
+
+pub fn build_server_transfer_all_from_remote_rpc_bunch(inv_comp_guid: u32, folder_filter: str, name_filter: str, dest_folder: str, no_folder_view: bool) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerTransferAllFromRemoteInventory", [wire_object(inv_comp_guid), wire_text(folder_filter), wire_text(name_filter), wire_text(dest_folder), wire_bit(no_folder_view)])
+}
+
+pub fn build_server_equip_to_remote_rpc_bunch(inv_comp_guid: u32, item_id1: u32, item_id2: u32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerEquipToRemoteInventory", [wire_object(inv_comp_guid), wire_pair(item_id1, item_id2)])
+}
+
+pub fn build_server_remove_pawn_item_rpc_bunch(item_id1: u32, item_id2: u32, secondary_action: bool) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRemovePawnItem", [wire_pair(item_id1, item_id2), wire_bit(secondary_action)])
+}
+
+pub fn build_server_split_item_stack_rpc_bunch(inv_comp_guid: u32, item_id1: u32, item_id2: u32, amount: i32) -> ClientBitWriter {
+    wire_send_part(inv_comp_guid, "UPrimalInventoryComponent", "ServerSplitItemStack", [wire_pair(item_id1, item_id2), wire_whole(amount)])
+}
+
+pub fn build_server_merge_item_stack_rpc_bunch(inv_comp_guid: u32, item_id1: u32, item_id2: u32) -> ClientBitWriter {
+    wire_send_part(inv_comp_guid, "UPrimalInventoryComponent", "ServerMergeItemStack", [wire_pair(item_id1, item_id2)])
+}
+
+pub fn build_server_force_merge_item_stack_rpc_bunch(inv_comp_guid: u32, id1_a: u32, id1_b: u32, id2_a: u32, id2_b: u32) -> ClientBitWriter {
+    wire_send_part(inv_comp_guid, "UPrimalInventoryComponent", "ServerForceMergeItemStack", [wire_pair(id1_a, id1_b), wire_pair(id2_a, id2_b)])
+}
+
+pub fn build_server_remove_item_from_slot_rpc_bunch(inv_comp_guid: u32, item_id1: u32, item_id2: u32) -> ClientBitWriter {
+    wire_send_part(inv_comp_guid, "UPrimalInventoryComponent", "ServerRemoveItemFromSlot", [wire_pair(item_id1, item_id2)])
+}
+
+/// Encodes wire-exact Client -> Server custom folder RPCs.
+pub fn build_server_add_item_to_custom_folder_rpc_bunch(inv_comp_guid: u32, folder_name: str, comp_type: i32, item_id1: u32, item_id2: u32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerAddItemToCustomFolder", [wire_object(inv_comp_guid), wire_text(folder_name), wire_whole(comp_type), wire_pair(item_id1, item_id2)])
+}
+
+pub fn build_server_delete_item_from_custom_folder_rpc_bunch(inv_comp_guid: u32, folder_name: str, comp_type: i32, item_id1: u32, item_id2: u32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerDeleteItemFromCustomFolder", [wire_object(inv_comp_guid), wire_text(folder_name), wire_whole(comp_type), wire_pair(item_id1, item_id2)])
+}
+
+pub fn build_server_delete_custom_folder_rpc_bunch(inv_comp_guid: u32, folder_name: str, comp_type: i32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerDeleteCustomFolder", [wire_object(inv_comp_guid), wire_text(folder_name), wire_whole(comp_type)])
+}
+
+/// Encodes wire-exact Client -> Server pin, tribe, suicide, and spawn-point RPCs.
+pub fn build_server_request_set_pin_rpc_bunch(target_guid: u32, pin_value: i32, is_setting: bool, custom_index: i32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRequestSetPin", [wire_object(target_guid), wire_whole(pin_value), wire_bit(is_setting), wire_whole(custom_index)])
+}
+
+pub fn build_server_request_tribe_log_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRequestTribeLog", [])
+}
+
+pub fn build_server_request_my_tribe_online_list_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRequestMyTribeOnlineList", [])
+}
+
+pub fn build_server_suicide_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerSuicide", [])
+}
+
+pub fn build_server_request_leave_tribe_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerRequestLeaveTribe", [])
+}
+
+pub fn build_server_request_rename_tribe_rpc_bunch(new_name: str) -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerRequestRenameTribe", [wire_text(new_name)])
+}
+
+pub fn build_server_request_my_spawn_points_rpc_bunch(ignore_bed_id: i32) -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerRequestMySpawnPoints", [wire_whole(ignore_bed_id), wire_object(0u32)])
+}
+
 /// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerStartWeaponAltFire` (RPC 342)
 /// to trigger authoritative foliage/resource harvesting on `blood-ark-server`.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerStartWeaponAltFire_Implementation
