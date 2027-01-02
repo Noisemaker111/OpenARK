@@ -343,6 +343,34 @@ priv fn start_receiving_items(mut events: LiveRpcEvents, inv_guid: u32, equipped
     events.own_sync_complete = false
 }
 
+/// Shared decoder for `ClientAddActorItem`, `ClientAddActorItemToFolder`, and `ClientInsertActorItem`.
+/// Stock `FItemNetInfo::NetSerialize` sends `quantity - 1` and `slot + 1`.
+priv fn apply_replicated_add_item(
+    mut items: Vec<ReplicatedInventoryItem>,
+    item: WireValue,
+    worn: bool,
+    guid_cache: ClientNetGuidCache,
+    t: WireType,
+) {
+    let id = item.parts[t.at("ItemID")].clone()
+    let class = item.parts[0].n.to_u32()
+    let (id1, id2) = (id.parts[0].n.to_u32(), id.parts[1].n.to_u32())
+    let qty = item.parts[t.at("ItemQuantity")].n.to_u32().wrapping_add(1u32)
+    let slot = item.parts[t.at("SlotIndex")].n.to_u32().to_i32().wrapping_sub(1i32)
+    let ammo = item.parts[t.at("WeaponClipAmmo")].n.to_u32()
+    let craft_queue = item.parts[t.at("CraftQueue")].n.to_u32().to_u16()
+    let next_craft = std.f64.from_bits(item.parts[t.at("NextCraftCompletionTime")].n)
+    let name = guid_cache.complete_item_path(class)
+    let blueprint = item.parts[t.at("bIsBlueprint")].n != 0u64
+    let engram = item.parts[t.at("bIsEngram")].n != 0u64
+    let hidden = item.parts[t.at("bHideFromInventoryDisplay")].n != 0u64
+    let allow_removal = item.parts[t.at("bAllowRemovalFromInventory")].n != 0u64
+    upsert_replicated_inventory_item(mut items, id1, id2, class, qty, slot, worn, name)
+    set_replicated_item_flags(mut items, id1, id2, worn, blueprint, engram, hidden, allow_removal)
+    let _ = set_replicated_item_details(mut items, id1, id2, .Some(worn), ammo, .Some(slot))
+    let _ = set_replicated_item_craft(mut items, id1, id2, worn, craft_queue, next_craft)
+}
+
 /// Takes in a call the server makes on the player's own controller or body: what was said, which items came, changed and went.
 /// @derived ShooterGame.pdb AShooterPlayerController::ClientAddActorItem_Implementation
 pub fn decode_server_client_rpc_block_with_cache(
@@ -416,41 +444,57 @@ pub fn decode_server_client_rpc_block_with_cache(
         }
         // The ordered actor queue delivers this to the target after any earlier actor opens.
         "ClientDoMultiUse" => { return 1u64 }
-        "ClientAddActorItem" => {
+        "ClientAddActorItem" | "ClientAddActorItemToFolder" | "ClientInsertActorItem" => {
             let t = h.call.words[h.call.at("itemInfo")].ty.clone()
             let item = h.word("itemInfo")
-            let id = item.parts[t.at("ItemID")].clone()
-            let class = item.parts[0].n.to_u32()
-            let (id1, id2) = (id.parts[0].n.to_u32(), id.parts[1].n.to_u32())
-            // Stock FItemNetInfo::NetSerialize sends quantity-1 and slot+1.
-            let qty = item.parts[t.at("ItemQuantity")].n.to_u32().wrapping_add(1u32)
-            let slot = item.parts[t.at("SlotIndex")].n.to_u32().to_i32().wrapping_sub(1i32)
-            let ammo = item.parts[t.at("WeaponClipAmmo")].n.to_u32()
-            let craft_queue = item.parts[t.at("CraftQueue")].n.to_u32().to_u16()
-            let next_craft = std.f64.from_bits(item.parts[t.at("NextCraftCompletionTime")].n)
-            let worn = h.word("bEquipItem").n != 0u64
-            let name = guid_cache.complete_item_path(class)
-            let blueprint = item.parts[t.at("bIsBlueprint")].n != 0u64
-            let engram = item.parts[t.at("bIsEngram")].n != 0u64
-            let hidden = item.parts[t.at("bHideFromInventoryDisplay")].n != 0u64
-            let allow_removal = item.parts[t.at("bAllowRemovalFromInventory")].n != 0u64
+            let worn = if h.call.name == "ClientInsertActorItem" {
+                false
+            } else {
+                h.word("bEquipItem").n != 0u64
+            }
             let inventory = h.word("forInventory")
             if events.is_remote(inventory) {
                 events.items_received += 1u64
-                upsert_replicated_inventory_item(mut events.remote_inventory_items, id1, id2, class, qty, slot, worn, name)
-                set_replicated_item_flags(mut events.remote_inventory_items, id1, id2, worn, blueprint, engram, hidden, allow_removal)
-                let _ = set_replicated_item_details(mut events.remote_inventory_items, id1, id2, .Some(worn), ammo, .Some(slot))
-                let _ = set_replicated_item_craft(mut events.remote_inventory_items, id1, id2, worn, craft_queue, next_craft)
+                apply_replicated_add_item(mut events.remote_inventory_items, item, worn, guid_cache, t)
             } else {
                 let inv_guid = inventory.n.to_u32()
                 if events.is_foreign_own_inventory(inv_guid) { return 1u64 }
                 events.items_received += 1u64
                 if events.own_inventory_guid == 0u32 { events.note_own_inventory(inv_guid) }
-                upsert_replicated_inventory_item(mut events.inventory_items, id1, id2, class, qty, slot, worn, name)
-                set_replicated_item_flags(mut events.inventory_items, id1, id2, worn, blueprint, engram, hidden, allow_removal)
-                let _ = set_replicated_item_details(mut events.inventory_items, id1, id2, .Some(worn), ammo, .Some(slot))
-                let _ = set_replicated_item_craft(mut events.inventory_items, id1, id2, worn, craft_queue, next_craft)
+                apply_replicated_add_item(mut events.inventory_items, item, worn, guid_cache, t)
             }
+        }
+        "ClientUpdateItemDurability" => {
+            let inventory = h.word("forInventory")
+            if inventory.n == 0u64 { return 1u64 }
+            let id = h.word("ItemID")
+            let (id1, id2) = (id.parts[0].n.to_u32(), id.parts[1].n.to_u32())
+            if id1 == 0u32 && id2 == 0u32 { return 1u64 }
+            if !events.is_remote(inventory) && events.is_foreign_own_inventory(inventory.n.to_u32()) { return 1u64 }
+            let durability = h.word("ItemDurability").f32()
+            let changed = if events.is_remote(inventory) {
+                set_replicated_item_durability(mut events.remote_inventory_items, id1, id2, durability)
+            } else {
+                if events.own_inventory_guid == 0u32 { events.note_own_inventory(inventory.n.to_u32()) }
+                set_replicated_item_durability(mut events.inventory_items, id1, id2, durability)
+            }
+            if changed { events.inventory_revision += 1u64 }
+        }
+        "ClientSwapActorItems" => {
+            let inventory = h.word("forInventory")
+            if inventory.n == 0u64 { return 1u64 }
+            if !events.is_remote(inventory) && events.is_foreign_own_inventory(inventory.n.to_u32()) { return 1u64 }
+            let id1 = h.word("ItemID1")
+            let id2 = h.word("ItemID2")
+            let (a1, a2) = (id1.parts[0].n.to_u32(), id1.parts[1].n.to_u32())
+            let (b1, b2) = (id2.parts[0].n.to_u32(), id2.parts[1].n.to_u32())
+            let changed = if events.is_remote(inventory) {
+                swap_replicated_inventory_items(mut events.remote_inventory_items, a1, a2, b1, b2)
+            } else {
+                if events.own_inventory_guid == 0u32 { events.note_own_inventory(inventory.n.to_u32()) }
+                swap_replicated_inventory_items(mut events.inventory_items, a1, a2, b1, b2)
+            }
+            if changed { events.inventory_revision += 1u64 }
         }
         "ClientUpdateItemQuantity" => {
             let id = h.word("ItemID")

@@ -487,6 +487,98 @@ test "resolve_inventory_crafting_speeds drains queued classes without fabricatin
     }
 }
 
+test "foreign PrimalInventory1 property replication cannot overwrite established own inventory" {
+    let guid_cache = ClientNetGuidCache.new()
+    guid_cache.paths.insert(7693u32, "PrimalInventory1")
+    guid_cache.outers.insert(7693u32, 10u32)
+    guid_cache.paths.insert(7800u32, "PrimalInventory1")
+    guid_cache.outers.insert(7800u32, 10u32)
+    let ch_actors = Map.new<u32, u32>()
+    ch_actors.insert(CLIENT_CH_SHOOTER_CHARACTER, 10u32)
+    let status = ReplicatedPlayerStatus.default_empty()
+    status.inventory_comp_guid = 7693u32
+    status.max_inventory_weight = 250.0f32
+    let actors = Map.new<u32, ReplicatedActorState>()
+    let structures = Map.new<u32, ReplicatedStructureState>()
+    let day_t: Option<f32> = .None
+    let dino_channels = Map.new<u32, u32>()
+    let ev = LiveRpcEvents.empty()
+    ev.note_own_inventory(7693u32)
+    ev.inventory_items.push(ReplicatedInventoryItem {
+        item_id1: 65537u32, item_id2: 5u32, archetype_guid: 323u32, quantity: 1u32,
+        slot_index: -1i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C",
+        is_blueprint: true, allow_removal_from_inventory: true,
+    })
+
+    // Foreign property replication block for "PrimalInventory1" with GUID 7800.
+    let sub = values_said_by_server("UPrimalInventoryComponent", [
+        ("MaxInventoryWeight", 0u32, wire_float(999.0f32)),
+    ])
+    let body = ClientBitWriter.new()
+    body.write_bit(true)
+    body.write_bit(false)
+    body.write_u32(7800u32)
+    body.write_bit(true)
+    body.write_bit(false)
+    write_packed_u32_test(mut body, sub.num_bits.to_u32())
+    body.write_bits(sub.buf.view_of(), sub.num_bits)
+    let bunch = ClientBunch {
+        ch_index: CLIENT_CH_SHOOTER_CHARACTER, ch_type: NET_CH_ACTOR, open: false, close: false,
+        has_guids: false, has_must_be_mapped_guids: false,
+        num_bits: body.num_bits, data: move body.buf,
+    }
+    let (_, sub_props, _, _) = decode_actor_channel_bunch_full_into(
+        bunch, mut guid_cache, mut ch_actors, mut status, mut actors, mut structures, mut day_t, mut dino_channels, mut ev,
+    )?
+    assert sub_props == 0u64
+    assert ev.own_inventory_guid == 7693u32
+    assert status.inventory_comp_guid == 7693u32
+    assert ev.inventory_items.len() == 1u64
+    assert rep_abs_close(status.max_inventory_weight, 250.0f32)
+}
+
+test "ClientUpdateItemDurability and ClientSwapActorItems update own items and reject foreign GUIDs" {
+    let cache = craft_guid_cache()
+    let ev = LiveRpcEvents.empty()
+    ev.note_own_inventory(7693u32)
+    ev.inventory_items.push(ReplicatedInventoryItem {
+        item_id1: 65537u32, item_id2: 1u32, archetype_guid: 323u32, quantity: 1u32,
+        slot_index: 0i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C",
+        is_blueprint: false, allow_removal_from_inventory: true,
+    })
+    ev.inventory_items.push(ReplicatedInventoryItem {
+        item_id1: 65537u32, item_id2: 2u32, archetype_guid: 323u32, quantity: 1u32,
+        slot_index: 3i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C",
+        is_blueprint: false, allow_removal_from_inventory: true,
+    })
+    let rev0 = ev.inventory_revision
+
+    // Foreign durability update (GUID 7800) must be ignored.
+    let bad_dur = craft_rpc_payload("ClientUpdateItemDurability", [wire_object(7800u32), wire_pair(65537u32, 1u32), wire_float(12.5f32)], WireItems.none())?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, bad_dur)? == 1u64
+    assert ev.inventory_items[0].item_durability.is_none()
+    assert ev.inventory_revision == rev0
+
+    // Matching durability update applies.
+    let ok_dur = craft_rpc_payload("ClientUpdateItemDurability", [wire_object(7693u32), wire_pair(65537u32, 1u32), wire_float(42.5f32)], WireItems.none())?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, ok_dur)? == 1u64
+    assert rep_abs_close(ev.inventory_items[0].item_durability ?? 0.0f32, 42.5f32)
+    assert ev.inventory_revision > rev0
+
+    // Foreign swap (GUID 7800) must be ignored.
+    let rev1 = ev.inventory_revision
+    let bad_swap = craft_rpc_payload("ClientSwapActorItems", [wire_object(7800u32), wire_pair(65537u32, 1u32), wire_pair(65537u32, 2u32)], WireItems.none())?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, bad_swap)? == 1u64
+    assert ev.inventory_items[0].slot_index == 0i32 && ev.inventory_items[1].slot_index == 3i32
+    assert ev.inventory_revision == rev1
+
+    // Matching swap exchanges slot indices.
+    let ok_swap = craft_rpc_payload("ClientSwapActorItems", [wire_object(7693u32), wire_pair(65537u32, 1u32), wire_pair(65537u32, 2u32)], WireItems.none())?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, ok_swap)? == 1u64
+    assert ev.inventory_items[0].slot_index == 3i32 && ev.inventory_items[1].slot_index == 0i32
+    assert ev.inventory_revision > rev1
+}
+
 @tag("game-files")
 test "frozen legacy three-field queue packets decode and live item metadata resolves from cooked client data" {
     provide { std.sys.Host } {

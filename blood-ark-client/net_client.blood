@@ -974,6 +974,8 @@ pub struct ReplicatedInventoryItem {
     pub allow_removal_from_inventory: bool = true
     /// The full item update carries this value; quantity-only updates do not.
     pub weapon_clip_ammo: Option<u32> = .None
+    /// Live replicated item durability (`ClientUpdateItemDurability`).
+    pub item_durability: Option<f32> = .None
     pub presentation: Option<ItemPresentation> = .None
     /// Craft progress fields carried by the full item update (`FItemNetInfo::CraftQueue` / `NextCraftCompletionTime`).
     pub craft_queue: u16 = 0u16
@@ -1100,6 +1102,42 @@ priv fn set_replicated_item_craft(
         }
     }
     false
+}
+
+/// Updates replicated item durability (`ClientUpdateItemDurability`) on an existing item entry.
+priv fn set_replicated_item_durability(mut items: Vec<ReplicatedInventoryItem>, item_id1: u32, item_id2: u32, durability: f32) -> bool {
+    let i = items.len()
+    while i > 0u64 {
+        i -= 1u64
+        if items[i].item_id1 == item_id1 && items[i].item_id2 == item_id2 && (item_id1 != 0u32 || item_id2 != 0u32) {
+            items[i].item_durability = .Some(durability)
+            return true
+        }
+    }
+    false
+}
+
+/// Swaps `slot_index` between two existing replicated inventory items (`ClientSwapActorItems`).
+priv fn swap_replicated_inventory_items(
+    mut items: Vec<ReplicatedInventoryItem>,
+    a1: u32,
+    a2: u32,
+    b1: u32,
+    b2: u32,
+) -> bool {
+    if (a1 == 0u32 && a2 == 0u32) || (b1 == 0u32 && b2 == 0u32) { return false }
+    let idx_a: Option<u64> = .None
+    let idx_b: Option<u64> = .None
+    for i in 0..items.len() {
+        if items[i].item_id1 == a1 && items[i].item_id2 == a2 { idx_a = .Some(i) }
+        if items[i].item_id1 == b1 && items[i].item_id2 == b2 { idx_b = .Some(i) }
+    }
+    let (.Some(ia), .Some(ib)) = (idx_a, idx_b) else { return false }
+    if ia == ib { return false }
+    let tmp = items[ia].slot_index
+    items[ia].slot_index = items[ib].slot_index
+    items[ib].slot_index = tmp
+    true
 }
 
 /// Changes item details on an existing entry, without creating an item for an ammo-only update.
@@ -1405,8 +1443,17 @@ pub fn decode_actor_channel_bunch_full_into(
                 player_status.hear_status(news)
                 sub_props += news.len()
             } else if sub_name == "PrimalInventory1" {
-                player_status.inventory_comp_guid = target_guid
-                rpc_events.note_own_inventory(target_guid)
+                // Only adopt "PrimalInventory1" when no own inventory GUID is established yet;
+                // ignore foreign property replication masquerading under the same subobject name.
+                if rpc_events.is_foreign_own_inventory(target_guid) {
+                    continue
+                }
+                if player_status.inventory_comp_guid == 0u32 {
+                    player_status.inventory_comp_guid = target_guid
+                }
+                if rpc_events.own_inventory_guid == 0u32 {
+                    rpc_events.note_own_inventory(target_guid)
+                }
                 if !made.is_empty() { rpc_events.note_inventory_class(target_guid, made.clone()) }
                 for n in news {
                     player_status.received_subobject = true
