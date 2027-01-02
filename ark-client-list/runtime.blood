@@ -26,10 +26,6 @@ fn client_dead_cache_key(repo: str) -> Option<str> needs { std.sys.Fs, std.sys.P
     buf.push_byte(0u8)
     let dirs = [
         "blood-ark-client",
-        "blood-ark-client/functions",
-        "blood-ark-client/compare",
-        "blood-ark-client/mod-host",
-        "blood-ark-client/compare-cli",
         "blood-ark-bpvm",
         "blood-ark-core",
         "blood-ark-frame",
@@ -85,9 +81,9 @@ fn write_dead_cache(key: str, report: ark_server_list.Inactive) needs { std.sys.
 
 fn inactive_in(repo: str) -> ark_server_list.Inactive needs { std.sys.Process } fails { ark_server_list.ReadFault } {
     let cmd = std.sys.Command {
-        program: "blood",
-        args: ["lint", "--dead", "--entry", "blood_ark_client.main", "--json", "blood-ark-client", "blood-ark-client/functions"],
-        cwd: repo.clone(), stdout: .Capture, stderr: .Capture, timeout_ns: 240_000_000_000u64,
+        program: "env",
+        args: ["BLOOD_JOBS=1", "blood", "lint", "--dead", "--entry", "blood_ark_client.main", "--json", "blood-ark-client", "blood-ark-client/functions"],
+        cwd: repo.clone(), stdout: .Capture, stderr: .Capture, timeout_ns: 600_000_000_000u64,
     }
     let out = std.sys.Process.run_status(cmd) catch {
         std.sys.IoError { .. } => fail ark_server_list.ReadFault { what: "cannot run blood lint --dead for the client" }

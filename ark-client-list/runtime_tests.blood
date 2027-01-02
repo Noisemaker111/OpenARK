@@ -147,3 +147,34 @@ test "shader exact credit needs a shader verdict and a live decoder, otherwise i
     let .Some(hidden) = dead else { assert false; return }
     assert !shader_decoder_live_in("blood-ark-client/dxbc_emit.blood", "pub fn dxbc_to_wgsl(x: u64) -> u64 { x }\n", hidden)
 }
+
+test "recursive functions scan finds split sub-package declarations and nested lint spans" {
+    provide { std.sys.Host } {
+        let root = "/var/tmp/ark-client-list-rec-test"
+        let _ = std.sys.Fs.remove_tree(root) catch { std.sys.IoError { .. } => {} }
+        let sub = "$root/blood-ark-client/functions/hud_sub"
+        std.sys.Fs.make_dir_all(sub) catch { std.sys.IoError { .. } => { assert false; return } }
+        std.sys.Fs.write("$sub/item.blood", std.bytes.of_str("/// @derived ShooterGame.exe AActor::SubLive\npub fn sub_live() {}\n/// @derived ShooterGame.exe AActor::SubDead\npub fn sub_dead() {}\n")) catch { std.sys.IoError { .. } => { assert false; return } }
+        std.sys.Fs.write("$sub/item_tests.blood", std.bytes.of_str("/// @derived ShooterGame.exe AActor::SubTest\npub fn sub_test() {}\n")) catch { std.sys.IoError { .. } => { assert false; return } }
+        std.sys.Fs.write("$sub/package.blood", std.bytes.of_str("package hud_sub\n")) catch { std.sys.IoError { .. } => { assert false; return } }
+
+        let report = client_lint_report(r#"{"schema_version":1,"dead":{"paths":["blood-ark-client","blood-ark-client/functions"],"dead_count":0,"dead":[],"test_only_count":1,"test_only":[{"file":"blood-ark-client/functions/hud_sub/item.blood","line":3,"lines":2}]}}"#)
+        let .Some(unused) = report else { let _ = std.sys.Fs.remove_tree(root) catch { std.sys.IoError { .. } => {} }; assert false; return }
+        let ours = OurClient { cites: Map.new(), names: Map.new(), texts: Map.new(), numbers: Map.new() }
+        let fn_dir = "$root/blood-ark-client/functions"
+        let fn_files = ark_server_list.list_blood_files_recursive(fn_dir)
+        assert(fn_files == ["hud_sub/item.blood", "hud_sub/item_tests.blood", "hud_sub/package.blood"])
+        for k in 0..fn_files.len() {
+            let rel = fn_files[k].clone()
+            let cut = rel.rfind("/") catch { NotFound => rel.len() }
+            let leaf = if cut < rel.len() { rel[cut + 1u64..rel.len()].clone() } else { rel.clone() }
+            if leaf.ends_with("_tests.blood") || leaf == "package.blood" { continue }
+            let text = std.sys.Fs.read_text(std.path.join(fn_dir, rel)) catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => continue }
+            scan_functions_file("blood-ark-client/functions/$rel", text, unused, mut ours)
+        }
+        let _ = std.sys.Fs.remove_tree(root) catch { std.sys.IoError { .. } => {} }
+        assert ours.has_evidence("AActor::SubLive")
+        assert !ours.has_evidence("AActor::SubDead") && ours.dead.contains("AActor::SubDead")
+        assert !ours.has_evidence("AActor::SubTest") && !ours.dead.contains("AActor::SubTest")
+    }
+}

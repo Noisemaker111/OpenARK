@@ -280,12 +280,14 @@ pub fn read_client(repo: str) -> OurClient needs { std.sys.Fs, std.sys.Process }
         scan_shipped_file("blood-ark-client/$name", text, report, mut ours)
     }
     let fn_dir = std.path.join(dir, "functions")
-    let fn_files = std.sys.Fs.list(fn_dir) catch { std.sys.IoError { .. } => [] }
+    let fn_files = ark_server_list.list_blood_files_recursive(fn_dir)
     for k in 0..fn_files.len() {
-        let name = fn_files[k].name.clone()
-        if !name.ends_with(".blood") || name.ends_with("_tests.blood") || name == "package.blood" { continue }
-        let text = std.sys.Fs.read_text(std.path.join(fn_dir, name)) catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => continue }
-        scan_functions_file("blood-ark-client/functions/$name", text, report, mut ours)
+        let rel = fn_files[k].clone()
+        let cut = rel.rfind("/") catch { NotFound => rel.len() }
+        let leaf = if cut < rel.len() { rel[cut + 1u64..rel.len()].clone() } else { rel.clone() }
+        if leaf.ends_with("_tests.blood") || leaf == "package.blood" { continue }
+        let text = std.sys.Fs.read_text(std.path.join(fn_dir, rel)) catch { std.sys.IoError { .. } => continue, std.Malformed { .. } => continue }
+        scan_functions_file("blood-ark-client/functions/$rel", text, report, mut ours)
     }
     ours
 }

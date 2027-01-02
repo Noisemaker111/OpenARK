@@ -51,3 +51,31 @@ test "dead-spans cache roundtrips and rejects malformed lines" {
         assert parse_inactive_cache(bad).is_none()
     }
 }
+
+test "recursive scan and extra-dir hash cover nested function sub-packages in sorted order" {
+    provide { std.sys.Host } {
+        let root = "/var/tmp/ark-server-list-rec-test"
+        let _ = std.sys.Fs.remove_tree(root) catch { std.sys.IoError { .. } => {} }
+        std.sys.Fs.make_dir_all("$root/functions/zeta") catch { std.sys.IoError { .. } => { assert false; return } }
+        std.sys.Fs.make_dir_all("$root/functions/alpha") catch { std.sys.IoError { .. } => { assert false; return } }
+        std.sys.Fs.write("$root/functions/root.blood", std.bytes.of_str("fn r() {}\n")) catch { std.sys.IoError { .. } => { assert false; return } }
+        std.sys.Fs.write("$root/functions/zeta/z.blood", std.bytes.of_str("fn z() {}\n")) catch { std.sys.IoError { .. } => { assert false; return } }
+        std.sys.Fs.write("$root/functions/alpha/a.blood", std.bytes.of_str("fn a() {}\n")) catch { std.sys.IoError { .. } => { assert false; return } }
+        std.sys.Fs.write("$root/functions/alpha/ignore.txt", std.bytes.of_str("nope\n")) catch { std.sys.IoError { .. } => { assert false; return } }
+
+        let found = list_blood_files_recursive("$root/functions")
+        assert(found == ["alpha/a.blood", "root.blood", "zeta/z.blood"])
+
+        let buf1 = std.bytes.Bytes.new()
+        hash_extra_dir(root, "functions", mut buf1)
+        let h1 = digest_hex(std.hash.blake3(buf1.view_of()))
+
+        std.sys.Fs.write("$root/functions/alpha/a.blood", std.bytes.of_str("fn a() { let x = 1 }\n")) catch { std.sys.IoError { .. } => { assert false; return } }
+        let buf2 = std.bytes.Bytes.new()
+        hash_extra_dir(root, "functions", mut buf2)
+        let h2 = digest_hex(std.hash.blake3(buf2.view_of()))
+
+        let _ = std.sys.Fs.remove_tree(root) catch { std.sys.IoError { .. } => {} }
+        assert(!h1.is_empty() && !h2.is_empty() && h1 != h2)
+    }
+}

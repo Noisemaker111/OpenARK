@@ -60,7 +60,7 @@ pub fn inactive_report_in(raw: str, roots: Vec<str>) -> Option<Inactive> fails {
 }
 
 const DEAD_CACHE_DIR: str = "/var/tmp/ark-server-list-dead"
-const DEAD_CACHE_SCHEMA: str = "v1"
+const DEAD_CACHE_SCHEMA: str = "v2"
 
 struct ShippedFile {
     shown: str
@@ -107,14 +107,39 @@ pub fn read_text_opt(path: str) -> Option<str> needs { std.sys.Fs } {
     .Some(move text)
 }
 
+/// Recursively collects relative POSIX paths under `dir` for `.blood` files (and optionally `package.lock`).
+fn collect_dir_files(dir: str, prefix: str, include_lock: bool, mut out: Vec<str>) needs { std.sys.Fs } {
+    let entries = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => return }
+    for k in 0..entries.len() {
+        let name = entries[k].name
+        if name.is_empty() || name == "." || name == ".." { continue }
+        let rel = if prefix.is_empty() { name.clone() } else { "$prefix/$name" }
+        match entries[k].kind {
+            .Dir => {
+                collect_dir_files(std.path.join(dir, name), rel, include_lock, mut out)
+            }
+            .File => {
+                if name.ends_with(".blood") || (include_lock && name == "package.lock") {
+                    out.push(move rel)
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Lists all `.blood` files recursively under `dir` as sorted relative POSIX paths.
+pub fn list_blood_files_recursive(dir: str) -> Vec<str> needs { std.sys.Fs } {
+    let out = Vec.new<str>()
+    collect_dir_files(dir, "", false, mut out)
+    out.sort()
+    move out
+}
+
 pub fn hash_extra_dir(repo: str, folder: str, mut buf: std.bytes.Bytes) needs { std.sys.Fs } {
     let dir = std.path.join(repo, folder)
-    let files = std.sys.Fs.list(dir) catch { std.sys.IoError { .. } => return }
-    let names = Vec.with_capacity<str>(files.len())
-    for k in 0..files.len() {
-        let name = files[k].name
-        if name.ends_with(".blood") || name == "package.lock" { names.push(name.clone()) }
-    }
+    let names = Vec.new<str>()
+    collect_dir_files(dir, "", true, mut names)
     names.sort()
     for k in 0..names.len() {
         let shown = "$folder/${names[k]}"
@@ -216,9 +241,9 @@ fn inactive_in_cached(repo: str, shipped: Vec<ShippedFile>) -> Inactive needs { 
 
 fn inactive_in(repo: str) -> Inactive needs { std.sys.Process } fails { ReadFault } {
     let cmd = std.sys.Command {
-        program: "blood",
-        args: ["lint", "--dead", "--entry", "blood_ark_server.cli_main", "--json", "blood-ark-server", "blood-ark-bpvm", "blood-ark-core"],
-        cwd: repo.clone(), stdout: .Capture, stderr: .Capture, timeout_ns: 240_000_000_000u64,
+        program: "env",
+        args: ["BLOOD_JOBS=1", "blood", "lint", "--dead", "--entry", "blood_ark_server.cli_main", "--json", "blood-ark-server", "blood-ark-bpvm", "blood-ark-core"],
+        cwd: repo.clone(), stdout: .Capture, stderr: .Capture, timeout_ns: 600_000_000_000u64,
     }
     let out = std.sys.Process.run_status(cmd) catch {
         std.sys.IoError { .. } => fail ReadFault { what: "cannot run blood lint --dead for the server" }
