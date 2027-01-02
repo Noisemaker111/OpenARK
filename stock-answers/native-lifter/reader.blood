@@ -173,6 +173,44 @@ pub fn SymReader.put_op(mut r: SymReader, mut pl: Places, insn: X86Insn, op: X86
 
 /// Resolves a symbolic pointer address into `(base_sym, byte_offset)`, supporting direct `Ptr`,
 /// pointer arguments (`arg1..arg3`), loop-carried `Var` pointers, and typed pointer-chasing through loaded `Leaf` / `Elem` / `Cat` / `Add(base, const)`.
+/// Walks an index expression to recover the pointee class from a `TWeakObjectPtr<T>.ObjectIndex` leaf.
+fn SymReader.weak_ptr_class_in(r: SymReader, nid: u32, depth: u32) -> str {
+    if depth > 12u32 { return "" }
+    match r.arena.nodes[nid.to_u64()].op.clone() {
+        .Leaf { leaf_id, .. } => {
+            if leaf_id.to_u64() < r.leaf_meta.len() {
+                let lf = r.leaf_meta[leaf_id.to_u64()].def.clone()
+                if !lf.to.is_empty() && !lf.paths.is_empty() && lf.paths[0u64].ends_with(".ObjectIndex") {
+                    return strip_cv(lf.to)
+                }
+            }
+            ""
+        }
+        .Ext { src, .. } => r.weak_ptr_class_in(src, depth + 1u32)
+        .Unary { a, .. } => r.weak_ptr_class_in(a, depth + 1u32)
+        .Binary { a, b, .. } => {
+            let ca = r.weak_ptr_class_in(a, depth + 1u32)
+            if !ca.is_empty() { return ca }
+            r.weak_ptr_class_in(b, depth + 1u32)
+        }
+        .Ite { t, f, .. } => {
+            let ct = r.weak_ptr_class_in(t, depth + 1u32)
+            if !ct.is_empty() { return ct }
+            r.weak_ptr_class_in(f, depth + 1u32)
+        }
+        .Cat { parts } => {
+            let pi = 0u64
+            while pi < parts.len() {
+                let cp = r.weak_ptr_class_in(parts[pi], depth + 1u32)
+                if !cp.is_empty() { return cp }
+                pi += 1u64
+            }
+            ""
+        }
+        _ => ""
+    }
+}
+
 fn SymReader.resolve_ptr(mut r: SymReader, addr: u32) -> Option<(u32, i64)> {
     match r.arena.nodes[addr.to_u64()].op.clone() {
         .Ptr { base_sym, off } => .Some((base_sym, off))
@@ -888,12 +926,26 @@ pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
                 let pcs = pl.pieces(elem_type.clone(), (in_off * 8i64).to_u32(), nbytes * 8u32) catch { _ => Vec.new<LeafDef>() }
                 if pcs.len() == 1u64 {
                     let lf = pcs[0u64].clone()
+                    if elem_type == "FUObjectItem" && in_off == 0i64 && nbytes == 8u32 {
+                        let weak_cls = r.weak_ptr_class_in(idx, 0u32)
+                        if !weak_cls.is_empty() {
+                            lf.to = weak_cls
+                        }
+                    }
                     let lid = r.intern_leaf(arr_sym, elem_type, lf.clone())
                     let is_ptr = lf.kind == "obj" || lf.kind == "data"
                     let is_bool8 = lf.kind == "bool" && lf.width == 8u32
                     let lw = if is_bool8 { 1u32 } else { lf.width }
                     let ev = r.arena.elem(lw, arr_sym, idx, lid, is_ptr)
                     return if is_bool8 { r.arena.zext(ev, 8u32) } else { ev }
+                }
+            }
+            if stride == 16i64 && in_off == 0i64 && nbytes == 8u32 && r.has_places {
+                let weak_cls = r.weak_ptr_class_in(idx, 0u32)
+                if !weak_cls.is_empty() {
+                    let lf = LeafDef { at: 0u32, width: 64u32, kind: "obj", to: weak_cls, paths: ["Object"] }
+                    let lid = r.intern_leaf(arr_sym, "FUObjectItem", lf)
+                    return r.arena.elem(64u32, arr_sym, idx, lid, true)
                 }
             }
             return r.arena.elem(nbytes * 8u32, arr_sym, idx, 0xFFFFFFFFu32, false)

@@ -301,3 +301,20 @@ test "UActorComponent::GetOwner preserves AActor class tag on untyped owner poin
     assert(handled2)
     assert(r.arena.is_const_val(s2.get_reg(mut r.arena, REG_RAX), 0u64))
 }
+
+test "weak_ptr_class_in recovers TWeakObjectPtr target class and ignores ordinary leaves" {
+    let r = SymReader.new()
+    let hit_sym = r.arena.intern_sym("hit")
+    let comp_lf = LeafDef { at: 0x68u32 * 8u32, width: 32u32, kind: "int", to: "UPrimitiveComponent", paths: [".Component.ObjectIndex"] }
+    let comp_lid = r.intern_leaf(hit_sym, "FHitResult", comp_lf)
+    let raw_idx = r.arena.leaf(32u32, hit_sym, comp_lid, false)
+    let wide_idx = r.arena.zext(raw_idx, 64u32)
+    let added = r.arena.add(wide_idx, r.arena.const_u64(1u64, 64u32))
+    assert(r.weak_ptr_class_in(added, 0u32) == "UPrimitiveComponent")
+
+    // Negative control: an ordinary int field with no .ObjectIndex suffix returns empty.
+    let ord_lf = LeafDef { at: 0x54u32 * 8u32, width: 32u32, kind: "int", to: "UPrimitiveComponent", paths: [".Item"] }
+    let ord_lid = r.intern_leaf(hit_sym, "FHitResult", ord_lf)
+    let ord_node = r.arena.leaf(32u32, hit_sym, ord_lid, false)
+    assert(r.weak_ptr_class_in(ord_node, 0u32) == "")
+}
