@@ -166,7 +166,11 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
         srv.peers[pi].gameplay_rpcs_handled += 1u64
         if parse_server_request_place_structure_args(rpc.args) is .Some(pargs) {
             let .Some(ai) = srv.peers[pi].player_actor_idx else { return }
-            if ai >= srv.inventories.len() || ai >= srv.gameplay.is_dead.len() { return }
+            if ai >= srv.inventories.len() || ai >= srv.gameplay.is_dead.len() || ai >= srv.actors.len() { return }
+            if srv.gameplay.is_dead[ai] != 0u8 || srv.gameplay.unconscious[ai] != 0u8 {
+                srv.log_net("[net-place] pi=$pi refused: survivor cannot build while dead or unconscious")
+                return
+            }
             // Resolve structure kind from the inventory item being placed (or StructureIndex if cheat)
             let inv_item_opt = srv.inventories[ai].find_by_id(pargs.place_using_item_id)
             let skind: u16 = if inv_item_opt is .Some(slot) {
@@ -179,6 +183,13 @@ fn ArkServer.handle_pc_rpc(mut srv: ArkServer, pi: u64, rpc: DecodedRpc) needs {
             if skind == STRUCT_NONE {
                 srv.log_net("[net-place] pi=$pi refused: the item is not a structure this server knows")
                 return
+            }
+            if !pargs.is_cheat {
+                let builder = Vec3.new(srv.actors.px[ai], srv.actors.py[ai], srv.actors.pz[ai])
+                if !placement_in_range(srv.structure_settings(skind), builder, pargs.build_location) {
+                    srv.log_net("[net-place] pi=$pi skind=$skind refused: out of placement range")
+                    return
+                }
             }
             let team = srv.gameplay.targeting_team[ai]
             let steam_id = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { srv.peers[pi].handshake.steam_id }

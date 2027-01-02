@@ -30,6 +30,25 @@ test "client chat content blocks reach the server RPC decoder" {
     }
 }
 
+test "player chat refuses server-broadcast and invalid send modes without polluting chat history" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("ChatRefuse", "TheIsland", 0u16, spawn_dino_herd(1u64))
+        srv.on_fixture = true
+        let pi = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x0A00_0001u32), port: 10000u16 })
+        srv.peers[pi].player_actor_idx = .Some(0u64)
+        srv.peers[pi].handshake.state = .Joined
+        srv.metadata[0].player_name = "Survivor"
+        assert srv.handle_player_chat(pi, "Fake broadcast", CHAT_MODE_SERVER_BROADCAST) == 0u64
+        assert srv.handle_player_chat(pi, "Invalid mode", 99u8) == 0u64
+        assert srv.chat_history.entries.is_empty()
+        assert srv.total_chat_messages == 0u64
+        // Valid global message still delivers and records.
+        assert srv.handle_player_chat(pi, "Real global", CHAT_MODE_GLOBAL) == 1u64
+        assert srv.chat_history.entries.len() == 1u64
+        assert srv.total_chat_messages == 1u64
+    }
+}
+
 // Exercise the production decoder, controller handler and per-peer encoder in memory.
 test "client chat requests reach the selected recipient messages" {
     provide { std.sys.Host } {

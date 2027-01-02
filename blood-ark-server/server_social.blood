@@ -42,6 +42,9 @@ pub fn ArkServer.handle_player_chat(mut srv: ArkServer, sender_pi: u64, msg: str
     if sender_ai >= srv.actors.len() || sender_ai >= srv.gameplay.is_dead.len() { return 0u64 }
     let clean = msg.trim()
     if clean.is_empty() { return 0u64 }
+    if send_mode != CHAT_MODE_GLOBAL && send_mode != CHAT_MODE_TRIBE && send_mode != CHAT_MODE_LOCAL && send_mode != CHAT_MODE_ALLIANCE {
+        return 0u64
+    }
 
     let sender_name = if sender_ai < srv.metadata.len() && !srv.metadata[sender_ai].player_name.is_empty() {
         srv.metadata[sender_ai].player_name.clone()

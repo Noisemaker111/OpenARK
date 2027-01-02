@@ -122,3 +122,34 @@ fn torn_into(roots: ArkMapRoots, mut book: ClassBook, s: ClassSettings, share: f
     }
     out
 }
+
+/// Cooked range and vertical limits read when a survivor requests structure placement.
+/// @derived ShooterGameServer.pdb APrimalStructure::PlacementMaxRange, PlacementMaxZDelta, PlacementMaxZAbovePlayerHeight
+@derive(Copy, Eq, Show)
+pub struct PlacementLimits {
+    pub max_range: f32
+    pub max_z_delta: f32
+    pub max_z_above_player: f32
+}
+
+pub fn placement_limits(s: ClassSettings) -> PlacementLimits {
+    PlacementLimits {
+        max_range: s.number_or("PlacementMaxRange", 1000.0f32),
+        max_z_delta: s.number_or("PlacementMaxZDelta", 600.0f32),
+        max_z_above_player: s.number_or("PlacementMaxZAbovePlayerHeight", 0.0f32),
+    }
+}
+
+/// Whether `target` lies within the structure class's cooked placement range from `builder`.
+/// @derived ShooterGameServer.pdb AShooterPlayerController::ServerRequestPlaceStructure_Implementation PlacementMaxRange, PlacementMaxZDelta, PlacementMaxZAbovePlayerHeight
+pub fn placement_in_range(s: ClassSettings, builder: Vec3, target: Vec3) -> bool {
+    if !std.f32.is_finite(target.x) || !std.f32.is_finite(target.y) || !std.f32.is_finite(target.z) { return false }
+    let lim = placement_limits(s)
+    let dx = target.x - builder.x
+    let dy = target.y - builder.y
+    let dz = target.z - builder.z
+    if lim.max_range > 0.0f32 && dx * dx + dy * dy + dz * dz > lim.max_range * lim.max_range { return false }
+    if lim.max_z_delta > 0.0f32 && std.f32.abs(dz) > lim.max_z_delta { return false }
+    if lim.max_z_above_player > 0.0f32 && dz > lim.max_z_above_player { return false }
+    true
+}

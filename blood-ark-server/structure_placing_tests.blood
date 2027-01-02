@@ -63,3 +63,79 @@ test "placing: scripts of both pieces choose which snap points take it" {
         assert match srv.creature_scripts.rt { .Some(rt) => rt.host.script_faults.is_empty(), .None => false }
     }
 }
+
+test "placement_in_range honors cooked PlacementMaxRange, PlacementMaxZDelta, and PlacementMaxZAbovePlayerHeight" {
+    let base = ClassSettings.known_by(["PrimalStructure"].to_vec())
+    let builder = Vec3.new(100.0f32, 200.0f32, 300.0f32)
+    assert placement_in_range(base, builder, Vec3.new(100.0f32 + 999.0f32, 200.0f32, 300.0f32))
+    assert !placement_in_range(base, builder, Vec3.new(100.0f32 + 1001.0f32, 200.0f32, 300.0f32))
+    assert placement_in_range(base, builder, Vec3.new(100.0f32, 200.0f32, 300.0f32 + 599.0f32))
+    assert !placement_in_range(base, builder, Vec3.new(100.0f32, 200.0f32, 300.0f32 + 601.0f32))
+    assert !placement_in_range(base, builder, Vec3.new(100.0f32, 200.0f32, 300.0f32 - 601.0f32))
+    assert !placement_in_range(base, builder, Vec3.new(std.f32.NAN, 200.0f32, 300.0f32))
+}
+
+test "ServerRequestPlaceStructure refuses dead, unconscious, and out-of-range placement without consuming item" {
+    provide { std.sys.Host } {
+        let srv = ArkServer.new("PlaceGuard", "TheIsland", 0u16, spawn_dino_herd(1u64))
+        srv.on_fixture = true
+        let pi = srv.find_or_create_peer(std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x0A00_0001u32), port: 10000u16 })
+        srv.peers[pi].player_actor_idx = .Some(0u64)
+        srv.peers[pi].handshake.state = .Joined
+        srv.actors.px[0] = 0.0f32
+        srv.actors.py[0] = 0.0f32
+        srv.actors.pz[0] = 0.0f32
+        let (item_id, _, _) = srv.inventories[0].add_item(ITEM_THATCH_FOUNDATION, 1u32, -1i32)
+        let args = ServerRequestPlaceStructureArgs {
+            structure_index: STRUCT_THATCH_FOUNDATION.to_i32(),
+            build_location: Vec3.new(5000.0f32, 0.0f32, 0.0f32),
+            build_rotation: Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 },
+            player_view_rotation: Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 },
+            attach_to_pawn: NetworkGuid.invalid(),
+            dino_character: NetworkGuid.invalid(),
+            parent_structure: NetworkGuid.invalid(),
+            place_using_item_id: item_id,
+            snapped: false,
+            is_cheat: false,
+            is_flipped: false,
+            snap_point_cycle: 0i32,
+        }.to_rpc_args()
+        let rpc = DecodedRpc { field_net_index: 0u32, reliable: true, function_name: "ServerRequestPlaceStructure", args }
+        // Out of range -> refused, item preserved.
+        srv.handle_pc_rpc(pi, rpc.clone())
+        assert srv.structures.structures.is_empty()
+        assert srv.inventories[0].find_by_id(item_id).is_some()
+        // Dead -> refused, even in range.
+        let near_args = ServerRequestPlaceStructureArgs {
+            structure_index: STRUCT_THATCH_FOUNDATION.to_i32(),
+            build_location: Vec3.new(100.0f32, 0.0f32, 0.0f32),
+            build_rotation: Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 },
+            player_view_rotation: Rotator { pitch: 0.0f32, yaw: 0.0f32, roll: 0.0f32 },
+            attach_to_pawn: NetworkGuid.invalid(),
+            dino_character: NetworkGuid.invalid(),
+            parent_structure: NetworkGuid.invalid(),
+            place_using_item_id: item_id,
+            snapped: false,
+            is_cheat: false,
+            is_flipped: false,
+            snap_point_cycle: 0i32,
+        }.to_rpc_args()
+        let near_rpc = DecodedRpc { field_net_index: 0u32, reliable: true, function_name: "ServerRequestPlaceStructure", args: near_args }
+        srv.gameplay.is_dead[0] = 1u8
+        srv.handle_pc_rpc(pi, near_rpc.clone())
+        assert srv.structures.structures.is_empty()
+        assert srv.inventories[0].find_by_id(item_id).is_some()
+        // Unconscious -> refused, even in range.
+        srv.gameplay.is_dead[0] = 0u8
+        srv.gameplay.unconscious[0] = 1u8
+        srv.handle_pc_rpc(pi, near_rpc.clone())
+        assert srv.structures.structures.is_empty()
+        assert srv.inventories[0].find_by_id(item_id).is_some()
+        // Alive, awake, and in range -> accepted and consumes the item.
+        srv.gameplay.unconscious[0] = 0u8
+        srv.handle_pc_rpc(pi, near_rpc)
+        assert srv.structures.structures.len() == 1u64
+        assert srv.total_structures_placed == 1u64
+        assert srv.inventories[0].find_by_id(item_id).is_none()
+    }
+}

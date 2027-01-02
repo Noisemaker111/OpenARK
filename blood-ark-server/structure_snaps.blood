@@ -268,9 +268,9 @@ pub fn load_snap_facts(roots: ArkMapRoots, blueprint_path: str, lift: f32) -> Op
         for j in 0..props.props.len() { if chain[c].pkg.name_is(props.props[j].name, "SnapPointDescription") && props.props[j].value is .Name { v } { called = chain[c].pkg.name(v) } }
         names.push(move called)
     }
-    for k in 0..3u64 {
-        let list = ["SnapToStructureTypesToExclude", "OnlyAllowStructureClassesToAttach", "OnlyAllowStructureClassesFromAttach"]
-        if chain_value(chain, list[k], 0i32) is .Some((owner, value)) { read_snap_list(chain[owner].pkg, value, CLASS_WIDE, k == 2u64, k != 0u64, mut rules) }
+    for k in 0..4u64 {
+        let list = ["SnapToStructureTypesToExclude", "SnapFromStructureTypesToExclude", "OnlyAllowStructureClassesToAttach", "OnlyAllowStructureClassesFromAttach"]
+        if chain_value(chain, list[k], 0i32) is .Some((owner, value)) { read_snap_list(chain[owner].pkg, value, CLASS_WIDE, k == 1u64 || k == 3u64, k >= 2u64, mut rules) }
     }
     let lineage = [package.clone()].to_vec()
     for k in 0..chain.len() { lineage.push(parent_blueprint_package(chain[k].pkg)) }
