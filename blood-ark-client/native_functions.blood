@@ -45,13 +45,12 @@ pub fn client_hud_radial_target_actor(selector_ptr: u64, target_actor: u64, pend
     } else {
         (-1i32, 0i32)
     }
-    let hud = blood_ark_functions.AShooterHUD { multi_use_radial_selector: selector_ptr }
+    let hud = client_bridge_to_shooter_hud(selector_ptr, 0u64)
     let sel = blood_ark_functions.URadialSelectorHUD_MultiUse {
         target_actor_object_index: idx,
         target_actor_object_serial_number: sn,
     }
-    let heard = blood_ark_functions.Heard { on: false }
-    hud.get_multi_use_radial_selector_target_actor(actors, objs.items, objs.program, sel, mut heard)
+    bind_a_shooter_hud_get_multi_use_radial_selector_target_actor(hud, actors, sel, objs)
 }
 
 /// Resolves the player character pointer via lifted `ShooterGame.exe`

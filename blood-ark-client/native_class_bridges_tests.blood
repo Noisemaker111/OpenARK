@@ -1,0 +1,61 @@
+/// Tests for the client core-28 UE4 class live-state bridges (`native_class_bridges.blood`).
+namespace blood_ark_client
+
+test "client live bridge registers unique handles" {
+    let b = ClientLiveBridge.new()
+    let (w, l, g) = b.register_world()
+    assert(w == CLIENT_BRIDGE_WORLD_PTR)
+    assert(l == CLIENT_BRIDGE_LEVEL_PTR)
+    assert(g == CLIENT_BRIDGE_GAME_STATE_PTR)
+
+    let h1 = b.ensure(client_bridge_actor_ptr(0u64))
+    let h2 = b.ensure(client_bridge_actor_ptr(0u64))
+    let h3 = b.ensure(client_bridge_actor_ptr(1u64))
+    assert(h1.0 == h2.0 && h1.1 == h2.1)
+    assert(h1.0 != h3.0)
+    assert(b.ensure(0u64).0 == -1i32)
+}
+
+test "client bridges invoke generated core-28 bundle methods on live state" {
+    let b = ClientLiveBridge.new()
+    let inv_h = b.ensure(client_bridge_inv_ptr(0u64))
+    let item = InventoryGridItem {
+        item_id1: 1u32,
+        item_id2: 2u32,
+        class_name: "PrimalItemArmor_ClothShirt_C",
+        name: "Cloth Shirt",
+        icon_vpath: "",
+        quantity: 1u32,
+        weight: .Some(1.0f32),
+        durability_pct: 50.0f32,
+        equipped: false,
+        equip_slot_type: 0i32,
+        slot_index: 0i32,
+        weapon_clip_ammo: .None,
+        is_blueprint: false,
+        is_engram: false,
+        from_live_server: true,
+    }
+    let ue_item = client_bridge_to_primal_item(item, inv_h, 0.0f32)
+    assert(ue_item.item_quantity == 1i32)
+    ue_item.item_quantity = 4i32
+    client_bridge_apply_primal_item(mut item, ue_item)
+    assert(item.quantity == 4u32)
+
+    let count = client_bridge_inventory_item_count(0u64, 3i32, 1i32, 100.0f32)
+    assert(count == 3i32)
+
+    let live_target = client_bridge_hud_radial_target(mut b, 0u64, 0x5000u64, 2u64, false)
+    assert(live_target == client_bridge_actor_ptr(2u64))
+    let dead_target = client_bridge_hud_radial_target(mut b, 0u64, 0x5000u64, 3u64, true)
+    assert(dead_target == 0u64)
+
+    // Without a registered client `Heard.is_a` class id for `AShooterGameState`, elapsed time is 0.0 -> returns max_duration.
+    let rem = client_bridge_mission_remaining_time(0.0, 60.0f32, 12.5)
+    assert(rem == 60.0f32)
+    assert(!client_bridge_item_is_broken(item, inv_h, 0.0f32))
+
+    let interp = RemoteEntityInterp { x: 10.0f32, y: 20.0f32, z: 30.0f32, yaw_deg: 0.0f32, initialized: true }
+    let sc = client_bridge_to_scene_component(0u64, interp, 1.0f32, 2.0f32, 3.0f32)
+    assert(sc.component_to_world_translation_z == 30.0f32)
+}

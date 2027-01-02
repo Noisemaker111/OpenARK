@@ -1,0 +1,459 @@
+/// Core UE4 live-object class bridges for `blood-ark-client`, backed by `ClientLiveObjectTable`
+/// (`GUObjectArray` / `FUObjectItem`). Each class has ONE authoritative bridge mapping real client
+/// state (`HudUiState`, `InventoryGridItem`, `InventoryUiState`, `RemoteEntityInterp`) onto
+/// generated `blood_ark_functions` layouts without per-function handwritten adapters.
+namespace blood_ark_client
+
+pub const CLIENT_BRIDGE_WORLD_PTR: u64 = 0x1_0000_0000u64
+pub const CLIENT_BRIDGE_LEVEL_PTR: u64 = 0x1_0000_1000u64
+pub const CLIENT_BRIDGE_GAME_STATE_PTR: u64 = 0x1_0000_2000u64
+pub const CLIENT_BRIDGE_HUD_PTR: u64 = 0x1_0000_3000u64
+pub const CLIENT_BRIDGE_ACTOR_BASE_PTR: u64 = 0x2_0000_0000u64
+pub const CLIENT_BRIDGE_INV_BASE_PTR: u64 = 0x3_0000_0000u64
+pub const CLIENT_BRIDGE_ITEM_BASE_PTR: u64 = 0x4_0000_0000u64
+pub const CLIENT_BRIDGE_STRUCT_BASE_PTR: u64 = 0x5_0000_0000u64
+pub const CLIENT_BRIDGE_STATUS_BASE_PTR: u64 = 0x6_0000_0000u64
+pub const CLIENT_BRIDGE_MOVE_BASE_PTR: u64 = 0x7_0000_0000u64
+pub const CLIENT_BRIDGE_CTRL_BASE_PTR: u64 = 0x8_0000_0000u64
+pub const CLIENT_BRIDGE_PS_BASE_PTR: u64 = 0x9_0000_0000u64
+pub const CLIENT_BRIDGE_WEAPON_BASE_PTR: u64 = 0xA_0000_0000u64
+pub const CLIENT_BRIDGE_SCENE_BASE_PTR: u64 = 0xB_0000_0000u64
+
+pub fn client_bridge_actor_ptr(actor_idx: u64) -> u64 {
+    CLIENT_BRIDGE_ACTOR_BASE_PTR.wrapping_add(actor_idx.wrapping_mul(16u64))
+}
+
+pub fn client_bridge_inv_ptr(inv_idx: u64) -> u64 {
+    CLIENT_BRIDGE_INV_BASE_PTR.wrapping_add(inv_idx.wrapping_mul(16u64))
+}
+
+pub fn client_bridge_item_ptr(inv_idx: u64, item_idx: u64) -> u64 {
+    CLIENT_BRIDGE_ITEM_BASE_PTR.wrapping_add(inv_idx.wrapping_mul(0x10000u64)).wrapping_add(item_idx.wrapping_mul(16u64))
+}
+
+pub fn client_bridge_struct_ptr(struct_idx: u64) -> u64 {
+    CLIENT_BRIDGE_STRUCT_BASE_PTR.wrapping_add(struct_idx.wrapping_mul(16u64))
+}
+
+pub fn client_bridge_status_ptr(actor_idx: u64) -> u64 {
+    CLIENT_BRIDGE_STATUS_BASE_PTR.wrapping_add(actor_idx.wrapping_mul(16u64))
+}
+
+pub fn client_bridge_move_ptr(actor_idx: u64) -> u64 {
+    CLIENT_BRIDGE_MOVE_BASE_PTR.wrapping_add(actor_idx.wrapping_mul(16u64))
+}
+
+pub fn client_bridge_ctrl_ptr(actor_idx: u64) -> u64 {
+    CLIENT_BRIDGE_CTRL_BASE_PTR.wrapping_add(actor_idx.wrapping_mul(16u64))
+}
+
+pub fn client_bridge_ps_ptr(actor_idx: u64) -> u64 {
+    CLIENT_BRIDGE_PS_BASE_PTR.wrapping_add(actor_idx.wrapping_mul(16u64))
+}
+
+pub fn client_bridge_weapon_ptr(actor_idx: u64) -> u64 {
+    CLIENT_BRIDGE_WEAPON_BASE_PTR.wrapping_add(actor_idx.wrapping_mul(16u64))
+}
+
+pub fn client_bridge_scene_ptr(actor_idx: u64) -> u64 {
+    CLIENT_BRIDGE_SCENE_BASE_PTR.wrapping_add(actor_idx.wrapping_mul(16u64))
+}
+
+/// Shared live client object table and handle map feeding all bridged client UE4 classes.
+pub struct ClientLiveBridge {
+    pub objs: ClientLiveObjectTable
+    pub handles: Map<u64, (i32, i32)>
+}
+
+pub fn ClientLiveBridge.new() -> ClientLiveBridge {
+    ClientLiveBridge {
+        objs: ClientLiveObjectTable.new(),
+        handles: Map.new(),
+    }
+}
+
+/// Ensures `ptr` is registered once in `GUObjectArray` and returns its `(ObjectIndex, SerialNumber)`.
+pub fn ClientLiveBridge.ensure(mut b: ClientLiveBridge, ptr: u64) -> (i32, i32) {
+    if ptr == 0u64 {
+        return (-1i32, 0i32)
+    }
+    match b.handles.lookup(ptr) {
+        .Some(pair) => pair
+        .None => {
+            let pair = b.objs.register(ptr, 1i32)
+            b.handles.insert(ptr, pair)
+            pair
+        }
+    }
+}
+
+pub fn ClientLiveBridge.register_world(mut b: ClientLiveBridge) -> (u64, u64, u64) {
+    let _w = b.ensure(CLIENT_BRIDGE_WORLD_PTR)
+    let _l = b.ensure(CLIENT_BRIDGE_LEVEL_PTR)
+    let _g = b.ensure(CLIENT_BRIDGE_GAME_STATE_PTR)
+    (CLIENT_BRIDGE_WORLD_PTR, CLIENT_BRIDGE_LEVEL_PTR, CLIENT_BRIDGE_GAME_STATE_PTR)
+}
+
+// ============================================================================
+// World, Level, GameState, HUD
+// ============================================================================
+
+pub fn client_bridge_to_world(time_seconds: f64, delta_seconds: f32) -> blood_ark_functions.UWorld {
+    blood_ark_functions.UWorld {
+        time_seconds,
+        delta_time_seconds: delta_seconds,
+        game_state: CLIENT_BRIDGE_GAME_STATE_PTR,
+        persistent_level: CLIENT_BRIDGE_LEVEL_PTR,
+    }
+}
+
+pub fn client_bridge_to_level() -> blood_ark_functions.ULevel {
+    blood_ark_functions.ULevel {
+        object_flags: 0u32,
+        owning_world: CLIENT_BRIDGE_WORLD_PTR,
+    }
+}
+
+pub fn client_bridge_to_shooter_game_state(network_time: f64, player_count: i32, prevent_offline_pvp: bool) -> blood_ark_functions.AShooterGameState {
+    blood_ark_functions.AShooterGameState {
+        network_time,
+        b_prevent_offline_pv_p: prevent_offline_pvp,
+        player_array_count: player_count,
+    }
+}
+
+pub fn client_bridge_to_shooter_hud(selector_ptr: u64, owner_idx: u64) -> blood_ark_functions.AShooterHUD {
+    blood_ark_functions.AShooterHUD {
+        multi_use_radial_selector: selector_ptr,
+        player_owner: client_bridge_ctrl_ptr(owner_idx),
+    }
+}
+
+// ============================================================================
+// Items & Inventory (`UPrimalItem`, `UPrimalInventoryComponent`)
+// ============================================================================
+
+pub fn client_bridge_to_primal_item(
+    item: InventoryGridItem,
+    owner_inv_handle: (i32, i32),
+    spoiling_time: f32,
+) -> blood_ark_functions.UPrimalItem {
+    blood_ark_functions.UPrimalItem {
+        item_quantity: item.quantity.to_i32(),
+        item_durability: item.durability_pct,
+        b_is_blueprint: item.is_blueprint,
+        b_is_engram: item.is_engram,
+        b_equipped_item: item.equipped,
+        b_allow_removal_from_inventory: true,
+        item_id_item_id1: item.item_id1,
+        item_id_item_id2: item.item_id2,
+        next_spoiling_time: item.next_craft_completion_time,
+        last_spoiling_time: 0.0,
+        spoiling_time,
+        item_rating: 1.0f32,
+        owner_inventory_object_index: owner_inv_handle.0,
+        owner_inventory_object_serial_number: owner_inv_handle.1,
+    }
+}
+
+pub fn client_bridge_apply_primal_item(mut item: InventoryGridItem, src: blood_ark_functions.UPrimalItem) {
+    item.quantity = if src.item_quantity > 0i32 { src.item_quantity.to_u32() } else { 0u32 }
+    item.durability_pct = src.item_durability
+    item.is_blueprint = src.b_is_blueprint
+    item.is_engram = src.b_is_engram
+    item.equipped = src.b_equipped_item
+}
+
+pub fn client_bridge_to_inventory_component(
+    owner_idx: u64,
+    item_count: i32,
+    equipped_count: i32,
+    max_weight: f32,
+) -> blood_ark_functions.UPrimalInventoryComponent {
+    blood_ark_functions.UPrimalInventoryComponent {
+        max_inventory_weight: max_weight,
+        b_has_cached_owner: true,
+        cached_owner: client_bridge_actor_ptr(owner_idx),
+        world: CLIENT_BRIDGE_WORLD_PTR,
+        inventory_items_count: item_count,
+        equipped_items_count: equipped_count,
+    }
+}
+
+// ============================================================================
+// Actors, Characters, Controllers, PlayerState, Weapons, Structures
+// ============================================================================
+
+pub fn client_bridge_to_actor(actor_idx: u64, team: i32, hidden: bool, pending_kill: bool) -> blood_ark_functions.AActor {
+    blood_ark_functions.AActor {
+        object_flags: if pending_kill { 0x100u32 } else { 0u32 },
+        class: 0u64,
+        owner: client_bridge_actor_ptr(actor_idx),
+        instigator: client_bridge_actor_ptr(actor_idx),
+        targeting_team: team,
+        root_component: client_bridge_scene_ptr(actor_idx),
+        b_hidden: hidden,
+    }
+}
+
+pub fn client_bridge_to_primal_character(actor_idx: u64, team: i32, dead: bool, sleeping: bool) -> blood_ark_functions.APrimalCharacter {
+    blood_ark_functions.APrimalCharacter {
+        b_is_dead: dead,
+        b_is_sleeping: sleeping,
+        targeting_team: team,
+        owner: client_bridge_ctrl_ptr(actor_idx),
+        controller: client_bridge_ctrl_ptr(actor_idx),
+        my_inventory_component: client_bridge_inv_ptr(actor_idx),
+        my_character_status_component: client_bridge_status_ptr(actor_idx),
+        character_movement_object: client_bridge_move_ptr(actor_idx),
+    }
+}
+
+pub fn client_bridge_to_shooter_character(actor_idx: u64, team: i32, dead: bool, sleeping: bool) -> blood_ark_functions.AShooterCharacter {
+    blood_ark_functions.AShooterCharacter {
+        b_is_dead: dead,
+        b_is_sleeping: sleeping,
+        b_stasised: false,
+        targeting_team: team,
+        owner: client_bridge_ctrl_ptr(actor_idx),
+        controller: client_bridge_ctrl_ptr(actor_idx),
+        my_inventory_component: client_bridge_inv_ptr(actor_idx),
+        my_character_status_component: client_bridge_status_ptr(actor_idx),
+        current_weapon: client_bridge_weapon_ptr(actor_idx),
+    }
+}
+
+pub fn client_bridge_to_dino_character(actor_idx: u64, team: i32, dead: bool, sleeping: bool) -> blood_ark_functions.APrimalDinoCharacter {
+    blood_ark_functions.APrimalDinoCharacter {
+        b_is_dead: dead,
+        b_is_sleeping: sleeping,
+        b_stasised: false,
+        targeting_team: team,
+        owner: client_bridge_ctrl_ptr(actor_idx),
+        controller: client_bridge_ctrl_ptr(actor_idx),
+        my_character_status_component: client_bridge_status_ptr(actor_idx),
+        character_movement_object: client_bridge_move_ptr(actor_idx),
+    }
+}
+
+pub fn client_bridge_to_shooter_player_controller(actor_idx: u64, team: i32, is_admin: bool) -> blood_ark_functions.AShooterPlayerController {
+    blood_ark_functions.AShooterPlayerController {
+        pawn: client_bridge_actor_ptr(actor_idx),
+        player_state: client_bridge_ps_ptr(actor_idx),
+        b_is_admin: is_admin,
+        targeting_team: team,
+    }
+}
+
+pub fn client_bridge_to_player_controller(actor_idx: u64, pitch: f32, yaw: f32, roll: f32) -> blood_ark_functions.APlayerController {
+    blood_ark_functions.APlayerController {
+        pawn: client_bridge_actor_ptr(actor_idx),
+        player_state: client_bridge_ps_ptr(actor_idx),
+        control_rotation_pitch: pitch,
+        control_rotation_yaw: yaw,
+        control_rotation_roll: roll,
+    }
+}
+
+pub fn client_bridge_to_shooter_player_state(actor_idx: u64, team: i32) -> blood_ark_functions.AShooterPlayerState {
+    blood_ark_functions.AShooterPlayerState {
+        targeting_team: team,
+        owner: client_bridge_ctrl_ptr(actor_idx),
+    }
+}
+
+pub fn client_bridge_to_shooter_weapon(actor_idx: u64, ammo_in_clip: i32) -> blood_ark_functions.AShooterWeapon {
+    let owner = client_bridge_actor_ptr(actor_idx)
+    blood_ark_functions.AShooterWeapon {
+        current_ammo_in_clip: ammo_in_clip,
+        owner,
+        instigator: owner,
+    }
+}
+
+pub fn client_bridge_to_primal_structure(struct_idx: u64, health: f32, max_health: f32, destroyed: bool) -> blood_ark_functions.APrimalStructure {
+    blood_ark_functions.APrimalStructure {
+        object_flags: if destroyed { 0x100u32 } else { 0u32 },
+        health,
+        max_health,
+        root_component: client_bridge_scene_ptr(struct_idx),
+    }
+}
+
+pub fn client_bridge_to_structure_item_container(inv_idx: u64, destroyed: bool) -> blood_ark_functions.APrimalStructureItemContainer {
+    blood_ark_functions.APrimalStructureItemContainer {
+        object_flags: if destroyed { 0x100u32 } else { 0u32 },
+        my_inventory_component: client_bridge_inv_ptr(inv_idx),
+    }
+}
+
+// ============================================================================
+// Movement, Status, Buffs, Missions, Components & UI
+// ============================================================================
+
+pub fn client_bridge_to_character_movement(
+    actor_idx: u64,
+    vx: f32,
+    vy: f32,
+    vz: f32,
+    max_walk_speed: f32,
+    mode: u8,
+) -> blood_ark_functions.UCharacterMovementComponent {
+    blood_ark_functions.UCharacterMovementComponent {
+        velocity_x: vx,
+        velocity_y: vy,
+        velocity_z: vz,
+        acceleration_x: 0.0f32,
+        acceleration_y: 0.0f32,
+        acceleration_z: 0.0f32,
+        max_walk_speed,
+        movement_mode: mode,
+        character_owner: client_bridge_actor_ptr(actor_idx),
+        updated_component: client_bridge_scene_ptr(actor_idx),
+    }
+}
+
+pub fn client_bridge_to_status_component(hud: HudUiState) -> blood_ark_functions.UPrimalCharacterStatusComponent {
+    blood_ark_functions.UPrimalCharacterStatusComponent {
+        current_status_values_0: hud.values.health,
+        current_status_values_1: hud.values.stamina,
+        current_status_values_2: hud.torpor,
+        current_status_values_3: hud.values.oxygen,
+        current_status_values_4: hud.values.food,
+        current_status_values_5: hud.values.water,
+        current_status_values_6: 20.0f32,
+        current_status_values_7: hud.values.weight,
+        max_status_values_0: hud.most.health,
+        max_status_values_1: hud.most.stamina,
+        max_status_values_7: hud.most.weight,
+        experience_points: hud.xp_pct,
+        base_character_level: 1i32,
+        extra_character_level: 0u16,
+        b_infinite_weight: false,
+    }
+}
+
+pub fn client_bridge_to_scene_component(actor_idx: u64, interp: RemoteEntityInterp, vx: f32, vy: f32, vz: f32) -> blood_ark_functions.USceneComponent {
+    blood_ark_functions.USceneComponent {
+        cached_owner: client_bridge_actor_ptr(actor_idx),
+        world: CLIENT_BRIDGE_WORLD_PTR,
+        component_to_world_translation_x: interp.x,
+        component_to_world_translation_y: interp.y,
+        component_to_world_translation_z: interp.z,
+        component_velocity_x: vx,
+        component_velocity_y: vy,
+        component_velocity_z: vz,
+    }
+}
+
+pub fn client_bridge_to_skeletal_mesh_component(actor_idx: u64, interp: RemoteEntityInterp) -> blood_ark_functions.USkeletalMeshComponent {
+    blood_ark_functions.USkeletalMeshComponent {
+        cached_owner: client_bridge_actor_ptr(actor_idx),
+        world: CLIENT_BRIDGE_WORLD_PTR,
+        component_to_world_translation_x: interp.x,
+        component_to_world_translation_y: interp.y,
+        component_to_world_translation_z: interp.z,
+    }
+}
+
+pub fn client_bridge_to_skinned_mesh_component(actor_idx: u64, interp: RemoteEntityInterp) -> blood_ark_functions.USkinnedMeshComponent {
+    blood_ark_functions.USkinnedMeshComponent {
+        cached_owner: client_bridge_actor_ptr(actor_idx),
+        world: CLIENT_BRIDGE_WORLD_PTR,
+        component_to_world_translation_x: interp.x,
+        component_to_world_translation_y: interp.y,
+        component_to_world_translation_z: interp.z,
+    }
+}
+
+pub fn client_bridge_to_primitive_component(actor_idx: u64, interp: RemoteEntityInterp) -> blood_ark_functions.UPrimitiveComponent {
+    blood_ark_functions.UPrimitiveComponent {
+        cached_owner: client_bridge_actor_ptr(actor_idx),
+        world: CLIENT_BRIDGE_WORLD_PTR,
+        component_to_world_translation_x: interp.x,
+        component_to_world_translation_y: interp.y,
+        component_to_world_translation_z: interp.z,
+    }
+}
+
+pub fn client_bridge_to_particle_system_component(actor_idx: u64, active: bool) -> blood_ark_functions.UParticleSystemComponent {
+    blood_ark_functions.UParticleSystemComponent {
+        cached_owner: client_bridge_actor_ptr(actor_idx),
+        world: CLIENT_BRIDGE_WORLD_PTR,
+        b_is_active: active,
+    }
+}
+
+pub fn client_bridge_to_mission_type(start_net_time: f64, max_duration: f32) -> blood_ark_functions.AMissionType {
+    blood_ark_functions.AMissionType {
+        object_flags: 0u32,
+        mission_max_duration_seconds: max_duration,
+        mission_start_network_time: start_net_time,
+    }
+}
+
+pub fn client_bridge_to_primal_buff(actor_idx: u64, start_time: f64, duration: f32, deactivated: bool) -> blood_ark_functions.APrimalBuff {
+    blood_ark_functions.APrimalBuff {
+        b_deactivated: deactivated,
+        deactivate_after_time: duration,
+        buff_start_time: start_time,
+        instigator: client_bridge_actor_ptr(actor_idx),
+    }
+}
+
+pub fn client_bridge_to_primal_ui(object_flags: u32) -> blood_ark_functions.UPrimalUI {
+    blood_ark_functions.UPrimalUI { object_flags }
+}
+
+pub fn client_bridge_to_user_widget(object_flags: u32) -> blood_ark_functions.UUserWidget {
+    blood_ark_functions.UUserWidget { object_flags }
+}
+
+pub fn client_bridge_to_anim_instance(object_flags: u32) -> blood_ark_functions.UAnimInstance {
+    blood_ark_functions.UAnimInstance { object_flags }
+}
+
+// ============================================================================
+// Live bundle dispatch entrypoints (`native_bundle_core28.blood`)
+// ============================================================================
+
+pub fn client_bridge_item_is_broken(item: InventoryGridItem, owner_inv_handle: (i32, i32), spoiling_time: f32) -> bool {
+    let ue = client_bridge_to_primal_item(item, owner_inv_handle, spoiling_time)
+    bind_u_primal_item_is_broken(ue)
+}
+
+pub fn client_bridge_inventory_item_count(owner_idx: u64, item_count: i32, equipped_count: i32, max_weight: f32) -> i32 {
+    let ue = client_bridge_to_inventory_component(owner_idx, item_count, equipped_count, max_weight)
+    bind_u_primal_inventory_component_get_current_num_inventory_items(ue)
+}
+
+pub fn client_bridge_movement_can_crouch(actor_idx: u64, vx: f32, vy: f32, vz: f32, max_walk_speed: f32, mode: u8) -> bool {
+    let ue = client_bridge_to_character_movement(actor_idx, vx, vy, vz, max_walk_speed, mode)
+    bind_u_character_movement_component_can_crouch_in_current_state(ue)
+}
+
+pub fn client_bridge_hud_radial_target(mut b: ClientLiveBridge, owner_idx: u64, selector_ptr: u64, target_idx: u64, pending_kill: bool) -> u64 {
+    let t_ptr = client_bridge_actor_ptr(target_idx)
+    let actors: Map<u64, blood_ark_functions.AActor> = Map.new()
+    actors.insert(t_ptr, client_bridge_to_actor(target_idx, 0i32, false, pending_kill))
+    let (idx, sn) = b.ensure(t_ptr)
+    let hud = client_bridge_to_shooter_hud(selector_ptr, owner_idx)
+    let sel = blood_ark_functions.URadialSelectorHUD_MultiUse {
+        target_actor_object_index: idx,
+        target_actor_object_serial_number: sn,
+    }
+    bind_a_shooter_hud_get_multi_use_radial_selector_target_actor(hud, actors, sel, b.objs)
+}
+
+pub fn client_bridge_mission_remaining_time(start_net_time: f64, max_duration: f32, current_net_time: f64) -> f32 {
+    let mission = client_bridge_to_mission_type(start_net_time, max_duration)
+    let level = client_bridge_to_level()
+    let world = client_bridge_to_world(current_net_time, 0.033333335f32)
+    let gs = blood_ark_functions.AShooterGameState {
+        class: blood_ark_functions.ark_place(5u64, 11i64),
+        network_time: current_net_time,
+        b_prevent_offline_pv_p: false,
+        player_array_count: 1i32,
+    }
+    bind_a_mission_type_get_remaining_time(mission, level, world, gs)
+}
