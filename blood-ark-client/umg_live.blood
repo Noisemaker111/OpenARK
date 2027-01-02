@@ -56,14 +56,49 @@ pub fn UmgLiveScreen.mount(
     base_z: i32,
     mut bank: UmgAssetBank,
 ) -> UmgLiveScreen needs { std.sys.Fs } {
-    let root = doc.root_id ?? 0u64
-    let uw = blood_ark_client_core.UUserWidget { dpi_scaler: umg_dpi_scale_for_viewport(width, height) }
+    let root_comps: Vec<u64> = if doc.root_id is .Some(rid) { [rid] } else { [] }
+    let uw = blood_ark_client_core.UUserWidget {
+        dpi_scaler: umg_dpi_scale_for_viewport(width, height),
+        components: root_comps,
+        components_count: root_comps.len().to_i32(),
+    }
+    let root = blood_ark_client_ui_widgets.u_user_widget__get_root_widget_component(uw)
     blood_ark_client_ui_widgets.u_user_widget__set_z_order_in_viewport(mut uw, base_z)
     let ui_scale = blood_ark_client_ui_widgets.u_user_widget__get_dpi_scale(uw)
     let z = blood_ark_client_ui_widgets.u_user_widget__get_full_screen_z_order(uw)
     let viewport = UmgRect.new(0.0f32, 0.0f32, width.to_f32(), height.to_f32())
     let painted = umg_layout_paint(doc, root, viewport, UmgColor.white(), ui_scale, content_root, mut bank)
     UmgLiveScreen { doc, painted, pointer: UmgPointer.new(), width, height, base_z: z, ui_scale }
+}
+
+/// Reports whether a live screen has an active viewport widget reference.
+/// @derived UUserWidget::IsAddedToViewport (ShooterGame.pdb)
+pub fn UmgLiveScreen.is_added_to_viewport(m: UmgLiveScreen) -> bool {
+    let mounted = m.doc.root_id.is_some()
+    let uw = blood_ark_client_core.UUserWidget {
+        full_screen_widget_object: if mounted { 1u64 } else { 0u64 },
+        full_screen_widget_weak_reference_count_reference_controller: if mounted { 1u64 } else { 0u64 },
+    }
+    let rc = blood_ark_client_core.SharedPointerInternals_FReferenceControllerState {
+        shared_reference_count: if mounted { 1i32 } else { 0i32 },
+    }
+    blood_ark_client_ui_widgets.u_user_widget__is_added_to_viewport(uw, rc)
+}
+
+/// Looks up a widget handle by numeric FName key within a mounted screen's component list.
+/// @derived UUserWidget::GetHandleFromFName (ShooterGame.pdb)
+pub fn UmgLiveScreen.find_component_handle(m: UmgLiveScreen, name_ids: Vec<u64>, target: u64) -> u64 {
+    let handles: Vec<u64> = []
+    let widgets: Vec<blood_ark_client_core.UWidget> = []
+    for i in 0u64..name_ids.len() {
+        handles.push(i.wrapping_add(1u64))
+        widgets.push(blood_ark_client_core.UWidget { name: name_ids[i] })
+    }
+    let uw = blood_ark_client_core.UUserWidget {
+        components: handles,
+        components_count: if m.doc.nodes.is_empty() { 0i32 } else { widgets.len().to_i32() },
+    }
+    blood_ark_client_ui_widgets.u_user_widget__get_handle_from_f_name(uw, target, widgets)
 }
 
 /// Keep what the player changed on the mounted elements while their live data is bound again.

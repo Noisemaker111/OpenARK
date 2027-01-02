@@ -94,3 +94,27 @@ test "a font file's hinted advance and pair kerning answer as FreeType's do" {
     assert ft_kerning_pixels(-150i32, 32u32, 2048u64) == -2i64
     assert ft_kerning_pixels(-150i32, 10u32, 2048u64) == 0i64
 }
+
+test "live-wired ui_widgets parent, tooltip, menu anchor, progress bar, and user widget helpers" {
+    let doc = us_doc("CanvasPanel")
+    uv_add(mut doc, "Child", "ProgressBar", .Some(0u64))
+    assert doc.parent_of(0u64).is_none()
+    assert doc.parent_of(1u64) == .Some(0u64)
+    assert doc.is_visible_with_all_around(1u64)
+    doc.set_visible(0u64, false)
+    assert !doc.is_visible_with_all_around(1u64)
+    assert doc.is_enabled_with_all_around(1u64)
+    doc.set_enabled(0u64, false)
+    assert !doc.is_enabled_with_all_around(1u64)
+    assert doc.custom_tool_tip_override(1u64, 42u64) == 42u64
+    let (uw_ign, sw_ign) = doc.set_menu_anchor_ignore_clicks_outside(1u64, true)
+    assert uw_ign && sw_ign
+    let psize = umg_compute_desired_size(doc, 1u64, UmgAssetBank.new(), 2.0f32, 0u32)
+    assert psize.0 == 40.0f32 && psize.1 == 24.0f32
+    doc.remove_from_parent(1u64)
+    assert doc.nodes[0].children.is_empty()
+    let live = provide { std.sys.MemFs } { UmgLiveScreen.mount(move doc, "", 1280u32, 720u32, 10i32, mut UmgAssetBank.new()) }
+    assert live.is_added_to_viewport()
+    assert live.find_component_handle([11u64, 22u64, 33u64], 22u64) == 2u64
+    assert live.find_component_handle([11u64, 22u64, 33u64], 99u64) == 0u64
+}

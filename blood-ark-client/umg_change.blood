@@ -34,12 +34,49 @@ pub fn UmgDocument.visibility_of(doc: UmgDocument, id: u64) -> UmgVisibility { d
 /// @derived UWidget::IsVisible (ShooterGame.pdb)
 pub fn UmgDocument.is_visible(doc: UmgDocument, id: u64) -> bool { doc.visibility_of(id) != .Hidden }
 
+/// The parent node index of a widget, when it sits inside a panel slot.
+/// @derived UWidget::GetParent (ShooterGame.pdb)
+pub fn UmgDocument.parent_of(doc: UmgDocument, id: u64) -> Option<u64> {
+    if doc.nodes[id].parent_id is .Some(up) {
+        let uw = blood_ark_client_core.UWidget { slot: 1u64 }
+        let slot = blood_ark_client_core.UPanelSlot { parent: up.wrapping_add(1u64) }
+        let p = blood_ark_client_ui_widgets.u_widget__get_parent(uw, slot)
+        if p == 0u64 { .None } else { .Some(p.wrapping_sub(1u64)) }
+    } else {
+        let p = blood_ark_client_ui_widgets.u_widget__get_parent(blood_ark_client_core.UWidget { slot: 0u64 }, blood_ark_client_core.UPanelSlot {})
+        if p == 0u64 { .None } else { .Some(p.wrapping_sub(1u64)) }
+    }
+}
+
+/// Custom tooltip Blueprint override class handle for a widget.
+/// @derived UWidget::GetCustomToolTipBlueprintOverride (ShooterGame.pdb)
+pub fn UmgDocument.custom_tool_tip_override(doc: UmgDocument, id: u64, override_class: u64) -> u64 {
+    let uw = blood_ark_client_core.UWidget {
+        b_use_custom_tooltip: override_class != 0u64,
+        custom_tool_tip_blueprint_override_class: override_class,
+        visiblity: if doc.is_visible(id) { 0u8 } else { 2u8 },
+    }
+    blood_ark_client_ui_widgets.u_widget__get_custom_tool_tip_blueprint_override(uw).class
+}
+
+/// Updates whether a menu anchor ignores clicks outside its popup.
+/// @derived UMenuAnchor::SetIgnoreClicksOutside (ShooterGame.pdb)
+pub fn UmgDocument.set_menu_anchor_ignore_clicks_outside(doc: UmgDocument, id: u64, ignore: bool) -> (bool, bool) {
+    let anchor = blood_ark_client_core.UMenuAnchor {
+        ignore_clicks_outside: !ignore,
+        my_menu_anchor_object: if id < doc.nodes.len() { id.wrapping_add(1u64) } else { 0u64 },
+    }
+    let sanchor = blood_ark_client_core.SMenuAnchor { ignore_clicks_outside: !ignore }
+    blood_ark_client_ui_widgets.u_menu_anchor__set_ignore_clicks_outside(mut anchor, ignore, mut sanchor)
+    (anchor.ignore_clicks_outside, sanchor.ignore_clicks_outside)
+}
+
 /// @derived UWidget::IsVisibleRecursive (ShooterGame.pdb)
 pub fn UmgDocument.is_visible_with_all_around(doc: UmgDocument, id: u64) -> bool {
     let at = id
     loop {
         if !doc.is_visible(at) { return false }
-        let .Some(up) = doc.nodes[at].parent_id else { return true }
+        let .Some(up) = doc.parent_of(at) else { return true }
         at = up
     }
 }
@@ -59,7 +96,7 @@ pub fn UmgDocument.is_enabled_with_all_around(doc: UmgDocument, id: u64) -> bool
     let at = id
     loop {
         if !doc.is_enabled(at) { return false }
-        let .Some(up) = doc.nodes[at].parent_id else { return true }
+        let .Some(up) = doc.parent_of(at) else { return true }
         at = up
     }
 }
@@ -133,7 +170,7 @@ pub fn UmgDocument.clear_children(mut doc: UmgDocument, id: u64) {
 
 /// @derived UWidget::RemoveFromParent, UPanelWidget::GetChildIndex (ShooterGame.pdb)
 pub fn UmgDocument.remove_from_parent(mut doc: UmgDocument, id: u64) {
-    let .Some(up) = doc.nodes[id].parent_id else { return }
+    let .Some(up) = doc.parent_of(id) else { return }
     let slots: Vec<blood_ark_client_core.UPanelSlot> = []
     for i in 0u64..doc.nodes[up].children.len() {
         slots.push(blood_ark_client_core.UPanelSlot { content: doc.nodes[up].children[i].wrapping_add(1u64) })

@@ -1633,7 +1633,7 @@ pub fn widget_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.SProgressBar { marquee_image: f.thing(["this.MarqueeImage"]) }
             let this_marquee_image = blood_ark_client_core.FSlateBrush { image_size_x: f.f32(["this.MarqueeImage.ImageSize.X"]), image_size_y: f.f32(["this.MarqueeImage.ImageSize.Y"]) }
             let this_style = blood_ark_client_core.FProgressBarStyle { marquee_image_image_size_x: f.f32(["this.Style.MarqueeImage.ImageSize.X"]), marquee_image_image_size_y: f.f32(["this.Style.MarqueeImage.ImageSize.Y"]) }
-            let given = blood_ark_client_core.SProgressBar.compute_desired_size(this, this_marquee_image, this_style)
+            let given = s_progress_bar__compute_desired_size(this, this_marquee_image, this_style)
             f.give("(Vector2D X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)})")
         }
         "SRichTextBlock::FArguments::CenterVertically" => {
@@ -2365,7 +2365,7 @@ pub fn widget_tied_4(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this_my_menu_anchor_object = blood_ark_client_core.SMenuAnchor { ignore_clicks_outside: f.bool(["this.MyMenuAnchor.Object.IgnoreClicksOutside"]) }
             let was_0 = this.ignore_clicks_outside
             let was_1 = this_my_menu_anchor_object.ignore_clicks_outside
-            blood_ark_client_core.UMenuAnchor.set_ignore_clicks_outside(mut this, arg0, mut this_my_menu_anchor_object)
+            u_menu_anchor__set_ignore_clicks_outside(mut this, arg0, mut this_my_menu_anchor_object)
             if this.ignore_clicks_outside != was_0 { f.put(["this.IgnoreClicksOutside"], if this.ignore_clicks_outside { "T" } else { "F" }) }
             if this_my_menu_anchor_object.ignore_clicks_outside != was_1 { f.put(["this.MyMenuAnchor.Object.IgnoreClicksOutside"], if this_my_menu_anchor_object.ignore_clicks_outside { "T" } else { "F" }) }
             f.give("-")
@@ -2671,7 +2671,7 @@ pub fn widget_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             for i in 0..f.count("this.Components") {
                 this_components_each_at.push(blood_ark_client_core.UWidget { name: f.name(["this.Components.$i*.Name"]) })
             }
-            let given = blood_ark_client_core.UUserWidget.get_handle_from_f_name(this, arg0, this_components_each_at)
+            let given = u_user_widget__get_handle_from_f_name(this, arg0, this_components_each_at)
             f.give(f.heard.thing(given))
         }
         "UUserWidget::GetOwningLocalPlayer" => {
@@ -2743,7 +2743,7 @@ pub fn widget_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
                 row1.push(f.thing(["this.Components.$i"]))
             }
             let this = blood_ark_client_core.UUserWidget { components: row1, components_count: f.number(["this.Components#num"]).to_i32() }
-            let given = blood_ark_client_core.UUserWidget.get_root_widget_component(this)
+            let given = u_user_widget__get_root_widget_component(this)
             f.give(f.heard.thing(given))
         }
         "UUserWidget::GetViewportAnchors" => {
@@ -2774,7 +2774,7 @@ pub fn widget_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "UUserWidget::IsAddedToViewport" => {
             let this = blood_ark_client_core.UUserWidget { full_screen_widget_object: f.thing(["this.FullScreenWidget.Object"]), full_screen_widget_weak_reference_count_reference_controller: f.thing(["this.FullScreenWidget.WeakReferenceCount.ReferenceController"]) }
             let this_full_screen_widget_weak_reference_count_reference_controller = blood_ark_client_core.SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["this.FullScreenWidget.WeakReferenceCount.ReferenceController.SharedReferenceCount"]).to_i32() }
-            let given = blood_ark_client_core.UUserWidget.is_added_to_viewport(this, this_full_screen_widget_weak_reference_count_reference_controller)
+            let given = u_user_widget__is_added_to_viewport(this, this_full_screen_widget_weak_reference_count_reference_controller)
             f.give(if given { "T" } else { "F" })
         }
         "UUserWidget::OnAnimationFinishedPlaying" => {
@@ -2877,13 +2877,13 @@ pub fn widget_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "UWidget::GetCustomToolTipBlueprintOverride" => {
             let this = blood_ark_client_core.UWidget { custom_tool_tip_blueprint_override_class: f.thing(["this.CustomToolTipBlueprintOverride.Class"]) }
-            let given = blood_ark_client_core.UWidget.get_custom_tool_tip_blueprint_override(this)
+            let given = u_widget__get_custom_tool_tip_blueprint_override(this)
             f.give("(TSubclassOf<UUserWidget> Class=${f.heard.thing(given.class)})")
         }
         "UWidget::GetParent" => {
             let this = blood_ark_client_core.UWidget { slot: f.thing(["this.Slot"]) }
             let this_slot = blood_ark_client_core.UPanelSlot { parent: f.thing(["this.Slot.Parent"]) }
-            let given = blood_ark_client_core.UWidget.get_parent(this, this_slot)
+            let given = u_widget__get_parent(this, this_slot)
             f.give(f.heard.thing(given))
         }
         "UWidget::GetParentPanel" => {

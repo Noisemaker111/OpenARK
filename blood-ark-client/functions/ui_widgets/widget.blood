@@ -3017,7 +3017,7 @@ pub fn s_popup_layer__compute_desired_size(this: blood_ark_client_core.SPopupLay
 }
 
 /// @derived ShooterGame.exe SProgressBar::ComputeDesiredSize
-pub fn blood_ark_client_core.SProgressBar.compute_desired_size(this: blood_ark_client_core.SProgressBar, this_marquee_image: blood_ark_client_core.FSlateBrush, this_style: blood_ark_client_core.FProgressBarStyle) -> blood_ark_client_core.FVector2D {
+pub fn s_progress_bar__compute_desired_size(this: blood_ark_client_core.SProgressBar, this_marquee_image: blood_ark_client_core.FSlateBrush, this_style: blood_ark_client_core.FProgressBarStyle) -> blood_ark_client_core.FVector2D {
     let v1 = this.marquee_image == 0u64
     blood_ark_client_core.FVector2D { x: (if v1 { this_style.marquee_image_image_size_x } else { this_marquee_image.image_size_x }), y: (if v1 { this_style.marquee_image_image_size_y } else { this_marquee_image.image_size_y }) }
 }
@@ -4744,7 +4744,7 @@ pub fn blood_ark_client_core.UMenuAnchor.get_s_widget(this: blood_ark_client_cor
 }
 
 /// @derived ShooterGame.exe UMenuAnchor::SetIgnoreClicksOutside
-pub fn blood_ark_client_core.UMenuAnchor.set_ignore_clicks_outside(mut this: blood_ark_client_core.UMenuAnchor, arg0: bool, mut this_my_menu_anchor_object: blood_ark_client_core.SMenuAnchor) {
+pub fn u_menu_anchor__set_ignore_clicks_outside(mut this: blood_ark_client_core.UMenuAnchor, arg0: bool, mut this_my_menu_anchor_object: blood_ark_client_core.SMenuAnchor) {
     this.ignore_clicks_outside = arg0
     if this.my_menu_anchor_object != 0u64 {
         this_my_menu_anchor_object.ignore_clicks_outside = arg0
@@ -5485,7 +5485,7 @@ pub fn u_user_widget__get_full_screen_z_order(this: blood_ark_client_core.UUserW
 }
 
 /// @derived ShooterGame.exe UUserWidget::GetHandleFromFName
-pub fn blood_ark_client_core.UUserWidget.get_handle_from_f_name(this: blood_ark_client_core.UUserWidget, arg0: u64, this_components_each_at: Vec<blood_ark_client_core.UWidget>) -> u64 {
+pub fn u_user_widget__get_handle_from_f_name(this: blood_ark_client_core.UUserWidget, arg0: u64, this_components_each_at: Vec<blood_ark_client_core.UWidget>) -> u64 {
     let round1: u64 = 0
     let way1: u8 = 0
     round1 = 0u64
@@ -5660,7 +5660,7 @@ pub fn blood_ark_client_core.UUserWidget.get_player_context(this: blood_ark_clie
 }
 
 /// @derived ShooterGame.exe UUserWidget::GetRootWidgetComponent
-pub fn blood_ark_client_core.UUserWidget.get_root_widget_component(this: blood_ark_client_core.UUserWidget) -> u64 {
+pub fn u_user_widget__get_root_widget_component(this: blood_ark_client_core.UUserWidget) -> u64 {
     (if (0i32 < this.components_count) { (this.components.get_cloned(0u64) ?? 0u64) } else { 0u64 })
 }
 
@@ -5772,7 +5772,7 @@ pub fn u_user_widget__get_world(this: blood_ark_client_core.UUserWidget, every_f
 }
 
 /// @derived ShooterGame.exe UUserWidget::IsAddedToViewport
-pub fn blood_ark_client_core.UUserWidget.is_added_to_viewport(this: blood_ark_client_core.UUserWidget, this_full_screen_widget_weak_reference_count_reference_controller: blood_ark_client_core.SharedPointerInternals_FReferenceControllerState) -> bool {
+pub fn u_user_widget__is_added_to_viewport(this: blood_ark_client_core.UUserWidget, this_full_screen_widget_weak_reference_count_reference_controller: blood_ark_client_core.SharedPointerInternals_FReferenceControllerState) -> bool {
     !((this.full_screen_widget_object == 0u64) || ((this.full_screen_widget_weak_reference_count_reference_controller == 0u64) || !(0i32 < this_full_screen_widget_weak_reference_count_reference_controller.shared_reference_count)))
 }
 
@@ -6129,12 +6129,12 @@ pub fn blood_ark_client_core.UWidget.force_layout_prepass(this: blood_ark_client
 }
 
 /// @derived ShooterGame.exe UWidget::GetCustomToolTipBlueprintOverride
-pub fn blood_ark_client_core.UWidget.get_custom_tool_tip_blueprint_override(this: blood_ark_client_core.UWidget) -> blood_ark_client_core.TSubclassOf_UUserWidget {
+pub fn u_widget__get_custom_tool_tip_blueprint_override(this: blood_ark_client_core.UWidget) -> blood_ark_client_core.TSubclassOf_UUserWidget {
     blood_ark_client_core.TSubclassOf_UUserWidget { class: this.custom_tool_tip_blueprint_override_class }
 }
 
 /// @derived ShooterGame.exe UWidget::GetParent
-pub fn blood_ark_client_core.UWidget.get_parent(this: blood_ark_client_core.UWidget, this_slot: blood_ark_client_core.UPanelSlot) -> u64 {
+pub fn u_widget__get_parent(this: blood_ark_client_core.UWidget, this_slot: blood_ark_client_core.UPanelSlot) -> u64 {
     (if (this.slot == 0u64) { this.slot } else { this_slot.parent })
 }
 

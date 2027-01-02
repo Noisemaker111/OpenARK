@@ -180,6 +180,12 @@ priv fn umg_compute_desired_size(
         let sz = blood_ark_client_ui_widgets.s_scissor_rect_box__compute_desired_size((blood_ark_client_core.SScissorRectBox {}), blood_ark_client_core.SWidget { visibility_value_value: if col { 2u32 } else { 0u32 }, desired_size_x: cw, desired_size_y: ch })
         return (sz.x, sz.y)
     }
+    if cls == "ProgressBar" {
+        let (mw, mh) = n.own_size ?? (20.0f32, 12.0f32)
+        let st = blood_ark_client_core.FProgressBarStyle { marquee_image_image_size_x: mw, marquee_image_image_size_y: mh }
+        let sz = blood_ark_client_ui_widgets.s_progress_bar__compute_desired_size(blood_ark_client_core.SProgressBar {}, blood_ark_client_core.FSlateBrush {}, st)
+        return (sz.x * ui_scale, sz.y * ui_scale)
+    }
     if n.own_size is .Some((w, h)) { return (w * ui_scale, h * ui_scale) }
     if cls == "Slider" {
         let st = blood_ark_client_core.FSliderStyle { normal_thumb_image_image_size_y: n.fill_brush.image_h }
