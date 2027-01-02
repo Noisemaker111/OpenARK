@@ -99,7 +99,7 @@ fn made_of(c: ClassSettings) -> Made {
     let times = c.whole("CraftingGiveItemCount")
     if !stands.is_empty() || c.on("bCraftDontActuallyGiveItem") || times < 1i32 { return Made { times: 0i32, each: 0i32, stands } }
     let instead = c.whole("CraftingGivesItemQuantityOverride")
-    Made { times, each: if instead != 0i32 { instead } else { std.num.max(c.whole("ItemQuantity"), 1i32) }, stands }
+    Made { times, each: if instead != 0i32 { instead } else { std.num.max(c.get_item_quantity(), 1i32) }, stands }
 }
 
 /// The most durability it holds, whole, when its stat for that is worth `stat`.

@@ -582,6 +582,10 @@ test "damage type victim buff, primitive step-up, and remaining 9 gameplay class
     assert parse_native_i32_prefix("-15") == .Some(-15i32)
     assert parse_native_i32_prefix("").is_none()
     assert parse_native_i32_prefix("abc").is_none()
+    assert parse_native_f32_prefix(frame_f32(25.0f32)) == .Some(25.0f32)
+    assert parse_native_f32_prefix("${frame_f32(0.0f32)}|rest") == .Some(0.0f32)
+    assert parse_native_f32_prefix("").is_none()
+    assert parse_native_f32_prefix("12345").is_none()
 
     assert native_primitive_can_step_up(1u8) == .Some(true)
     assert native_primitive_can_step_up(0u8) == .Some(false)

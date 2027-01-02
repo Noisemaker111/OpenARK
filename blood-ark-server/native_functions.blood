@@ -1482,6 +1482,18 @@ pub fn parse_native_i32_prefix(raw: str) -> Option<i32> {
     .Some(parsed.to_i32())
 }
 
+/// Parses a leading `fXXXXXXXX` hex IEEE-754 float from a native frame answer string.
+pub fn parse_native_f32_prefix(raw: str) -> Option<f32> {
+    let head = raw.split("|")[0].trim()
+    if head.len() != 9u64 || !head.starts_with("f") { return .None }
+    let hex = head[1u64..9u64].clone()
+    let at = 0u64
+    let raw_bytes = std.bytes.of_str(hex)
+    let bits = std.bytes.parse_u64(raw_bytes.view_of(), 16u8, mut at) catch { _ => return .None }
+    if at != 8u64 || bits > 0xFFFF_FFFFu64 { return .None }
+    .Some(std.f32.from_bits(bits.to_u32()))
+}
+
 /// Extracts the class path/name from a native frame `@class <name>;` token.
 pub fn parse_native_class_ref(raw: str) -> Option<str> {
     let marker = "@class "
