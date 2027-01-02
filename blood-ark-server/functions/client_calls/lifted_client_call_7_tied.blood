@@ -122,13 +122,24 @@ pub fn lifted_client_call_7_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterWeapon::ServerToggleAccessory_Implementation" => {
-            let this = blood_ark_server_core.AShooterWeapon { b_has_toggleable_accessory: f.bool(["this.bHasToggleableAccessory"]), b_use_bp_can_toggle_accessory: f.bool(["this.bUseBPCanToggleAccessory"]), b_use_can_accessory_be_set_on: f.bool(["this.bUseCanAccessoryBeSetOn"]), b_can_accessory_be_set_on: f.bool(["this.bCanAccessoryBeSetOn"]), b_is_accessory_active: f.bool(["this.bIsAccessoryActive"]), role: f.number(["this.Role"]).to_u8(), b_consume_ammo_item_on_reload: f.bool(["this.bConsumeAmmoItemOnReload"]), b_use_auto_reload: f.bool(["this.bUseAutoReload"]), b_wants_to_auto_reload: f.bool(["this.bWantsToAutoReload"]), b_has_played_reload: f.bool(["this.bHasPlayedReload"]), b_net_looped_simulating_weapon_fire: f.bool(["this.bNetLoopedSimulatingWeaponFire"]), b_client_looping_simulate_weapon_fire: f.bool(["this.bClientLoopingSimulateWeaponFire"]), my_pawn: f.thing(["this.MyPawn"]), b_use_bp_should_deal_damage: f.bool(["this.bUseBPShouldDealDamage"]), fpv_accessory_toggle_component: f.number(["this.FPVAccessoryToggleComponent"]), owned_components_count: f.number(["this.OwnedComponents#num"]).to_i32(), place_using_item_id_item_id1: f.number(["this.PlaceUsingItemID.ItemID1"]).to_u32(), place_using_item_id_item_id2: f.number(["this.PlaceUsingItemID.ItemID2"]).to_u32() }
-            let n1_23 = blood_ark_server_core.AShooterCharacter { b_is_dead: f.bool(["this.MyPawn.bIsDead"]), seating_structure_object_serial_number: f.number(["this.MyPawn.SeatingStructure.ObjectSerialNumber"]).to_i32(), seating_structure_object_index: f.number(["this.MyPawn.SeatingStructure.ObjectIndex"]).to_i32(), controller: f.thing(["this.MyPawn.Controller"]) }
-            let n16_35 = blood_ark_server_core.AController { remote_role: f.number(["this.MyPawn.Controller.RemoteRole"]).to_u8(), role: f.number(["this.MyPawn.Controller.Role"]).to_u8() }
-            let arr_632_u64: Vec<u64> = []
-            let arr_640_u32: Vec<u32> = []
-            let arr_640_u64: Vec<u64> = []
-            a_shooter_weapon_server_toggle_accessory_implementation(mut this, n1_23, n16_35, arr_632_u64, arr_640_u32, arr_640_u64, mut f.heard)
+            let this = blood_ark_server_core.AShooterWeapon { b_has_toggleable_accessory: f.bool(["this.bHasToggleableAccessory"]), b_use_bp_can_toggle_accessory: f.bool(["this.bUseBPCanToggleAccessory"]), b_use_can_accessory_be_set_on: f.bool(["this.bUseCanAccessoryBeSetOn"]), b_can_accessory_be_set_on: f.bool(["this.bCanAccessoryBeSetOn"]), b_is_accessory_active: f.bool(["this.bIsAccessoryActive"]), role: f.number(["this.Role"]).to_u8(), b_consume_ammo_item_on_reload: f.bool(["this.bConsumeAmmoItemOnReload"]), b_use_auto_reload: f.bool(["this.bUseAutoReload"]), b_wants_to_auto_reload: f.bool(["this.bWantsToAutoReload"]), b_has_played_reload: f.bool(["this.bHasPlayedReload"]), b_net_looped_simulating_weapon_fire: f.bool(["this.bNetLoopedSimulatingWeaponFire"]), b_client_looping_simulate_weapon_fire: f.bool(["this.bClientLoopingSimulateWeaponFire"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_prevent_regular_force_net_update: f.bool(["this.bPreventRegularForceNetUpdate"]), net_dormancy: f.number(["this.NetDormancy"]).to_u8(), last_frame_force_net_update: f.number(["this.LastFrameForceNetUpdate"]).to_i32(), b_net_use_client_relevancy: f.bool(["this.bNetUseClientRelevancy"]), b_use_network_spatialization: f.bool(["this.bUseNetworkSpatialization"]), b_only_relevant_to_owner: f.bool(["this.bOnlyRelevantToOwner"]), net_update_time: f.f64(["this.NetUpdateTime"]), my_pawn: f.thing(["this.MyPawn"]), fpv_accessory_toggle_component: f.number(["this.FPVAccessoryToggleComponent"]), tpv_accessory_toggle_component: f.number(["this.TPVAccessoryToggleComponent"]), b_net_multicasting: f.bool(["this.bNetMulticasting"]) }
+            let arg1 = f.number(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let world = blood_ark_server_core.UWorld { frame_counter: f.number(["world.FrameCounter"]).to_i32(), net_driver: f.thing(["world.NetDriver"]), time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n22_128 = blood_ark_server_core.UNetDriver { client_connections_count: f.number(["world.NetDriver.ClientConnections#num"]).to_i32() }
+            let n30_130 = blood_ark_server_core.UNetConnection { value: f.thing(["world.NetDriver.ClientConnections#data"]) }
+            let e_33_133 = blood_ark_server_core.UActorChannel { spawn_acked: f.bool(["*e_33_133.SpawnAcked"]), b_actor_must_stay_dirty: f.bool(["*e_33_133.bActorMustStayDirty"]), b_actor_still_initial: f.bool(["*e_33_133.bActorStillInitial"]), b_is_replicating_actor: f.bool(["*e_33_133.bIsReplicatingActor"]), b_force_net_update: f.bool(["*e_33_133.bForceNetUpdate"]), b_clear_recent_actor_refs: f.bool(["*e_33_133.bClearRecentActorRefs"]) }
+            let n31_131 = blood_ark_server_core.UNetConnection { actor_channels_pairs_elements_data_data: f.thing(["world.NetDriver.ClientConnections#data.ActorChannels.Pairs.Elements.Data#data"]) }
+            let n1_10 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_12 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_13 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n1_38 = blood_ark_server_core.AShooterCharacter { controller: f.thing(["this.MyPawn.Controller"]) }
+            let n25_39 = blood_ark_server_core.AController { remote_role: f.number(["this.MyPawn.Controller.RemoteRole"]).to_u8(), role: f.number(["this.MyPawn.Controller.Role"]).to_u8() }
+            let arr_2947_u64: Vec<u64> = []
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_shooter_weapon_server_toggle_accessory_implementation(mut this, arg1, arg2, world, n22_128, n30_130, mut e_33_133, n31_131, n1_10, n17_12, n18_13, n1_38, n25_39, arr_2947_u64, world_ptr, mut f.heard)
+            f.put(["this.LastFrameForceNetUpdate"], "${this.last_frame_force_net_update}")
+            f.put(["this.NetUpdateTime"], f.heard.f64(this.net_update_time))
             f.put(["this.bIsAccessoryActive"], if this.b_is_accessory_active { "T" } else { "F" })
             f.put(["this.bCanAccessoryBeSetOn"], if this.b_can_accessory_be_set_on { "T" } else { "F" })
             f.put(["this.bConsumeAmmoItemOnReload"], if this.b_consume_ammo_item_on_reload { "T" } else { "F" })
@@ -137,6 +148,12 @@ pub fn lifted_client_call_7_tied_1(function: str, mut f: blood_ark_server_core.F
             f.put(["this.bHasPlayedReload"], if this.b_has_played_reload { "T" } else { "F" })
             f.put(["this.bNetLoopedSimulatingWeaponFire"], if this.b_net_looped_simulating_weapon_fire { "T" } else { "F" })
             f.put(["this.bClientLoopingSimulateWeaponFire"], if this.b_client_looping_simulate_weapon_fire { "T" } else { "F" })
+            f.put(["*e_33_133.SpawnAcked"], if e_33_133.spawn_acked { "T" } else { "F" })
+            f.put(["*e_33_133.bActorMustStayDirty"], if e_33_133.b_actor_must_stay_dirty { "T" } else { "F" })
+            f.put(["*e_33_133.bActorStillInitial"], if e_33_133.b_actor_still_initial { "T" } else { "F" })
+            f.put(["*e_33_133.bIsReplicatingActor"], if e_33_133.b_is_replicating_actor { "T" } else { "F" })
+            f.put(["*e_33_133.bForceNetUpdate"], if e_33_133.b_force_net_update { "T" } else { "F" })
+            f.put(["*e_33_133.bClearRecentActorRefs"], if e_33_133.b_clear_recent_actor_refs { "T" } else { "F" })
             f.give("-")
         }
         "AShooterWeapon_Activated::ServerActivateWeapon" => {
@@ -160,11 +177,14 @@ pub fn lifted_client_call_7_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterWeapon_Activated::ServerPreFire_Implementation" => {
-            let this = blood_ark_server_core.AShooterWeapon_Activated { my_pawn: f.thing(["this.MyPawn"]), mesh3_p_object: f.thing(["this.Mesh3P.Object"]), mesh1_p_object: f.thing(["this.Mesh1P.Object"]) }
+            let this = blood_ark_server_core.AShooterWeapon_Activated { my_pawn: f.thing(["this.MyPawn"]), mesh3_p_object: f.thing(["this.Mesh3P.Object"]), mesh1_p_object: f.thing(["this.Mesh1P.Object"]), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg1_obj = blood_ark_server_core.FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
             let arg2_obj = blood_ark_server_core.FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
             let pred_is_first_person_121 = f.number(["pred_is_first_person_121"])
-            a_shooter_weapon_activated_server_pre_fire_implementation(this, arg1_obj, arg2_obj, pred_is_first_person_121, mut f.heard)
+            let n1_12 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n21_14 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n22_15 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            a_shooter_weapon_activated_server_pre_fire_implementation(this, arg1_obj, arg2_obj, pred_is_first_person_121, n1_12, n21_14, n22_15, mut f.heard)
             f.give("-")
         }
         "AShooterWeapon_ChainSaw::ServerHit" => {
@@ -260,8 +280,16 @@ pub fn lifted_client_call_7_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterWeapon_FlameThrower::ServerStopShootFX_Implementation" => {
-            let this = blood_ark_server_core.AShooterWeapon_FlameThrower {  }
-            a_shooter_weapon_flame_thrower_server_stop_shoot_fx_implementation(this, mut f.heard)
+            let this = blood_ark_server_core.AShooterWeapon_FlameThrower { object_flags: f.number(["this.ObjectFlags"]).to_u32(), muzzle_psc: f.thing(["this.MuzzlePSC"]), my_pawn: f.thing(["this.MyPawn"]), b_allow_local_execution: f.bool(["this.bAllowLocalExecution"]), muzzle_psc_secondary: f.thing(["this.MuzzlePSCSecondary"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]) }
+            let arg2 = f.number(["arg1"])
+            let n1_2 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_4 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_5 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n1_19 = blood_ark_server_core.AShooterCharacter { controller: f.thing(["this.MyPawn.Controller"]) }
+            let n21_20 = blood_ark_server_core.AController { remote_role: f.number(["this.MyPawn.Controller.RemoteRole"]).to_u8(), role: f.number(["this.MyPawn.Controller.Role"]).to_u8() }
+            a_shooter_weapon_flame_thrower_server_stop_shoot_fx_implementation(mut this, arg2, n1_2, n17_4, n18_5, n1_19, n21_20, mut f.heard)
+            f.put(["this.MuzzlePSC"], f.heard.thing(this.muzzle_psc))
+            f.put(["this.MuzzlePSCSecondary"], f.heard.thing(this.muzzle_psc_secondary))
             f.give("-")
         }
         "AShooterWeapon_FlameThrower::ServerTickShootFX" => {
@@ -304,12 +332,12 @@ pub fn lifted_client_call_7_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterWeapon_Placer::ServerDetonateExplosives_Implementation" => {
-            let this = blood_ark_server_core.AShooterWeapon_Placer { my_pawn: f.thing(["this.MyPawn"]) }
-            let arg1 = f.number(["arg0"])
+            let this = blood_ark_server_core.AShooterWeapon_Placer { my_pawn: f.thing(["this.MyPawn"]), detonate_explosives_max_radius: f.f32(["this.DetonateExplosivesMaxRadius"]) }
             let n1_0 = blood_ark_server_core.AShooterCharacter { root_component: f.thing(["this.MyPawn.RootComponent"]) }
             let n14_1 = blood_ark_server_core.USceneComponent { b_requires_custom_location: f.bool(["this.MyPawn.RootComponent.bRequiresCustomLocation"]) }
             let world = blood_ark_server_core.UWorld { physics_scene: f.thing(["world.PhysicsScene"]) }
-            a_shooter_weapon_placer_server_detonate_explosives_implementation(this, arg1, n1_0, n14_1, world, mut f.heard)
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_shooter_weapon_placer_server_detonate_explosives_implementation(this, n1_0, n14_1, world, world_ptr, mut f.heard)
             f.give("-")
         }
         "AShooterWeapon_PlacerTransGPS::ServerAttachToSelf" => {

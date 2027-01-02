@@ -25,8 +25,15 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerController::ClientUnlockExplorerNote" => {
-            let this = blood_ark_server_core.AShooterPlayerController {  }
-            a_shooter_player_controller_client_unlock_explorer_note(this, mut f.heard)
+            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg1 = f.number(["arg0"])
+            let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
+            let n1_2 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_4 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_5 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n1_17 = blood_ark_server_core.UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let n20_18 = blood_ark_server_core.UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            a_shooter_player_controller_client_unlock_explorer_note(this, arg1, arg2, n1_2, n17_4, n18_5, n1_17, n20_18, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientUnlockExplorerNote_Implementation" => {
@@ -70,10 +77,24 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerController::ClientUpdateItemCustomData" => {
-            let this = blood_ark_server_core.AShooterPlayerController {  }
+            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
             let arg3 = f.thing(["arg2"])
-            let arg3_obj = blood_ark_server_core.FCustomItemData { custom_data_floats_count: f.number(["arg2.CustomDataFloats#num"]).to_i32(), custom_data_floats_data: f.thing(["arg2.CustomDataFloats#data"]), custom_data_objects_count: f.number(["arg2.CustomDataObjects#num"]).to_i32(), custom_data_objects_data: f.thing(["arg2.CustomDataObjects#data"]), custom_data_classes_count: f.number(["arg2.CustomDataClasses#num"]).to_i32(), custom_data_classes_data: f.thing(["arg2.CustomDataClasses#data"]), custom_data_names_count: f.number(["arg2.CustomDataNames#num"]).to_i32(), custom_data_names_data: f.thing(["arg2.CustomDataNames#data"]), custom_data_doubles_doubles_count: f.number(["arg2.CustomDataDoubles.Doubles#num"]).to_i32(), custom_data_doubles_doubles_data: f.thing(["arg2.CustomDataDoubles.Doubles#data"]) }
-            a_shooter_player_controller_client_update_item_custom_data(this, arg3, arg3_obj, mut f.heard)
+            let n1_13 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n22_15 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n23_16 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let pred_item_found_2340 = f.number(["pred_item_found_2340"])
+            let found_item_2340 = blood_ark_server_core.UPrimalItem { custom_item_datas_count: f.number(["found_item_2340.CustomItemDatas#num"]).to_i32(), custom_item_datas_room: f.number(["found_item_2340.CustomItemDatas#max"]).to_i32(), custom_item_datas_data: f.thing(["found_item_2340.CustomItemDatas#data"]) }
+            let arg3_obj = blood_ark_server_core.FCustomItemData { custom_data_floats_count: f.number(["arg2.CustomDataFloats#num"]).to_i32(), custom_data_floats_data: f.thing(["arg2.CustomDataFloats#data"]), custom_data_objects_count: f.number(["arg2.CustomDataObjects#num"]).to_i32(), custom_data_objects_data: f.thing(["arg2.CustomDataObjects#data"]), custom_data_classes_count: f.number(["arg2.CustomDataClasses#num"]).to_i32(), custom_data_classes_data: f.thing(["arg2.CustomDataClasses#data"]), custom_data_names_count: f.number(["arg2.CustomDataNames#num"]).to_i32(), custom_data_names_data: f.thing(["arg2.CustomDataNames#data"]), custom_data_doubles_doubles_count: f.number(["arg2.CustomDataDoubles.Doubles#num"]).to_i32(), custom_data_doubles_doubles_data: f.thing(["arg2.CustomDataDoubles.Doubles#data"]), custom_data_name: f.name(["arg2.CustomDataName"]) }
+            let n1_28 = blood_ark_server_core.UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let n25_29 = blood_ark_server_core.UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let heap7 = blood_ark_server_core.FCustomItemData {}
+            let arr_2508_u32: Vec<u32> = []
+            let arr_2602_u32: Vec<u32> = []
+            let found_item_2340_ptr = f.thing(["found_item_2340"])
+            let program = blood_ark_server_core.ArkProgram {}
+            a_shooter_player_controller_client_update_item_custom_data(this, arg1, arg2, arg3, n1_13, n22_15, n23_16, pred_item_found_2340, mut found_item_2340, arg3_obj, n1_28, n25_29, heap7, arr_2508_u32, arr_2602_u32, found_item_2340_ptr, program, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientUpdateItemCustomData_Implementation" => {
@@ -85,8 +106,18 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerController::ClientUpdateItemQuantity" => {
-            let this = blood_ark_server_core.AShooterPlayerController {  }
-            a_shooter_player_controller_client_update_item_quantity(this, mut f.heard)
+            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let n1_2 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_4 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_5 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n1_17 = blood_ark_server_core.UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let n20_18 = blood_ark_server_core.UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let pred_item_found_1019 = f.number(["pred_item_found_1019"])
+            let found_item_1019_ptr = f.thing(["found_item_1019"])
+            a_shooter_player_controller_client_update_item_quantity(this, arg1, arg2, arg3, n1_2, n17_4, n18_5, n1_17, n20_18, pred_item_found_1019, found_item_1019_ptr, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientUpdateItemQuantity_Implementation" => {
@@ -101,15 +132,48 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerController::ClientUploadedCharactersLoaded" => {
-            let this = blood_ark_server_core.AShooterPlayerController {  }
+            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
             let arg2 = f.thing(["arg1"])
-            a_shooter_player_controller_client_uploaded_characters_loaded(this, arg2, mut f.heard)
+            let n1_2 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_4 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]), game_state: f.thing(["this.Outer.OwningWorld.GameState"]) }
+            let n18_5 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let ui_scene = blood_ark_server_core.UUI_ListCharacterData { entry_widgets_count: f.number(["ui_scene.EntryWidgets#num"]).to_i32(), character_data_list_count: f.number(["ui_scene.CharacterDataList#num"]).to_i32(), character_data_list_expiration_times_utc_count: f.number(["ui_scene.CharacterDataListExpirationTimesUTC#num"]).to_i32() }
+            let n1_17 = blood_ark_server_core.UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let n20_18 = blood_ark_server_core.UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let engine = blood_ark_server_core.UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
+            let world = blood_ark_server_core.UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]), game_state: f.thing(["world.GameState"]) }
+            let n59_55 = blood_ark_server_core.UPanelSlot {}
+            let e_34_30 = blood_ark_server_core.ULocalPlayer {}
+            let pred_has_pc_5019 = f.number(["pred_has_pc_5019"])
+            let pred_has_pc_5447 = f.number(["pred_has_pc_5447"])
+            let n35_57 = blood_ark_server_core.AShooterPlayerController {}
+            let pred_has_pc_5587 = f.number(["pred_has_pc_5587"])
+            let pred_has_pc_5613 = f.number(["pred_has_pc_5613"])
+            let pred_has_pc_5861 = f.number(["pred_has_pc_5861"])
+            let pred_has_pc_6175 = f.number(["pred_has_pc_6175"])
+            let pred_has_pc_1334 = f.number(["pred_has_pc_1334"])
+            let n18_62 = blood_ark_server_core.AShooterGameState { cluster_id_count: f.number(["this.Outer.OwningWorld.GameState.ClusterId#num"]).to_i32(), b_is_official_server: f.bool(["this.Outer.OwningWorld.GameState.bIsOfficialServer"]) }
+            let arr_1234_u64: Vec<u64> = []
+            let arr_1241_i32: Vec<i32> = []
+            let arr_1241_u64: Vec<u64> = []
+            let ui_scene_ptr = f.thing(["ui_scene"])
+            let program = blood_ark_server_core.ArkProgram {}
+            a_shooter_player_controller_client_uploaded_characters_loaded(this, arg1, arg2, n1_2, n17_4, n18_5, mut ui_scene, n1_17, n20_18, engine, world, n59_55, e_34_30, pred_has_pc_5019, pred_has_pc_5447, n35_57, pred_has_pc_5587, pred_has_pc_5613, pred_has_pc_5861, pred_has_pc_6175, pred_has_pc_1334, n18_62, arr_1234_u64, arr_1241_i32, arr_1241_u64, ui_scene_ptr, program, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientUploadedDinosLoaded" => {
-            let this = blood_ark_server_core.AShooterPlayerController {  }
+            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
             let arg1 = f.thing(["arg0"])
-            a_shooter_player_controller_client_uploaded_dinos_loaded(this, arg1, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            let n1_2 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_4 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_5 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n1_17 = blood_ark_server_core.UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let n20_18 = blood_ark_server_core.UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let engine = blood_ark_server_core.UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
+            let ui_scene_ptr = f.thing(["ui_scene"])
+            a_shooter_player_controller_client_uploaded_dinos_loaded(this, arg1, arg2, n1_2, n17_4, n18_5, n1_17, n20_18, engine, ui_scene_ptr, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::ClientUploadedDinosLoaded_Implementation" => {
@@ -120,8 +184,27 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerController::ClientUsedActorItem" => {
-            let this = blood_ark_server_core.AShooterPlayerController {  }
-            a_shooter_player_controller_client_used_actor_item(this, mut f.heard)
+            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg1 = f.thing(["arg0"])
+            let arg2 = f.number(["arg1"])
+            let n1_2 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_4 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_5 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let pred_item_found_940 = f.number(["pred_item_found_940"])
+            let found_item_940 = blood_ark_server_core.UPrimalItem {}
+            let arg1_obj = blood_ark_server_core.UPrimalInventoryComponent { last_used_item_classes_count: f.number(["arg0*.LastUsedItemClasses#num"]).to_i32(), last_used_item_classes_room: f.number(["arg0*.LastUsedItemClasses#max"]).to_i32(), last_used_item_classes_data: f.thing(["arg0*.LastUsedItemClasses#data"]), last_used_item_times_count: f.number(["arg0*.LastUsedItemTimes#num"]).to_i32(), last_used_item_times_room: f.number(["arg0*.LastUsedItemTimes#max"]).to_i32(), last_used_item_times_data: f.thing(["arg0*.LastUsedItemTimes#data"]), cached_owner: f.thing(["arg0*.CachedOwner"]) }
+            let n1_17 = blood_ark_server_core.UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let n20_18 = blood_ark_server_core.UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let n2_23 = blood_ark_server_core.AActor { role: f.number(["arg0*.CachedOwner.Role"]).to_u8() }
+            let found_item_940_ptr = f.thing(["found_item_940"])
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_shooter_player_controller_client_used_actor_item(this, arg1, arg2, n1_2, n17_4, n18_5, pred_item_found_940, found_item_940, mut arg1_obj, n1_17, n20_18, n2_23, found_item_940_ptr, world_ptr, mut f.heard)
+            f.put(["arg0*.LastUsedItemClasses#data"], f.heard.thing(arg1_obj.last_used_item_classes_data))
+            f.put(["arg0*.LastUsedItemClasses#num"], "${arg1_obj.last_used_item_classes_count}")
+            f.put(["arg0*.LastUsedItemClasses#max"], "${arg1_obj.last_used_item_classes_room}")
+            f.put(["arg0*.LastUsedItemTimes#data"], f.heard.thing(arg1_obj.last_used_item_times_data))
+            f.put(["arg0*.LastUsedItemTimes#num"], "${arg1_obj.last_used_item_times_count}")
+            f.put(["arg0*.LastUsedItemTimes#max"], "${arg1_obj.last_used_item_times_room}")
             f.give("-")
         }
         "AShooterPlayerController::ClientUsedActorItem_Implementation" => {
@@ -131,14 +214,42 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerController::Client_ReceiveBuffFromDayCycle" => {
-            let this = blood_ark_server_core.AShooterPlayerController {  }
-            a_shooter_player_controller_client_receive_buff_from_day_cycle(this, mut f.heard)
+            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), pawn: f.thing(["this.Pawn"]) }
+            let arg1 = f.thing(["arg0.Class"])
+            let arg2 = f.thing(["arg1"])
+            let n1_2 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_4 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_5 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n1_17 = blood_ark_server_core.UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let n20_18 = blood_ark_server_core.UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let n1_22 = blood_ark_server_core.APawn { object_flags: f.number(["this.Pawn.ObjectFlags"]).to_u32() }
+            let n30_25 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Pawn.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Pawn.Outer.OwningWorld"]) }
+            let n32_28 = blood_ark_server_core.UGameInstance {}
+            let e_35_33 = blood_ark_server_core.UObjectBase {}
+            let n31_27 = blood_ark_server_core.UWorld { owning_game_instance: f.thing(["this.Pawn.Outer.OwningWorld.OwningGameInstance"]) }
+            let e_35_33_a_day_cycle_manager = blood_ark_server_core.ADayCycleManager {}
+            let arr_1308_u64: Vec<u64> = []
+            let arr_1315_i32: Vec<i32> = []
+            let arr_1315_u64: Vec<u64> = []
+            let cdo_u_object_ptr = f.thing(["cdo_UObject"])
+            let program = blood_ark_server_core.ArkProgram {}
+            a_shooter_player_controller_client_receive_buff_from_day_cycle(this, arg1, arg2, n1_2, n17_4, n18_5, n1_17, n20_18, n1_22, n30_25, n32_28, e_35_33, n31_27, e_35_33_a_day_cycle_manager, arr_1308_u64, arr_1315_i32, arr_1315_u64, cdo_u_object_ptr, program, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::NotifyTribeWarStatus" => {
-            let this = blood_ark_server_core.AShooterPlayerController {  }
+            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]), my_hud: f.thing(["this.MyHUD"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), pawn: f.thing(["this.Pawn"]) }
             let arg1 = f.thing(["arg0"])
-            a_shooter_player_controller_notify_tribe_war_status(this, arg1, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            let n1_2 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_4 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]), world_type: f.number(["this.Outer.OwningWorld.WorldType"]).to_u8() }
+            let n18_5 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n38_23 = blood_ark_server_core.UObject {}
+            let n1_17 = blood_ark_server_core.UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let n20_18 = blood_ark_server_core.UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let n1_24 = blood_ark_server_core.APawn { root_component: f.thing(["this.Pawn.RootComponent"]) }
+            let n50_25 = blood_ark_server_core.USceneComponent { b_requires_custom_location: f.bool(["this.Pawn.RootComponent.bRequiresCustomLocation"]) }
+            let engine_ptr = f.thing(["program.GEngine"])
+            a_shooter_player_controller_notify_tribe_war_status(this, arg1, arg2, n1_2, n17_4, n18_5, n38_23, n1_17, n20_18, n1_24, n50_25, engine_ptr, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerController::NotifyTribeWarStatus_Implementation" => {
@@ -182,8 +293,34 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerController::PlayHitMarkerCharacter" => {
-            let this = blood_ark_server_core.AShooterPlayerController {  }
-            a_shooter_player_controller_play_hit_marker_character(this, mut f.heard)
+            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]), last_hit_marker_character_time: f.f64(["this.LastHitMarkerCharacterTime"]), b_last_hit_marker_character_ally: f.bool(["this.bLastHitMarkerCharacterAlly"]), last_hit_marker_character_settings_b_is_visible: f.bool(["this.LastHitMarkerCharacterSettings.bIsVisible"]), last_hit_marker_character_settings_b_play_hit_sound: f.bool(["this.LastHitMarkerCharacterSettings.bPlayHitSound"]), last_hit_marker_character_settings_color_r: f.f32(["this.LastHitMarkerCharacterSettings.Color.R"]), last_hit_marker_character_settings_color_g: f.f32(["this.LastHitMarkerCharacterSettings.Color.G"]), last_hit_marker_character_settings_color_b: f.f32(["this.LastHitMarkerCharacterSettings.Color.B"]), last_hit_marker_character_settings_color_a: f.f32(["this.LastHitMarkerCharacterSettings.Color.A"]), last_hit_marker_character_settings_draw_duration: f.f32(["this.LastHitMarkerCharacterSettings.DrawDuration"]), last_hit_marker_character_settings_scale_x: f.f32(["this.LastHitMarkerCharacterSettings.Scale.X"]), last_hit_marker_character_settings_scale_y: f.f32(["this.LastHitMarkerCharacterSettings.Scale.Y"]), last_hit_marker_character_settings_hit_sound: f.thing(["this.LastHitMarkerCharacterSettings.HitSound"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), pawn: f.thing(["this.Pawn"]) }
+            let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
+            let arg2 = f.thing(["arg1"])
+            let n1_12 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_14 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]), time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]), world_type: f.number(["this.Outer.OwningWorld.WorldType"]).to_u8() }
+            let n18_15 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n29_32 = blood_ark_server_core.UGameUserSettings {}
+            let arg2_obj = blood_ark_server_core.FHitMarkerSettings { b_play_hit_sound: f.bool(["arg1.bPlayHitSound"]), hit_sound: f.thing(["arg1.HitSound"]), b_is_visible: f.bool(["arg1.bIsVisible"]), color_r: f.f32(["arg1.Color.R"]), color_g: f.f32(["arg1.Color.G"]), color_b: f.f32(["arg1.Color.B"]), color_a: f.f32(["arg1.Color.A"]), draw_duration: f.f32(["arg1.DrawDuration"]), scale_x: f.f32(["arg1.Scale.X"]), scale_y: f.f32(["arg1.Scale.Y"]) }
+            let n29_33 = blood_ark_server_core.UObject {}
+            let n1_27 = blood_ark_server_core.UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let n20_28 = blood_ark_server_core.UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let engine = blood_ark_server_core.UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]) }
+            let n1_34 = blood_ark_server_core.APawn { root_component: f.thing(["this.Pawn.RootComponent"]) }
+            let n43_35 = blood_ark_server_core.USceneComponent { b_requires_custom_location: f.bool(["this.Pawn.RootComponent.bRequiresCustomLocation"]) }
+            let engine_ptr = f.thing(["program.GEngine"])
+            a_shooter_player_controller_play_hit_marker_character(mut this, arg1, arg2, n1_12, n17_14, n18_15, n29_32, arg2_obj, n29_33, n1_27, n20_28, engine, n1_34, n43_35, engine_ptr, mut f.heard)
+            f.put(["this.LastHitMarkerCharacterTime"], f.heard.f64(this.last_hit_marker_character_time))
+            f.put(["this.bLastHitMarkerCharacterAlly"], if this.b_last_hit_marker_character_ally { "T" } else { "F" })
+            f.put(["this.LastHitMarkerCharacterSettings.bIsVisible"], if this.last_hit_marker_character_settings_b_is_visible { "T" } else { "F" })
+            f.put(["this.LastHitMarkerCharacterSettings.bPlayHitSound"], if this.last_hit_marker_character_settings_b_play_hit_sound { "T" } else { "F" })
+            f.put(["this.LastHitMarkerCharacterSettings.Color.R"], f.heard.f32(this.last_hit_marker_character_settings_color_r))
+            f.put(["this.LastHitMarkerCharacterSettings.Color.G"], f.heard.f32(this.last_hit_marker_character_settings_color_g))
+            f.put(["this.LastHitMarkerCharacterSettings.Color.B"], f.heard.f32(this.last_hit_marker_character_settings_color_b))
+            f.put(["this.LastHitMarkerCharacterSettings.Color.A"], f.heard.f32(this.last_hit_marker_character_settings_color_a))
+            f.put(["this.LastHitMarkerCharacterSettings.DrawDuration"], f.heard.f32(this.last_hit_marker_character_settings_draw_duration))
+            f.put(["this.LastHitMarkerCharacterSettings.Scale.X"], f.heard.f32(this.last_hit_marker_character_settings_scale_x))
+            f.put(["this.LastHitMarkerCharacterSettings.Scale.Y"], f.heard.f32(this.last_hit_marker_character_settings_scale_y))
+            f.put(["this.LastHitMarkerCharacterSettings.HitSound"], f.heard.thing(this.last_hit_marker_character_settings_hit_sound))
             f.give("-")
         }
         "AShooterPlayerController::PlayHitMarkerCharacter_Implementation" => {
@@ -208,13 +345,41 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerController::PlayHitMarkerStructure" => {
-            let this = blood_ark_server_core.AShooterPlayerController {  }
-            a_shooter_player_controller_play_hit_marker_structure(this, mut f.heard)
+            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]), last_hit_marker_structure_time: f.f64(["this.LastHitMarkerStructureTime"]), b_last_hit_marker_structure_ally: f.bool(["this.bLastHitMarkerStructureAlly"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), pawn: f.thing(["this.Pawn"]) }
+            let arg2 = f.number(["arg1"])
+            let n1_2 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_4 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]), time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]), world_type: f.number(["this.Outer.OwningWorld.WorldType"]).to_u8() }
+            let n18_5 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n25_22 = blood_ark_server_core.UGameUserSettings {}
+            let n25_23 = blood_ark_server_core.UObject {}
+            let n1_17 = blood_ark_server_core.UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let n20_18 = blood_ark_server_core.UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let engine = blood_ark_server_core.UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]) }
+            let n1_24 = blood_ark_server_core.APawn { root_component: f.thing(["this.Pawn.RootComponent"]) }
+            let n38_25 = blood_ark_server_core.USceneComponent { b_requires_custom_location: f.bool(["this.Pawn.RootComponent.bRequiresCustomLocation"]) }
+            let engine_ptr = f.thing(["program.GEngine"])
+            a_shooter_player_controller_play_hit_marker_structure(mut this, arg2, n1_2, n17_4, n18_5, n25_22, n25_23, n1_17, n20_18, engine, n1_24, n38_25, engine_ptr, mut f.heard)
+            f.put(["this.LastHitMarkerStructureTime"], f.heard.f64(this.last_hit_marker_structure_time))
+            f.put(["this.bLastHitMarkerStructureAlly"], if this.b_last_hit_marker_structure_ally { "T" } else { "F" })
             f.give("-")
         }
         "AShooterPlayerController::PlayHitMarkerStructureAlly" => {
-            let this = blood_ark_server_core.AShooterPlayerController {  }
-            a_shooter_player_controller_play_hit_marker_structure_ally(this, mut f.heard)
+            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]), last_hit_marker_structure_time: f.f64(["this.LastHitMarkerStructureTime"]), b_last_hit_marker_structure_ally: f.bool(["this.bLastHitMarkerStructureAlly"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), pawn: f.thing(["this.Pawn"]) }
+            let arg2 = f.number(["arg1"])
+            let n1_2 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_4 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]), time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]), world_type: f.number(["this.Outer.OwningWorld.WorldType"]).to_u8() }
+            let n18_5 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n25_22 = blood_ark_server_core.UGameUserSettings {}
+            let n25_23 = blood_ark_server_core.UObject {}
+            let n1_17 = blood_ark_server_core.UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let n20_18 = blood_ark_server_core.UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let engine = blood_ark_server_core.UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]) }
+            let n1_24 = blood_ark_server_core.APawn { root_component: f.thing(["this.Pawn.RootComponent"]) }
+            let n38_25 = blood_ark_server_core.USceneComponent { b_requires_custom_location: f.bool(["this.Pawn.RootComponent.bRequiresCustomLocation"]) }
+            let engine_ptr = f.thing(["program.GEngine"])
+            a_shooter_player_controller_play_hit_marker_structure_ally(mut this, arg2, n1_2, n17_4, n18_5, n25_22, n25_23, n1_17, n20_18, engine, n1_24, n38_25, engine_ptr, mut f.heard)
+            f.put(["this.LastHitMarkerStructureTime"], f.heard.f64(this.last_hit_marker_structure_time))
+            f.put(["this.bLastHitMarkerStructureAlly"], if this.b_last_hit_marker_structure_ally { "T" } else { "F" })
             f.give("-")
         }
         "AShooterPlayerController::PlayHitMarkerStructureAlly_Implementation" => {
@@ -236,49 +401,123 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerState::ClientGetAlivePlayerConnectedData" => {
-            let this = blood_ark_server_core.AShooterPlayerState {  }
+            let this = blood_ark_server_core.AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), owner: f.thing(["this.Owner"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), class: f.thing(["this.Class"]) }
             let arg1 = f.thing(["arg0"])
-            a_shooter_player_state_client_get_alive_player_connected_data(this, arg1, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            let n1_2 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_4 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_5 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n1_21 = blood_ark_server_core.AShooterHUD { all_players_list_template_class: f.thing(["this.MyHUD.AllPlayersListTemplate.Class"]) }
+            let n1_16 = blood_ark_server_core.AShooterPlayerController { player: f.thing(["this.Owner.Player"]), object_flags: f.number(["this.Owner.ObjectFlags"]).to_u32() }
+            let n20_28 = blood_ark_server_core.UPlayer { internal_index: f.number(["this.Owner.Player.InternalIndex"]).to_i32() }
+            let obj_0 = blood_ark_server_core.UUserWidget { widget_tree: f.thing(["obj_0.WidgetTree"]), components_count: f.number(["obj_0.Components#num"]).to_i32(), player_context_local_player_object_index: f.number(["obj_0.PlayerContext.LocalPlayer.ObjectIndex"]).to_i32(), dpi_scaler: f.f32(["obj_0.DPIScaler"]), player_context_local_player_object_serial_number: f.number(["obj_0.PlayerContext.LocalPlayer.ObjectSerialNumber"]).to_i32() }
+            let n35_37 = blood_ark_server_core.UWidgetBlueprintGeneratedClass {}
+            let obj_1 = blood_ark_server_core.UObject { object_flags: f.number(["obj_1.ObjectFlags"]).to_u32() }
+            let e_57_55 = blood_ark_server_core.UObjectBase {}
+            let pred_has_pc_6016 = f.number(["pred_has_pc_6016"])
+            let n16_76803800 = blood_ark_server_core.FSlateApplication {}
+            let e_57_55_u_local_player = blood_ark_server_core.ULocalPlayer {}
+            let obj_0_uui_all_players_list = blood_ark_server_core.UUI_AllPlayersList {}
+            let n68_69 = blood_ark_server_core.UGameUserSettings {}
+            let world = blood_ark_server_core.UWorld { time_seconds: f.f64(["world.TimeSeconds"]), timer_manager: f.thing(["world.TimerManager"]) }
+            let pred_has_pc_19559 = f.number(["pred_has_pc_19559"])
+            let n58_113 = blood_ark_server_core.APlayerController {}
+            let n117_115 = blood_ark_server_core.UObject {}
+            let n116_114 = blood_ark_server_core.UPlayerInput {}
+            let n117_117 = blood_ark_server_core.Unsigned_int {}
+            let n1_16_a_actor = blood_ark_server_core.AActor { owner: f.thing(["this.Owner.Owner"]) }
+            let n20_24 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Owner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Owner.Outer.OwningWorld"]) }
+            let n33_26 = blood_ark_server_core.UWorld { owning_game_instance: f.thing(["this.Owner.Outer.OwningWorld.OwningGameInstance"]) }
+            let n39_38 = blood_ark_server_core.UWidgetTree {}
+            let pred_has_pc_6629 = f.number(["pred_has_pc_6629"])
+            let engine = blood_ark_server_core.UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]) }
+            let obj_1_u_widget_tree = blood_ark_server_core.UWidgetTree {}
+            let e_76_81 = blood_ark_server_core.UWidget {}
+            let n72_2147483688 = blood_ark_server_core.UWidgetSwitcher {}
+            let n43_73 = blood_ark_server_core.UWidgetSwitcher {}
+            let n95_97 = blood_ark_server_core.UPanelSlot {}
+            let n96_98 = blood_ark_server_core.UPanelSlot {}
+            let e_76_81_u_widget_switcher = blood_ark_server_core.UWidgetSwitcher {}
+            let n81_85 = blood_ark_server_core.UPanelSlot {}
+            let pred_has_pc_20730 = f.number(["pred_has_pc_20730"])
+            let pred_has_pc_21381 = f.number(["pred_has_pc_21381"])
+            let arr_1239_i32: Vec<i32> = []
+            let arr_1232_u64: Vec<u64> = []
+            let arr_5931_i32: Vec<i32> = []
+            let arr_5931_u64: Vec<u64> = []
+            let arr_6846_u32: Vec<u32> = []
+            let arr_6879_i32: Vec<i32> = []
+            let arr_6943_bool: Vec<bool> = []
+            let arr_10015_i32: Vec<i32> = []
+            let arr_10015_u64: Vec<u64> = []
+            let obj_0_ptr = f.thing(["obj_0"])
+            let obj_1_ptr = f.thing(["obj_1"])
+            let engine_ptr = f.thing(["program.GEngine"])
+            let cdo_u_input_settings_ptr = f.thing(["cdo_UInputSettings"])
+            let world_ptr = f.thing(["program.GWorld.World"])
+            let program = blood_ark_server_core.ArkProgram {}
+            a_shooter_player_state_client_get_alive_player_connected_data(this, arg1, arg2, n1_2, n17_4, n18_5, n1_21, n1_16, n20_28, obj_0, n35_37, obj_1, e_57_55, pred_has_pc_6016, n16_76803800, e_57_55_u_local_player, mut obj_0_uui_all_players_list, n68_69, world, pred_has_pc_19559, n58_113, n117_115, n116_114, n117_117, n1_16_a_actor, n20_24, n33_26, n39_38, pred_has_pc_6629, engine, mut obj_1_u_widget_tree, e_76_81, n72_2147483688, n43_73, n95_97, n96_98, e_76_81_u_widget_switcher, n81_85, pred_has_pc_20730, pred_has_pc_21381, arr_1239_i32, arr_1232_u64, arr_5931_i32, arr_5931_u64, arr_6846_u32, arr_6879_i32, arr_6943_bool, arr_10015_i32, arr_10015_u64, obj_0_ptr, obj_1_ptr, engine_ptr, cdo_u_input_settings_ptr, world_ptr, program, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::ClientGetAllPlayerNamesAndLocations" => {
-            let this = blood_ark_server_core.AShooterPlayerState {  }
+            let this = blood_ark_server_core.AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), owner: f.thing(["this.Owner"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
             let arg1 = f.thing(["arg0"])
-            a_shooter_player_state_client_get_all_player_names_and_locations(this, arg1, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            let n1_2 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_4 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_5 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n1_16 = blood_ark_server_core.AActor { owner: f.thing(["this.Owner.Owner"]) }
+            let n1_16_a_shooter_player_controller = blood_ark_server_core.AShooterPlayerController { my_hud: f.thing(["this.Owner.MyHUD"]) }
+            a_shooter_player_state_client_get_all_player_names_and_locations(this, arg1, arg2, n1_2, n17_4, n18_5, n1_16, n1_16_a_shooter_player_controller, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::ClientGetPlayerBannedData" => {
-            let this = blood_ark_server_core.AShooterPlayerState {  }
+            let this = blood_ark_server_core.AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), owner: f.thing(["this.Owner"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
             let arg1 = f.thing(["arg0"])
-            a_shooter_player_state_client_get_player_banned_data(this, arg1, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            let n1_2 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_4 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_5 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n1_16 = blood_ark_server_core.AActor { owner: f.thing(["this.Owner.Owner"]) }
+            a_shooter_player_state_client_get_player_banned_data(this, arg1, arg2, n1_2, n17_4, n18_5, n1_16, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::ClientGetPlayerBannedData_Implementation" => {
-            let this = blood_ark_server_core.AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this = blood_ark_server_core.AShooterPlayerState {  }
             let arg1 = f.thing(["arg0"])
             a_shooter_player_state_client_get_player_banned_data_implementation(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::ClientGetPlayerConnectedData" => {
-            let this = blood_ark_server_core.AShooterPlayerState {  }
+            let this = blood_ark_server_core.AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), owner: f.thing(["this.Owner"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
             let arg1 = f.thing(["arg0"])
-            a_shooter_player_state_client_get_player_connected_data(this, arg1, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            let n1_2 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_4 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_5 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n1_16 = blood_ark_server_core.AActor { owner: f.thing(["this.Owner.Owner"]) }
+            a_shooter_player_state_client_get_player_connected_data(this, arg1, arg2, n1_2, n17_4, n18_5, n1_16, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::ClientGetPlayerConnectedData_Implementation" => {
-            let this = blood_ark_server_core.AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this = blood_ark_server_core.AShooterPlayerState {  }
             let arg1 = f.thing(["arg0"])
             a_shooter_player_state_client_get_player_connected_data_implementation(this, arg1, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::ClientGetPlayerWhiteListedData" => {
-            let this = blood_ark_server_core.AShooterPlayerState {  }
+            let this = blood_ark_server_core.AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), owner: f.thing(["this.Owner"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
             let arg1 = f.thing(["arg0"])
-            a_shooter_player_state_client_get_player_white_listed_data(this, arg1, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            let n1_2 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_4 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_5 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n1_16 = blood_ark_server_core.AActor { owner: f.thing(["this.Owner.Owner"]) }
+            a_shooter_player_state_client_get_player_white_listed_data(this, arg1, arg2, n1_2, n17_4, n18_5, n1_16, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::ClientGetPlayerWhiteListedData_Implementation" => {
-            let this = blood_ark_server_core.AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this = blood_ark_server_core.AShooterPlayerState {  }
             let arg1 = f.thing(["arg0"])
             a_shooter_player_state_client_get_player_white_listed_data_implementation(this, arg1, mut f.heard)
             f.give("-")
@@ -291,9 +530,14 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerState::ClientReceiveSpawnPoints" => {
-            let this = blood_ark_server_core.AShooterPlayerState {  }
+            let this = blood_ark_server_core.AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), owner: f.thing(["this.Owner"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), class: f.thing(["this.Class"]), default_item_slot_engrams_8: f.number(["this.DefaultItemSlotEngrams.8"]).to_u8(), default_item_slot_engrams_9: f.number(["this.DefaultItemSlotEngrams.9"]).to_u8(), my_tribe_data_tribe_name_data: f.thing(["this.MyTribeData.TribeName#data"]), cached_spawn_point_infos_data: f.thing(["this.CachedSpawnPointInfos#data"]), cached_spawn_point_infos_count: f.number(["this.CachedSpawnPointInfos#num"]).to_i32() }
             let arg1 = f.thing(["arg0"])
-            a_shooter_player_state_client_receive_spawn_points(this, arg1, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            let n1_2 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_4 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_5 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n1_16 = blood_ark_server_core.AActor { owner: f.thing(["this.Owner.Owner"]) }
+            a_shooter_player_state_client_receive_spawn_points(this, arg1, arg2, n1_2, n17_4, n18_5, n1_16, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::ClientReceiveSpawnPoints_Implementation" => {
@@ -306,10 +550,19 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerState::ClientRefreshDinoOrderGroup" => {
-            let this = blood_ark_server_core.AShooterPlayerState {  }
+            let this = blood_ark_server_core.AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), currently_selected_dino_order_group: f.number(["this.CurrentlySelectedDinoOrderGroup"]).to_i32(), owner: f.thing(["this.Owner"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg1 = f.number(["arg0"])
             let arg2 = f.thing(["arg1"])
+            let arg3 = f.number(["arg2"])
+            let n1_4 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n18_6 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n19_7 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
             let arg2_obj = blood_ark_server_core.FDinoOrderGroup { dino_order_classes_count: f.number(["arg1.DinoOrderClasses#num"]).to_i32(), dino_order_classes_data: f.thing(["arg1.DinoOrderClasses#data"]), dino_order_group_name_data: f.thing(["arg1.DinoOrderGroupName#data"]) }
-            a_shooter_player_state_client_refresh_dino_order_group(this, arg2, arg2_obj, mut f.heard)
+            let n1_18 = blood_ark_server_core.AActor { owner: f.thing(["this.Owner.Owner"]) }
+            let engine = blood_ark_server_core.UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
+            let ui_scene_ptr = f.thing(["ui_scene"])
+            a_shooter_player_state_client_refresh_dino_order_group(mut this, arg1, arg2, arg3, n1_4, n18_6, n19_7, arg2_obj, n1_18, engine, ui_scene_ptr, mut f.heard)
+            f.put(["this.CurrentlySelectedDinoOrderGroup"], "${this.currently_selected_dino_order_group}")
             f.give("-")
         }
         "AShooterPlayerState::ClientRefreshDinoOrderGroup_Implementation" => {
@@ -325,16 +578,31 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerState::NotifyPlayerJoined" => {
-            let this = blood_ark_server_core.AShooterPlayerState {  }
+            let this = blood_ark_server_core.AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), owner: f.thing(["this.Owner"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), class: f.thing(["this.Class"]), my_hud: f.thing(["this.MyHUD"]) }
             let arg1 = f.thing(["arg0"])
-            a_shooter_player_state_notify_player_joined(this, arg1, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            let n1_2 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_4 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_5 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n1_16 = blood_ark_server_core.AActor { owner: f.thing(["this.Owner.Owner"]) }
+            let engine = blood_ark_server_core.UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]) }
+            let n27_21 = blood_ark_server_core.UGameUserSettings {}
+            let engine_ptr = f.thing(["program.GEngine"])
+            a_shooter_player_state_notify_player_joined(this, arg1, arg2, n1_2, n17_4, n18_5, n1_16, engine, n27_21, engine_ptr, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::NotifyPlayerJoinedTribe" => {
-            let this = blood_ark_server_core.AShooterPlayerState {  }
+            let this = blood_ark_server_core.AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), owner: f.thing(["this.Owner"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), class: f.thing(["this.Class"]), my_hud: f.thing(["this.MyHUD"]) }
             let arg1 = f.thing(["arg0"])
             let arg2 = f.thing(["arg1"])
-            a_shooter_player_state_notify_player_joined_tribe(this, arg1, arg2, mut f.heard)
+            let n1_2 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_4 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_5 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n1_16 = blood_ark_server_core.AActor { owner: f.thing(["this.Owner.Owner"]) }
+            let engine = blood_ark_server_core.UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]) }
+            let n29_21 = blood_ark_server_core.UGameUserSettings {}
+            let engine_ptr = f.thing(["program.GEngine"])
+            a_shooter_player_state_notify_player_joined_tribe(this, arg1, arg2, n1_2, n17_4, n18_5, n1_16, engine, n29_21, engine_ptr, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::NotifyPlayerJoinedTribe_Implementation" => {
@@ -354,16 +622,31 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerState::NotifyPlayerLeft" => {
-            let this = blood_ark_server_core.AShooterPlayerState {  }
+            let this = blood_ark_server_core.AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), owner: f.thing(["this.Owner"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), class: f.thing(["this.Class"]), my_hud: f.thing(["this.MyHUD"]) }
             let arg1 = f.thing(["arg0"])
-            a_shooter_player_state_notify_player_left(this, arg1, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            let n1_2 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_4 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_5 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n1_16 = blood_ark_server_core.AActor { owner: f.thing(["this.Owner.Owner"]) }
+            let engine = blood_ark_server_core.UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]) }
+            let n27_21 = blood_ark_server_core.UGameUserSettings {}
+            let engine_ptr = f.thing(["program.GEngine"])
+            a_shooter_player_state_notify_player_left(this, arg1, arg2, n1_2, n17_4, n18_5, n1_16, engine, n27_21, engine_ptr, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::NotifyPlayerLeftTribe" => {
-            let this = blood_ark_server_core.AShooterPlayerState {  }
+            let this = blood_ark_server_core.AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), owner: f.thing(["this.Owner"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), class: f.thing(["this.Class"]), my_hud: f.thing(["this.MyHUD"]) }
             let arg1 = f.thing(["arg0"])
             let arg2 = f.thing(["arg1"])
-            a_shooter_player_state_notify_player_left_tribe(this, arg1, arg2, mut f.heard)
+            let n1_2 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_4 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_5 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n1_16 = blood_ark_server_core.AActor { owner: f.thing(["this.Owner.Owner"]) }
+            let engine = blood_ark_server_core.UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]) }
+            let n29_21 = blood_ark_server_core.UGameUserSettings {}
+            let engine_ptr = f.thing(["program.GEngine"])
+            a_shooter_player_state_notify_player_left_tribe(this, arg1, arg2, n1_2, n17_4, n18_5, n1_16, engine, n29_21, engine_ptr, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::NotifyPlayerLeftTribe_Implementation" => {
@@ -383,9 +666,17 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerState::NotifyTribememberJoined" => {
-            let this = blood_ark_server_core.AShooterPlayerState {  }
+            let this = blood_ark_server_core.AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), owner: f.thing(["this.Owner"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), class: f.thing(["this.Class"]), my_hud: f.thing(["this.MyHUD"]) }
             let arg1 = f.thing(["arg0"])
-            a_shooter_player_state_notify_tribemember_joined(this, arg1, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            let n1_2 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_4 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_5 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n1_16 = blood_ark_server_core.AActor { owner: f.thing(["this.Owner.Owner"]) }
+            let engine = blood_ark_server_core.UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]) }
+            let n27_21 = blood_ark_server_core.UGameUserSettings {}
+            let engine_ptr = f.thing(["program.GEngine"])
+            a_shooter_player_state_notify_tribemember_joined(this, arg1, arg2, n1_2, n17_4, n18_5, n1_16, engine, n27_21, engine_ptr, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::NotifyTribememberJoined_Implementation" => {
@@ -397,9 +688,17 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerState::NotifyTribememberLeft" => {
-            let this = blood_ark_server_core.AShooterPlayerState {  }
+            let this = blood_ark_server_core.AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), owner: f.thing(["this.Owner"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), class: f.thing(["this.Class"]), my_hud: f.thing(["this.MyHUD"]) }
             let arg1 = f.thing(["arg0"])
-            a_shooter_player_state_notify_tribemember_left(this, arg1, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            let n1_2 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_4 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_5 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n1_16 = blood_ark_server_core.AActor { owner: f.thing(["this.Owner.Owner"]) }
+            let engine = blood_ark_server_core.UEngine { game_user_settings: f.thing(["engine.GameUserSettings"]) }
+            let n27_21 = blood_ark_server_core.UGameUserSettings {}
+            let engine_ptr = f.thing(["program.GEngine"])
+            a_shooter_player_state_notify_tribemember_left(this, arg1, arg2, n1_2, n17_4, n18_5, n1_16, engine, n27_21, engine_ptr, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::NotifyTribememberLeft_Implementation" => {
@@ -411,9 +710,14 @@ pub fn lifted_server_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerState::NotifyUniqueDinoDownloadAllowed" => {
-            let this = blood_ark_server_core.AShooterPlayerState {  }
+            let this = blood_ark_server_core.AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), owner: f.thing(["this.Owner"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), class: f.thing(["this.Class"]), my_hud: f.thing(["this.MyHUD"]) }
             let arg1 = f.thing(["arg0"])
-            a_shooter_player_state_notify_unique_dino_download_allowed(this, arg1, mut f.heard)
+            let arg2 = f.number(["arg1"])
+            let n1_2 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_4 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_5 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n1_16 = blood_ark_server_core.AActor { owner: f.thing(["this.Owner.Owner"]) }
+            a_shooter_player_state_notify_unique_dino_download_allowed(this, arg1, arg2, n1_2, n17_4, n18_5, n1_16, mut f.heard)
             f.give("-")
         }
         "AShooterPlayerState::NotifyUniqueDinoDownloadAllowed_Implementation" => {

@@ -396,9 +396,79 @@ pub fn u_exponential_height_fog_component_create_render_state_concurrent(mut thi
 }
 
 /// @derived pure-blood UInstancedStaticMeshComponent::MulticastShowInstance
-pub fn u_instanced_static_mesh_component_multicast_show_instance(this: blood_ark_server_core.UInstancedStaticMeshComponent, arg2: u64, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">UClass::FindFunctionByName(${heard.thing(this.class)},${heard.name(0x80000087u64)},~)") }
-    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, 16))})") }
+pub fn u_instanced_static_mesh_component_multicast_show_instance(this: blood_ark_server_core.UInstancedStaticMeshComponent, arg1: u64, arg2: u64, n1_2: blood_ark_server_core.AActor, arr_631_u32: Vec<u32>, arr_802_u64: Vec<u64>, mut heard: blood_ark_server_core.Heard) {
+    let (b1, b2, b3, v4, b5, v6, b7) = (!((this.object_flags & 0x4000u32) != 0u32), (this.cached_owner == 0u64), !((n1_2.object_flags & 0x4000u32) != 0u32), this.cached_owner.to_u32().wrapping_add(2u32), (n1_2.remote_role == 0u8), ((if ((arg1 & 0x800002a6u64) != 0u64) { -1i8 } else { 0i8 }).to_u8() & 0x1fu8).to_u32(), (arg1.to_u32().to_i32() < this.instance_attached_components_array_count))
+    let (b8, b9, v10) = ((this.cached_owner != 0u64), (b3 && ((b3 && (n1_2.remote_role != 0u8)) || ((b3 && b5) && n1_2.b_force_allow_net_multicast))), arg1.to_u32().wrapping_add(v6))
+    let (b11, b12, b13, b14, v15, v16) = ((b1 && b8), (if b2 { ((v4 & 0x1u32) != 0u32) } else { b9 }), (b8 || ((v4 & 0x2u32) != 0u32)), !((v10 & 0x80000000u32) != 0u32), (v10 >> 5u32), (v10 & 0x1fu32))
+    let (b17, b18, v19, v20, v21) = ((b1 && b12), (b1 && b13), ((v15 << 5u32).to_i32() >> 5i32).to_u32(), v16.wrapping_sub(v6), ((v15 << 5u32).to_i32() >> 5i32).to_i64().to_u64())
+    let (b22, v23, v24) = ((v19.to_i32() < this.instances_visibility_count), (v20.to_u8() & 0x1fu8), (arr_631_u32.get_cloned(v21) ?? 0u32))
+    let (b25, v26) = ((b14 && b22), (v20 & 0x1fu32))
+    let (b27, v28) = ((b25 && !this.b_ignore_visibility_check), (1u32 << v26))
+    let v29 = (v28 & v24)
+    let b30 = (v29 == 0u32)
+    let b31 = (b27 && b30)
+    let (b32, b33, b34) = ((b31 && !((arg1 & 0x800002a6u64) != 0u64)), !b31, (b31 && ((arg1 & 0x800002a6u64) != 0u64)))
+    let (b35, b36, b37) = ((b32 && b7), (b32 && !b7), (b33 || ((arg1 & 0x800002a6u64) != 0u64)))
+    let (b38, b39, b40) = ((b13 && b35), !b35, (b37 || b7))
+    let (b41, b42, b43) = ((b1 && b38), (b39 && b36), (b40 && b34))
+    let (b44, b45) = ((b13 && b42), (b39 && b43))
+    let (b46, b47) = ((b1 && b44), (b13 && b45))
+    let b48 = (b1 && b47)
+    if heard.on {
+        heard.call(">UClass::FindFunctionByName(${heard.thing(blood_ark_server_core.ark_place(5, 43))},${heard.name(0x80000087u64)},~)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UInstancedStaticMeshComponent;,@stack65560;,nMulticastShowInstance;)")
+        heard.call(">folded-low32(nMulticastShowInstance;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UInstancedStaticMeshComponent+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UInstancedStaticMeshComponent;,5)")
+        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UInstancedStaticMeshComponent::MulticastShowInstance;,@stack65520;{originalIndex=${(arg1.to_u32()).to_i32()}})")
+    }
+    if heard.on && (b1) {
+        heard.call(">UActorComponent::GetFunctionCallspace(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UInstancedStaticMeshComponent::MulticastShowInstance;,@stack65520;{originalIndex=${(arg1.to_u32()).to_i32()}},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b11) {
+        heard.call(">AActor::GetFunctionCallspace(${heard.thing(this.cached_owner)},${heard.thing(blood_ark_server_core.ark_place(3, 283))},${heard.thing(blood_ark_server_core.ark_place(4, 16))},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(this.cached_owner.wrapping_add(304u64))})")
+    }
+    if heard.on && ((b1 && (b8 && b3))) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(this.cached_owner.wrapping_add(149u64))})")
+    }
+    if heard.on && (b17) {
+        heard.call(">UActorComponent::CallRemoteFunction(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UInstancedStaticMeshComponent::MulticastShowInstance;,@stack65520;{originalIndex=${(arg1.to_u32()).to_i32()}},${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b18) {
+        heard.call(">__chkstk(32)")
+        heard.call(">FFrame::FFrame(@stack65784;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UInstancedStaticMeshComponent::MulticastShowInstance;,@stack65824;,${heard.thing(0u64)},@property UInstancedStaticMeshComponent::MulticastShowInstance.originalIndex;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65688;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65688;)")
+        heard.call(">MSVCR120%21memcpy(@stack65824;,@stack65520;,4)")
+        heard.call(">MSVCR120%21memset(@stack65820;,0,0)")
+        heard.call(">UFunction::Invoke(@function UInstancedStaticMeshComponent::MulticastShowInstance;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack65784;,@no result;)")
+        heard.call(">UInstancedStaticMeshComponent::execMulticastShowInstance(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack65784;,@no result;)")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property UInstancedStaticMeshComponent::MulticastShowInstance.originalIndex;,@stack69272;,@stack65824;)")
+        heard.call(">MSVCR120%21memcpy(@stack69272;,@stack65824;,${4u64})")
+        heard.call(">UInstancedStaticMeshComponent::MulticastShowInstance_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${(arg1).to_i32()})")
+    }
+    if heard.on && (b41) {
+        heard.call(">UInstancedStaticMeshComponent::ShowInstance(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${(arg1).to_i32()})")
+        heard.call(">TIndirectArray<FAttachedInstanced%2cTSizedDefaultAllocator<32%3e %3e::operator%5b%5d(${heard.thing(blood_ark_server_core.ark_place(1, 2040))},${(arg1).to_i32()})")
+        heard.call(">FAttachedInstanced::HarvestingComponentShown(${heard.thing((arr_802_u64.get_cloned(arg1.to_u32().to_i32().to_i64().to_u64()) ?? 0u64))})")
+    }
+    if heard.on && (b46) {
+        heard.call(">UInstancedStaticMeshComponent::ShowInstance(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${(arg1).to_i32()})")
+    }
+    if heard.on && (b48) {
+        heard.call(">UInstancedStaticMeshComponent::ShowInstance(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${(arg1).to_i32()})")
+    }
+    if heard.on && (b18) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack65784;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65688;)")
+    }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
 }
 
 /// @derived pure-blood UPaintingStreamingComponent::ServerRequestPaintingStream_Implementation
@@ -782,16 +852,521 @@ pub fn u_primal_character_status_component_net_sync_max_status_values(this: bloo
     }
 }
 
+priv struct NlS_u_primal_inventory_component_client_item_message_notification {
+    pub v1: u64 = 0u64
+    pub b2: bool = false
+    pub v4: u64 = 0u64
+    pub b5: bool = false
+    pub v10: u64 = 0u64
+    pub v11: u64 = 0u64
+    pub v12: u64 = 0u64
+    pub v13: u64 = 0u64
+    pub v14: u64 = 0u64
+    pub v18: u64 = 0u64
+    pub v22: u64 = 0u64
+    pub v23: u64 = 0u64
+    pub v24: u64 = 0u64
+    pub v25: u64 = 0u64
+    pub v26: u64 = 0u64
+    pub v28: u64 = 0u64
+    pub b29: bool = false
+    pub b30: bool = false
+    pub b31: bool = false
+    pub b36: bool = false
+    pub b37: bool = false
+    pub b38: bool = false
+    pub b39: bool = false
+    pub v40: u64 = 0u64
+    pub v58: u64 = 0u64
+    pub v61: u64 = 0u64
+}
+
+priv fn u_primal_inventory_component_client_item_message_notification_s0(this: blood_ark_server_core.UPrimalInventoryComponent, arg1: u64, arg2: u64, n1_2: blood_ark_server_core.AActor, n17_5: blood_ark_server_core.AActor, n1_2_a_primal_character: blood_ark_server_core.APrimalCharacter, pred_item_found_756: u64, world: blood_ark_server_core.UWorld, pred_is_local_1000: u64, n17_11: blood_ark_server_core.AShooterPlayerController, found_item_756: blood_ark_server_core.UPrimalItem, n28_82: blood_ark_server_core.UPrimalItem, n31_12: blood_ark_server_core.AShooterHUD, n34_121: blood_ark_server_core.AShooterPlayerController, n46_144: blood_ark_server_core.APawn, n46_124: blood_ark_server_core.ULevel, found_item_756_ptr: u64, world_ptr: u64, engine_ptr: u64, round0_0: u64, mut st: NlS_u_primal_inventory_component_client_item_message_notification, heard: blood_ark_server_core.Heard) {
+    let (v1, b2, b3, v4, b5, b6, v7, b8, b9, v10, v11, v12, v13, v14, b15, b16, v17, v18, b19, b20, b21, v22, v23, v24, v25, v26, v27, v28) = (0x8000008bu64, !((this.object_flags & 0x4000u32) != 0u32), (this.cached_owner == 0u64), this.cached_owner.wrapping_add(304u64), !((n1_2.object_flags & 0x4000u32) != 0u32), (n1_2.role == 3u8), this.cached_owner.to_u32().wrapping_add(2u32), (n1_2_a_primal_character.controller == 0u64), heard.is_a(n1_2_a_primal_character.controller, "AShooterPlayerController"), (if ((pred_item_found_756 & 0x1u64) != 0u64) { found_item_756_ptr } else { 0u64 }), blood_ark_server_core.ark_place(3, 4), 0x80000092u64, blood_ark_server_core.ark_place(5, 29), (if ((pred_item_found_756 & 0x1u64) != 0u64) { found_item_756_ptr.wrapping_add(40u64) } else { 40u64 }), (1i32 < n1_2.role.to_u32().to_i32()), heard.is_a(this.cached_owner, "APrimalCharacter"), std.f64.to_bits((world.time_seconds - n1_2_a_primal_character.creation_time)), (if (found_item_756.item_icon_material == 0u64) { found_item_756.item_icon_material_parent } else { found_item_756.item_icon_material }), ((found_item_756.alternate_item_icon_below_durability == 0u64) || ((std.f32.is_nan(found_item_756.alternate_item_icon_below_durability_value) || std.f32.is_nan(found_item_756.item_durability)) || (found_item_756.alternate_item_icon_below_durability_value < found_item_756.item_durability))), (found_item_756.my_item_skin == 0u64), (found_item_756.my_map_override_item_skin == 0u64), 0u64, 0x80000062u64, blood_ark_server_core.ark_place(5, 26), n31_12.player_owner.wrapping_add(304u64), n31_12.player_owner.wrapping_add(149u64), blood_ark_server_core.ark_place(3, 174), (if (((n34_121.object_flags & 0x10u32) != 0u32) || (((n46_124.object_flags & 0x100u32) != 0u32) || ((n46_124.object_flags & 0x8000u32) != 0u32))) { 0u64 } else { n46_124.owning_world }).wrapping_add(2756u64))
+    let (b29, b30, b31, b32, b33, b34, v35) = ((this.cached_owner != 0u64), (n1_2.role != 3u8), (b2 && (if b3 { ((v7 & 0x2u32) != 0u32) } else { (((n1_2.object_flags & 0x4000u32) != 0u32) || b6) })), (b8 || !b9), (std.f64.is_nan(std.f64.from_bits(v17)) || (std.f64.from_bits(v17) <= std.f64.from_bits(0x3fe8000000000000u64))), (b19 && !found_item_756.b_use_bp_get_item_icon), (if (b19 && found_item_756.b_use_bp_get_item_icon) { 0u64 } else { found_item_756.alternate_item_icon_below_durability }))
+    let (b36, b37, b38, b39, v40, b41, b42, b43, b44) = ((b2 && b29), (b2 && (b29 && (b5 && b6))), (b2 && (b29 && (b5 && (b6 && (n1_2.owner != 0u64))))), (b2 && (if b3 { ((v7 & 0x1u32) != 0u32) } else { (b5 && (b30 && (n1_2.remote_role != 0u8))) })), (if b32 { 0u64 } else { n1_2_a_primal_character.controller }), (((b3 || !b15) || !b16) || b33), (((b29 && b15) && b16) && !b33), (b34 && !found_item_756.b_support_drag_onto_other_item), (b34 && found_item_756.b_support_drag_onto_other_item))
+    let (b45, b46, b47, b48) = ((b42 && b32), (b42 && ((n1_2_a_primal_character.controller != 0u64) && b9)), (b44 && (found_item_756.my_item_skin != 0u64)), (b44 && b20))
+    let (b49, b50, b51, b52, b53) = ((b41 || b45), (b46 && (pred_is_local_1000.to_u8() == 0u8)), (b43 || b47), (b48 && b21), (b48 && (found_item_756.my_map_override_item_skin != 0u64)))
+    let (b54, b55, b56, b57) = ((b49 || b50), (b51 || b52), (b53 && n28_82.b_item_skin_keep_original_icon), (b53 && !n28_82.b_item_skin_keep_original_icon))
+    let (v58, b59, v60) = ((if b54 { 0u64 } else { n17_11.my_hud }), (b55 || b56), (if b57 { n28_82.item_icon } else { v35 }))
+    let v61 = (if b59 { found_item_756.item_icon } else { v60 })
+    st.v1 = v1
+    st.b2 = b2
+    st.v4 = v4
+    st.b5 = b5
+    st.v10 = v10
+    st.v11 = v11
+    st.v12 = v12
+    st.v13 = v13
+    st.v14 = v14
+    st.v18 = v18
+    st.v22 = v22
+    st.v23 = v23
+    st.v24 = v24
+    st.v25 = v25
+    st.v26 = v26
+    st.v28 = v28
+    st.b29 = b29
+    st.b30 = b30
+    st.b31 = b31
+    st.b36 = b36
+    st.b37 = b37
+    st.b38 = b38
+    st.b39 = b39
+    st.v40 = v40
+    st.v58 = v58
+    st.v61 = v61
+}
+
 /// @derived pure-blood UPrimalInventoryComponent::ClientItemMessageNotification
-pub fn u_primal_inventory_component_client_item_message_notification(this: blood_ark_server_core.UPrimalInventoryComponent, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x8000008bu64)})") }
-    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -32))})") }
+pub fn u_primal_inventory_component_client_item_message_notification(this: blood_ark_server_core.UPrimalInventoryComponent, arg1: u64, arg2: u64, n1_2: blood_ark_server_core.AActor, n17_5: blood_ark_server_core.AActor, n1_2_a_primal_character: blood_ark_server_core.APrimalCharacter, pred_item_found_756: u64, world: blood_ark_server_core.UWorld, pred_is_local_1000: u64, n17_11: blood_ark_server_core.AShooterPlayerController, found_item_756: blood_ark_server_core.UPrimalItem, n28_82: blood_ark_server_core.UPrimalItem, n31_12: blood_ark_server_core.AShooterHUD, n34_121: blood_ark_server_core.AShooterPlayerController, n46_144: blood_ark_server_core.APawn, n46_124: blood_ark_server_core.ULevel, found_item_756_ptr: u64, world_ptr: u64, engine_ptr: u64, mut heard: blood_ark_server_core.Heard) {
+    let round0_0: u64 = 0u64
+    let st = NlS_u_primal_inventory_component_client_item_message_notification {}
+    u_primal_inventory_component_client_item_message_notification_s0(this, arg1, arg2, n1_2, n17_5, n1_2_a_primal_character, pred_item_found_756, world, pred_is_local_1000, n17_11, found_item_756, n28_82, n31_12, n34_121, n46_144, n46_124, found_item_756_ptr, world_ptr, engine_ptr, round0_0, mut st, heard)
+    if heard.on {
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(st.v1)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(blood_ark_server_core.ark_place(5, 31))},${heard.name(st.v1)},~)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalInventoryComponent;,@stack65640;,nClientItemMessageNotification;)")
+        heard.call(">folded-low32(nClientItemMessageNotification;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalInventoryComponent+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalInventoryComponent;,65)")
+        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UPrimalInventoryComponent::ClientItemMessageNotification;,@stack65568;{ItemID=(ItemNetID ItemID1=${arg1.to_u32()},ItemID2=${(arg1 >> 32u64).to_u32()}),ItemMessageType=${arg2.to_u8()}})")
+    }
+    if heard.on && (st.b2) {
+        heard.call(">UActorComponent::GetFunctionCallspace(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UPrimalInventoryComponent::ClientItemMessageNotification;,@stack65568;{ItemID=(ItemNetID ItemID1=${arg1.to_u32()},ItemID2=${(arg1 >> 32u64).to_u32()}),ItemMessageType=${arg2.to_u8()}},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b36) {
+        heard.call(">AActor::GetFunctionCallspace(${heard.thing(this.cached_owner)},${heard.thing(blood_ark_server_core.ark_place(3, 297))},${heard.thing(blood_ark_server_core.ark_place(4, -32))},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v4)})")
+    }
+    if heard.on && ((st.b2 && (st.b29 && st.b5))) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${st.v4},${3u64})")
+    }
+    if heard.on && ((st.b2 && (st.b29 && (st.b5 && st.b30)))) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${this.cached_owner.wrapping_add(149u64)},${0u64})")
+    }
+    if heard.on && (st.b37) {
+        heard.call(">AActor::GetNetConnection(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (st.b38) {
+        heard.call(">AActor::GetNetConnection(${heard.thing(n1_2.owner)})")
+    }
+    if heard.on && (st.b37) {
+        heard.call(">AActor::GetNetOwningPlayer(${heard.thing(this.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${st.v4},${3u64})")
+    }
+    if heard.on && (st.b38) {
+        heard.call(">AActor::GetNetOwningPlayer(${heard.thing(n1_2.owner)})")
+    }
+    if heard.on && (st.b37) {
+        heard.call(">AActor::HasNetOwner(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (st.b38) {
+        heard.call(">AActor::HasNetOwner(${heard.thing((if (n17_5.owner == 0u64) { n1_2.owner } else { round0_0 }))})")
+    }
+    if heard.on && (st.b39) {
+        heard.call(">UActorComponent::CallRemoteFunction(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UPrimalInventoryComponent::ClientItemMessageNotification;,@stack65568;{ItemID=(ItemNetID ItemID1=${arg1.to_u32()},ItemID2=${(arg1 >> 32u64).to_u32()}),ItemMessageType=${arg2.to_u8()}},${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b31) {
+        heard.call(">__chkstk(32)")
+        heard.call(">FFrame::FFrame(@stack65816;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UPrimalInventoryComponent::ClientItemMessageNotification;,@stack65856;,${heard.thing(0u64)},@property UPrimalInventoryComponent::ClientItemMessageNotification.ItemID;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65720;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65720;)")
+        heard.call(">MSVCR120%21memcpy(@stack65856;,@stack65568;,9)")
+        heard.call(">MSVCR120%21memset(@stack65847;,0,3)")
+        heard.call(">UFunction::Invoke(@function UPrimalInventoryComponent::ClientItemMessageNotification;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack65816;,@no result;)")
+        heard.call(">UPrimalInventoryComponent::execClientItemMessageNotification(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack65816;,@no result;)")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property UPrimalInventoryComponent::ClientItemMessageNotification.ItemID;,@stack69296;,@stack65856;)")
+        heard.call(">UStructProperty::CopyValuesInternal(@property UPrimalInventoryComponent::ClientItemMessageNotification.ItemID;,@stack69296;,@stack65856;,${1u64})")
+        heard.call(">UScriptStruct::CopyScriptStruct(@struct ItemNetID;,@stack69296;,@stack65856;,${1u64})")
+        heard.call(">UScriptStruct::TCppStructOps<FItemNetID%3e::Copy(@struct operations ItemNetID;,@stack69296;,@stack65856;,${1u64})")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property UPrimalInventoryComponent::ClientItemMessageNotification.ItemMessageType;,@stack69304;,@stack65848;)")
+        heard.call(">MSVCR120%21memcpy(@stack69304;,@stack65848;,${1u64})")
+        heard.call(">UPrimalInventoryComponent::ClientItemMessageNotification_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${arg1},${((arg2 & 0xffu64)).to_i32()})")
+        heard.call(">UPrimalInventoryComponent::FindItem(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -3808))},${if false { "T" } else { "F" }},${if true { "T" } else { "F" }})")
+    }
+    if heard.on {
+        heard.call(">UPrimalInventoryComponent::GetLocalOwnerHUD(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(n1_2_a_primal_character.controller)})")
+        heard.call(">APlayerController::IsLocalController(${st.v40})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(n1_2_a_primal_character.controller)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(n1_2_a_primal_character.controller)})")
+        heard.call(">APlayerController::IsLocalController(${st.v40})")
+        heard.call(">UPrimalItem::GetItemName(${st.v10},${heard.thing(blood_ark_server_core.ark_place(4, -3912))})")
+        heard.call(">LoadStringCacheProperty(${0x143a51138u64})")
+        heard.call(">folded%5bFString::Printf<const wchar_t *%3e/FString::Printf<wchar_t const * __ptr64%3e%5d()")
+        heard.call(">FString::Printf__VA(${heard.thing(blood_ark_server_core.ark_place(4, -3936))},${heard.thing(st.v11)})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">UPrimalItem::GetItemIcon(${heard.thing(st.v10)},${heard.thing(0u64)})")
+        heard.call(">UPrimalItem::IsBroken(${heard.thing(st.v10)})")
+        heard.call(">UPrimalItem::UsesDurability(${st.v10},${0u64})")
+        heard.call(">UPrimalItem::IsBroken(${heard.thing(st.v10)})")
+        heard.call(">UPrimalItem::UsesDurability(${st.v10},${0u64})")
+        heard.call(">UPrimalItem::BPGetItemIcon(${heard.thing(st.v10)},${heard.thing(0u64)})")
+        heard.call(">folded%5bPrimalItem_eventBPGetItemIcon_Parms::PrimalItem_eventBPGetItemIcon_Parms/+6%5d(${heard.thing(blood_ark_server_core.ark_place(4, -4544))})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(st.v10)},${heard.name(st.v12)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(st.v13)},${heard.name(st.v12)},${0x143f8ddc0u64})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalItem;,@stack70152;,nBPGetItemIcon;)")
+        heard.call(">folded-low32(nBPGetItemIcon;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalItem+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalItem;,153)")
+        heard.call(">UObject::ProcessEvent(${heard.thing(st.v10)},@function UPrimalItem::BPGetItemIcon;,@stack70080;{ForPC=${heard.thing(0u64)}})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">UPrimalItem::GetEntryIconMaterial(${heard.thing(st.v14)},${heard.thing(0u64)},${if true { "T" } else { "F" }})")
+        heard.call(">UPrimalItem::InitItemIcon(${heard.thing(st.v10)})")
+        heard.call(">UObjectBaseUtility::IsTemplate(${heard.thing(st.v10)},${(48u64).to_i32()})")
+        heard.call(">AShooterHUD::AddHUDNotification(${heard.thing(st.v58)},${heard.thing(blood_ark_server_core.ark_place(4, -3936))},${0xff00ff00u64},${heard.thing(st.v18)},${heard.thing(st.v61)},${heard.f32(std.f32.from_bits(0x40466666u32))},${heard.f32(std.f32.from_bits(0x3f800000u32))},${if false { "T" } else { "F" }},${heard.thing(0u64)},${(0u32).to_i32()},${(0u32).to_i32()},(TSubclassOf<UPrimalItem> Class=${heard.thing(0u64)}),${heard.thing(blood_ark_server_core.ark_place(4, -3856))})")
+        heard.call(">AActor::GetWorld(${heard.thing(st.v58)})")
+        heard.call(">UWorld::GetNetMode(${heard.thing(world_ptr)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3856))},${heard.thing(blood_ark_server_core.ark_place(4, -3936))})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3936))},${heard.thing(blood_ark_server_core.ark_place(4, -3936))})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3912))},${heard.thing(blood_ark_server_core.ark_place(4, -3936))})")
+        heard.call(">folded%5bAShooterHUD::GetPlayerOwner/AShooterHUD::GetShooterPC%5d(${heard.thing(st.v58)})")
+        heard.call(">folded%5bAShooterHUD::GetPlayerOwner/AShooterHUD::GetShooterPC%5d(${heard.thing(st.v58)})")
+        heard.call(">AShooterPlayerController::ClientPlayLocalSound(${heard.thing(n31_12.player_owner)},${heard.thing(st.v22)},${if false { "T" } else { "F" }})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(n31_12.player_owner)},${heard.name(st.v23)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(st.v24)},${heard.name(st.v23)},${0u64})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack70088;,nClientPlayLocalSound;)")
+        heard.call(">folded-low32(nClientPlayLocalSound;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AShooterPlayerController;,355)")
+        heard.call(">AActor::ProcessEvent(${heard.thing(n31_12.player_owner)},@function AShooterPlayerController::ClientPlayLocalSound;,@stack70008;{aSound=${heard.thing(st.v22)},bAttach=${if false { "T" } else { "F" }}})")
+        heard.call(">AActor::GetWorld(${heard.thing(n31_12.player_owner)})")
+        heard.call(">AActor::GetWorld(${heard.thing(n31_12.player_owner)})")
+        heard.call(">AActor::GetWorld(${heard.thing(n31_12.player_owner)})")
+        heard.call(">AActor::GetWorld(${heard.thing(n31_12.player_owner)})")
+        heard.call(">UObject::ProcessEvent(${heard.thing(n31_12.player_owner)},@function AShooterPlayerController::ClientPlayLocalSound;,@stack70008;{aSound=${heard.thing(st.v22)},bAttach=${if false { "T" } else { "F" }}})")
+        heard.call(">AActor::GetFunctionCallspace(${heard.thing(n31_12.player_owner)},@function AShooterPlayerController::ClientPlayLocalSound;,@stack70008;{aSound=${heard.thing(st.v22)},bAttach=${if false { "T" } else { "F" }}},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(n31_12.player_owner)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v25)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${st.v25},${3u64})")
+        heard.call(">APlayerController::GetNetConnection(${heard.thing(n31_12.player_owner)})")
+        heard.call(">APlayerController::GetNetOwningPlayer(${heard.thing(n31_12.player_owner)})")
+        heard.call(">Cast<ULocalPlayer%3e(${heard.thing(n34_121.player)})")
+        heard.call(">APlayerController::GetNetConnection(${heard.thing(n31_12.player_owner)})")
+        heard.call(">APlayerController::GetNetConnection(${heard.thing(n31_12.player_owner)})")
+    }
+    if heard.on {
+        heard.call(">APlayerController::GetNetConnection(${heard.thing(n31_12.player_owner)})")
+        heard.call(">APlayerController::GetNetOwningPlayer(${heard.thing(n31_12.player_owner)})")
+        heard.call(">Cast<ULocalPlayer%3e(${heard.thing(n34_121.player)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${st.v26},${0u64})")
+        heard.call(">APlayerController::GetNetConnection(${heard.thing(n31_12.player_owner)})")
+        heard.call(">APlayerController::GetNetOwningPlayer(${heard.thing(n31_12.player_owner)})")
+        heard.call(">APlayerController::HasNetOwner(${heard.thing(n31_12.player_owner)})")
+        heard.call(">AActor::CallRemoteFunction(${heard.thing(n31_12.player_owner)},@function AShooterPlayerController::ClientPlayLocalSound;,@stack70008;{aSound=${heard.thing(st.v22)},bAttach=${if false { "T" } else { "F" }}},${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(n31_12.player_owner)})")
+        heard.call(">__chkstk(32)")
+        heard.call(">FFrame::FFrame(@stack70312;,${heard.thing(n31_12.player_owner)},@function AShooterPlayerController::ClientPlayLocalSound;,@stack70352;,${heard.thing(0u64)},@property AShooterPlayerController::ClientPlayLocalSound.aSound;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack70216;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack70216;)")
+        heard.call(">MSVCR120%21memcpy(@stack70352;,@stack70008;,9)")
+        heard.call(">MSVCR120%21memset(@stack70343;,0,7)")
+        heard.call(">UFunction::Invoke(@function AShooterPlayerController::ClientPlayLocalSound;,${heard.thing(n31_12.player_owner)},@stack70312;,@no result;)")
+        heard.call(">AShooterPlayerController::execClientPlayLocalSound(${heard.thing(n31_12.player_owner)},@stack70312;,@no result;)")
+        heard.call(">UObjectPropertyBase::CopyCompleteValueToScriptVM(@property AShooterPlayerController::ClientPlayLocalSound.aSound;,@stack73792;,@stack70352;)")
+        heard.call(">UObjectProperty::GetObjectPropertyValue(@property AShooterPlayerController::ClientPlayLocalSound.aSound;,@stack70352;)")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property AShooterPlayerController::ClientPlayLocalSound.bAttach;,@stack73800;,@stack70344;)")
+        heard.call(">MSVCR120%21memcpy(@stack73800;,@stack70344;,${1u64})")
+        heard.call(">AShooterPlayerController::ClientPlayLocalSound_Implementation(${heard.thing(n31_12.player_owner)},${heard.thing(st.v22)},${if false { "T" } else { "F" }})")
+        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(n46_144.root_component)},${heard.thing(blood_ark_server_core.ark_place(4, -8564))})")
+        heard.call(">AActor::GetWorld(${heard.thing(n31_12.player_owner)})")
+        heard.call(">folded%5bAPlayerController::ClientPlaySoundAtLocation_Implementation/UGameplayStatics::PlaySoundAtLocation%5d()")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${st.v28},${1u64})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${st.v28},${3u64})")
+        heard.call(">UEngine::UseSound(${heard.thing(engine_ptr)})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack70312;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack70216;)")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">UPrimalInventoryComponent::GetLocalOwnerHUD(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(n1_2_a_primal_character.controller)})")
+        heard.call(">APlayerController::IsLocalController(${st.v40})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(n1_2_a_primal_character.controller)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(n1_2_a_primal_character.controller)})")
+        heard.call(">APlayerController::IsLocalController(${st.v40})")
+        heard.call(">UPrimalItem::GetItemName(${st.v10},${heard.thing(blood_ark_server_core.ark_place(4, -3912))})")
+        heard.call(">LoadStringCacheProperty(${0x143a51138u64})")
+        heard.call(">folded%5bFString::Printf<const wchar_t *%3e/FString::Printf<wchar_t const * __ptr64%3e%5d()")
+        heard.call(">FString::Printf__VA(${heard.thing(blood_ark_server_core.ark_place(4, -3936))},${heard.thing(st.v11)})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">UPrimalItem::GetItemIcon(${heard.thing(st.v10)},${heard.thing(0u64)})")
+        heard.call(">UPrimalItem::IsBroken(${heard.thing(st.v10)})")
+        heard.call(">UPrimalItem::UsesDurability(${st.v10},${0u64})")
+        heard.call(">UPrimalItem::IsBroken(${heard.thing(st.v10)})")
+        heard.call(">UPrimalItem::UsesDurability(${st.v10},${0u64})")
+        heard.call(">UPrimalItem::BPGetItemIcon(${heard.thing(st.v10)},${heard.thing(0u64)})")
+        heard.call(">folded%5bPrimalItem_eventBPGetItemIcon_Parms::PrimalItem_eventBPGetItemIcon_Parms/+6%5d(${heard.thing(blood_ark_server_core.ark_place(4, -4544))})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(st.v10)},${heard.name(st.v12)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(st.v13)},${heard.name(st.v12)},${0x143f8ddc0u64})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalItem;,@stack70152;,nBPGetItemIcon;)")
+        heard.call(">folded-low32(nBPGetItemIcon;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalItem+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalItem;,153)")
+        heard.call(">UObject::ProcessEvent(${heard.thing(st.v10)},@function UPrimalItem::BPGetItemIcon;,@stack70080;{ForPC=${heard.thing(0u64)}})")
+    }
+    if heard.on {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">UPrimalItem::GetEntryIconMaterial(${heard.thing(st.v14)},${heard.thing(0u64)},${if true { "T" } else { "F" }})")
+        heard.call(">UPrimalItem::InitItemIcon(${heard.thing(st.v10)})")
+        heard.call(">UObjectBaseUtility::IsTemplate(${heard.thing(st.v10)},${(48u64).to_i32()})")
+        heard.call(">AShooterHUD::AddHUDNotification(${heard.thing(st.v58)},${heard.thing(blood_ark_server_core.ark_place(4, -3936))},${0xff00ff00u64},${heard.thing(st.v18)},${heard.thing(st.v61)},${heard.f32(std.f32.from_bits(0x40466666u32))},${heard.f32(std.f32.from_bits(0x3f800000u32))},${if false { "T" } else { "F" }},${heard.thing(0u64)},${(0u32).to_i32()},${(0u32).to_i32()},(TSubclassOf<UPrimalItem> Class=${heard.thing(0u64)}),${heard.thing(blood_ark_server_core.ark_place(4, -3856))})")
+        heard.call(">AActor::GetWorld(${heard.thing(st.v58)})")
+        heard.call(">UWorld::GetNetMode(${heard.thing(world_ptr)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3856))},${heard.thing(blood_ark_server_core.ark_place(4, -3936))})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3936))},${heard.thing(blood_ark_server_core.ark_place(4, -3936))})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3912))},${heard.thing(blood_ark_server_core.ark_place(4, -3936))})")
+        heard.call(">folded%5bAShooterHUD::GetPlayerOwner/AShooterHUD::GetShooterPC%5d(${heard.thing(st.v58)})")
+        heard.call(">UPrimalInventoryComponent::GetLocalOwnerHUD(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(n1_2_a_primal_character.controller)})")
+        heard.call(">APlayerController::IsLocalController(${st.v40})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(n1_2_a_primal_character.controller)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(n1_2_a_primal_character.controller)})")
+        heard.call(">APlayerController::IsLocalController(${st.v40})")
+        heard.call(">UPrimalInventoryComponent::GetLocalOwnerHUD(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(n1_2_a_primal_character.controller)})")
+        heard.call(">APlayerController::IsLocalController(${st.v40})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(n1_2_a_primal_character.controller)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(n1_2_a_primal_character.controller)})")
+        heard.call(">APlayerController::IsLocalController(${st.v40})")
+        heard.call(">UPrimalItem::GetItemName(${st.v10},${heard.thing(blood_ark_server_core.ark_place(4, -3952))})")
+        heard.call(">LoadStringCacheProperty(${0x143a50e38u64})")
+        heard.call(">folded%5bFString::Printf<const wchar_t *%3e/FString::Printf<wchar_t const * __ptr64%3e%5d()")
+        heard.call(">FString::Printf__VA(${heard.thing(blood_ark_server_core.ark_place(4, -3888))},${heard.thing(st.v11)})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">UPrimalItem::GetItemIcon(${heard.thing(st.v10)},${heard.thing(0u64)})")
+        heard.call(">UPrimalItem::IsBroken(${heard.thing(st.v10)})")
+        heard.call(">UPrimalItem::UsesDurability(${st.v10},${0u64})")
+        heard.call(">UPrimalItem::IsBroken(${heard.thing(st.v10)})")
+        heard.call(">UPrimalItem::UsesDurability(${st.v10},${0u64})")
+        heard.call(">UPrimalItem::BPGetItemIcon(${heard.thing(st.v10)},${heard.thing(0u64)})")
+        heard.call(">folded%5bPrimalItem_eventBPGetItemIcon_Parms::PrimalItem_eventBPGetItemIcon_Parms/+6%5d(${heard.thing(blood_ark_server_core.ark_place(4, -4544))})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(st.v10)},${heard.name(st.v12)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(st.v13)},${heard.name(st.v12)},${0x143f8ddc0u64})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalItem;,@stack70152;,nBPGetItemIcon;)")
+        heard.call(">folded-low32(nBPGetItemIcon;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalItem+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalItem;,153)")
+        heard.call(">UObject::ProcessEvent(${heard.thing(st.v10)},@function UPrimalItem::BPGetItemIcon;,@stack70080;{ForPC=${heard.thing(0u64)}})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">UPrimalItem::GetEntryIconMaterial(${heard.thing(st.v14)},${heard.thing(0u64)},${if true { "T" } else { "F" }})")
+        heard.call(">UPrimalItem::InitItemIcon(${heard.thing(st.v10)})")
+        heard.call(">UObjectBaseUtility::IsTemplate(${heard.thing(st.v10)},${(48u64).to_i32()})")
+        heard.call(">AShooterHUD::AddHUDNotification(${heard.thing(st.v58)},${heard.thing(blood_ark_server_core.ark_place(4, -3888))},${0xffff3205u64},${heard.thing(st.v18)},${heard.thing(st.v61)},${heard.f32(std.f32.from_bits(0x40466666u32))},${heard.f32(std.f32.from_bits(0x3f800000u32))},${if false { "T" } else { "F" }},${heard.thing(0u64)},${(0u32).to_i32()},${(0u32).to_i32()},(TSubclassOf<UPrimalItem> Class=${heard.thing(0u64)}),${heard.thing(blood_ark_server_core.ark_place(4, -3872))})")
+        heard.call(">AActor::GetWorld(${heard.thing(st.v58)})")
+        heard.call(">UWorld::GetNetMode(${heard.thing(world_ptr)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3872))},${heard.thing(blood_ark_server_core.ark_place(4, -3888))})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3888))},${heard.thing(blood_ark_server_core.ark_place(4, -3888))})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3952))},${heard.thing(blood_ark_server_core.ark_place(4, -3888))})")
+        heard.call(">folded%5bAShooterHUD::GetPlayerOwner/AShooterHUD::GetShooterPC%5d(${heard.thing(st.v58)})")
+        heard.call(">folded%5bAShooterHUD::GetPlayerOwner/AShooterHUD::GetShooterPC%5d(${heard.thing(st.v58)})")
+    }
+    if heard.on {
+        heard.call(">AShooterPlayerController::ClientPlayLocalSound(${heard.thing(n31_12.player_owner)},${heard.thing(found_item_756.item_broken_sound)},${if false { "T" } else { "F" }})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(n31_12.player_owner)},${heard.name(st.v23)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(st.v24)},${heard.name(st.v23)},${0u64})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack70088;,nClientPlayLocalSound;)")
+        heard.call(">folded-low32(nClientPlayLocalSound;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AShooterPlayerController;,355)")
+        heard.call(">AActor::ProcessEvent(${heard.thing(n31_12.player_owner)},@function AShooterPlayerController::ClientPlayLocalSound;,@stack70008;{aSound=${heard.thing(found_item_756.item_broken_sound)},bAttach=${if false { "T" } else { "F" }}})")
+        heard.call(">AActor::GetWorld(${heard.thing(n31_12.player_owner)})")
+        heard.call(">AActor::GetWorld(${heard.thing(n31_12.player_owner)})")
+        heard.call(">AActor::GetWorld(${heard.thing(n31_12.player_owner)})")
+        heard.call(">AActor::GetWorld(${heard.thing(n31_12.player_owner)})")
+        heard.call(">UObject::ProcessEvent(${heard.thing(n31_12.player_owner)},@function AShooterPlayerController::ClientPlayLocalSound;,@stack70008;{aSound=${heard.thing(found_item_756.item_broken_sound)},bAttach=${if false { "T" } else { "F" }}})")
+        heard.call(">AActor::GetFunctionCallspace(${heard.thing(n31_12.player_owner)},@function AShooterPlayerController::ClientPlayLocalSound;,@stack70008;{aSound=${heard.thing(found_item_756.item_broken_sound)},bAttach=${if false { "T" } else { "F" }}},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(n31_12.player_owner)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v25)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${st.v25},${3u64})")
+        heard.call(">APlayerController::GetNetConnection(${heard.thing(n31_12.player_owner)})")
+        heard.call(">APlayerController::GetNetOwningPlayer(${heard.thing(n31_12.player_owner)})")
+        heard.call(">Cast<ULocalPlayer%3e(${heard.thing(n34_121.player)})")
+        heard.call(">APlayerController::GetNetConnection(${heard.thing(n31_12.player_owner)})")
+        heard.call(">APlayerController::GetNetConnection(${heard.thing(n31_12.player_owner)})")
+        heard.call(">APlayerController::GetNetConnection(${heard.thing(n31_12.player_owner)})")
+        heard.call(">APlayerController::GetNetOwningPlayer(${heard.thing(n31_12.player_owner)})")
+        heard.call(">Cast<ULocalPlayer%3e(${heard.thing(n34_121.player)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${st.v26},${0u64})")
+        heard.call(">APlayerController::GetNetConnection(${heard.thing(n31_12.player_owner)})")
+        heard.call(">APlayerController::GetNetOwningPlayer(${heard.thing(n31_12.player_owner)})")
+        heard.call(">APlayerController::HasNetOwner(${heard.thing(n31_12.player_owner)})")
+        heard.call(">AActor::CallRemoteFunction(${heard.thing(n31_12.player_owner)},@function AShooterPlayerController::ClientPlayLocalSound;,@stack70008;{aSound=${heard.thing(found_item_756.item_broken_sound)},bAttach=${if false { "T" } else { "F" }}},${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(n31_12.player_owner)})")
+        heard.call(">__chkstk(32)")
+        heard.call(">FFrame::FFrame(@stack70312;,${heard.thing(n31_12.player_owner)},@function AShooterPlayerController::ClientPlayLocalSound;,@stack70352;,${heard.thing(0u64)},@property AShooterPlayerController::ClientPlayLocalSound.aSound;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack70216;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack70216;)")
+        heard.call(">MSVCR120%21memcpy(@stack70352;,@stack70008;,9)")
+        heard.call(">MSVCR120%21memset(@stack70343;,0,7)")
+        heard.call(">UFunction::Invoke(@function AShooterPlayerController::ClientPlayLocalSound;,${heard.thing(n31_12.player_owner)},@stack70312;,@no result;)")
+        heard.call(">AShooterPlayerController::execClientPlayLocalSound(${heard.thing(n31_12.player_owner)},@stack70312;,@no result;)")
+        heard.call(">UObjectPropertyBase::CopyCompleteValueToScriptVM(@property AShooterPlayerController::ClientPlayLocalSound.aSound;,@stack73792;,@stack70352;)")
+        heard.call(">UObjectProperty::GetObjectPropertyValue(@property AShooterPlayerController::ClientPlayLocalSound.aSound;,@stack70352;)")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property AShooterPlayerController::ClientPlayLocalSound.bAttach;,@stack73800;,@stack70344;)")
+        heard.call(">MSVCR120%21memcpy(@stack73800;,@stack70344;,${1u64})")
+        heard.call(">AShooterPlayerController::ClientPlayLocalSound_Implementation(${heard.thing(n31_12.player_owner)},${heard.thing(found_item_756.item_broken_sound)},${if false { "T" } else { "F" }})")
+        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(n46_144.root_component)},${heard.thing(blood_ark_server_core.ark_place(4, -8564))})")
+        heard.call(">AActor::GetWorld(${heard.thing(n31_12.player_owner)})")
+        heard.call(">folded%5bAPlayerController::ClientPlaySoundAtLocation_Implementation/UGameplayStatics::PlaySoundAtLocation%5d()")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${st.v28},${1u64})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${st.v28},${3u64})")
+        heard.call(">UEngine::UseSound(${heard.thing(engine_ptr)})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack70312;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack70216;)")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">folded%5bAShooterHUD::GetPlayerOwner/AShooterHUD::GetShooterPC%5d(${heard.thing(st.v58)})")
+        heard.call(">UPrimalInventoryComponent::GetLocalOwnerHUD(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(n1_2_a_primal_character.controller)})")
+        heard.call(">APlayerController::IsLocalController(${st.v40})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(n1_2_a_primal_character.controller)})")
+    }
+    if heard.on {
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(n1_2_a_primal_character.controller)})")
+        heard.call(">APlayerController::IsLocalController(${st.v40})")
+    }
+    if heard.on && (st.b31) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack65816;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65720;)")
+    }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
 }
 
 /// @derived pure-blood UPrimalInventoryComponent::ClientUpdateFreeCraftingMode
-pub fn u_primal_inventory_component_client_update_free_crafting_mode(this: blood_ark_server_core.UPrimalInventoryComponent, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x8000008cu64)})") }
-    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -23))})") }
+pub fn u_primal_inventory_component_client_update_free_crafting_mode(mut this: blood_ark_server_core.UPrimalInventoryComponent, arg1: u64, arg2: u64, n1_2: blood_ark_server_core.AActor, n17_5: blood_ark_server_core.AActor, mut heard: blood_ark_server_core.Heard) {
+    let round0_0: u64 = 0u64
+    let (v1, b2, v3, b4, b5, v6, v7, v8, v9, b10, v11, b12) = (((if this.b_initialized_me { 1u8 } else { 0u8 }) | ((if this.b_receiving_equipped_items { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_receiving_inventory_items { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_receiving_ark_inventory_items { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_free_crafting_mode { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_can_equip_items { 1u8 } else { 0u8 }) << 5u8) | ((if this.b_can_use_weapon_as_equipment { 1u8 } else { 0u8 }) << 6u8) | ((if this.b_can_inventory_items { 1u8 } else { 0u8 }) << 7u8)), (this.cached_owner == 0u64), this.cached_owner.to_u32().wrapping_add(2u32), (n1_2.role == 3u8), (arg1.to_u8() == 0u8), ((if this.b_consume_crafting_repairing_requirements_on_start { 1u8 } else { 0u8 }) | ((if this.b_allow_remote_crafting { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_allow_deactivated_crafting { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_prevent_auto_decrease_durability { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_allow_remote_repairing { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_allow_item_stacking { 1u8 } else { 0u8 }) << 5u8) | ((if this.b_use_craft_queue { 1u8 } else { 0u8 }) << 6u8) | ((if this.b_show_hidden_remote_inventory_items { 1u8 } else { 0u8 }) << 7u8)), ((if this.b_force_inventory_blueprints { 1u8 } else { 0u8 }) | ((if this.b_force_inventory_non_removable { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_hide_default_inventory_items_from_display { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_data_list_pad_max_inventory_items { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_add_max_inventory_items_to_default_items { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_check_for_auto_craft_blueprints { 1u8 } else { 0u8 }) << 5u8) | ((if this.b_is_tribute_inventory { 1u8 } else { 0u8 }) << 6u8) | ((if this.b_equipment_must_require_explicit_owner_class { 1u8 } else { 0u8 }) << 7u8)), ((if this.b_equipment_player_force_require_explicit_owner_class { 1u8 } else { 0u8 }) | ((if this.b_equipment_force_ignore_explicit_owner_class { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_use_bp_inventory_refresh { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_use_bp_initialize_inventory { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_use_bp_allow_add_inventory_item { 1u8 } else { 0u8 }) << 4u8)), 0x8000008cu64, !((this.object_flags & 0x4000u32) != 0u32), this.cached_owner.wrapping_add(304u64), !((n1_2.object_flags & 0x4000u32) != 0u32))
+    let (b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23, b24, b25, b26, b27, b28, b29, b30, b31, b32, b33, b34, b35, b36, b37, b38, b39, b40, b41, b42, b43, b44, b45) = (((v1 & 0x1u8) != 0u8), (if b2 { ((v3 & 0x2u32) != 0u32) } else { (((n1_2.object_flags & 0x4000u32) != 0u32) || b4) }), ((v1 & 0x2u8) != 0u8), ((v1 & 0x4u8) != 0u8), ((v1 & 0x8u8) != 0u8), ((v1 & 0x10u8) != 0u8), (arg1.to_u8() != 0u8), ((v1 & 0x20u8) != 0u8), ((v1 & 0x40u8) != 0u8), ((v1 & 0x80u8) != 0u8), ((v6 & 0x1u8) != 0u8), ((v6 & 0x2u8) != 0u8), ((v6 & 0x4u8) != 0u8), ((v6 & 0x8u8) != 0u8), ((v6 & 0x10u8) != 0u8), ((v6 & 0x20u8) != 0u8), ((v6 & 0x40u8) != 0u8), ((v6 & 0x80u8) != 0u8), ((v7 & 0x1u8) != 0u8), ((v7 & 0x2u8) != 0u8), ((v7 & 0x4u8) != 0u8), ((v7 & 0x8u8) != 0u8), ((v7 & 0x10u8) != 0u8), ((v7 & 0x20u8) != 0u8), ((v7 & 0x40u8) != 0u8), ((v7 & 0x80u8) != 0u8), ((v8 & 0x1u8) != 0u8), ((v8 & 0x2u8) != 0u8), ((v8 & 0x4u8) != 0u8), ((v8 & 0x8u8) != 0u8), ((v8 & 0x10u8) != 0u8), (this.cached_owner != 0u64), (n1_2.role != 3u8))
+    let (b46, b47, b48, b49, b50, b51, b52, b53, b54, b55, b56, b57, b58, b59, b60, b61, b62, b63, b64, b65, b66, b67, b68, b69, b70, b71, b72, b73, b74, b75, b76, b77, b78, b79) = ((if ((this.object_flags & 0x4000u32) != 0u32) { b13 } else { (if b14 { this.b_initialized_me } else { b13 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b15 } else { (if b14 { this.b_receiving_equipped_items } else { b15 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b16 } else { (if b14 { this.b_receiving_inventory_items } else { b16 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b17 } else { (if b14 { this.b_receiving_ark_inventory_items } else { b17 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b18 } else { (if b14 { b19 } else { b18 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b20 } else { (if b14 { this.b_can_equip_items } else { b20 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b21 } else { (if b14 { this.b_can_use_weapon_as_equipment } else { b21 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b22 } else { (if b14 { this.b_can_inventory_items } else { b22 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b23 } else { (if b14 { this.b_consume_crafting_repairing_requirements_on_start } else { b23 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b24 } else { (if b14 { this.b_allow_remote_crafting } else { b24 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b25 } else { (if b14 { this.b_allow_deactivated_crafting } else { b25 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b26 } else { (if b14 { this.b_prevent_auto_decrease_durability } else { b26 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b27 } else { (if b14 { this.b_allow_remote_repairing } else { b27 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b28 } else { (if b14 { this.b_allow_item_stacking } else { b28 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b29 } else { (if b14 { this.b_use_craft_queue } else { b29 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b30 } else { (if b14 { this.b_show_hidden_remote_inventory_items } else { b30 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b31 } else { (if b14 { this.b_force_inventory_blueprints } else { b31 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b32 } else { (if b14 { this.b_force_inventory_non_removable } else { b32 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b33 } else { (if b14 { this.b_hide_default_inventory_items_from_display } else { b33 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b34 } else { (if b14 { this.b_data_list_pad_max_inventory_items } else { b34 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b35 } else { (if b14 { this.b_add_max_inventory_items_to_default_items } else { b35 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b36 } else { (if b14 { this.b_check_for_auto_craft_blueprints } else { b36 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b37 } else { (if b14 { this.b_is_tribute_inventory } else { b37 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b38 } else { (if b14 { this.b_equipment_must_require_explicit_owner_class } else { b38 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b39 } else { (if b14 { this.b_equipment_player_force_require_explicit_owner_class } else { b39 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b40 } else { (if b14 { this.b_equipment_force_ignore_explicit_owner_class } else { b40 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b41 } else { (if b14 { this.b_use_bp_inventory_refresh } else { b41 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b42 } else { (if b14 { this.b_use_bp_initialize_inventory } else { b42 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { b43 } else { (if b14 { this.b_use_bp_allow_add_inventory_item } else { b43 }) }), (b10 && b44), (b10 && (b44 && (b12 && b4))), (b10 && (b44 && (b12 && (b4 && (n1_2.owner != 0u64))))), (b10 && (if b2 { ((v3 & 0x1u32) != 0u32) } else { (b12 && (b45 && (n1_2.remote_role != 0u8))) })), (b10 && b14))
+    if heard.on {
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(v9)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(blood_ark_server_core.ark_place(5, 31))},${heard.name(v9)},~)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalInventoryComponent;,@stack65624;,nClientUpdateFreeCraftingMode;)")
+        heard.call(">folded-low32(nClientUpdateFreeCraftingMode;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalInventoryComponent+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalInventoryComponent;,63)")
+        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UPrimalInventoryComponent::ClientUpdateFreeCraftingMode;,@stack65559;{bNewFreeCraftingModeValue=${if (if b5 { false } else { true }) { "T" } else { "F" }}})")
+    }
+    if heard.on && (b10) {
+        heard.call(">UActorComponent::GetFunctionCallspace(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UPrimalInventoryComponent::ClientUpdateFreeCraftingMode;,@stack65559;{bNewFreeCraftingModeValue=${if (if b5 { false } else { true }) { "T" } else { "F" }}},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b75) {
+        heard.call(">AActor::GetFunctionCallspace(${heard.thing(this.cached_owner)},${heard.thing(blood_ark_server_core.ark_place(3, 299))},${heard.thing(blood_ark_server_core.ark_place(4, -23))},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v11)})")
+    }
+    if heard.on && ((b10 && (b44 && b12))) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${v11},${3u64})")
+    }
+    if heard.on && ((b10 && (b44 && (b12 && b45)))) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${this.cached_owner.wrapping_add(149u64)},${0u64})")
+    }
+    if heard.on && (b76) {
+        heard.call(">AActor::GetNetConnection(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b77) {
+        heard.call(">AActor::GetNetConnection(${heard.thing(n1_2.owner)})")
+    }
+    if heard.on && (b76) {
+        heard.call(">AActor::GetNetOwningPlayer(${heard.thing(this.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${v11},${3u64})")
+    }
+    if heard.on && (b77) {
+        heard.call(">AActor::GetNetOwningPlayer(${heard.thing(n1_2.owner)})")
+    }
+    if heard.on && (b76) {
+        heard.call(">AActor::HasNetOwner(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b77) {
+        heard.call(">AActor::HasNetOwner(${heard.thing((if (n17_5.owner == 0u64) { n1_2.owner } else { round0_0 }))})")
+    }
+    if heard.on && (b78) {
+        heard.call(">UActorComponent::CallRemoteFunction(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UPrimalInventoryComponent::ClientUpdateFreeCraftingMode;,@stack65559;{bNewFreeCraftingModeValue=${if (if b5 { false } else { true }) { "T" } else { "F" }}},${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b79) {
+        heard.call(">__chkstk(16)")
+        heard.call(">FFrame::FFrame(@stack65800;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UPrimalInventoryComponent::ClientUpdateFreeCraftingMode;,@stack65824;,${heard.thing(0u64)},@property UPrimalInventoryComponent::ClientUpdateFreeCraftingMode.bNewFreeCraftingModeValue;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65704;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65704;)")
+        heard.call(">MSVCR120%21memcpy(@stack65824;,@stack65559;,1)")
+        heard.call(">MSVCR120%21memset(@stack65823;,0,0)")
+        heard.call(">UFunction::Invoke(@function UPrimalInventoryComponent::ClientUpdateFreeCraftingMode;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack65800;,@no result;)")
+        heard.call(">UPrimalInventoryComponent::execClientUpdateFreeCraftingMode(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack65800;,@no result;)")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property UPrimalInventoryComponent::ClientUpdateFreeCraftingMode.bNewFreeCraftingModeValue;,@stack69272;,@stack65824;)")
+        heard.call(">MSVCR120%21memcpy(@stack69272;,@stack65824;,${1u64})")
+        heard.call(">UPrimalInventoryComponent::ClientUpdateFreeCraftingMode_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if b19 { "T" } else { "F" }})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack65800;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65704;)")
+    }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+    this.b_initialized_me = b46
+    this.b_receiving_equipped_items = b47
+    this.b_receiving_inventory_items = b48
+    this.b_receiving_ark_inventory_items = b49
+    this.b_free_crafting_mode = b50
+    this.b_can_equip_items = b51
+    this.b_can_use_weapon_as_equipment = b52
+    this.b_can_inventory_items = b53
+    this.b_consume_crafting_repairing_requirements_on_start = b54
+    this.b_allow_remote_crafting = b55
+    this.b_allow_deactivated_crafting = b56
+    this.b_prevent_auto_decrease_durability = b57
+    this.b_allow_remote_repairing = b58
+    this.b_allow_item_stacking = b59
+    this.b_use_craft_queue = b60
+    this.b_show_hidden_remote_inventory_items = b61
+    this.b_force_inventory_blueprints = b62
+    this.b_force_inventory_non_removable = b63
+    this.b_hide_default_inventory_items_from_display = b64
+    this.b_data_list_pad_max_inventory_items = b65
+    this.b_add_max_inventory_items_to_default_items = b66
+    this.b_check_for_auto_craft_blueprints = b67
+    this.b_is_tribute_inventory = b68
+    this.b_equipment_must_require_explicit_owner_class = b69
+    this.b_equipment_player_force_require_explicit_owner_class = b70
+    this.b_equipment_force_ignore_explicit_owner_class = b71
+    this.b_use_bp_inventory_refresh = b72
+    this.b_use_bp_initialize_inventory = b73
+    this.b_use_bp_allow_add_inventory_item = b74
 }
 
 /// @derived pure-blood UPrimalInventoryComponent::GetMultiUseEntries
@@ -849,21 +1424,226 @@ pub fn u_primal_inventory_component_get_multi_use_entries(this: blood_ark_server
 }
 
 /// @derived pure-blood UPrimalInventoryComponent::SetNextItemConsumptionID
-pub fn u_primal_inventory_component_set_next_item_consumption_id(this: blood_ark_server_core.UPrimalInventoryComponent, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x8000008du64)})") }
-    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -24))})") }
+pub fn u_primal_inventory_component_set_next_item_consumption_id(mut this: blood_ark_server_core.UPrimalInventoryComponent, arg1: u64, arg2: u64, n1_2: blood_ark_server_core.AActor, n17_5: blood_ark_server_core.AActor, mut heard: blood_ark_server_core.Heard) {
+    let round0_0: u64 = 0u64
+    let (v1, b2, v3, b4, v5, v6, b7, v8, b9) = (this.next_item_consumption_id_item_id1, (this.cached_owner == 0u64), this.cached_owner.to_u32().wrapping_add(2u32), (n1_2.role == 3u8), this.next_item_consumption_id_item_id2, 0x8000008du64, !((this.object_flags & 0x4000u32) != 0u32), this.cached_owner.wrapping_add(304u64), !((n1_2.object_flags & 0x4000u32) != 0u32))
+    let (b10, b11, b12) = ((if b2 { ((v3 & 0x2u32) != 0u32) } else { (((n1_2.object_flags & 0x4000u32) != 0u32) || b4) }), (this.cached_owner != 0u64), (n1_2.role != 3u8))
+    let (v13, v14, b15, b16, b17, b18, b19) = ((if ((this.object_flags & 0x4000u32) != 0u32) { v1 } else { (if b10 { arg1.to_u32() } else { v1 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { v5 } else { (if b10 { (arg1 >> 32u64).to_u32() } else { v5 }) }), (b7 && b11), (b7 && (b11 && (b9 && b4))), (b7 && (b11 && (b9 && (b4 && (n1_2.owner != 0u64))))), (b7 && (if b2 { ((v3 & 0x1u32) != 0u32) } else { (b9 && (b12 && (n1_2.remote_role != 0u8))) })), (b7 && b10))
+    if heard.on {
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(v6)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(blood_ark_server_core.ark_place(5, 31))},${heard.name(v6)},~)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalInventoryComponent;,@stack65624;,nSetNextItemConsumptionID;)")
+        heard.call(">folded-low32(nSetNextItemConsumptionID;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalInventoryComponent+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalInventoryComponent;,12)")
+        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UPrimalInventoryComponent::SetNextItemConsumptionID;,@stack65560;{NextItemID=(ItemNetID ItemID1=${arg1.to_u32()},ItemID2=${(arg1 >> 32u64).to_u32()})})")
+    }
+    if heard.on && (b7) {
+        heard.call(">UActorComponent::GetFunctionCallspace(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UPrimalInventoryComponent::SetNextItemConsumptionID;,@stack65560;{NextItemID=(ItemNetID ItemID1=${arg1.to_u32()},ItemID2=${(arg1 >> 32u64).to_u32()})},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b15) {
+        heard.call(">AActor::GetFunctionCallspace(${heard.thing(this.cached_owner)},${heard.thing(blood_ark_server_core.ark_place(3, 301))},${heard.thing(blood_ark_server_core.ark_place(4, -24))},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v8)})")
+    }
+    if heard.on && ((b7 && (b11 && b9))) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${v8},${3u64})")
+    }
+    if heard.on && ((b7 && (b11 && (b9 && b12)))) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${this.cached_owner.wrapping_add(149u64)},${0u64})")
+    }
+    if heard.on && (b16) {
+        heard.call(">AActor::GetNetConnection(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b17) {
+        heard.call(">AActor::GetNetConnection(${heard.thing(n1_2.owner)})")
+    }
+    if heard.on && (b16) {
+        heard.call(">AActor::GetNetOwningPlayer(${heard.thing(this.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${v8},${3u64})")
+    }
+    if heard.on && (b17) {
+        heard.call(">AActor::GetNetOwningPlayer(${heard.thing(n1_2.owner)})")
+    }
+    if heard.on && (b16) {
+        heard.call(">AActor::HasNetOwner(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b17) {
+        heard.call(">AActor::HasNetOwner(${heard.thing((if (n17_5.owner == 0u64) { n1_2.owner } else { round0_0 }))})")
+    }
+    if heard.on && (b18) {
+        heard.call(">UActorComponent::CallRemoteFunction(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UPrimalInventoryComponent::SetNextItemConsumptionID;,@stack65560;{NextItemID=(ItemNetID ItemID1=${arg1.to_u32()},ItemID2=${(arg1 >> 32u64).to_u32()})},${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b19) {
+        heard.call(">__chkstk(32)")
+        heard.call(">FFrame::FFrame(@stack65800;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UPrimalInventoryComponent::SetNextItemConsumptionID;,@stack65840;,${heard.thing(0u64)},@property UPrimalInventoryComponent::SetNextItemConsumptionID.NextItemID;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65704;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65704;)")
+        heard.call(">MSVCR120%21memcpy(@stack65840;,@stack65560;,8)")
+        heard.call(">MSVCR120%21memset(@stack65832;,0,0)")
+        heard.call(">UFunction::Invoke(@function UPrimalInventoryComponent::SetNextItemConsumptionID;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack65800;,@no result;)")
+        heard.call(">UPrimalInventoryComponent::execSetNextItemConsumptionID(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack65800;,@no result;)")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property UPrimalInventoryComponent::SetNextItemConsumptionID.NextItemID;,@stack69288;,@stack65840;)")
+        heard.call(">UStructProperty::CopyValuesInternal(@property UPrimalInventoryComponent::SetNextItemConsumptionID.NextItemID;,@stack69288;,@stack65840;,${1u64})")
+        heard.call(">UScriptStruct::CopyScriptStruct(@struct ItemNetID;,@stack69288;,@stack65840;,${1u64})")
+        heard.call(">UScriptStruct::TCppStructOps<FItemNetID%3e::Copy(@struct operations ItemNetID;,@stack69288;,@stack65840;,${1u64})")
+        heard.call(">UPrimalInventoryComponent::SetNextItemConsumptionID_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${arg1})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack65800;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65704;)")
+    }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+    this.next_item_consumption_id_item_id1 = v13
+    this.next_item_consumption_id_item_id2 = v14
 }
 
 /// @derived pure-blood UPrimalInventoryComponent::SetNextItemSpoilingID
-pub fn u_primal_inventory_component_set_next_item_spoiling_id(this: blood_ark_server_core.UPrimalInventoryComponent, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x8000008eu64)})") }
-    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -24))})") }
+pub fn u_primal_inventory_component_set_next_item_spoiling_id(mut this: blood_ark_server_core.UPrimalInventoryComponent, arg1: u64, arg2: u64, n1_2: blood_ark_server_core.AActor, n17_5: blood_ark_server_core.AActor, mut heard: blood_ark_server_core.Heard) {
+    let round0_0: u64 = 0u64
+    let (v1, b2, v3, b4, v5, v6, b7, v8, b9) = (this.next_item_spoiling_id_item_id1, (this.cached_owner == 0u64), this.cached_owner.to_u32().wrapping_add(2u32), (n1_2.role == 3u8), this.next_item_spoiling_id_item_id2, 0x8000008eu64, !((this.object_flags & 0x4000u32) != 0u32), this.cached_owner.wrapping_add(304u64), !((n1_2.object_flags & 0x4000u32) != 0u32))
+    let (b10, b11, b12) = ((if b2 { ((v3 & 0x2u32) != 0u32) } else { (((n1_2.object_flags & 0x4000u32) != 0u32) || b4) }), (this.cached_owner != 0u64), (n1_2.role != 3u8))
+    let (v13, v14, b15, b16, b17, b18, b19) = ((if ((this.object_flags & 0x4000u32) != 0u32) { v1 } else { (if b10 { arg1.to_u32() } else { v1 }) }), (if ((this.object_flags & 0x4000u32) != 0u32) { v5 } else { (if b10 { (arg1 >> 32u64).to_u32() } else { v5 }) }), (b7 && b11), (b7 && (b11 && (b9 && b4))), (b7 && (b11 && (b9 && (b4 && (n1_2.owner != 0u64))))), (b7 && (if b2 { ((v3 & 0x1u32) != 0u32) } else { (b9 && (b12 && (n1_2.remote_role != 0u8))) })), (b7 && b10))
+    if heard.on {
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(v6)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(blood_ark_server_core.ark_place(5, 31))},${heard.name(v6)},~)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalInventoryComponent;,@stack65624;,nSetNextItemSpoilingID;)")
+        heard.call(">folded-low32(nSetNextItemSpoilingID;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalInventoryComponent+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalInventoryComponent;,11)")
+        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UPrimalInventoryComponent::SetNextItemSpoilingID;,@stack65560;{NextItemID=(ItemNetID ItemID1=${arg1.to_u32()},ItemID2=${(arg1 >> 32u64).to_u32()})})")
+    }
+    if heard.on && (b7) {
+        heard.call(">UActorComponent::GetFunctionCallspace(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UPrimalInventoryComponent::SetNextItemSpoilingID;,@stack65560;{NextItemID=(ItemNetID ItemID1=${arg1.to_u32()},ItemID2=${(arg1 >> 32u64).to_u32()})},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b15) {
+        heard.call(">AActor::GetFunctionCallspace(${heard.thing(this.cached_owner)},${heard.thing(blood_ark_server_core.ark_place(3, 303))},${heard.thing(blood_ark_server_core.ark_place(4, -24))},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(v8)})")
+    }
+    if heard.on && ((b7 && (b11 && b9))) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${v8},${3u64})")
+    }
+    if heard.on && ((b7 && (b11 && (b9 && b12)))) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${this.cached_owner.wrapping_add(149u64)},${0u64})")
+    }
+    if heard.on && (b16) {
+        heard.call(">AActor::GetNetConnection(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b17) {
+        heard.call(">AActor::GetNetConnection(${heard.thing(n1_2.owner)})")
+    }
+    if heard.on && (b16) {
+        heard.call(">AActor::GetNetOwningPlayer(${heard.thing(this.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${v8},${3u64})")
+    }
+    if heard.on && (b17) {
+        heard.call(">AActor::GetNetOwningPlayer(${heard.thing(n1_2.owner)})")
+    }
+    if heard.on && (b16) {
+        heard.call(">AActor::HasNetOwner(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b17) {
+        heard.call(">AActor::HasNetOwner(${heard.thing((if (n17_5.owner == 0u64) { n1_2.owner } else { round0_0 }))})")
+    }
+    if heard.on && (b18) {
+        heard.call(">UActorComponent::CallRemoteFunction(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UPrimalInventoryComponent::SetNextItemSpoilingID;,@stack65560;{NextItemID=(ItemNetID ItemID1=${arg1.to_u32()},ItemID2=${(arg1 >> 32u64).to_u32()})},${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b19) {
+        heard.call(">__chkstk(32)")
+        heard.call(">FFrame::FFrame(@stack65800;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UPrimalInventoryComponent::SetNextItemSpoilingID;,@stack65840;,${heard.thing(0u64)},@property UPrimalInventoryComponent::SetNextItemSpoilingID.NextItemID;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65704;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65704;)")
+        heard.call(">MSVCR120%21memcpy(@stack65840;,@stack65560;,8)")
+        heard.call(">MSVCR120%21memset(@stack65832;,0,0)")
+        heard.call(">UFunction::Invoke(@function UPrimalInventoryComponent::SetNextItemSpoilingID;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack65800;,@no result;)")
+        heard.call(">UPrimalInventoryComponent::execSetNextItemSpoilingID(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack65800;,@no result;)")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property UPrimalInventoryComponent::SetNextItemSpoilingID.NextItemID;,@stack69288;,@stack65840;)")
+        heard.call(">UStructProperty::CopyValuesInternal(@property UPrimalInventoryComponent::SetNextItemSpoilingID.NextItemID;,@stack69288;,@stack65840;,${1u64})")
+        heard.call(">UScriptStruct::CopyScriptStruct(@struct ItemNetID;,@stack69288;,@stack65840;,${1u64})")
+        heard.call(">UScriptStruct::TCppStructOps<FItemNetID%3e::Copy(@struct operations ItemNetID;,@stack69288;,@stack65840;,${1u64})")
+        heard.call(">UPrimalInventoryComponent::SetNextItemSpoilingID_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${arg1})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack65800;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65704;)")
+    }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+    this.next_item_spoiling_id_item_id1 = v13
+    this.next_item_spoiling_id_item_id2 = v14
 }
 
 /// @derived pure-blood UPrimalInventoryComponent::UpdateTribeGroupInventoryRank
-pub fn u_primal_inventory_component_update_tribe_group_inventory_rank(this: blood_ark_server_core.UPrimalInventoryComponent, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000044u64)})") }
-    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -24))})") }
+pub fn u_primal_inventory_component_update_tribe_group_inventory_rank(mut this: blood_ark_server_core.UPrimalInventoryComponent, arg1: u64, arg2: u64, n1_2: blood_ark_server_core.AActor, mut heard: blood_ark_server_core.Heard) {
+    let (v1, b2, v3, v4, b5, b6, b7, b8) = (this.tribe_group_inventory_rank, (this.cached_owner == 0u64), this.cached_owner.to_u32().wrapping_add(2u32), 0x80000044u64, !((this.object_flags & 0x4000u32) != 0u32), !((n1_2.object_flags & 0x4000u32) != 0u32), (n1_2.remote_role == 0u8), !this.b_has_cached_owner)
+    let (b9, b10) = ((this.cached_owner != 0u64), (b6 && ((b6 && (n1_2.remote_role != 0u8)) || ((b6 && b7) && n1_2.b_force_allow_net_multicast))))
+    let (b11, b12, b13) = ((b9 || ((v3 & 0x2u32) != 0u32)), (b5 && b9), (if b2 { ((v3 & 0x1u32) != 0u32) } else { b10 }))
+    let (v14, b15, b16, b17, b18, b19) = ((if ((this.object_flags & 0x4000u32) != 0u32) { v1 } else { (if b11 { arg1.to_u8() } else { v1 }) }), (b5 && b13), (b5 && b11), (b5 && (b11 && b8)), (b5 && (b11 && (b9 && b8))), (b5 && (b11 && b9)))
+    if heard.on {
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(v4)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(blood_ark_server_core.ark_place(5, 31))},${heard.name(v4)},~)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalInventoryComponent;,@stack65624;,nUpdateTribeGroupInventoryRank;)")
+        heard.call(">folded-low32(nUpdateTribeGroupInventoryRank;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalInventoryComponent+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalInventoryComponent;,0)")
+        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UPrimalInventoryComponent::UpdateTribeGroupInventoryRank;,@stack65560;{NewRank=${arg1.to_u8()}})")
+    }
+    if heard.on && (b5) {
+        heard.call(">UActorComponent::GetFunctionCallspace(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UPrimalInventoryComponent::UpdateTribeGroupInventoryRank;,@stack65560;{NewRank=${arg1.to_u8()}},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b12) {
+        heard.call(">AActor::GetFunctionCallspace(${heard.thing(this.cached_owner)},${heard.thing(blood_ark_server_core.ark_place(3, 99))},${heard.thing(blood_ark_server_core.ark_place(4, -24))},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(this.cached_owner.wrapping_add(304u64))})")
+    }
+    if heard.on && ((b5 && (b9 && b6))) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(this.cached_owner.wrapping_add(149u64))})")
+    }
+    if heard.on && (b15) {
+        heard.call(">UActorComponent::CallRemoteFunction(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UPrimalInventoryComponent::UpdateTribeGroupInventoryRank;,@stack65560;{NewRank=${arg1.to_u8()}},${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b16) {
+        heard.call(">__chkstk(16)")
+        heard.call(">FFrame::FFrame(@stack65800;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UPrimalInventoryComponent::UpdateTribeGroupInventoryRank;,@stack65824;,${heard.thing(0u64)},@property UPrimalInventoryComponent::UpdateTribeGroupInventoryRank.NewRank;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65704;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65704;)")
+        heard.call(">MSVCR120%21memcpy(@stack65824;,@stack65560;,1)")
+        heard.call(">MSVCR120%21memset(@stack65823;,0,0)")
+        heard.call(">UFunction::Invoke(@function UPrimalInventoryComponent::UpdateTribeGroupInventoryRank;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack65800;,@no result;)")
+        heard.call(">UPrimalInventoryComponent::execUpdateTribeGroupInventoryRank(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack65800;,@no result;)")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property UPrimalInventoryComponent::UpdateTribeGroupInventoryRank.NewRank;,@stack69272;,@stack65824;)")
+        heard.call(">MSVCR120%21memcpy(@stack69272;,@stack65824;,${1u64})")
+        heard.call(">UPrimalInventoryComponent::UpdateTribeGroupInventoryRank_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${(arg1 & 0xffu64)})")
+    }
+    if heard.on && (b17) {
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b18) {
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b19) {
+        heard.call(">AActor::IsPrimalCharacter(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b18) {
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b19) {
+        heard.call(">AActor::IsPrimalStructure(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b16) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack65800;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65704;)")
+    }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+    this.tribe_group_inventory_rank = v14
 }
 
 /// @derived pure-blood UPrimalShipAbilityComponent::Multicast_UpdateAbilityState

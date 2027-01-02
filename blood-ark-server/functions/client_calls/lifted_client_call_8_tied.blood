@@ -253,10 +253,32 @@ pub fn lifted_client_call_8_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "UPrimalShipAbilityComponent::Server_SetDefaultAbility_Implementation" => {
-            let this = blood_ark_server_core.UPrimalShipAbilityComponent {  }
+            let this = blood_ark_server_core.UPrimalShipAbilityComponent { object_flags: f.number(["this.ObjectFlags"]).to_u32(), default_ability_a_class_class: f.thing(["this.DefaultAbilityAClass.Class"]), cached_owner: f.thing(["this.CachedOwner"]), default_ability_b_class_class: f.thing(["this.DefaultAbilityBClass.Class"]), default_ability_c_class_class: f.thing(["this.DefaultAbilityCClass.Class"]), default_ability_d_class_class: f.thing(["this.DefaultAbilityDClass.Class"]), cached_ability_info_count: f.number(["this.CachedAbilityInfo#num"]).to_i32(), cached_ability_info_room: f.number(["this.CachedAbilityInfo#max"]).to_i32(), cached_ability_info_data: f.thing(["this.CachedAbilityInfo#data"]) }
             let arg1 = f.number(["arg0"])
             let arg2 = f.thing(["arg1.Class"])
-            u_primal_ship_ability_component_server_set_default_ability_implementation(this, arg1, arg2, mut f.heard)
+            let n1_2 = blood_ark_server_core.AActor { last_frame_force_net_update: f.number(["this.CachedOwner.LastFrameForceNetUpdate"]).to_i32(), object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32(), b_prevent_regular_force_net_update: f.bool(["this.CachedOwner.bPreventRegularForceNetUpdate"]), net_dormancy: f.number(["this.CachedOwner.NetDormancy"]).to_u8(), b_net_use_client_relevancy: f.bool(["this.CachedOwner.bNetUseClientRelevancy"]), b_use_network_spatialization: f.bool(["this.CachedOwner.bUseNetworkSpatialization"]), b_only_relevant_to_owner: f.bool(["this.CachedOwner.bOnlyRelevantToOwner"]), net_update_time: f.f64(["this.CachedOwner.NetUpdateTime"]), remote_role: f.number(["this.CachedOwner.RemoteRole"]).to_u8(), b_force_allow_net_multicast: f.bool(["this.CachedOwner.bForceAllowNetMulticast"]), b_net_multicasting: f.bool(["this.CachedOwner.bNetMulticasting"]) }
+            let world = blood_ark_server_core.UWorld { frame_counter: f.number(["world.FrameCounter"]).to_i32(), net_driver: f.thing(["world.NetDriver"]), time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n18_99 = blood_ark_server_core.UNetDriver { client_connections_count: f.number(["world.NetDriver.ClientConnections#num"]).to_i32() }
+            let e_42_104 = blood_ark_server_core.UActorChannel { spawn_acked: f.bool(["*e_42_104.SpawnAcked"]), b_actor_must_stay_dirty: f.bool(["*e_42_104.bActorMustStayDirty"]), b_actor_still_initial: f.bool(["*e_42_104.bActorStillInitial"]), b_is_replicating_actor: f.bool(["*e_42_104.bIsReplicatingActor"]), b_force_net_update: f.bool(["*e_42_104.bForceNetUpdate"]), b_clear_recent_actor_refs: f.bool(["*e_42_104.bClearRecentActorRefs"]) }
+            let n39_101 = blood_ark_server_core.UNetConnection { value: f.thing(["world.NetDriver.ClientConnections#data"]) }
+            let n40_102 = blood_ark_server_core.UNetConnection { actor_channels_pairs_elements_data_data: f.thing(["world.NetDriver.ClientConnections#data.ActorChannels.Pairs.Elements.Data#data"]) }
+            let arr_6855_u64: Vec<u64> = []
+            u_primal_ship_ability_component_server_set_default_ability_implementation(mut this, arg1, arg2, mut n1_2, world, n18_99, mut e_42_104, n39_101, n40_102, arr_6855_u64, mut f.heard)
+            f.put(["this.DefaultAbilityAClass.Class"], f.heard.thing(this.default_ability_a_class_class))
+            f.put(["this.DefaultAbilityBClass.Class"], f.heard.thing(this.default_ability_b_class_class))
+            f.put(["this.DefaultAbilityCClass.Class"], f.heard.thing(this.default_ability_c_class_class))
+            f.put(["this.DefaultAbilityDClass.Class"], f.heard.thing(this.default_ability_d_class_class))
+            f.put(["this.CachedAbilityInfo#data"], f.heard.thing(this.cached_ability_info_data))
+            f.put(["this.CachedAbilityInfo#num"], "${this.cached_ability_info_count}")
+            f.put(["this.CachedAbilityInfo#max"], "${this.cached_ability_info_room}")
+            f.put(["this.CachedOwner.LastFrameForceNetUpdate"], "${n1_2.last_frame_force_net_update}")
+            f.put(["this.CachedOwner.NetUpdateTime"], f.heard.f64(n1_2.net_update_time))
+            f.put(["*e_42_104.SpawnAcked"], if e_42_104.spawn_acked { "T" } else { "F" })
+            f.put(["*e_42_104.bActorMustStayDirty"], if e_42_104.b_actor_must_stay_dirty { "T" } else { "F" })
+            f.put(["*e_42_104.bActorStillInitial"], if e_42_104.b_actor_still_initial { "T" } else { "F" })
+            f.put(["*e_42_104.bIsReplicatingActor"], if e_42_104.b_is_replicating_actor { "T" } else { "F" })
+            f.put(["*e_42_104.bForceNetUpdate"], if e_42_104.b_force_net_update { "T" } else { "F" })
+            f.put(["*e_42_104.bClearRecentActorRefs"], if e_42_104.b_clear_recent_actor_refs { "T" } else { "F" })
             f.give("-")
         }
         _ => return false

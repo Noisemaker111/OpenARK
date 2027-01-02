@@ -40,6 +40,18 @@ fn used_leaf_ids(arena: ExprArena, lifted: LiftedFunction, conds: Vec<u32>) -> S
         }
         ci += 1u64
     }
+    let ebi = 0u64
+    while ebi < lifted.event_blocks.len() {
+        let blk = lifted.event_blocks[ebi].clone()
+        ebi += 1u64
+        let pi = 0u64
+        while pi < blk.pieces.len() {
+            let pc = blk.pieces[pi].clone()
+            pi += 1u64
+            if pc.node_id.to_u64() < limit && !seen.contains(pc.node_id) { todo.push(pc.node_id) }
+            if pc.extra_id != 0u32 && pc.extra_id.to_u64() < limit && !seen.contains(pc.extra_id) { todo.push(pc.extra_id) }
+        }
+    }
     while !todo.is_empty() {
         let nid = todo.pop() catch { _ => break }
         if seen.contains(nid) { continue }
@@ -300,6 +312,7 @@ pub fn main() -> u8 {
             syms.populate_static_classes(pe)
             syms.populate_static_fnames(pe)
             syms.populate_derived(mut pl)
+            syms.load_events_near(syms_path, pe, mut pl)
             let targets_txt = std.sys.Fs.read_text(targets_path) catch {
                 _ => { write_line("error: cannot read targets tsv"); return 2u8 }
             }
@@ -456,6 +469,7 @@ pub fn main() -> u8 {
             syms.populate_static_classes(pe)
             syms.populate_static_fnames(pe)
             syms.populate_derived(mut pl)
+            syms.load_events_near(syms_path, pe, mut pl)
             let targets_txt = std.sys.Fs.read_text(targets_path) catch {
                 _ => { write_line("error: cannot read targets tsv"); return 2u8 }
             }

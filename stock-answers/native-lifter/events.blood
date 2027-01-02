@@ -1,0 +1,480 @@
+namespace native_lifter
+
+pub const FUNC_NATIVE: u64 = 0x400u64
+pub const CPF_OUT_PARM: u64 = 0x100u64
+
+pub struct EventProp {
+    pub idx: u32
+    pub field: str
+    pub prop_class: str
+    pub offset: u32
+    pub elem_size: u32
+    pub array_dim: u32
+    pub prop_flags: u64
+    pub next_idx: u32
+    pub has_outer: bool
+}
+
+pub struct EventFn {
+    pub owner: str
+    pub slot: u32
+    pub name: str
+    pub func_flags: u64
+    pub parms_size: u32
+    pub num_parms: u32
+    pub ret_val_off: u32
+    pub props_size: u32
+    pub func_va: u64
+    pub first_prop_to_init: u32
+    pub children_idx: u32
+    pub props: Vec<EventProp>
+}
+
+pub struct EventLayout {
+    pub ready: bool
+    pub pushed_find_fn: i64
+    pub lookup_slot_class: i64
+    pub lookup_slot_iface: i64
+    pub pushed_process_event: i64
+    pub frame_offset: i64
+    pub pushed_invoke: i64
+    pub invoke_epilogue_call: str
+    pub debug_get_disp: str
+    pub fframe_flow_stack_off: i64
+    pub fframe_node_off: i64
+    pub fframe_object_off: i64
+    pub fframe_code_off: i64
+    pub fframe_locals_off: i64
+    pub fframe_prop_chain_off: i64
+    pub fframe_recent_addr_off: i64
+    pub fframe_recent_prop_off: i64
+    pub uobject_flags_off: i64
+    pub ufunc_func_off: i64
+    pub ufunc_ret_off_size: u32
+}
+
+pub fn EventLayout.empty() -> EventLayout {
+    EventLayout {
+        ready: false
+        pushed_find_fn: 0i64
+        lookup_slot_class: 0i64
+        lookup_slot_iface: 0i64
+        pushed_process_event: 0i64
+        frame_offset: 0i64
+        pushed_invoke: 0i64
+        invoke_epilogue_call: ""
+        debug_get_disp: ""
+        fframe_flow_stack_off: -1i64
+        fframe_node_off: -1i64
+        fframe_object_off: -1i64
+        fframe_code_off: -1i64
+        fframe_locals_off: -1i64
+        fframe_prop_chain_off: -1i64
+        fframe_recent_addr_off: -1i64
+        fframe_recent_prop_off: -1i64
+        uobject_flags_off: -1i64
+        ufunc_func_off: -1i64
+        ufunc_ret_off_size: 2u32
+    }
+}
+
+pub struct EventRegistry {
+    pub loaded: bool
+    pub interfaces: Map<str, Vec<str>>
+    pub classes: Map<str, Vec<EventFn>>
+    pub layout: EventLayout
+}
+
+pub fn EventRegistry.empty() -> EventRegistry {
+    EventRegistry {
+        loaded: false
+        interfaces: Map.new<str, Vec<str>>()
+        classes: Map.new<str, Vec<EventFn>>()
+        layout: EventLayout.empty()
+    }
+}
+
+fn ascii_lower(s: str) -> str {
+    let b = std.bytes.of_str(s)
+    let v = b.view_of()
+    let out = Vec.with_capacity<u8>(v.len())
+    let i = 0u64
+    while i < v.len() {
+        let c = v[i]
+        if c >= 65u8 && c <= 90u8 {
+            out.push(c + 32u8)
+        } else {
+            out.push(c)
+        }
+        i += 1u64
+    }
+    std.text.from_utf8_slice(out.view_of()) catch { _ => s }
+}
+
+pub fn EventRegistry.parse_text(text: str) -> EventRegistry {
+    let er = EventRegistry.empty()
+    let lines = text.lines()
+    let li = 0u64
+    while li < lines.len() {
+        let line = lines[li]
+        li += 1u64
+        if line.is_empty() { continue }
+        let cols = line.split("\t")
+        if cols.len() < 3u64 { continue }
+        let tag = cols[0u64]
+        if tag == "I" {
+            let owner = cols[1u64].clone()
+            let ifaces = Vec.new<str>()
+            if !cols[2u64].is_empty() {
+                let parts = cols[2u64].split(",")
+                let pi = 0u64
+                while pi < parts.len() {
+                    if !parts[pi].is_empty() { ifaces.push(parts[pi].clone()) }
+                    pi += 1u64
+                }
+            }
+            er.interfaces.insert(owner, ifaces)
+        } else if tag == "F" && cols.len() >= 12u64 {
+            let owner = cols[1u64].clone()
+            let slot = (std.num.parse_u64(cols[2u64]) catch { _ => 0u64 }).to_u32()
+            let fn_name = cols[3u64].clone()
+            let ff = std.num.parse_u64(cols[4u64]) catch { _ => 0u64 }
+            let psz = (std.num.parse_u64(cols[5u64]) catch { _ => 0u64 }).to_u32()
+            let nparms = (std.num.parse_u64(cols[6u64]) catch { _ => 0u64 }).to_u32()
+            let rvo = (std.num.parse_u64(cols[7u64]) catch { _ => 65535u64 }).to_u32()
+            let propsz = (std.num.parse_u64(cols[8u64]) catch { _ => 0u64 }).to_u32()
+            let func_va = std.num.parse_u64(cols[9u64]) catch { _ => 0u64 }
+            let fpti = (std.num.parse_u64(cols[10u64]) catch { _ => 0u64 }).to_u32()
+            let ch = (std.num.parse_u64(cols[11u64]) catch { _ => 0u64 }).to_u32()
+            let ef = EventFn {
+                owner: owner.clone()
+                slot: slot
+                name: fn_name
+                func_flags: ff
+                parms_size: psz
+                num_parms: nparms
+                ret_val_off: rvo
+                props_size: propsz
+                func_va: func_va
+                first_prop_to_init: fpti
+                children_idx: ch
+                props: Vec.new<EventProp>()
+            }
+            let list = er.classes.lookup(owner.clone()) ?? Vec.new<EventFn>()
+            list.push(ef)
+            er.classes.insert(owner, list)
+        } else if tag == "P" && cols.len() >= 12u64 {
+            let owner = cols[1u64].clone()
+            let slot = (std.num.parse_u64(cols[2u64]) catch { _ => 0u64 }).to_u32()
+            let pidx = (std.num.parse_u64(cols[3u64]) catch { _ => 0u64 }).to_u32()
+            let field = cols[4u64].clone()
+            let pcls = cols[5u64].clone()
+            let off = (std.num.parse_u64(cols[6u64]) catch { _ => 0u64 }).to_u32()
+            let esz = (std.num.parse_u64(cols[7u64]) catch { _ => 0u64 }).to_u32()
+            let adim = (std.num.parse_u64(cols[8u64]) catch { _ => 1u64 }).to_u32()
+            let pflags = std.num.parse_u64(cols[9u64]) catch { _ => 0u64 }
+            let nxt = (std.num.parse_u64(cols[10u64]) catch { _ => 0u64 }).to_u32()
+            let has_outer = cols[11u64] == "1"
+            if er.classes.lookup(owner.clone()) is .Some(list) {
+                if slot.to_u64() < list.len() {
+                    let ef = list[slot.to_u64()].clone()
+                    ef.props.push(EventProp {
+                        idx: pidx
+                        field: field
+                        prop_class: pcls
+                        offset: off
+                        elem_size: esz
+                        array_dim: adim
+                        prop_flags: pflags
+                        next_idx: nxt
+                        has_outer: has_outer
+                    })
+                    list[slot.to_u64()] = ef
+                    er.classes.insert(owner, list)
+                }
+            }
+        }
+    }
+    er.loaded = er.classes.len() > 0u64
+    er
+}
+
+pub fn EventRegistry.load_file(path: str) -> EventRegistry needs { std.sys.Fs } {
+    let text = std.sys.Fs.read_text(path) catch { _ => return EventRegistry.empty() }
+    EventRegistry.parse_text(text)
+}
+
+pub fn try_layout_of(mut pl: Places, name: str) -> Option<TypeLayout> {
+    try { .Some(pl.layouts.layout_of(name)?) } catch { _ => .None }
+}
+
+/// Primary base chain of `kind` (`kind`, parent at offset 0, ..., up to `UObject`).
+pub fn primary_parents(mut pl: Places, kind: str) -> Vec<str> {
+    let chain = Vec.new<str>()
+    let cur = kind.clone()
+    let guard = 0u32
+    while !cur.is_empty() && guard < 32u32 {
+        chain.push(cur.clone())
+        if cur == "UObject" { break }
+        guard += 1u32
+        let next_cls = ""
+        if try_layout_of(mut pl, cur.clone()) is .Some(tl) {
+            let bi = 0u64
+            while bi < tl.bases.len() {
+                if tl.bases[bi].off == 0u32 {
+                    next_cls = tl.bases[bi].name.clone()
+                    break
+                }
+                bi += 1u64
+            }
+        }
+        if next_cls.is_empty() || next_cls == cur { break }
+        cur = next_cls
+    }
+    chain
+}
+
+/// Mirrors `UClass::FindFunctionByName`: checks each class, then its own interfaces, before its parent.
+pub fn EventRegistry.find(er: EventRegistry, mut pl: Places, kind: str, name: str) -> Option<(Vec<(str, bool, bool)>, Option<(str, u32)>)> {
+    if !er.loaded { return .None }
+    let want_lo = ascii_lower(name.clone())
+    let looked = Vec.new<(str, bool, bool)>()
+    let parents = primary_parents(mut pl, kind.clone())
+    let pi = 0u64
+    while pi < parents.len() {
+        let owner = parents[pi].clone()
+        pi += 1u64
+        let .Some(ifaces) = er.interfaces.lookup(owner.clone()) else { return .None }
+        let cands = Vec.new<str>()
+        cands.push(owner.clone())
+        let ii = 0u64
+        while ii < ifaces.len() {
+            cands.push(ifaces[ii].clone())
+            ii += 1u64
+        }
+        let ci = 0u64
+        while ci < cands.len() {
+            let of = cands[ci].clone()
+            let is_iface = ci != 0u64
+            ci += 1u64
+            let fns = er.classes.lookup(of.clone()) ?? Vec.new<EventFn>()
+            looked.push((of.clone(), !fns.is_empty(), is_iface))
+            let fi = 0u64
+            while fi < fns.len() {
+                if ascii_lower(fns[fi].name.clone()) == want_lo {
+                    return .Some((looked, .Some((of, fi.to_u32()))))
+                }
+                fi += 1u64
+            }
+        }
+        if owner == "UObject" { break }
+    }
+    .Some((looked, .None))
+}
+
+pub fn EventRegistry.get_fn(er: EventRegistry, owner: str, slot: u32) -> Option<EventFn> {
+    let .Some(fns) = er.classes.lookup(owner) else { return .None }
+    if slot.to_u64() >= fns.len() { return .None }
+    .Some(fns[slot.to_u64()].clone())
+}
+
+fn decode_fn_insns(pe: PeImage, syms: SymbolTable, name: str) -> Vec<X86Insn> {
+    let out = Vec.new<X86Insn>()
+    let .Some(ents) = syms.by_name.lookup(name) else { return out }
+    if ents.is_empty() { return out }
+    let ent = ents[0u64].clone()
+    let sz = if ent.size > 0u64 { ent.size } else { 512u64 }
+    let .Some(raw) = pe.read_rva(ent.rva, sz) else { return out }
+    let bytes = raw.view_of()
+    let off = 0u64
+    let base = pe.image_base + ent.rva
+    while off < bytes.len() {
+        let .Some(insn) = decode_x86(bytes, off, base + off) else { break }
+        if insn.len == 0u8 { break }
+        off += insn.len.to_u64()
+        out.push(insn)
+    }
+    out
+}
+
+fn compute_pushed(insns: Vec<X86Insn>) -> i64 {
+    let down = 0i64
+    let i = 0u64
+    while i < insns.len() && i < 24u64 {
+        let ins = insns[i].clone()
+        i += 1u64
+        if ins.mnem == "push" {
+            down += 8i64
+        } else if ins.mnem == "sub" && ins.op0.kind == OP_REG && ins.op0.reg == REG_RSP && ins.op1.kind == OP_IMM {
+            return down + ins.op1.imm
+        }
+    }
+    down
+}
+
+fn pdb_field_off(mut pl: Places, cls: str, fname: str) -> i64 {
+    if try_layout_of(mut pl, cls.clone()) is .Some(tl) {
+        let i = 0u64
+        while i < tl.fields.len() {
+            if tl.fields[i].name == fname {
+                return tl.fields[i].off.to_i64()
+            }
+            i += 1u64
+        }
+        let bases = pl.all_bases(cls)
+        let bi = 0u64
+        while bi < bases.len() {
+            let (boff, bname) = bases[bi].clone()
+            bi += 1u64
+            if try_layout_of(mut pl, bname) is .Some(btl) {
+                let fi = 0u64
+                while fi < btl.fields.len() {
+                    if btl.fields[fi].name == fname {
+                        return (boff + btl.fields[fi].off).to_i64()
+                    }
+                    fi += 1u64
+                }
+            }
+        }
+    }
+    -1i64
+}
+
+fn pdb_field_size(mut pl: Places, cls: str, fname: str) -> u32 {
+    if try_layout_of(mut pl, cls) is .Some(tl) {
+        let i = 0u64
+        while i < tl.fields.len() {
+            if tl.fields[i].name == fname {
+                return tl.fields[i].size
+            }
+            i += 1u64
+        }
+    }
+    0u32
+}
+
+/// Derives all UE4 event-dispatch stack/field offsets directly from PE machine code and PDB types.
+pub fn EventRegistry.populate_layout(mut er: EventRegistry, pe: PeImage, syms: SymbolTable, mut pl: Places) {
+    if !er.loaded || pe.image_size == 0u64 { return }
+    let lay = EventLayout.empty()
+    // 1. UClass::FindFunctionByName: pushed depth & two FindId result stack slots
+    let find_insns = decode_fn_insns(pe, syms, "UClass::FindFunctionByName")
+    lay.pushed_find_fn = compute_pushed(find_insns.clone())
+    let slots = Vec.new<i64>()
+    let i = 0u64
+    while i < find_insns.len() {
+        let ins = find_insns[i].clone()
+        i += 1u64
+        if ins.mnem == "lea" && ins.op0.kind == OP_REG && ins.op0.reg == REG_RDX
+            && ins.op1.kind == OP_MEM && ins.op1.base == REG_RSP && ins.op1.index == REG_NONE {
+            slots.push(ins.op1.disp - lay.pushed_find_fn)
+        }
+    }
+    if slots.len() >= 2u64 {
+        lay.lookup_slot_class = slots[0u64]
+        lay.lookup_slot_iface = slots[1u64]
+    }
+    // 2. UObject::ProcessEvent: pushed depth & FFrame offset above frame base
+    let pe_insns = decode_fn_insns(pe, syms, "UObject::ProcessEvent")
+    lay.pushed_process_event = compute_pushed(pe_insns.clone())
+    let rbp_off = 0i64
+    let seen_sub = false
+    i = 0u64
+    while i < pe_insns.len() && i < 24u64 {
+        let ins = pe_insns[i].clone()
+        i += 1u64
+        if ins.mnem == "sub" && ins.op0.kind == OP_REG && ins.op0.reg == REG_RSP {
+            seen_sub = true
+        } else if seen_sub && ins.mnem == "lea" && ins.op0.kind == OP_REG && ins.op0.reg == REG_RBP
+            && ins.op1.kind == OP_MEM && ins.op1.base == REG_RSP {
+            rbp_off = ins.op1.disp
+            break
+        }
+    }
+    let fframe_rvas = Set.new<u64>()
+    if syms.by_name.lookup("FFrame::FFrame") is .Some(ff_ents) {
+        let fi = 0u64
+        while fi < ff_ents.len() {
+            let _ = fframe_rvas.insert(ff_ents[fi].rva)
+            fi += 1u64
+        }
+    }
+    let found_fframe = false
+    i = 0u64
+    while i < pe_insns.len() {
+        let ins = pe_insns[i].clone()
+        if ins.mnem == "call" && ins.op0.kind == OP_IMM {
+            let tgt = ins.op0.imm.to_u64()
+            if tgt >= pe.image_base && fframe_rvas.contains(tgt - pe.image_base) {
+                let back = i
+                let lim = if i > 16u64 { i - 16u64 } else { 0u64 }
+                while back > lim {
+                    back -= 1u64
+                    let prev = pe_insns[back].clone()
+                    if prev.mnem == "lea" && prev.op0.kind == OP_REG && prev.op0.reg == REG_RCX && prev.op1.kind == OP_MEM {
+                        if prev.op1.base == REG_RBP {
+                            lay.frame_offset = rbp_off + prev.op1.disp
+                            found_fframe = true
+                            break
+                        } else if prev.op1.base == REG_RSP {
+                            lay.frame_offset = prev.op1.disp
+                            found_fframe = true
+                            break
+                        }
+                    }
+                }
+                if found_fframe { break }
+            }
+        }
+        i += 1u64
+    }
+    // 3. UFunction::Invoke: pushed depth & epilogue security cookie check
+    let inv_insns = decode_fn_insns(pe, syms, "UFunction::Invoke")
+    lay.pushed_invoke = compute_pushed(inv_insns.clone())
+    lay.ufunc_func_off = pdb_field_off(mut pl, "UFunction", "Func")
+    let rvo_sz = pdb_field_size(mut pl, "UFunction", "ReturnValueOffset")
+    if rvo_sz > 0u32 { lay.ufunc_ret_off_size = rvo_sz }
+    let after_call = false
+    i = 0u64
+    while i < inv_insns.len() {
+        let ins = inv_insns[i].clone()
+        i += 1u64
+        if !after_call {
+            if ins.mnem == "call" && ins.op0.kind == OP_MEM && ins.op0.disp == lay.ufunc_func_off {
+                after_call = true
+            }
+        } else {
+            if ins.mnem == "ret" { break }
+            if ins.mnem == "call" && ins.op0.kind == OP_IMM {
+                let tgt = ins.op0.imm.to_u64()
+                if tgt >= pe.image_base {
+                    if syms.lookup_rva(tgt - pe.image_base) is .Some(se) {
+                        if se.name.ends_with("security_check_cookie") {
+                            lay.invoke_epilogue_call = se.name.clone()
+                        }
+                    }
+                }
+            }
+        }
+    }
+    // 4. DebugGet display name
+    if syms.by_name.lookup("TArray<FKey,TSizedDefaultAllocator<32> >::DebugGet") is .Some(dg_ents) && !dg_ents.is_empty() {
+        lay.debug_get_disp = syms.call_display_name(dg_ents[0u64].rva, "TArray<FKey,TSizedDefaultAllocator<32> >::DebugGet")
+    }
+    // 5. FFrame & UObject field offsets from PDB
+    lay.fframe_flow_stack_off = pdb_field_off(mut pl, "FFrame", "FlowStack")
+    lay.fframe_node_off = pdb_field_off(mut pl, "FFrame", "Node")
+    lay.fframe_object_off = pdb_field_off(mut pl, "FFrame", "Object")
+    lay.fframe_code_off = pdb_field_off(mut pl, "FFrame", "Code")
+    lay.fframe_locals_off = pdb_field_off(mut pl, "FFrame", "Locals")
+    lay.fframe_prop_chain_off = pdb_field_off(mut pl, "FFrame", "PropertyChainForCompiledIn")
+    lay.fframe_recent_addr_off = pdb_field_off(mut pl, "FFrame", "MostRecentPropertyAddress")
+    lay.fframe_recent_prop_off = pdb_field_off(mut pl, "FFrame", "MostRecentProperty")
+    lay.uobject_flags_off = pdb_field_off(mut pl, "UObject", "ObjectFlags")
+
+    lay.ready = slots.len() >= 2u64 && found_fframe && !lay.debug_get_disp.is_empty()
+        && lay.fframe_locals_off >= 0i64 && lay.fframe_prop_chain_off >= 0i64
+        && lay.fframe_recent_addr_off >= 0i64 && lay.uobject_flags_off >= 0i64
+        && lay.ufunc_func_off >= 0i64
+    er.layout = lay
+}

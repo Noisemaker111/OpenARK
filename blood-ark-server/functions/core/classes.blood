@@ -176,6 +176,9 @@ pub struct AActor {
     pub b_use_bp_get_show_debug_animation_components: bool = false
     pub b_wants_server_throttled_tick: bool = false
     pub b_added_server_throttled_tick: bool = false
+    pub last_frame_force_net_update: i32 = 0i32
+    pub b_prevent_regular_force_net_update: bool = false
+    pub net_update_time: f64 = 0.0f64
 }
 
 /// @derived ShooterGameServer.pdb ABasePlayerController
@@ -252,6 +255,12 @@ pub struct ABasePlayerController {
     pub primary_actor_tick_prerequisites_data: u64 = 0u64
     pub primary_actor_tick_prerequisites_count: i32 = 0i32
     pub controlling_dir_track_inst: u64 = 0u64
+    pub object_flags: u32 = 0u32
+    pub role: u8 = 0u8
+    pub net_connection: u64 = 0u64
+    pub remote_role: u8 = 0u8
+    pub my_hud: u64 = 0u64
+    pub virtual_joystick_object: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb ABiomeZoneSettings
@@ -484,6 +493,7 @@ pub struct AController {
     pub f_0x495d978: u64 = 0u64
     pub b_auto_destroy_when_finished: bool = false
     pub owned_components_count: i32 = 0i32
+    pub owner: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb ADayCycleManager
@@ -511,6 +521,8 @@ pub struct ADayCycleManager {
     pub on_start_nighttime_invocation_list_count: i32 = 0i32
     pub on_start_daytime_invocation_list_count: i32 = 0i32
     pub role: u8 = 0u8
+    pub prevent_buff_classes_in_day_cycle_level_count: i32 = 0i32
+    pub prevent_buff_classes_in_day_cycle_level_data: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb ADebugCameraController
@@ -663,6 +675,8 @@ pub struct AHazardTrigger_Slide {
     pub f_0x43fc9832: u8 = 0u8
     pub f_0x43fc9833: u8 = 0u8
     pub instigator: u64 = 0u64
+    pub remote_role: u8 = 0u8
+    pub b_force_allow_net_multicast: bool = false
 }
 
 /// @derived ShooterGameServer.pdb AMatineeActor
@@ -876,6 +890,38 @@ pub struct AMissionType_ModularMissionBase {
     pub f_0x4934c70: u64 = 0u64
     pub root_component: u64 = 0u64
     pub owned_components_count: i32 = 0i32
+    pub curr_module: i32 = 0i32
+    pub role: u8 = 0u8
+    pub modules_count: i32 = 0i32
+    pub mission_completed: bool = false
+    pub current_module_completed: bool = false
+    pub b_deactivated_modules: bool = false
+    pub class: u64 = 0u64
+    pub detach_fence_completion_event_reference: u64 = 0u64
+    pub primary_actor_tick_b_registered: bool = false
+    pub primary_actor_tick_b_tick_enabled: bool = false
+    pub primary_actor_tick_b_use_fast_path: bool = false
+    pub primary_actor_tick_b_use_fast_path_tick_after: bool = false
+    pub primary_actor_tick_b_tick_even_when_paused: bool = false
+    pub primary_actor_tick_b_can_ever_tick: bool = false
+    pub primary_actor_tick_b_start_with_tick_enabled: bool = false
+    pub primary_actor_tick_b_allow_tick_on_dedicated_server: bool = false
+    pub primary_actor_tick_b_run_on_any_thread: bool = false
+    pub primary_actor_tick_completion_handle_reference: u64 = 0u64
+    pub server_cached_phase_requirements_count: i32 = 0i32
+    pub mission_phase_index: i32 = 0i32
+    pub phases_count: i32 = 0i32
+    pub server_cached_phase_requirements_data: u64 = 0u64
+    pub server_cached_phase_requirements_room: i32 = 0i32
+    pub primary_actor_tick_tick_task_level: u64 = 0u64
+    pub primary_actor_tick_prerequisites_data: u64 = 0u64
+    pub current_module: u64 = 0u64
+    pub curr_requirements_title: u64 = 0u64
+    pub b_use_mission_tag_as_string_if_lookup_fails: bool = false
+    pub mission_projectiles_count: i32 = 0i32
+    pub mission_projectiles_room: i32 = 0i32
+    pub mission_projectiles_data: u64 = 0u64
+    pub server_cached_world_indicators_count: i32 = 0i32
 }
 
 /// @derived ShooterGameServer.pdb ANPCZoneVolume
@@ -981,6 +1027,9 @@ pub struct APawn {
     pub primary_actor_tick_prerequisites_room: i32 = 0i32
     pub last_frame_force_net_update: i32 = 0i32
     pub net_update_time: f64 = 0.0f64
+    pub b_use_controller_rotation_pitch: bool = false
+    pub b_use_controller_rotation_yaw: bool = false
+    pub b_use_controller_rotation_roll: bool = false
 }
 
 /// @derived ShooterGameServer.pdb APlayerCameraManager
@@ -1663,6 +1712,10 @@ pub struct APlayerCameraManager {
     pub camera_cache_pov_rotation_pitch: f32 = 0.0f32
     pub camera_cache_pov_rotation_yaw: f32 = 0.0f32
     pub camera_cache_pov_rotation_roll: f32 = 0.0f32
+    pub camera_lens_effects_count: i32 = 0i32
+    pub camera_lens_effects_room: i32 = 0i32
+    pub camera_lens_effects_data: u64 = 0u64
+    pub object_flags: u32 = 0u32
 }
 
 /// @derived ShooterGameServer.pdb APlayerController
@@ -7076,6 +7129,7 @@ pub struct APrimalCharacter {
     pub f_0x4935e40: u64 = 0u64
     pub f_0x499a128: u64 = 0u64
     pub b_force_simple_teleport_fade: bool = false
+    pub poop_icon: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb APrimalDinoAIController
@@ -10352,6 +10406,9 @@ pub struct APrimalDinoCharacter {
     pub allow_painting_color_regions_5: u8 = 0u8
     pub follow_stopping_distance: u8 = 0u8
     pub tamed_ai_targeting_range: u8 = 0u8
+    pub b_use_bp_on_anim_played_notify: bool = false
+    pub b_use_bp_allow_play_montage: bool = false
+    pub instigator: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb APrimalEmitterSpawnable
@@ -30788,6 +30845,7 @@ pub struct APrimalStructureTripwire {
     pub f_0x4933760: u64 = 0u64
     pub f_0x497f258: u64 = 0u64
     pub f_0x4934c10: u64 = 0u64
+    pub owner: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureTurret
@@ -31752,6 +31810,7 @@ pub struct APrimalStructureTurret {
     pub f_0x49333b8: u64 = 0u64
     pub f_0x49343b0: u64 = 0u64
     pub instigator: u64 = 0u64
+    pub b_force_allow_net_multicast: bool = false
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureTurretBallista
@@ -31963,6 +32022,8 @@ pub struct APrimalStructureTurretBallista {
     pub f_0x4934a88: u64 = 0u64
     pub f_0x4936180: u64 = 0u64
     pub f_0x4936488: u64 = 0u64
+    pub remote_role: u8 = 0u8
+    pub b_force_allow_net_multicast: bool = false
 }
 
 /// @derived ShooterGameServer.pdb APrimalStructureTurretPlant
@@ -34283,6 +34344,7 @@ pub struct APrimalTargetableActor {
     pub f_0x49357e8: u64 = 0u64
     pub f_0x49357f0: u64 = 0u64
     pub f_0x49357f8: u64 = 0u64
+    pub b_force_allow_net_multicast: bool = false
 }
 
 /// @derived ShooterGameServer.pdb APrimalWeaponBoomerang
@@ -35275,6 +35337,7 @@ pub struct APrimalWeaponBow {
     pub b_use_arrow_mesh1_p: bool = false
     pub f_0x497c0c0: u64 = 0u64
     pub f_0x49332f8: u64 = 0u64
+    pub net_update_time: f64 = 0.0f64
 }
 
 /// @derived ShooterGameServer.pdb APrimalWeaponElectronicBinoculars
@@ -35714,6 +35777,8 @@ pub struct APrimalWeaponElectronicBinoculars {
     pub f_0x497c110: u64 = 0u64
     pub f_0x49349c8: u64 = 0u64
     pub f_0x4936000: u64 = 0u64
+    pub owner: u64 = 0u64
+    pub night_vision_buff_class: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb APrimalWeaponGPS
@@ -40571,6 +40636,11 @@ pub struct AShooterCharacter {
     pub notify_input_event_invocation_list_room: i32 = 0i32
     pub b_use_blueprint_jump_input_events: bool = false
     pub local_last_viewing_inventory_time: f64 = 0.0f64
+    pub simulated_last_frame_processed_force_update_aimed_actors: i32 = 0i32
+    pub last_updated_aim_actors_time: f64 = 0.0f64
+    pub b_should_invert_turn_input: bool = false
+    pub notify_weapon_fired_invocation_list_count: i32 = 0i32
+    pub on_orbit_camera_view_change_invocation_list_count: i32 = 0i32
 }
 
 /// @derived ShooterGameServer.pdb AShooterGameMode
@@ -43220,6 +43290,13 @@ pub struct AShooterHUD {
     pub f_0x497e068: u64 = 0u64
     pub f_0x4934d00: u64 = 0u64
     pub killed_icon: u64 = 0u64
+    pub tutorial_ui: u64 = 0u64
+    pub current_tutorial_index: i32 = 0i32
+    pub b_force_hud_hidden: bool = false
+    pub my_player_leaderboard_hud: u64 = 0u64
+    pub my_player_custom_status_hud: u64 = 0u64
+    pub my_player_points_of_interest_hud: u64 = 0u64
+    pub my_player_ping_hud: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb AShooterPlayerCameraManager
@@ -49326,6 +49403,7 @@ pub struct AShooterProjectile_Swarm {
     pub f_0x497c160: u64 = 0u64
     pub f_0x4933588: u64 = 0u64
     pub f_0x4933b88: u64 = 0u64
+    pub b_force_allow_net_multicast: bool = false
 }
 
 /// @derived ShooterGameServer.pdb AShooterWeapon
@@ -55130,6 +55208,19 @@ pub struct AShooterWeapon_Projectile {
     pub f_0x4935bf0: u64 = 0u64
     pub f_0x4935bf8: u64 = 0u64
     pub f_0x4936290: u64 = 0u64
+    pub b_use_ammo_on_fire_projectile: bool = false
+    pub b_use_bp_adjust_ammo_per_shot: bool = false
+    pub b_use_ammo_supports_adjusted_ammo_per_shot: bool = false
+    pub b_use_ammo_server_only: bool = false
+    pub b_consume_ammo_on_use_ammo: bool = false
+    pub associated_primal_item: u64 = 0u64
+    pub b_client_triggers_handle_firing: bool = false
+    pub net_update_time: f64 = 0.0f64
+    pub instigator: u64 = 0u64
+    pub b_force_allow_net_multicast: bool = false
+    pub b_use_bp_select_projectile_to_fire: bool = false
+    pub fire_projectile_sound: u64 = 0u64
+    pub b_spawn_projectile_on_client: bool = false
 }
 
 /// @derived ShooterGameServer.pdb AShooterWeapon_Whip
@@ -55145,6 +55236,9 @@ pub struct ASpectatorPawn {
     pub root_component: u64 = 0
     pub controller: u64 = 0
     pub movement_component_object: u64 = 0u64
+    pub default_actor_location_x: f32 = 0.0f32
+    pub default_actor_location_y: f32 = 0.0f32
+    pub default_actor_location_z: f32 = 0.0f32
 }
 
 /// @derived ShooterGameServer.pdb AStructurePreventionZoneVolume
@@ -55388,6 +55482,34 @@ pub struct ArkProgram {
     pub f_0x4933258: u64 = 0u64
     pub f_0x49336b0: u64 = 0u64
     pub f_0x4933ae8: u64 = 0u64
+    pub gu_object_array_open_for_disregard_for_gc: bool = false
+    pub gu_object_array_max_objects_not_considered_by_gc: i32 = 0i32
+    pub gu_object_array_obj_last_non_gc_index: i32 = 0i32
+    pub gu_object_array_obj_first_gc_index: i32 = 0i32
+    pub f_0x4956958: u64 = 0u64
+    pub f_0x493da98: u64 = 0u64
+    pub f_0x493daa0: u64 = 0u64
+    pub f_0x493e368: u64 = 0u64
+    pub f_0x493e370: u64 = 0u64
+    pub f_0x493dbd0: u64 = 0u64
+    pub f_0x493dbd8: u64 = 0u64
+    pub f_0x493db58: u64 = 0u64
+    pub f_0x493db60: u64 = 0u64
+    pub f_0x493e3c8: u64 = 0u64
+    pub f_0x493e3d0: u64 = 0u64
+    pub f_0x493db28: u64 = 0u64
+    pub f_0x493db30: u64 = 0u64
+    pub f_0x493db10: u64 = 0u64
+    pub f_0x493db18: u64 = 0u64
+    pub f_0x493e7e8: u64 = 0u64
+    pub f_0x493e7f0: u64 = 0u64
+    pub f_0x493e800: u64 = 0u64
+    pub f_0x493e808: u64 = 0u64
+    pub f_0x493e7b8: u64 = 0u64
+    pub f_0x493e7c0: u64 = 0u64
+    pub f_0x48ff368: u64 = 0u64
+    pub f_0x493eed8: u64 = 0u64
+    pub f_0x499b2d0: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb FAbilityData
@@ -55687,6 +55809,7 @@ pub struct FDamageEvent {
     pub damage_type_class_class: u64 = 0u64
     pub impulse: f32 = 0.0f32
     pub original_damage: f32 = 0.0f32
+    pub instance_body_index: i32 = 0i32
 }
 
 /// @derived ShooterGameServer.pdb FDinoAncestorsEntry
@@ -57153,6 +57276,24 @@ pub struct UBoxComponent {
     pub primary_component_tick_b_use_fast_path: bool = false
     pub primary_component_tick_b_use_fast_path_tick_after: bool = false
     pub b_requires_custom_location: bool = false
+    pub b_registered: bool = false
+    pub b_render_state_dirty: bool = false
+    pub b_render_transform_dirty: bool = false
+    pub b_render_dynamic_data_dirty: bool = false
+    pub b_auto_register: bool = false
+    pub b_tick_in_editor: bool = false
+    pub b_never_needs_render_update: bool = false
+    pub b_allow_concurrent_tick: bool = false
+    pub b_created_by_construction_script: bool = false
+    pub b_auto_activate: bool = false
+    pub b_wants_initialize_component: bool = false
+    pub b_has_been_created: bool = false
+    pub b_has_been_initialized: bool = false
+    pub b_always_replicate_property_conditional: bool = false
+    pub b_use_bp_on_component_tick: bool = false
+    pub b_use_bp_on_component_destroyed: bool = false
+    pub b_use_bp_on_component_created: bool = false
+    pub b_only_initial_replication: bool = false
 }
 
 /// @derived ShooterGameServer.pdb UBoxReflectionCaptureComponent
@@ -57560,6 +57701,9 @@ pub struct UCharacterMovementComponent {
     pub pending_impulse_to_apply_y: f32 = 0.0f32
     pub pending_impulse_to_apply_z: f32 = 0.0f32
     pub low_quality_ticking_modulus: i32 = 0i32
+    pub b_find_floor_once: bool = false
+    pub b_prevent_exiting_water_force_extra_overlap: bool = false
+    pub object_flags: u32 = 0u32
 }
 
 /// @derived ShooterGameServer.pdb UCheatManager
@@ -58589,6 +58733,8 @@ pub struct UNetDriver {
     pub world: u64 = 0
     pub server_connection: u64 = 0u64
     pub client_connections_count: i32 = 0i32
+    pub initial_connect_timeout: f32 = 0.0f32
+    pub connection_timeout: f32 = 0.0f32
 }
 
 /// @derived ShooterGameServer.pdb UNewMissionModuleBase
@@ -58596,6 +58742,10 @@ pub struct UNewMissionModuleBase {
     pub module_ended_before: bool = false
     pub f_0x4936480: u64 = 0u64
     pub object_flags: u32 = 0u32
+    pub currently_delayed: bool = false
+    pub travel_struct_delay_before_module: f32 = 0.0f32
+    pub is_sub_module: bool = false
+    pub my_outer: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb UNiagaraComponent
@@ -59065,6 +59215,7 @@ pub struct UPrimalAbility {
     pub f_0x4932e20: u64 = 0u64
     pub f_0x4934bb8: u64 = 0u64
     pub f_0x4934fc8: u64 = 0u64
+    pub object_flags: u32 = 0u32
 }
 
 /// @derived ShooterGameServer.pdb UPrimalCableComponent
@@ -62944,6 +63095,7 @@ pub struct UPrimalItem {
     pub item_stat_infos_7_randomizer_range_override: i32 = 0i32
     pub item_stat_infos_7_default_modifier_value: i32 = 0i32
     pub random_chance_to_be_blueprint: f32 = 0.0f32
+    pub item_broken_sound: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb UPrimalItem_CruiseMissile
@@ -64585,6 +64737,9 @@ pub struct UShooterCharacterMovement {
     pub b_always_check_for_invallid_floor: bool = false
     pub b_falling_ai_temp_ignore_dino_rider_mesh: bool = false
     pub b_disable_timestamp_verification: bool = false
+    pub pending_impulse_to_apply_x: f32 = 0.0f32
+    pub pending_impulse_to_apply_y: f32 = 0.0f32
+    pub pending_impulse_to_apply_z: f32 = 0.0f32
 }
 
 /// @derived ShooterGameServer.pdb UShooterCheatManager
@@ -67025,6 +67180,7 @@ pub struct AAIController {
 pub struct ACameraActor {
     pub root_component: u64 = 0u64
     pub class: u64 = 0u64
+    pub object_flags: u32 = 0u32
 }
 
 /// @derived ShooterGameServer.pdb ACompanionEventTrigger
@@ -67101,6 +67257,12 @@ pub struct AHUD {
     pub debug_text_list_data: u64 = 0u64
     pub class: u64 = 0u64
     pub f_0x495d9a0: u64 = 0u64
+    pub b_lost_focus_paused: bool = false
+    pub b_show_hud: bool = false
+    pub b_show_debug_info: bool = false
+    pub b_show_hit_box_debug_info: bool = false
+    pub b_show_overlays: bool = false
+    pub b_enable_debug_text_shadow: bool = false
 }
 
 /// @derived ShooterGameServer.pdb AInstancedFoliageActor
@@ -67222,6 +67384,10 @@ pub struct AOnlineBeaconClient {
     pub internal_index: i32 = 0i32
     pub remote_role: u8 = 0u8
     pub role: u8 = 0u8
+    pub object_flags: u32 = 0u32
+    pub net_driver: u64 = 0u64
+    pub beacon_connection: u64 = 0u64
+    pub owner: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb AOnlineBeaconHostObject
@@ -67239,6 +67405,7 @@ pub struct APhysicsVolume {
     pub class: u64 = 0u64
     pub root_component: u64 = 0u64
     pub default_actor_location_z: f32 = 0.0f32
+    pub object_flags: u32 = 0u32
 }
 
 /// @derived ShooterGameServer.pdb APlayerState
@@ -69324,6 +69491,13 @@ pub struct FChatMessage {
     pub receiver_data: u64 = 0u64
     pub user_id_count: i32 = 0i32
     pub user_id_data: u64 = 0u64
+    pub sender_id: u32 = 0u32
+    pub chat_type: u8 = 0u8
+    pub sender_team_index: i32 = 0i32
+    pub send_mode: u8 = 0u8
+    pub radio_frequency: u32 = 0u32
+    pub sender_icon: u64 = 0u64
+    pub received_time: f64 = 0.0f64
 }
 
 /// @derived ShooterGameServer.pdb FCompanionReactionData
@@ -69464,6 +69638,10 @@ pub struct FLeaderboardRow {
     pub mission_tag: u64 = 0u64
     pub tribe_id: i32 = 0i32
     pub string_value_count: i32 = 0i32
+    pub float_value: f32 = 0.0f32
+    pub timestamp_utc: f64 = 0.0f64
+    pub int_value: i32 = 0i32
+    pub name_value: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb FLocalizedSoundWaveAnimTexturePairArrays
@@ -69776,6 +69954,11 @@ pub struct FRadialDamageEvent {
     pub original_damage: f32 = 0.0f32
     pub component_hits_data: u64 = 0u64
     pub component_hits_count: i32 = 0i32
+    pub instance_body_index: i32 = 0i32
+    pub params_minimum_damage: f32 = 0.0f32
+    pub params_inner_radius: f32 = 0.0f32
+    pub params_outer_radius: f32 = 0.0f32
+    pub params_damage_falloff: f32 = 0.0f32
 }
 
 /// @derived ShooterGameServer.pdb FReferenceSkeleton
@@ -70230,6 +70413,7 @@ pub struct UBorder {
 /// @derived ShooterGameServer.pdb UCameraAnim
 pub struct UCameraAnim {
     pub camera_interp_group: u64 = 0u64
+    pub anim_length: f32 = 0.0f32
 }
 
 /// @derived ShooterGameServer.pdb UCameraAnimInst
@@ -70238,6 +70422,40 @@ pub struct UCameraAnimInst {
     pub b_finished: bool = false
     pub b_blending_in: bool = false
     pub b_blending_out: bool = false
+    pub transient_scale_modifier: f32 = 0.0f32
+    pub play_space: u8 = 0u8
+    pub last_camera_loc_x: f32 = 0.0f32
+    pub last_camera_loc_y: f32 = 0.0f32
+    pub last_camera_loc_z: f32 = 0.0f32
+    pub b_looping: bool = false
+    pub b_auto_release_when_finished: bool = false
+    pub move_track: u64 = 0u64
+    pub move_inst: u64 = 0u64
+    pub cur_time: f32 = 0.0f32
+    pub cur_blend_in_time: f32 = 0.0f32
+    pub cur_blend_out_time: f32 = 0.0f32
+    pub cam_anim: u64 = 0u64
+    pub play_rate: f32 = 0.0f32
+    pub blend_in_time: f32 = 0.0f32
+    pub base_play_scale: f32 = 0.0f32
+    pub blend_out_time: f32 = 0.0f32
+    pub remaining_time: f32 = 0.0f32
+    pub user_play_space_matrix_m_0: f32 = 0.0f32
+    pub user_play_space_matrix_m_1: f32 = 0.0f32
+    pub user_play_space_matrix_m_2: f32 = 0.0f32
+    pub user_play_space_matrix_m_3: f32 = 0.0f32
+    pub user_play_space_matrix_m_4: f32 = 0.0f32
+    pub user_play_space_matrix_m_5: f32 = 0.0f32
+    pub user_play_space_matrix_m_6: f32 = 0.0f32
+    pub user_play_space_matrix_m_7: f32 = 0.0f32
+    pub user_play_space_matrix_m_8: f32 = 0.0f32
+    pub user_play_space_matrix_m_9: f32 = 0.0f32
+    pub user_play_space_matrix_m_10: f32 = 0.0f32
+    pub user_play_space_matrix_m_11: f32 = 0.0f32
+    pub user_play_space_matrix_m_12: f32 = 0.0f32
+    pub user_play_space_matrix_m_13: f32 = 0.0f32
+    pub user_play_space_matrix_m_14: f32 = 0.0f32
+    pub user_play_space_matrix_m_15: f32 = 0.0f32
 }
 
 /// @derived ShooterGameServer.pdb UCameraModifier_CameraShake
@@ -70329,6 +70547,9 @@ pub struct UHUDActiveMissionWidget {
     pub top_mission_alert_border: u64 = 0u64
     pub alert_flyout_animation_duration: f32 = 0.0f32
     pub b_top_alert_flyout_in: bool = false
+    pub b_wants_to_be_visible: bool = false
+    pub player_context_local_player_object_serial_number: i32 = 0i32
+    pub player_context_local_player_object_index: i32 = 0i32
 }
 
 /// @derived ShooterGameServer.pdb UInputComponent
@@ -70370,6 +70591,8 @@ pub struct UInputComponent {
 pub struct UInputSettings {
     pub action_mappings_data: u64 = 0u64
     pub action_mappings_count: i32 = 0i32
+    pub object_flags: u32 = 0u32
+    pub internal_index: i32 = 0i32
 }
 
 /// @derived ShooterGameServer.pdb UInterpGroup
@@ -70407,6 +70630,7 @@ pub struct UInventoryStatsPanel {
 /// @derived ShooterGameServer.pdb ULeaderboard
 pub struct ULeaderboard {
     pub header_row_columns_count: i32 = 0i32
+    pub object_flags: u32 = 0u32
 }
 
 /// @derived ShooterGameServer.pdb ULevelStreaming
@@ -70428,6 +70652,8 @@ pub struct ULocalPlayer {
     pub cached_unique_net_id_shared_reference_count_reference_controller: u64 = 0u64
     pub controller_id: i32 = 0i32
     pub outer: u64 = 0u64
+    pub object_flags: u32 = 0u32
+    pub internal_index: i32 = 0i32
 }
 
 /// @derived ShooterGameServer.pdb UObjectBaseUtility
@@ -71578,6 +71804,7 @@ pub struct UPrimalShipAbility {
     pub f_0x4935978: u64 = 0u64
     pub f_0x4935168: u64 = 0u64
     pub f_0x497bd78: u64 = 0u64
+    pub object_flags: u32 = 0u32
 }
 
 /// @derived ShooterGameServer.pdb UPrimalShipCostumeItem
@@ -72513,6 +72740,9 @@ pub struct UPrimalUI {
     pub f_0x4980090: u64 = 0u64
     pub f_0x4932ce8: u64 = 0u64
     pub f_0x49358b0: u64 = 0u64
+    pub class: u64 = 0u64
+    pub b_is_gameplay_ui: bool = false
+    pub scene_stack_priority: i32 = 0i32
 }
 
 /// @derived ShooterGameServer.pdb URiftTierDataAsset
@@ -72555,6 +72785,11 @@ pub struct UScrollBox {
     pub use_scaled_clip_for_children: bool = false
     pub b_highlight_instead_of_child: bool = false
     pub b_can_have_multiple_children: bool = false
+    pub my_scroll_box_object: u64 = 0u64
+    pub slots_count: i32 = 0i32
+    pub slots_room: i32 = 0i32
+    pub slots_data: u64 = 0u64
+    pub desired_scroll_offset: f32 = 0.0f32
 }
 
 /// @derived ShooterGameServer.pdb UShooterEngine
@@ -73236,6 +73471,13 @@ pub struct UUI_ChatBox {
     pub chat_marker_inventory: u64 = 0u64
     pub display_mode_label: u64 = 0u64
     pub chat_editable_box: u64 = 0u64
+    pub player_context_local_player_object_serial_number: i32 = 0i32
+    pub player_context_local_player_object_index: i32 = 0i32
+    pub chat_message_ui_template_class: u64 = 0u64
+    pub chat_history_limit: i32 = 0i32
+    pub scroll_offset: f32 = 0.0f32
+    pub chat_messages_scroll_box: u64 = 0u64
+    pub server_broad_cast_message_ui_template_class: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb UUI_Hub
@@ -73327,6 +73569,54 @@ pub struct UUI_Notification {
     pub box_canvas_panel_name: u64 = 0u64
     pub b_ignore_ui_scaling: bool = false
     pub dpi_scaler: f32 = 0.0f32
+    pub render_transform_pivot_y: f32 = 0.0f32
+    pub render_transform_translation_y: f32 = 0.0f32
+    pub render_transform_scale_x: f32 = 0.0f32
+    pub render_transform_scale_y: f32 = 0.0f32
+    pub title_label_name: u64 = 0u64
+    pub message_label_name: u64 = 0u64
+    pub ok_button_name: u64 = 0u64
+    pub title_label: u64 = 0u64
+    pub ok_button: u64 = 0u64
+    pub message_label: u64 = 0u64
+    pub scene_stack_priority: i32 = 0i32
+    pub components_count: i32 = 0i32
+    pub viewport_z_order: i32 = 0i32
+    pub player_context_local_player_object_index: i32 = 0i32
+    pub player_context_local_player_object_serial_number: i32 = 0i32
+    pub b_initialized: bool = false
+    pub opened_time: f64 = 0.0f64
+    pub b_removed_from_viewport: bool = false
+    pub show_global_chat_key_key_name: u64 = 0u64
+    pub show_global_chat_key_key_details_object: u64 = 0u64
+    pub show_tribe_chat_key_key_name: u64 = 0u64
+    pub show_tribe_chat_key_key_details_object: u64 = 0u64
+    pub show_local_chat_key_key_name: u64 = 0u64
+    pub show_local_chat_key_key_details_object: u64 = 0u64
+    pub show_alliance_chat_key_key_name: u64 = 0u64
+    pub show_alliance_chat_key_key_details_object: u64 = 0u64
+    pub toggle_auto_chat_key_key_name: u64 = 0u64
+    pub toggle_auto_chat_key_key_details_object: u64 = 0u64
+    pub scroll_chat_down_key_key_name: u64 = 0u64
+    pub scroll_chat_down_key_key_details_object: u64 = 0u64
+    pub scroll_chat_up_key_key_name: u64 = 0u64
+    pub scroll_chat_up_key_key_details_object: u64 = 0u64
+    pub scroll_up_game_pad_key_key_name: u64 = 0u64
+    pub scroll_up_game_pad_key_key_details_object: u64 = 0u64
+    pub scroll_down_game_pad_key_key_name: u64 = 0u64
+    pub scroll_down_game_pad_key_key_details_object: u64 = 0u64
+    pub right_stick_function_modifier_key_key_name: u64 = 0u64
+    pub right_stick_function_modifier_key_key_details_object: u64 = 0u64
+    pub b_has_cycle_highlighted: bool = false
+    pub b_cached_is_gamepad_active: bool = false
+    pub org_render_transform_pivot_y: f32 = 0.0f32
+    pub org_render_transform_translation_y: f32 = 0.0f32
+    pub org_render_transform_scale_x: f32 = 0.0f32
+    pub org_render_transform_scale_y: f32 = 0.0f32
+    pub b_return_to_main_menu_on_close: bool = false
+    pub time_since_opened: f32 = 0.0f32
+    pub b_is_error: bool = false
+    pub box_canvas_panel: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb UUI_Spawn
@@ -73357,6 +73647,9 @@ pub struct UUserWidget {
     pub player_context_local_player_object_serial_number: i32 = 0i32
     pub player_context_local_player_object_index: i32 = 0i32
     pub widget_tree: u64 = 0u64
+    pub scene_stack_priority: i32 = 0i32
+    pub viewport_z_order: i32 = 0i32
+    pub dpi_scaler: f32 = 0.0f32
 }
 
 /// @derived ShooterGameServer.pdb UWidget
@@ -73795,6 +74088,8 @@ pub struct UInterpTrackInstDirector {
 
 pub struct UPanelSlot {
     pub content: u64 = 0u64
+    pub parent: u64 = 0u64
+    pub value: u64 = 0u64
 }
 
 pub struct UPlayerHUDUI {
@@ -73813,4 +74108,321 @@ pub struct UPrimalSubMenuUI {
 pub struct UWidgetSwitcher {
     pub active_widget_index: i32 = 0i32
     pub slots_count: i32 = 0i32
+}
+
+pub struct FArrangedWidget {
+    pub widget_shared_reference_count_reference_controller: u64 = 0u64
+}
+
+pub struct FPointDamageEvent {
+    pub damage_type_class_class: u64 = 0u64
+    pub impulse: f32 = 0.0f32
+    pub shot_direction_z: f32 = 0.0f32
+    pub shot_direction_x: f32 = 0.0f32
+    pub shot_direction_y: f32 = 0.0f32
+    pub hit_info_b_blocking_hit: bool = false
+    pub hit_info_b_start_penetrating: bool = false
+    pub original_damage: f32 = 0.0f32
+    pub instance_body_index: i32 = 0i32
+    pub hit_info_b_volatile_collision: bool = false
+    pub hit_info_time: f32 = 0.0f32
+    pub hit_info_location_x: f32 = 0.0f32
+    pub hit_info_location_y: f32 = 0.0f32
+    pub hit_info_location_z: f32 = 0.0f32
+    pub hit_info_normal_x: f32 = 0.0f32
+    pub hit_info_normal_y: f32 = 0.0f32
+    pub hit_info_normal_z: f32 = 0.0f32
+    pub hit_info_impact_point_x: f32 = 0.0f32
+    pub hit_info_impact_point_y: f32 = 0.0f32
+    pub hit_info_impact_point_z: f32 = 0.0f32
+    pub hit_info_impact_normal_x: f32 = 0.0f32
+    pub hit_info_impact_normal_y: f32 = 0.0f32
+    pub hit_info_impact_normal_z: f32 = 0.0f32
+    pub hit_info_trace_start_x: f32 = 0.0f32
+    pub hit_info_trace_start_y: f32 = 0.0f32
+    pub hit_info_trace_start_z: f32 = 0.0f32
+    pub hit_info_trace_end_x: f32 = 0.0f32
+    pub hit_info_trace_end_y: f32 = 0.0f32
+    pub hit_info_trace_end_z: f32 = 0.0f32
+    pub hit_info_penetration_depth: f32 = 0.0f32
+    pub hit_info_item: i32 = 0i32
+    pub hit_info_phys_material_object_index: i32 = 0i32
+    pub hit_info_phys_material_object_serial_number: i32 = 0i32
+    pub hit_info_actor_object_index: i32 = 0i32
+    pub hit_info_actor_object_serial_number: i32 = 0i32
+    pub hit_info_component_object_index: i32 = 0i32
+    pub hit_info_component_object_serial_number: i32 = 0i32
+    pub hit_info_body_instance: u64 = 0u64
+    pub hit_info_bone_name: u64 = 0u64
+    pub hit_info_face_index: i32 = 0i32
+}
+
+pub struct SScrollBox {
+    pub scroll_panel_shared_reference_count_reference_controller: u64 = 0u64
+    pub child_slot_h_alignment: u32 = 0u32
+    pub child_slot_v_alignment: u32 = 0u32
+    pub child_slot_widget_shared_reference_count_reference_controller: u64 = 0u64
+    pub desired_scroll_offset: f32 = 0.0f32
+    pub orientation: u32 = 0u32
+    pub child_slot_widget_object: u64 = 0u64
+}
+
+pub struct SScrollPanel {
+    pub desired_size_y: f32 = 0.0f32
+    pub desired_size_x: f32 = 0.0f32
+}
+
+pub struct STextBlock {
+    pub color_and_opacity_getter_delegate_instance: u64 = 0u64
+    pub color_and_opacity_b_is_set: bool = false
+}
+
+pub struct SVirtualJoystick {
+    pub b_visible: bool = false
+    pub b_center_on_event: bool = false
+    pub b_prevent_re_center: bool = false
+}
+
+pub struct SWidget {
+    pub visibility_getter_delegate_instance: u64 = 0u64
+    pub visibility_value_value: u32 = 0u32
+    pub render_transform_value_b_is_set: bool = false
+}
+
+pub struct UDataListEntryButton_HostSession {
+    pub right_stick_function_modifier_key_key_details_shared_reference_count_reference_controller: u64 = 0u64
+    pub scroll_down_game_pad_key_key_details_shared_reference_count_reference_controller: u64 = 0u64
+    pub scroll_up_game_pad_key_key_details_shared_reference_count_reference_controller: u64 = 0u64
+    pub scroll_chat_up_key_key_details_shared_reference_count_reference_controller: u64 = 0u64
+    pub scroll_chat_down_key_key_details_shared_reference_count_reference_controller: u64 = 0u64
+    pub toggle_auto_chat_key_key_details_shared_reference_count_reference_controller: u64 = 0u64
+    pub show_alliance_chat_key_key_details_shared_reference_count_reference_controller: u64 = 0u64
+    pub show_local_chat_key_key_details_shared_reference_count_reference_controller: u64 = 0u64
+    pub show_tribe_chat_key_key_details_shared_reference_count_reference_controller: u64 = 0u64
+    pub show_global_chat_key_key_details_shared_reference_count_reference_controller: u64 = 0u64
+    pub b_is_closing: bool = false
+    pub b_removed_from_viewport: bool = false
+    pub b_using_tooltip: bool = false
+    pub previous_tool_tips_count: i32 = 0i32
+    pub previous_tool_tips_room: i32 = 0i32
+    pub previous_tool_tips_data: u64 = 0u64
+    pub current_tool_tip_instance_object_index: i32 = 0i32
+    pub current_tool_tip_instance_object_serial_number: i32 = 0i32
+    pub current_tool_tip_sponsor_object_index: i32 = 0i32
+    pub current_tool_tip_sponsor_object_serial_number: i32 = 0i32
+    pub parent_scroll_box: u64 = 0u64
+}
+
+pub struct UPlayerInput {
+    pub key_state_map_pairs_elements_allocation_flags_num_bits: i32 = 0i32
+    pub key_state_map_pairs_elements_allocation_flags_secondary_data_data: u64 = 0u64
+    pub key_state_map_pairs_elements_allocation_flags_inline_data_0_padding_pad_0: u8 = 0u8
+    pub key_state_map_pairs_elements_allocation_flags_inline_data_0_padding_pad_1: u8 = 0u8
+    pub key_state_map_pairs_elements_allocation_flags_inline_data_0_padding_pad_2: u8 = 0u8
+    pub key_state_map_pairs_elements_allocation_flags_inline_data_0_padding_pad_3: u8 = 0u8
+}
+
+pub struct UTexture2D {
+    pub outer: u64 = 0u64
+}
+
+pub struct UToolTipWidget {
+    pub object_flags: u32 = 0u32
+}
+
+pub struct UUI_AllPlayersList {
+    pub render_transform_pivot_y: f32 = 0.0f32
+    pub render_transform_translation_y: f32 = 0.0f32
+    pub render_transform_scale_x: f32 = 0.0f32
+    pub render_transform_scale_y: f32 = 0.0f32
+    pub b_ignore_ui_scaling: bool = false
+    pub dpi_scaler: f32 = 0.0f32
+    pub b_capture_mouse_input: bool = false
+    pub b_is_gameplay_ui: bool = false
+    pub overlay_widget_object_serial_number: i32 = 0i32
+    pub overlay_widget_object_index: i32 = 0i32
+    pub close_button_name: u64 = 0u64
+    pub all_players_list_box_name: u64 = 0u64
+    pub entry_widgets_room: i32 = 0i32
+    pub all_players_data: u64 = 0u64
+    pub all_players_count: i32 = 0i32
+    pub components_count: i32 = 0i32
+    pub widget_tree: u64 = 0u64
+    pub player_context_local_player_object_index: i32 = 0i32
+    pub player_context_local_player_object_serial_number: i32 = 0i32
+    pub b_initialized: bool = false
+    pub opened_time: f64 = 0.0f64
+    pub b_removed_from_viewport: bool = false
+    pub show_global_chat_key_key_name: u64 = 0u64
+    pub show_global_chat_key_key_details_object: u64 = 0u64
+    pub show_tribe_chat_key_key_name: u64 = 0u64
+    pub show_tribe_chat_key_key_details_object: u64 = 0u64
+    pub show_local_chat_key_key_name: u64 = 0u64
+    pub show_local_chat_key_key_details_object: u64 = 0u64
+    pub show_alliance_chat_key_key_name: u64 = 0u64
+    pub show_alliance_chat_key_key_details_object: u64 = 0u64
+    pub toggle_auto_chat_key_key_name: u64 = 0u64
+    pub toggle_auto_chat_key_key_details_object: u64 = 0u64
+    pub scroll_chat_down_key_key_name: u64 = 0u64
+    pub scroll_chat_down_key_key_details_object: u64 = 0u64
+    pub scroll_chat_up_key_key_name: u64 = 0u64
+    pub scroll_chat_up_key_key_details_object: u64 = 0u64
+    pub scroll_up_game_pad_key_key_name: u64 = 0u64
+    pub scroll_up_game_pad_key_key_details_object: u64 = 0u64
+    pub scroll_down_game_pad_key_key_name: u64 = 0u64
+    pub scroll_down_game_pad_key_key_details_object: u64 = 0u64
+    pub right_stick_function_modifier_key_key_name: u64 = 0u64
+    pub right_stick_function_modifier_key_key_details_object: u64 = 0u64
+    pub b_has_cycle_highlighted: bool = false
+    pub b_cached_is_gamepad_active: bool = false
+    pub org_render_transform_pivot_y: f32 = 0.0f32
+    pub org_render_transform_translation_y: f32 = 0.0f32
+    pub org_render_transform_scale_x: f32 = 0.0f32
+    pub org_render_transform_scale_y: f32 = 0.0f32
+    pub entry_widgets_count: i32 = 0i32
+    pub close_button: u64 = 0u64
+    pub my_scroll_box: u64 = 0u64
+    pub sort_by_player_name_button: u64 = 0u64
+    pub sort_by_tribe_name_button: u64 = 0u64
+    pub player_name_filter_text_box: u64 = 0u64
+    pub tribe_name_filter_text_box: u64 = 0u64
+    pub current_sort_type: i32 = 0i32
+}
+
+pub struct UUI_ClusterServersListSessions {
+    pub join_session_with_survivor_button: u64 = 0u64
+    pub player_context_local_player_object_serial_number: i32 = 0i32
+    pub player_context_local_player_object_index: i32 = 0i32
+    pub b_should_retry: bool = false
+}
+
+pub struct UUI_LeaderboardWidget {
+    pub b_ui_visible: bool = false
+}
+
+pub struct UUI_ListCharacterData {
+    pub b_open_for_download: bool = false
+    pub entry_widgets_count: i32 = 0i32
+    pub character_data_list_count: i32 = 0i32
+    pub character_data_list_expiration_times_utc_count: i32 = 0i32
+    pub download_button: u64 = 0u64
+    pub character_stats_panel: u64 = 0u64
+    pub cancel_button: u64 = 0u64
+    pub player_context_local_player_object_serial_number: i32 = 0i32
+    pub player_context_local_player_object_index: i32 = 0i32
+    pub b_from_initial_character_creation: bool = false
+}
+
+pub struct UUI_SteamInventoryStatusPopup {
+    pub render_transform_pivot_y: f32 = 0.0f32
+    pub render_transform_translation_y: f32 = 0.0f32
+    pub render_transform_scale_x: f32 = 0.0f32
+    pub render_transform_scale_y: f32 = 0.0f32
+    pub b_ignore_ui_scaling: bool = false
+    pub dpi_scaler: f32 = 0.0f32
+    pub b_capture_mouse_input: bool = false
+    pub close_button_name: u64 = 0u64
+    pub title_label_name: u64 = 0u64
+    pub download_message_label_name: u64 = 0u64
+    pub upload_message_label_name: u64 = 0u64
+    pub b_is_gameplay_ui: bool = false
+    pub overlay_widget_object_serial_number: i32 = 0i32
+    pub overlay_widget_object_index: i32 = 0i32
+    pub components_count: i32 = 0i32
+    pub widget_tree: u64 = 0u64
+    pub player_context_local_player_object_index: i32 = 0i32
+    pub player_context_local_player_object_serial_number: i32 = 0i32
+    pub b_initialized: bool = false
+    pub opened_time: f64 = 0.0f64
+    pub b_removed_from_viewport: bool = false
+    pub show_global_chat_key_key_name: u64 = 0u64
+    pub show_global_chat_key_key_details_object: u64 = 0u64
+    pub show_tribe_chat_key_key_name: u64 = 0u64
+    pub show_tribe_chat_key_key_details_object: u64 = 0u64
+    pub show_local_chat_key_key_name: u64 = 0u64
+    pub show_local_chat_key_key_details_object: u64 = 0u64
+    pub show_alliance_chat_key_key_name: u64 = 0u64
+    pub show_alliance_chat_key_key_details_object: u64 = 0u64
+    pub toggle_auto_chat_key_key_name: u64 = 0u64
+    pub toggle_auto_chat_key_key_details_object: u64 = 0u64
+    pub scroll_chat_down_key_key_name: u64 = 0u64
+    pub scroll_chat_down_key_key_details_object: u64 = 0u64
+    pub scroll_chat_up_key_key_name: u64 = 0u64
+    pub scroll_chat_up_key_key_details_object: u64 = 0u64
+    pub scroll_up_game_pad_key_key_name: u64 = 0u64
+    pub scroll_up_game_pad_key_key_details_object: u64 = 0u64
+    pub scroll_down_game_pad_key_key_name: u64 = 0u64
+    pub scroll_down_game_pad_key_key_details_object: u64 = 0u64
+    pub right_stick_function_modifier_key_key_name: u64 = 0u64
+    pub right_stick_function_modifier_key_key_details_object: u64 = 0u64
+    pub b_has_cycle_highlighted: bool = false
+    pub b_cached_is_gamepad_active: bool = false
+    pub org_render_transform_pivot_y: f32 = 0.0f32
+    pub org_render_transform_translation_y: f32 = 0.0f32
+    pub org_render_transform_scale_x: f32 = 0.0f32
+    pub org_render_transform_scale_y: f32 = 0.0f32
+    pub timeout_interval: f32 = 0.0f32
+    pub title_text_block: u64 = 0u64
+    pub download_message_text_block: u64 = 0u64
+    pub upload_message_text_block: u64 = 0u64
+    pub current_active_message_text_block: u64 = 0u64
+    pub last_opened_time: f64 = 0.0f64
+    pub last_dots_update_time: f64 = 0.0f64
+    pub close_button: u64 = 0u64
+}
+
+pub struct UUI_Tutorial {
+    pub render_transform_pivot_y: f32 = 0.0f32
+    pub render_transform_translation_y: f32 = 0.0f32
+    pub render_transform_scale_x: f32 = 0.0f32
+    pub render_transform_scale_y: f32 = 0.0f32
+    pub b_capture_mouse_input: bool = false
+    pub b_ignore_ui_scaling: bool = false
+    pub dpi_scaler: f32 = 0.0f32
+    pub b_is_gameplay_ui: bool = false
+    pub overlay_widget_object_serial_number: i32 = 0i32
+    pub overlay_widget_object_index: i32 = 0i32
+    pub tutorial_title_label_name: u64 = 0u64
+    pub tutorial_text_label_name: u64 = 0u64
+    pub tutorial_image_name: u64 = 0u64
+    pub tutorial_title_label: u64 = 0u64
+    pub tutorial_text_label: u64 = 0u64
+    pub tutorial_image: u64 = 0u64
+    pub components_count: i32 = 0i32
+    pub widget_tree: u64 = 0u64
+    pub player_context_local_player_object_index: i32 = 0i32
+    pub player_context_local_player_object_serial_number: i32 = 0i32
+    pub b_initialized: bool = false
+    pub opened_time: f64 = 0.0f64
+    pub b_removed_from_viewport: bool = false
+    pub show_global_chat_key_key_name: u64 = 0u64
+    pub show_global_chat_key_key_details_object: u64 = 0u64
+    pub show_tribe_chat_key_key_name: u64 = 0u64
+    pub show_tribe_chat_key_key_details_object: u64 = 0u64
+    pub show_local_chat_key_key_name: u64 = 0u64
+    pub show_local_chat_key_key_details_object: u64 = 0u64
+    pub show_alliance_chat_key_key_name: u64 = 0u64
+    pub show_alliance_chat_key_key_details_object: u64 = 0u64
+    pub toggle_auto_chat_key_key_name: u64 = 0u64
+    pub toggle_auto_chat_key_key_details_object: u64 = 0u64
+    pub scroll_chat_down_key_key_name: u64 = 0u64
+    pub scroll_chat_down_key_key_details_object: u64 = 0u64
+    pub scroll_chat_up_key_key_name: u64 = 0u64
+    pub scroll_chat_up_key_key_details_object: u64 = 0u64
+    pub scroll_up_game_pad_key_key_name: u64 = 0u64
+    pub scroll_up_game_pad_key_key_details_object: u64 = 0u64
+    pub scroll_down_game_pad_key_key_name: u64 = 0u64
+    pub scroll_down_game_pad_key_key_details_object: u64 = 0u64
+    pub right_stick_function_modifier_key_key_name: u64 = 0u64
+    pub right_stick_function_modifier_key_key_details_object: u64 = 0u64
+    pub b_has_cycle_highlighted: bool = false
+    pub b_cached_is_gamepad_active: bool = false
+    pub org_render_transform_pivot_y: f32 = 0.0f32
+    pub org_render_transform_translation_y: f32 = 0.0f32
+    pub org_render_transform_scale_x: f32 = 0.0f32
+    pub org_render_transform_scale_y: f32 = 0.0f32
+}
+
+pub struct Unsigned_int {
+    pub value: u32 = 0u32
 }

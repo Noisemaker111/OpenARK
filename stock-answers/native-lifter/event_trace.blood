@@ -1,0 +1,1193 @@
+namespace native_lifter
+
+pub const PE_RAN_SENTINEL: i64 = -0x7F000000i64
+
+pub struct EventBlockPiece {
+    pub prefix: str
+    pub node_id: u32
+    pub kind: str
+    pub extra_id: u32
+}
+
+pub struct EventBlockSpec {
+    pub pieces: Vec<EventBlockPiece>
+    pub suffix: str
+}
+
+pub fn stack_label(off: i64) -> str {
+    "@stack${65536i64 - off};"
+}
+
+fn parse_event_func_sym(sym: str) -> Option<(str, str, u32)> {
+    // Format: "Owner::FuncName#slot"
+    let hash = sym.find("#") catch { _ => return .None }
+    let sep = sym.find("::") catch { _ => return .None }
+    if sep + 2u64 >= hash { return .None }
+    let owner = sym[0u64..sep].clone()
+    let fname = sym[sep + 2u64..hash].clone()
+    let slot_s = sym[hash + 1u64..sym.len()].clone()
+    let slot = (std.num.parse_u64(slot_s) catch { _ => return .None }).to_u32()
+    .Some((owner, fname, slot))
+}
+
+fn parse_event_prop_sym(sym: str) -> Option<(str, str, u32, u32)> {
+    // Format: "Owner::FuncName#slot:prop_idx"
+    let colon = sym.rfind(":") catch { _ => return .None }
+    let head = sym[0u64..colon].clone()
+    let pidx_s = sym[colon + 1u64..sym.len()].clone()
+    let pidx = (std.num.parse_u64(pidx_s) catch { _ => return .None }).to_u32()
+    let .Some((owner, fname, slot)) = parse_event_func_sym(head) else { return .None }
+    .Some((owner, fname, slot, pidx))
+}
+
+fn make_event_func_sym(owner: str, fname: str, slot: u32) -> str {
+    "${owner}::${fname}#${slot}"
+}
+
+fn make_event_prop_sym(owner: str, fname: str, slot: u32, pidx: u32) -> str {
+    "${owner}::${fname}#${slot}:${pidx}"
+}
+
+fn event_prop_by_idx(ef: EventFn, pidx: u32) -> Option<EventProp> {
+    let i = 0u64
+    while i < ef.props.len() {
+        if ef.props[i].idx == pidx {
+            return .Some(ef.props[i].clone())
+        }
+        i += 1u64
+    }
+    .None
+}
+
+fn SymReader.stack_rsp_off(mut r: SymReader, s: SymState) -> Option<i64> {
+    let stack_sym = r.arena.intern_sym("stack")
+    let rsp_v = s.get_reg(mut r.arena, REG_RSP)
+    match r.resolve_ptr(rsp_v) {
+        .Some(tp) => if tp.0 == stack_sym { .Some(tp.1) } else { .None }
+        .None => .None
+    }
+}
+
+fn check_ufunc_field(mut r: SymReader, mut pl: Places, field_name: str, val: u64, off: i64, nbytes: u32) -> Option<u32> {
+    let fo = pdb_field_off(mut pl, "UFunction", field_name.clone())
+    let fs = pdb_field_size(mut pl, "UFunction", field_name)
+    if fo >= 0i64 && fs > 0u32 && fo <= off && off + nbytes.to_i64() <= fo + fs.to_i64() {
+        let lo_bits = ((off - fo) * 8i64).to_u32()
+        let full = r.arena.const_u64(val, fs * 8u32)
+        return .Some(r.arena.ext(full, lo_bits, nbytes * 8u32))
+    }
+    .None
+}
+
+/// Reads a registered `UFunction` field when `addr` is `REG_FUNCTION` or `Add(REG_FUNCTION, const)`.
+pub fn SymReader.try_read_event_ufunction(mut r: SymReader, syms: SymbolTable, mut pl: Places, addr: u32, nbytes: u32) -> Option<u32> {
+    if !syms.events.loaded { return .None }
+    let base_node = addr
+    let off = 0i64
+    match r.arena.nodes[addr.to_u64()].op.clone() {
+        .Binary { op, a, b } => {
+            if op == BOP_ADD && r.arena.is_const_any(b) {
+                base_node = a
+                off = r.arena.const_val(b).to_i64()
+            } else if op == BOP_ADD && r.arena.is_const_any(a) {
+                base_node = b
+                off = r.arena.const_val(a).to_i64()
+            }
+        }
+        _ => {}
+    }
+    let .Registered { kind: REG_FUNCTION, sym } = r.arena.nodes[base_node.to_u64()].op.clone() else { return .None }
+    let .Some((owner, _fname, slot)) = parse_event_func_sym(r.arena.sym_str(sym)) else { return .None }
+    let .Some(ef) = syms.events.get_fn(owner.clone(), slot) else { return .None }
+    if check_ufunc_field(mut r, mut pl, "FunctionFlags", ef.func_flags, off, nbytes) is .Some(v) { return .Some(v) }
+    if check_ufunc_field(mut r, mut pl, "ParmsSize", ef.parms_size.to_u64(), off, nbytes) is .Some(v) { return .Some(v) }
+    if check_ufunc_field(mut r, mut pl, "NumParms", ef.num_parms.to_u64(), off, nbytes) is .Some(v) { return .Some(v) }
+    if check_ufunc_field(mut r, mut pl, "ReturnValueOffset", ef.ret_val_off.to_u64(), off, nbytes) is .Some(v) { return .Some(v) }
+    if check_ufunc_field(mut r, mut pl, "PropertiesSize", ef.props_size.to_u64(), off, nbytes) is .Some(v) { return .Some(v) }
+    if check_ufunc_field(mut r, mut pl, "ObjectFlags", 69u64, off, nbytes) is .Some(v) { return .Some(v) }
+    if check_ufunc_field(mut r, mut pl, "Script", 0u64, off, nbytes) is .Some(v) { return .Some(v) }
+    if check_ufunc_field(mut r, mut pl, "SuperStruct", 0u64, off, nbytes) is .Some(v) { return .Some(v) }
+    if check_ufunc_field(mut r, mut pl, "FirstPropertyToInit", 0u64, off, nbytes) is .Some(v) { return .Some(v) }
+    .None
+}
+
+fn check_uprop_field(mut r: SymReader, mut pl: Places, cls: str, field_name: str, val: u64, off: i64, nbytes: u32) -> Option<u32> {
+    let fo = pdb_field_off(mut pl, cls.clone(), field_name.clone())
+    let fs = pdb_field_size(mut pl, cls, field_name)
+    if fo >= 0i64 && fs > 0u32 && fo <= off && off + nbytes.to_i64() <= fo + fs.to_i64() {
+        let lo_bits = ((off - fo) * 8i64).to_u32()
+        let full = r.arena.const_u64(val, fs * 8u32)
+        return .Some(r.arena.ext(full, lo_bits, nbytes * 8u32))
+    }
+    .None
+}
+
+/// Reads a registered `UProperty` field when `addr` is `REG_PROPERTY` or `Add(REG_PROPERTY, const)`.
+pub fn SymReader.try_read_event_uproperty(mut r: SymReader, syms: SymbolTable, mut pl: Places, addr: u32, nbytes: u32) -> Option<u32> {
+    if !syms.events.loaded { return .None }
+    let base_node = addr
+    let off = 0i64
+    match r.arena.nodes[addr.to_u64()].op.clone() {
+        .Binary { op, a, b } => {
+            if op == BOP_ADD && r.arena.is_const_any(b) {
+                base_node = a
+                off = r.arena.const_val(b).to_i64()
+            } else if op == BOP_ADD && r.arena.is_const_any(a) {
+                base_node = b
+                off = r.arena.const_val(a).to_i64()
+            }
+        }
+        _ => {}
+    }
+    let .Registered { kind: REG_PROPERTY, sym } = r.arena.nodes[base_node.to_u64()].op.clone() else { return .None }
+    let .Some((owner, fname, slot, pidx)) = parse_event_prop_sym(r.arena.sym_str(sym)) else { return .None }
+    let .Some(ef) = syms.events.get_fn(owner.clone(), slot) else { return .None }
+    let .Some(prop) = event_prop_by_idx(ef, pidx) else { return .None }
+    let next_off = pdb_field_off(mut pl, "UField", "Next")
+    if next_off >= 0i64 && off == next_off && nbytes == 8u32 {
+        if prop.next_idx > 0u32 {
+            return .Some(r.arena.registered(REG_PROPERTY, make_event_prop_sym(owner, fname, slot, prop.next_idx)))
+        }
+        return .Some(r.arena.const_u64(0u64, 64u32))
+    }
+    if check_uprop_field(mut r, mut pl, "UProperty", "Offset_Internal", prop.offset.to_u64(), off, nbytes) is .Some(v) { return .Some(v) }
+    if check_uprop_field(mut r, mut pl, "UProperty", "ElementSize", prop.elem_size.to_u64(), off, nbytes) is .Some(v) { return .Some(v) }
+    if check_uprop_field(mut r, mut pl, "UProperty", "ArrayDim", prop.array_dim.to_u64(), off, nbytes) is .Some(v) { return .Some(v) }
+    if check_uprop_field(mut r, mut pl, "UProperty", "PropertyFlags", prop.prop_flags, off, nbytes) is .Some(v) { return .Some(v) }
+    if check_uprop_field(mut r, mut pl, "UObject", "ObjectFlags", 69u64, off, nbytes) is .Some(v) { return .Some(v) }
+    .None
+}
+
+/// Handles virtual `UProperty::CopyCompleteValueToScriptVM` (`slot == 0x288`) on a registered `REG_PROPERTY`.
+pub fn SymReader.try_copy_property_to_script_vm(mut r: SymReader, syms: SymbolTable, mut pl: Places, mut s: SymState) -> bool {
+    if !syms.events.loaded { return false }
+    let rcx_v = s.get_reg(mut r.arena, REG_RCX)
+    let .Registered { kind: REG_PROPERTY, sym } = r.arena.nodes[rcx_v.to_u64()].op.clone() else { return false }
+    let .Some((owner, fname, slot, pidx)) = parse_event_prop_sym(r.arena.sym_str(sym)) else { return false }
+    let .Some(ef) = syms.events.get_fn(owner.clone(), slot) else { return false }
+    let .Some(prop) = event_prop_by_idx(ef, pidx) else { return false }
+    let stack_sym = r.arena.intern_sym("stack")
+    let dst_v = s.get_reg(mut r.arena, REG_RDX)
+    let src_v = s.get_reg(mut r.arena, REG_R8)
+    let .Some((dsym, doff)) = r.resolve_ptr(dst_v) else { return false }
+    let .Some((ssym, soff)) = r.resolve_ptr(src_v) else { return false }
+    if dsym != stack_sym || ssym != stack_sym { return false }
+    let prop_lbl = "@property ${owner}::${fname}.${prop.field};"
+    let total_sz = (prop.elem_size * prop.array_dim).to_i64()
+    let z0 = r.arena.const_u64(0u64, 64u32)
+    if prop.prop_class == "UObjectProperty" || prop.prop_class == "UClassProperty" {
+        s.calls.push(CallRecord {
+            cond: NODE_ONE
+            name: ">UObjectPropertyBase::CopyCompleteValueToScriptVM"
+            args: [z0, z0, z0].to_vec()
+            arg_kinds: ["lit:${prop_lbl}", "lit:${stack_label(doff)}", "lit:${stack_label(soff)}"].to_vec()
+        })
+        let ai = 0u32
+        while ai < prop.array_dim {
+            s.calls.push(CallRecord {
+                cond: NODE_ONE
+                name: ">UObjectProperty::GetObjectPropertyValue"
+                args: [z0, z0].to_vec()
+                arg_kinds: ["lit:${prop_lbl}", "lit:${stack_label(soff + 8i64 * ai.to_i64())}"].to_vec()
+            })
+            ai += 1u32
+        }
+    } else if prop.prop_class == "UStructProperty" {
+        let short_owner = if owner.len() > 1u64 { owner[1u64..owner.len()].clone() } else { owner.clone() }
+        let parms_struct = "${short_owner}_event${fname}_Parms"
+        let struct_ty = ""
+        if try_layout_of(mut pl, parms_struct) is .Some(tl) {
+            let fi = 0u64
+            while fi < tl.fields.len() {
+                if tl.fields[fi].name == prop.field {
+                    struct_ty = field_decl_type(parms_struct.clone(), tl.fields[fi].name.clone(), tl.fields[fi].decl.clone())
+                    break
+                }
+                fi += 1u64
+            }
+        }
+        s.calls.push(CallRecord {
+            cond: NODE_ONE
+            name: ">folded[UProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM]"
+            args: [z0, z0, z0].to_vec()
+            arg_kinds: ["lit:${prop_lbl}", "lit:${stack_label(doff)}", "lit:${stack_label(soff)}"].to_vec()
+        })
+        if !struct_ty.is_empty() {
+            let has_cpp_copy = false
+            let ops_name = "UScriptStruct::TCppStructOps<${struct_ty}>::Copy"
+            if syms.by_name.lookup(ops_name.clone()) is .Some(ents) {
+                let ei = 0u64
+                while ei < ents.len() {
+                    if ents[ei].size > 4u64 {
+                        has_cpp_copy = true
+                        break
+                    }
+                    ei += 1u64
+                }
+            }
+            if has_cpp_copy {
+                let short_t = if struct_ty.starts_with("F") { struct_ty[1u64..struct_ty.len()].clone() } else { struct_ty.clone() }
+                let dim_v = r.arena.const_u64(prop.array_dim.to_u64(), 64u32)
+                s.calls.push(CallRecord {
+                    cond: NODE_ONE
+                    name: ">UStructProperty::CopyValuesInternal"
+                    args: [z0, z0, z0, dim_v].to_vec()
+                    arg_kinds: ["lit:${prop_lbl}", "lit:${stack_label(doff)}", "lit:${stack_label(soff)}", "u64"].to_vec()
+                })
+                s.calls.push(CallRecord {
+                    cond: NODE_ONE
+                    name: ">UScriptStruct::CopyScriptStruct"
+                    args: [z0, z0, z0, dim_v].to_vec()
+                    arg_kinds: ["lit:@struct ${short_t};", "lit:${stack_label(doff)}", "lit:${stack_label(soff)}", "u64"].to_vec()
+                })
+                s.calls.push(CallRecord {
+                    cond: NODE_ONE
+                    name: ">${ops_name}"
+                    args: [z0, z0, z0, dim_v].to_vec()
+                    arg_kinds: ["lit:@struct operations ${short_t};", "lit:${stack_label(doff)}", "lit:${stack_label(soff)}", "u64"].to_vec()
+                })
+            } else {
+                s.calls.push(CallRecord {
+                    cond: NODE_ONE
+                    name: ">MSVCR120!memcpy"
+                    args: [z0, z0, r.arena.const_u64(total_sz.to_u64(), 64u32)].to_vec()
+                    arg_kinds: ["lit:${stack_label(doff)}", "lit:${stack_label(soff)}", "u64"].to_vec()
+                })
+            }
+        } else {
+            s.calls.push(CallRecord {
+                cond: NODE_ONE
+                name: ">MSVCR120!memcpy"
+                args: [z0, z0, r.arena.const_u64(total_sz.to_u64(), 64u32)].to_vec()
+                arg_kinds: ["lit:${stack_label(doff)}", "lit:${stack_label(soff)}", "u64"].to_vec()
+            })
+        }
+    } else {
+        s.calls.push(CallRecord {
+            cond: NODE_ONE
+            name: ">folded[UProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM]"
+            args: [z0, z0, z0].to_vec()
+            arg_kinds: ["lit:${prop_lbl}", "lit:${stack_label(doff)}", "lit:${stack_label(soff)}"].to_vec()
+        })
+        s.calls.push(CallRecord {
+            cond: NODE_ONE
+            name: ">MSVCR120!memcpy"
+            args: [z0, z0, r.arena.const_u64(total_sz.to_u64(), 64u32)].to_vec()
+            arg_kinds: ["lit:${stack_label(doff)}", "lit:${stack_label(soff)}", "u64"].to_vec()
+        })
+    }
+    let bi = 0i64
+    while bi < total_sz {
+        let bv = s.stack.lookup(soff + bi) ?? r.arena.unk(8u32)
+        s.stack.insert(doff + bi, bv)
+        bi += 1i64
+    }
+    true
+}
+
+fn strip_const_decl(t: str) -> str {
+    let s = t.trim()
+    if s.starts_with("const ") { s[6u64..s.len()].trim() } else { s }
+}
+
+fn field_decl_type(struct_name: str, field_name: str, decl: str) -> str {
+    let d = decl.trim()
+    if struct_name == "FTransform" && d.starts_with("__m128 ") {
+        return if field_name == "Rotation" { "FQuat" } else { "FVector" }
+    }
+    let bit_pat = "${field_name} : "
+    if d.contains(bit_pat.clone()) {
+        let pos = d.find(bit_pat) catch { _ => d.len() }
+        return strip_const_decl(d[0u64..pos].clone())
+    }
+    if d.ends_with(field_name.clone()) {
+        return strip_const_decl(d[0u64..d.len() - field_name.len()].clone())
+    }
+    strip_const_decl(d)
+}
+
+fn parse_fixed_array_type(t: str) -> Option<(str, u64)> {
+    let lb = t.find("[") catch { _ => return .None }
+    let elem = t[0u64..lb].trim()
+    let rest = t[lb..t.len()].clone()
+    let total = 1u64
+    let i = 0u64
+    while i < rest.len() {
+        if rest.byte(i) == 91u8 { // '['
+            let j = i + 1u64
+            while j < rest.len() && rest.byte(j) != 93u8 { j += 1u64 }
+            let n = std.num.parse_u64(rest[i + 1u64..j].clone()) catch { _ => return .None }
+            total *= n
+            i = j + 1u64
+        } else {
+            i += 1u64
+        }
+    }
+    if elem.is_empty() || total == 0u64 { return .None }
+    .Some((elem, total))
+}
+
+fn SymReader.spell_event_type(
+    mut r: SymReader,
+    mut pl: Places,
+    told: Map<str, (LeafDef, u32)>,
+    t_in: str,
+    path: str,
+    mut pieces: Vec<EventBlockPiece>,
+    pending: str,
+    depth: u32
+) -> Option<str> {
+    if depth > 8u32 { return .None }
+    let t = strip_const_decl(t_in)
+    if told.lookup(path.clone()) is .Some(pair) {
+        let (leaf, val) = pair
+        if r.arena.is_unk(val) { return .None }
+        let k = leaf.kind.clone()
+        let pk = if k == "obj" || k == "data" {
+            "thing"
+        } else if k == "name" {
+            "name"
+        } else if k == "f32" || k == "f64" || k == "bool" {
+            k
+        } else {
+            k
+        }
+        pieces.push(EventBlockPiece { prefix: pending.clone(), node_id: val, kind: pk, extra_id: 0u32 })
+        return .Some("")
+    }
+    if told.lookup("${path}#num") is .Some(num_pair) {
+        let (_, num_v) = num_pair
+        if told.lookup("${path}#data") is .Some(data_pair) {
+            let (_, dv) = data_pair
+            if !r.arena.is_unk(dv) {
+                let is_temp = match r.arena.nodes[dv.to_u64()].op.clone() {
+                    .Ptr { base_sym, .. } => {
+                        let bn = r.arena.sym_str(base_sym)
+                        bn == "stack" || bn.starts_with("heap")
+                    }
+                    _ => false
+                }
+                if t == "FString" {
+                    if !is_temp {
+                        pieces.push(EventBlockPiece { prefix: pending.clone(), node_id: dv, kind: "text", extra_id: 0u32 })
+                        return .Some("")
+                    }
+                } else if !is_temp {
+                    pieces.push(EventBlockPiece { prefix: pending.clone(), node_id: dv, kind: "list", extra_id: 0u32 })
+                    return .Some("")
+                }
+            }
+        }
+        if r.arena.is_const_val(num_v, 0u64) {
+            let empty_lit = if t == "FString" { "s;" } else { "[]" }
+            return .Some("${pending}${empty_lit}")
+        }
+        return .None
+    }
+    if (t.starts_with("TSharedPtr<") || t.starts_with("TSharedRef<") || t.starts_with("TWeakPtr<"))
+        && told.contains("${path}.Object") {
+        return r.spell_event_type(mut pl, told, t, "${path}.Object", mut pieces, pending.clone(), depth + 1u32)
+    }
+    if t.starts_with("TWeakObjectPtr<") && told.contains("${path}.ObjectIndex") && told.contains("${path}.ObjectSerialNumber") {
+        let .Some((_, oiv)) = told.lookup("${path}.ObjectIndex") else { return .None }
+        let .Some((_, snv)) = told.lookup("${path}.ObjectSerialNumber") else { return .None }
+        if r.arena.is_unk(oiv) || r.arena.is_unk(snv) { return .None }
+        if r.arena.is_const_val(oiv, 0u64) && r.arena.is_const_val(snv, 0u64) {
+            return .Some("${pending}@;")
+        }
+        pieces.push(EventBlockPiece { prefix: pending.clone(), node_id: oiv, kind: "weak_ptr:${t}", extra_id: snv })
+        return .Some("")
+    }
+    if parse_fixed_array_type(t.clone()) is .Some(apair) {
+        let (elem_t, cnt) = apair
+        let cur = "${pending}["
+        let ai = 0u64
+        while ai < cnt {
+            if ai > 0u64 { cur = "${cur}," }
+            let .Some(nxt) = r.spell_event_type(mut pl, told, elem_t.clone(), "${path}.${ai}", mut pieces, cur.clone(), depth + 1u32) else { return .None }
+            cur = nxt
+            ai += 1u64
+        }
+        return .Some("${cur}]")
+    }
+    if t.starts_with("TWeakObjectPtr<") || t.starts_with("TSharedPtr<") || t.starts_with("TWeakPtr<") || t.starts_with("TSharedRef<") {
+        return .None
+    }
+    let .Some(tl) = try_layout_of(mut pl, t.clone()) else { return .None }
+    let short_t = if t.starts_with("F") { t[1u64..t.len()].clone() } else { t.clone() }
+    let cur = "${pending}(${short_t} "
+    let fi = 0u64
+    let emitted = 0u64
+    while fi < tl.fields.len() {
+        let fd = tl.fields[fi].clone()
+        fi += 1u64
+        if emitted > 0u64 { cur = "${cur}," }
+        cur = "${cur}${fd.name}="
+        let fty = field_decl_type(t.clone(), fd.name.clone(), fd.decl)
+        let .Some(nxt) = r.spell_event_type(mut pl, told, fty, "${path}.${fd.name}", mut pieces, cur.clone(), depth + 1u32) else { return .None }
+        cur = nxt
+        emitted += 1u64
+    }
+    .Some("${cur})")
+}
+
+/// Builds an `EventBlockSpec` for `@stack<off>;{Param1=...,Param2=...}` from the caller's stack bytes.
+pub fn SymReader.build_event_block(mut r: SymReader, mut pl: Places, s: SymState, ef: EventFn, given: u32) -> Option<(u32, str)> {
+    if ef.parms_size == 0u32 {
+        return .Some((given, "thing"))
+    }
+    let stack_sym = r.arena.intern_sym("stack")
+    let .Some((bsym, boff)) = r.resolve_ptr(given) else { return .None }
+    if bsym != stack_sym { return .None }
+    let short_owner = if ef.owner.len() > 1u64 { ef.owner[1u64..ef.owner.len()].clone() } else { ef.owner.clone() }
+    let parms_struct = "${short_owner}_event${ef.name}_Parms"
+    let leaves = pl.of(parms_struct.clone()) catch { _ => return .None }
+    let told = Map.new<str, (LeafDef, u32)>()
+    let li = 0u64
+    while li < leaves.len() {
+        let leaf = leaves[li].clone()
+        li += 1u64
+        let v = if leaf.width == 0u32 {
+            r.arena.const_u64(0u64, 1u32)
+        } else {
+            let lo = (leaf.at / 8u32).to_i64()
+            let hi = ((leaf.at + leaf.width + 7u32) / 8u32).to_i64()
+            let nbytes = (hi - lo).to_u32()
+            let raw_opt: Option<u32> = try {
+                .Some(s.load_bytes(mut r.arena, r.allocs, stack_sym, boff + lo, nbytes)?)
+            } catch { _ => .None }
+            let .Some(raw) = raw_opt else { return .None }
+            let bit_off = leaf.at - (lo.to_u32() * 8u32)
+            r.arena.ext(raw, bit_off, leaf.width)
+        }
+        let pi = 0u64
+        while pi < leaf.paths.len() {
+            told.insert(leaf.paths[pi].clone(), (leaf.clone(), v))
+            pi += 1u64
+        }
+    }
+    let .Some(tl) = try_layout_of(mut pl, parms_struct.clone()) else { return .None }
+    let pieces = Vec.new<EventBlockPiece>()
+    let cur = "${stack_label(boff)}{"
+    let fi = 0u64
+    let emitted = 0u64
+    while fi < tl.fields.len() {
+        let fd = tl.fields[fi].clone()
+        fi += 1u64
+        if fd.name == "ReturnValue" { continue }
+        if emitted > 0u64 { cur = "${cur}," }
+        cur = "${cur}${fd.name}="
+        let fty = field_decl_type(parms_struct.clone(), fd.name.clone(), fd.decl)
+        let .Some(nxt) = r.spell_event_type(mut pl, told, fty, ".${fd.name}", mut pieces, cur.clone(), 0u32) else { return .None }
+        cur = nxt
+        emitted += 1u64
+    }
+    let spec = EventBlockSpec { pieces: pieces, suffix: "${cur}}" }
+    let idx = r.event_blocks.len().to_u32()
+    r.event_blocks.push(spec)
+    .Some((r.arena.const_u64(0u64, 64u32), "block:${idx}"))
+}
+
+fn SymReader.unwrap_event_class(mut r: SymReader, cls_in: u32) -> Option<str> {
+    let cls = cls_in
+    let guard = 0u32
+    while guard < 6u32 {
+        guard += 1u32
+        match r.arena.nodes[cls.to_u64()].op.clone() {
+            .Ite { t, f, .. } => {
+                if r.arena.is_const_val(t, 0u64) { cls = f; continue }
+                if r.arena.is_const_val(f, 0u64) { cls = t; continue }
+                return .None
+            }
+            .Registered { kind: REG_CLASS, sym } => return .Some(r.arena.sym_str(sym))
+            .Leaf { leaf_id, .. } => {
+                if leaf_id.to_u64() < r.leaf_meta.len() {
+                    let lm = r.leaf_meta[leaf_id.to_u64()].clone()
+                    if !lm.def.paths.is_empty() && lm.def.paths[0u64] == ".Class" && !lm.obj_class.is_empty() {
+                        return .Some(lm.obj_class)
+                    }
+                }
+                return .None
+            }
+            .Elem { leaf_id, .. } => {
+                if leaf_id.to_u64() < r.leaf_meta.len() {
+                    let lm = r.leaf_meta[leaf_id.to_u64()].clone()
+                    if !lm.def.paths.is_empty() && lm.def.paths[0u64] == ".Class" && !lm.obj_class.is_empty() {
+                        return .Some(lm.obj_class)
+                    }
+                }
+                return .None
+            }
+            .Ext { src, lo: 0u32 } => { cls = src; continue }
+            _ => return .None
+        }
+    }
+    .None
+}
+
+/// Checks whether `UObject::FindFunction[Checked]` can be traced through its real machine code
+/// into `UClass::FindFunctionByName` (static FName + registered class).
+pub fn SymReader.can_trace_find_function(mut r: SymReader, syms: SymbolTable, mut pl: Places, s: SymState) -> bool {
+    if !syms.events.loaded || !syms.events.layout.ready { return false }
+    let rdx_v = s.get_reg(mut r.arena, REG_RDX)
+    let .Registered { kind: REG_NAME, sym: nsym } = r.arena.nodes[rdx_v.to_u64()].op.clone() else { return false }
+    let fname = r.arena.sym_str(nsym)
+    let rcx_v = s.get_reg(mut r.arena, REG_RCX)
+    let rcv_cls = match r.receiver_class(mut pl, rcx_v, 0u32) {
+        .Some(c) => c
+        .None => if !r.this_class.is_empty() { r.this_class.clone() } else { return false }
+    }
+    syms.events.find(mut pl, rcv_cls, fname) is .Some(_)
+}
+
+/// Handles `UClass::FindFunctionByName` using ARK's registered function maps and PE-derived stack slots.
+pub fn SymReader.try_find_function_by_name(mut r: SymReader, syms: SymbolTable, mut pl: Places, mut s: SymState) -> bool {
+    if !syms.events.loaded || !syms.events.layout.ready { return false }
+    let rcx_v = s.get_reg(mut r.arena, REG_RCX)
+    let rdx_v = s.get_reg(mut r.arena, REG_RDX)
+    let .Registered { kind: REG_NAME, sym: nsym } = r.arena.nodes[rdx_v.to_u64()].op.clone() else { return false }
+    let fname = r.arena.sym_str(nsym)
+    let .Some(kind) = r.unwrap_event_class(rcx_v) else { return false }
+    let .Some((looked, found)) = syms.events.find(mut pl, kind.clone(), fname.clone()) else { return false }
+    let .Some(caller_rsp) = r.stack_rsp_off(s) else { return false }
+    let entry_rsp = caller_rsp - 8i64
+    let cls_reg = r.arena.registered(REG_CLASS, kind.clone())
+    let r8_v = s.get_reg(mut r.arena, REG_R8)
+    let ff_args = Vec.new<u32>()
+    let ff_kinds = Vec.new<str>()
+    ff_args.push(cls_reg)
+    ff_kinds.push("thing")
+    ff_args.push(rdx_v)
+    ff_kinds.push("name")
+    ff_args.push(r8_v)
+    if r.arena.is_const_any(r8_v) {
+        ff_kinds.push("u64")
+    } else {
+        ff_kinds.push("tilde")
+    }
+    s.calls.push(CallRecord { cond: NODE_ONE, name: ">UClass::FindFunctionByName", args: ff_args, arg_kinds: ff_kinds })
+
+    let lay = syms.events.layout.clone()
+    let z0 = r.arena.const_u64(0u64, 64u32)
+    let find_id_name = ">TSet<TPair<FName,UFunction *>,TDefaultMapKeyFuncs<FName,UFunction *,0>,FDefaultSetAllocator>::FindId"
+    let inline_name = ">TSizedInlineAllocator<1,32,TSizedDefaultAllocator<32> >::ForElementType<FSetElementId>::GetInlineElements"
+    let key_esc = escape_call_name(fname.clone())
+    let li = 0u64
+    while li < looked.len() {
+        let (of, some, is_iface) = looked[li].clone()
+        li += 1u64
+        let slot_off = if is_iface { lay.lookup_slot_iface } else { lay.lookup_slot_class }
+        let out_lbl = stack_label(entry_rsp + slot_off)
+        s.calls.push(CallRecord {
+            cond: NODE_ONE
+            name: find_id_name.clone()
+            args: [z0, z0, z0].to_vec()
+            arg_kinds: ["lit:@map ${of};", "lit:${out_lbl}", "lit:n${key_esc};"].to_vec()
+        })
+        if some {
+            s.calls.push(CallRecord {
+                cond: NODE_ONE
+                name: ">folded-low32"
+                args: [z0].to_vec()
+                arg_kinds: ["lit:n${key_esc};"].to_vec()
+            })
+            s.calls.push(CallRecord {
+                cond: NODE_ONE
+                name: inline_name.clone()
+                args: [z0].to_vec()
+                arg_kinds: ["lit:@map ${of}+56;"].to_vec()
+            })
+        }
+    }
+    match found {
+        .Some((of, slot)) => {
+            s.calls.push(CallRecord {
+                cond: NODE_ONE
+                name: ">${lay.debug_get_disp}"
+                args: [z0, z0].to_vec()
+                arg_kinds: ["lit:@map ${of};", "lit:${slot}"].to_vec()
+            })
+            let reg_f = r.arena.registered(REG_FUNCTION, make_event_func_sym(of, fname, slot))
+            s.set_reg(mut r.arena, REG_RAX, reg_f)
+        }
+        .None => {
+            s.set_reg(mut r.arena, REG_RAX, z0)
+        }
+    }
+    true
+}
+
+/// Handles `FFrame::StepExplicitProperty` inside an active `UObject::ProcessEvent` native invocation.
+pub fn SymReader.try_step_explicit_property(mut r: SymReader, syms: SymbolTable, mut pl: Places, mut s: SymState) -> bool {
+    if !syms.events.loaded || !syms.events.layout.ready { return false }
+    let stack_sym = r.arena.intern_sym("stack")
+    let rcx_v = s.get_reg(mut r.arena, REG_RCX)
+    let .Some((fsym, foff)) = r.resolve_ptr(rcx_v) else { return false }
+    if fsym != stack_sym { return false }
+    let .Some((owner, slot, block_at)) = r.event_frames.lookup(foff) else { return false }
+    let .Some(ef) = syms.events.get_fn(owner.clone(), slot) else { return false }
+    let lay = syms.events.layout.clone()
+    let chain_opt: Option<u32> = try {
+        .Some(s.load_bytes(mut r.arena, r.allocs, stack_sym, foff + lay.fframe_prop_chain_off, 8u32)?)
+    } catch { _ => .None }
+    let .Some(chain_v) = chain_opt else { return false }
+    let .Registered { kind: REG_PROPERTY, sym: psym } = r.arena.nodes[chain_v.to_u64()].op.clone() else { return false }
+    let .Some((p_owner, p_fname, p_slot, pidx)) = parse_event_prop_sym(r.arena.sym_str(psym)) else { return false }
+    if p_owner != owner || p_slot != slot { return false }
+    let .Some(prop) = event_prop_by_idx(ef.clone(), pidx) else { return false }
+
+    // Advance PropertyChainForCompiledIn
+    let next_chain = if prop.next_idx > 0u32 {
+        r.arena.registered(REG_PROPERTY, make_event_prop_sym(p_owner.clone(), p_fname.clone(), p_slot, prop.next_idx))
+    } else {
+        r.arena.const_u64(0u64, 64u32)
+    }
+    let _ = s.store_bytes(mut r.arena, r.allocs, stack_sym, foff + lay.fframe_prop_chain_off, next_chain) catch { _ => () }
+    let _ = s.store_bytes(mut r.arena, r.allocs, stack_sym, foff + lay.fframe_recent_prop_off, chain_v) catch { _ => () }
+
+    let off = prop.offset.to_i64()
+    let total_sz = (prop.elem_size * prop.array_dim).to_i64()
+    let recent_addr_off = foff + lay.fframe_recent_addr_off
+    let prop_lbl = "@property ${p_owner}::${p_fname}.${prop.field};"
+    let z0 = r.arena.const_u64(0u64, 64u32)
+    let to_v = s.get_reg(mut r.arena, REG_RDX)
+
+    if (prop.prop_flags & CPF_OUT_PARM) != 0u64 {
+        let out_ptr = r.arena.ptr("stack", block_at + off)
+        let _ = s.store_bytes(mut r.arena, r.allocs, stack_sym, recent_addr_off, out_ptr) catch { _ => () }
+        return true
+    }
+
+    let loc_opt: Option<u32> = try {
+        .Some(s.load_bytes(mut r.arena, r.allocs, stack_sym, foff + lay.fframe_locals_off, 8u32)?)
+    } catch { _ => .None }
+    let .Some(loc_v) = loc_opt else { return false }
+    let .Some((lsym, loff)) = r.resolve_ptr(loc_v) else { return false }
+    if lsym != stack_sym { return false }
+    let local_at = loff + off
+    let local_ptr = r.arena.ptr("stack", local_at)
+    let _ = s.store_bytes(mut r.arena, r.allocs, stack_sym, recent_addr_off, local_ptr) catch { _ => () }
+
+    if r.resolve_ptr(to_v) is .Some((tsym, toff)) {
+        if tsym == stack_sym {
+            if prop.prop_class == "UObjectProperty" || prop.prop_class == "UClassProperty" {
+                s.calls.push(CallRecord {
+                    cond: NODE_ONE
+                    name: ">UObjectPropertyBase::CopyCompleteValueToScriptVM"
+                    args: [z0, z0, z0].to_vec()
+                    arg_kinds: ["lit:${prop_lbl}", "lit:${stack_label(toff)}", "lit:${stack_label(local_at)}"].to_vec()
+                })
+                let ai = 0u32
+                while ai < prop.array_dim {
+                    s.calls.push(CallRecord {
+                        cond: NODE_ONE
+                        name: ">UObjectProperty::GetObjectPropertyValue"
+                        args: [z0, z0].to_vec()
+                        arg_kinds: ["lit:${prop_lbl}", "lit:${stack_label(local_at + 8i64 * ai.to_i64())}"].to_vec()
+                    })
+                    ai += 1u32
+                }
+            } else {
+                s.calls.push(CallRecord {
+                    cond: NODE_ONE
+                    name: ">folded[UProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM]"
+                    args: [z0, z0, z0].to_vec()
+                    arg_kinds: ["lit:${prop_lbl}", "lit:${stack_label(toff)}", "lit:${stack_label(local_at)}"].to_vec()
+                })
+                s.calls.push(CallRecord {
+                    cond: NODE_ONE
+                    name: ">MSVCR120!memcpy"
+                    args: [z0, z0, r.arena.const_u64(total_sz.to_u64(), 64u32)].to_vec()
+                    arg_kinds: ["lit:${stack_label(toff)}", "lit:${stack_label(local_at)}", "u64"].to_vec()
+                })
+            }
+            let bi = 0i64
+            while bi < total_sz {
+                let bv = s.stack.lookup(local_at + bi) ?? r.arena.unk(8u32)
+                s.stack.insert(toff + bi, bv)
+                bi += 1i64
+            }
+        }
+    }
+    true
+}
+
+fn SymReader.run_native_event(
+    mut r: SymReader,
+    pe: PeImage,
+    syms: SymbolTable,
+    mut pl: Places,
+    this_v: u32,
+    what_v: u32,
+    ef: EventFn,
+    given_v: u32,
+    blk_arg: (u32, str),
+    mut s: SymState,
+    depth: u32
+) -> () fails { LiftError } {
+    let lay = syms.events.layout.clone()
+    let .Some(top) = r.stack_rsp_off(s) else {
+        fail LiftError.NotPlain { reason: "native_event non-stack rsp" }
+    }
+    let own = top - lay.pushed_process_event
+    let fn_lbl = "@function ${ef.owner}::${ef.name};"
+    let z0 = r.arena.const_u64(0u64, 64u32)
+
+    let rcv_cls = match r.receiver_class(mut pl, this_v, 0u32) {
+        .Some(c) => c
+        .None => if !r.this_class.is_empty() { r.this_class.clone() } else { ef.owner.clone() }
+    }
+    let .Some((cs_rva, cs_name)) = resolve_vtable_method(pe, syms, mut pl, rcv_cls.clone(), 0x1e8i64) else {
+        fail LiftError.NotPlain { reason: "cannot resolve GetFunctionCallspace for ${rcv_cls}" }
+    }
+    // 1. Call GetFunctionCallspace(this, what, given, nullptr)
+    let cs_disp = if !cs_name.is_empty() { escape_call_name(cs_name.clone()) } else { syms.call_display_name(cs_rva, "AActor::GetFunctionCallspace") }
+    s.calls.push(CallRecord {
+        cond: NODE_ONE
+        name: ">${cs_disp}"
+        args: [this_v, z0, blk_arg.0, z0].to_vec()
+        arg_kinds: ["thing", "lit:${fn_lbl}", blk_arg.1.clone(), "thing"].to_vec()
+    })
+    let cs_s = s.clone()
+    cs_s.set_reg(mut r.arena, REG_RCX, this_v)
+    cs_s.set_reg(mut r.arena, REG_RDX, what_v)
+    cs_s.set_reg(mut r.arena, REG_R8, given_v)
+    cs_s.set_reg(mut r.arena, REG_R9, z0)
+    let cs_rsp = r.arena.ptr("stack", own - 8i64)
+    cs_s.set_reg(mut r.arena, REG_RSP, cs_rsp)
+    let .Some(cs_ent) = syms.lookup_rva(cs_rva) else {
+        fail LiftError.NotPlain { reason: "missing GetFunctionCallspace entry" }
+    }
+    let .Some(cs_code) = pe.read_rva(cs_rva, cs_ent.size) else {
+        fail LiftError.NotPlain { reason: "cannot read GetFunctionCallspace" }
+    }
+    let cs_cfg = build_cfg(cs_code.view_of(), pe.image_base + cs_rva) catch {
+        _ => fail LiftError.NotPlain { reason: "cannot decode GetFunctionCallspace" }
+    }
+    r.call_depth += 1u32
+    r.active_calls.insert(cs_rva)
+    let s_after_cs = try {
+        r.run_cfg_with_syms(pe, syms, mut pl, cs_cfg, pe.image_base + cs_rva, .None, move cs_s, depth + 1u32)?
+    } catch {
+        e => {
+            r.active_calls.remove(cs_rva)
+            r.call_depth -= 1u32
+            fail e
+        }
+    }
+    r.active_calls.remove(cs_rva)
+    r.call_depth -= 1u32
+    s = s_after_cs
+    let space = r.arena.ext(s.get_reg(mut r.arena, REG_RAX), 0u32, 32u32)
+    let away = r.arena.ext(space, 0u32, 1u32)
+    let here = r.arena.ext(space, 1u32, 1u32)
+    if r.arena.is_unk(away) || r.arena.is_unk(here) {
+        fail LiftError.NotPlain { reason: "undefined FunctionCallspace" }
+    }
+
+    // 2. If Remote bit may be set, call CallRemoteFunction(this, what, given, nullptr, nullptr)
+    if !r.arena.is_const_val(away, 0u64) {
+        let .Some((rem_rva, rem_name)) = resolve_vtable_method(pe, syms, mut pl, rcv_cls.clone(), 0x1f0i64) else {
+            fail LiftError.NotPlain { reason: "cannot resolve CallRemoteFunction for ${rcv_cls}" }
+        }
+        let rem_disp = if !rem_name.is_empty() { escape_call_name(rem_name.clone()) } else { syms.call_display_name(rem_rva, "AActor::CallRemoteFunction") }
+        let sent = s.clone()
+        sent.facts = r.arena.add_fact(sent.facts.clone(), away)
+        sent.calls.push(CallRecord {
+            cond: NODE_ONE
+            name: ">${rem_disp}"
+            args: [this_v, z0, blk_arg.0, z0, z0].to_vec()
+            arg_kinds: ["thing", "lit:${fn_lbl}", blk_arg.1.clone(), "thing", "thing"].to_vec()
+        })
+        sent.set_reg(mut r.arena, REG_RCX, this_v)
+        sent.set_reg(mut r.arena, REG_RDX, what_v)
+        sent.set_reg(mut r.arena, REG_R8, given_v)
+        sent.set_reg(mut r.arena, REG_R9, z0)
+        let rem_rsp = r.arena.ptr("stack", own - 8i64)
+        sent.set_reg(mut r.arena, REG_RSP, rem_rsp)
+        let stack_sym = r.arena.intern_sym("stack")
+        let _ = sent.store_bytes(mut r.arena, r.allocs, stack_sym, own + 32i64, z0) catch { _ => () }
+        let .Some(rem_ent) = syms.lookup_rva(rem_rva) else {
+            fail LiftError.NotPlain { reason: "missing CallRemoteFunction entry" }
+        }
+        let .Some(rem_code) = pe.read_rva(rem_rva, rem_ent.size) else {
+            fail LiftError.NotPlain { reason: "cannot read CallRemoteFunction" }
+        }
+        let rem_cfg = build_cfg(rem_code.view_of(), pe.image_base + rem_rva) catch {
+            _ => fail LiftError.NotPlain { reason: "cannot decode CallRemoteFunction" }
+        }
+        r.call_depth += 1u32
+        r.active_calls.insert(rem_rva)
+        let sent_out = try {
+            r.run_cfg_with_syms(pe, syms, mut pl, rem_cfg, pe.image_base + rem_rva, .None, move sent, depth + 1u32)?
+        } catch {
+            e => {
+                r.active_calls.remove(rem_rva)
+                r.call_depth -= 1u32
+                fail e
+            }
+        }
+        r.active_calls.remove(rem_rva)
+        r.call_depth -= 1u32
+        s = if r.arena.is_const_val(away, 1u64) { sent_out } else { join_states(mut r.arena, away, sent_out, s) }
+    }
+    let top_ptr = r.arena.ptr("stack", top)
+    s.set_reg(mut r.arena, REG_RSP, top_ptr)
+
+    // 3. If Local bit is guaranteed 0, we are done!
+    if r.arena.is_const_val(here, 0u64) {
+        return
+    }
+
+    // 4. Local execution: FFrame setup -> UFunction::Invoke -> exec* -> teardown
+    let size = ef.props_size.to_i64()
+    let taken = ef.parms_size.to_i64()
+    if ef.first_prop_to_init != 0u32 {
+        fail LiftError.NotPlain { reason: "event has FirstPropertyToInit" }
+    }
+    let stack_sym = r.arena.intern_sym("stack")
+    let block_at_opt: Option<i64> = match r.resolve_ptr(given_v) {
+        .Some((bsym, boff)) => if bsym == stack_sym { .Some(boff) } else { .None }
+        .None => .None
+    }
+    if taken > 0i64 && block_at_opt is .None {
+        fail LiftError.NotPlain { reason: "event parms not on stack" }
+    }
+    let on = s.clone()
+    on.facts = r.arena.add_fact(on.facts.clone(), here)
+    let frame = own + lay.frame_offset
+    let low = own
+    let has_local = size > 0i64
+    let local = 0i64
+    if has_local {
+        let aligned = (size + 30i64) & (0i64 - 16i64)
+        low = own - aligned
+        on.calls.push(CallRecord {
+            cond: NODE_ONE
+            name: ">__chkstk"
+            args: [z0].to_vec()
+            arg_kinds: ["lit:${own - low}"].to_vec()
+        })
+        local = (low + 0x30i64 + 15i64) & (0i64 - 16i64)
+    }
+    let local_ptr = if has_local { r.arena.ptr("stack", local) } else { z0 }
+    let local_lbl = if has_local { stack_label(local) } else { "@;" }
+    let block_lbl = match block_at_opt {
+        .Some(ba) => stack_label(ba)
+        .None => "@;"
+    }
+    let chain_node = if ef.children_idx > 0u32 {
+        r.arena.registered(REG_PROPERTY, make_event_prop_sym(ef.owner.clone(), ef.name.clone(), ef.slot, ef.children_idx))
+    } else {
+        z0
+    }
+    let chain_kind = if ef.children_idx > 0u32 {
+        match event_prop_by_idx(ef.clone(), ef.children_idx) {
+            .Some(cp) => "lit:@property ${ef.owner}::${ef.name}.${cp.field};"
+            .None => "thing"
+        }
+    } else {
+        "thing"
+    }
+    let frame_lbl = stack_label(frame)
+    on.calls.push(CallRecord {
+        cond: NODE_ONE
+        name: ">FFrame::FFrame"
+        args: [z0, this_v, z0, local_ptr, z0, chain_node].to_vec()
+        arg_kinds: ["lit:${frame_lbl}", "thing", "lit:${fn_lbl}", if has_local { "lit:${local_lbl}" } else { "thing" }, "thing", chain_kind].to_vec()
+    })
+    let flow_lbl = stack_label(frame + lay.fframe_flow_stack_off + 32i64)
+    on.calls.push(CallRecord {
+        cond: NODE_ONE
+        name: ">TSizedHeapAllocator<32,FMemory>::ForElementType<unsigned int>::ForElementType<unsigned int>"
+        args: [z0].to_vec()
+        arg_kinds: ["lit:${flow_lbl}"].to_vec()
+    })
+    on.calls.push(CallRecord {
+        cond: NODE_ONE
+        name: ">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ForAnyElementType"
+        args: [z0].to_vec()
+        arg_kinds: ["lit:${flow_lbl}"].to_vec()
+    })
+    on.calls.push(CallRecord {
+        cond: NODE_ONE
+        name: ">MSVCR120!memcpy"
+        args: [z0, z0, z0].to_vec()
+        arg_kinds: ["lit:${local_lbl}", "lit:${block_lbl}", "lit:${taken}"].to_vec()
+    })
+    let memset_dst_lbl = if has_local { stack_label(local + taken) } else { "@;" }
+    on.calls.push(CallRecord {
+        cond: NODE_ONE
+        name: ">MSVCR120!memset"
+        args: [z0, z0, z0].to_vec()
+        arg_kinds: ["lit:${memset_dst_lbl}", "lit:0", "lit:${size - taken}"].to_vec()
+    })
+    if has_local {
+        let ba = block_at_opt ?? 0i64
+        let bi = 0i64
+        while bi < size {
+            let bv = if bi < taken {
+                on.stack.lookup(ba + bi) ?? r.arena.unk(8u32)
+            } else {
+                r.arena.const_u64(0u64, 8u32)
+            }
+            on.stack.insert(local + bi, bv)
+            bi += 1i64
+        }
+    }
+    if lay.fframe_node_off >= 0i64 { let _ = on.store_bytes(mut r.arena, r.allocs, stack_sym, frame + lay.fframe_node_off, what_v) catch { _ => () } }
+    if lay.fframe_object_off >= 0i64 { let _ = on.store_bytes(mut r.arena, r.allocs, stack_sym, frame + lay.fframe_object_off, this_v) catch { _ => () } }
+    if lay.fframe_code_off >= 0i64 { let _ = on.store_bytes(mut r.arena, r.allocs, stack_sym, frame + lay.fframe_code_off, z0) catch { _ => () } }
+    if lay.fframe_locals_off >= 0i64 { let _ = on.store_bytes(mut r.arena, r.allocs, stack_sym, frame + lay.fframe_locals_off, local_ptr) catch { _ => () } }
+    if lay.fframe_prop_chain_off >= 0i64 { let _ = on.store_bytes(mut r.arena, r.allocs, stack_sym, frame + lay.fframe_prop_chain_off, chain_node) catch { _ => () } }
+    if lay.fframe_recent_addr_off >= 0i64 { let _ = on.store_bytes(mut r.arena, r.allocs, stack_sym, frame + lay.fframe_recent_addr_off, z0) catch { _ => () } }
+    if lay.fframe_recent_prop_off >= 0i64 { let _ = on.store_bytes(mut r.arena, r.allocs, stack_sym, frame + lay.fframe_recent_prop_off, z0) catch { _ => () } }
+
+    // Out-parm stack reservation
+    let out_cnt = 0i64
+    let has_out = false
+    let pi = 0u64
+    while pi < ef.props.len() {
+        let p = ef.props[pi].clone()
+        pi += 1u64
+        if !p.has_outer && (p.prop_flags & CPF_OUT_PARM) != 0u64 {
+            out_cnt += 1i64
+            if (p.prop_flags & 0x500u64) == 0x100u64 { has_out = true }
+        }
+    }
+    if has_out { low -= 0x30i64 * out_cnt }
+
+    let max_rvo: u32 = if lay.ufunc_ret_off_size == 2u32 { 0xFFFFu32 } else { 0xFFFFFFFFu32 }
+    let is_void_ev = ef.ret_val_off == max_rvo
+    let result_v = match block_at_opt {
+        .Some(ba) => r.arena.ptr("stack", ba + ef.ret_val_off.to_i64())
+        .None => r.arena.const_u64(ef.ret_val_off.to_u64(), 64u32)
+    }
+    let res_kind = if is_void_ev { "lit:@no result;" } else { "thing" }
+    on.calls.push(CallRecord {
+        cond: NODE_ONE
+        name: ">UFunction::Invoke"
+        args: [z0, this_v, z0, result_v].to_vec()
+        arg_kinds: ["lit:${fn_lbl}", "thing", "lit:${frame_lbl}", res_kind.clone()].to_vec()
+    })
+    on.calls.push(CallRecord {
+        cond: NODE_ONE
+        name: ">${ef.owner}::exec${ef.name}"
+        args: [this_v, z0, result_v].to_vec()
+        arg_kinds: ["thing", "lit:${frame_lbl}", res_kind].to_vec()
+    })
+    let exec_rva = if ef.func_va >= pe.image_base { ef.func_va - pe.image_base } else { ef.func_va }
+    let .Some(exec_ent) = syms.lookup_rva(exec_rva) else {
+        fail LiftError.NotPlain { reason: "missing exec${ef.name} entry" }
+    }
+    let .Some(exec_code) = pe.read_rva(exec_rva, exec_ent.size) else {
+        fail LiftError.NotPlain { reason: "cannot read exec${ef.name}" }
+    }
+    let exec_cfg = build_cfg(exec_code.view_of(), pe.image_base + exec_rva) catch {
+        _ => fail LiftError.NotPlain { reason: "cannot decode exec${ef.name}" }
+    }
+    let frame_ptr = r.arena.ptr("stack", frame)
+    let exec_rsp = r.arena.ptr("stack", low - 8i64 - lay.pushed_invoke - 8i64)
+    on.set_reg(mut r.arena, REG_RCX, this_v)
+    on.set_reg(mut r.arena, REG_RDX, frame_ptr)
+    on.set_reg(mut r.arena, REG_R8, result_v)
+    on.set_reg(mut r.arena, REG_RSP, exec_rsp)
+    r.event_frames.insert(frame, (ef.owner.clone(), ef.slot, block_at_opt ?? 0i64))
+    r.call_depth += 1u32
+    r.active_calls.insert(exec_rva)
+    let on_out = try {
+        r.run_cfg_with_syms(pe, syms, mut pl, exec_cfg, pe.image_base + exec_rva, .None, move on, depth + 1u32)?
+    } catch {
+        e => {
+            r.active_calls.remove(exec_rva)
+            r.call_depth -= 1u32
+            fail e
+        }
+    }
+    r.active_calls.remove(exec_rva)
+    r.call_depth -= 1u32
+
+    if !lay.invoke_epilogue_call.is_empty() {
+        on_out.calls.push(CallRecord {
+            cond: NODE_ONE
+            name: ">${lay.invoke_epilogue_call}"
+            args: [z0].to_vec()
+            arg_kinds: ["symbol"].to_vec()
+        })
+    }
+    on_out.calls.push(CallRecord {
+        cond: NODE_ONE
+        name: ">FFrame::~FFrame"
+        args: [z0].to_vec()
+        arg_kinds: ["lit:${frame_lbl}"].to_vec()
+    })
+    on_out.calls.push(CallRecord {
+        cond: NODE_ONE
+        name: ">KERNEL32!GetCurrentThreadId"
+        args: Vec.new<u32>()
+        arg_kinds: Vec.new<str>()
+    })
+    on_out.calls.push(CallRecord {
+        cond: NODE_ONE
+        name: ">TSizedHeapAllocator<32,FMemory>::ForElementType<unsigned int>::~ForElementType<unsigned int>"
+        args: [z0].to_vec()
+        arg_kinds: ["lit:${flow_lbl}"].to_vec()
+    })
+    let top_ptr2 = r.arena.ptr("stack", top)
+    on_out.set_reg(mut r.arena, REG_RSP, top_ptr2)
+    s = if r.arena.is_const_val(here, 1u64) { on_out } else { join_states(mut r.arena, here, on_out, s) }
+}
+
+fn SymReader.run_event_ran(
+    mut r: SymReader,
+    pe: PeImage,
+    syms: SymbolTable,
+    mut pl: Places,
+    this_v: u32,
+    what_v: u32,
+    ef: EventFn,
+    given_v: u32,
+    blk_arg: (u32, str),
+    mut s: SymState,
+    depth: u32
+) -> () fails { LiftError } {
+    let lay = syms.events.layout.clone()
+    let fn_lbl = "@function ${ef.owner}::${ef.name};"
+    let z0 = r.arena.const_u64(0u64, 64u32)
+    s.calls.push(CallRecord {
+        cond: NODE_ONE
+        name: ">UObject::ProcessEvent"
+        args: [this_v, z0, blk_arg.0].to_vec()
+        arg_kinds: ["thing", "lit:${fn_lbl}", blk_arg.1.clone()].to_vec()
+    })
+    if (ef.func_flags & FUNC_NATIVE) != 0u64 {
+        let flags_addr = r.arena.add(this_v, r.arena.const_u64(lay.uobject_flags_off.to_u64(), 64u32))
+        let flags_v = r.fetch_mem(pe, syms, mut pl, flags_addr, 4u32, s) catch { _ => r.arena.const_u64(0u64, 32u32) }
+        let gone = r.arena.ext(flags_v, 14u32, 1u32)
+        if !r.arena.is_const_val(gone, 1u64) {
+            let ngone = r.arena.no(gone)
+            let on = s.clone()
+            on.facts = r.arena.add_fact(on.facts.clone(), ngone)
+            r.run_native_event(pe, syms, mut pl, this_v, what_v, ef, given_v, blk_arg, mut on, depth)?
+            s = if r.arena.is_const_val(gone, 0u64) { on } else { join_states(mut r.arena, gone, s, on) }
+        }
+    }
+    if !lay.invoke_epilogue_call.is_empty() {
+        s.calls.push(CallRecord {
+            cond: NODE_ONE
+            name: ">${lay.invoke_epilogue_call}"
+            args: [z0].to_vec()
+            arg_kinds: ["symbol"].to_vec()
+        })
+    }
+}
+
+/// Handles `UObject::ProcessEvent` and `AActor::ProcessEvent` (and subclass overrides)
+/// when `rdx` is a resolved `REG_FUNCTION` from `UClass::FindFunctionByName`.
+pub fn SymReader.try_process_event(
+    mut r: SymReader,
+    pe: PeImage,
+    syms: SymbolTable,
+    mut pl: Places,
+    cname: str,
+    rva: u64,
+    mut s: SymState,
+    depth: u32
+) -> bool fails { LiftError } {
+    if !syms.events.loaded || !syms.events.layout.ready { return false }
+    if !cname.ends_with("::ProcessEvent") { return false }
+    let this_v = s.get_reg(mut r.arena, REG_RCX)
+    let what_v = s.get_reg(mut r.arena, REG_RDX)
+    let given_v = s.get_reg(mut r.arena, REG_R8)
+    let .Registered { kind: REG_FUNCTION, sym: fsym } = r.arena.nodes[what_v.to_u64()].op.clone() else { return false }
+    let .Some((owner, _fname, slot)) = parse_event_func_sym(r.arena.sym_str(fsym)) else { return false }
+    let .Some(ef) = syms.events.get_fn(owner, slot) else { return false }
+
+    if cname == "UObject::ProcessEvent" {
+        if r.pe_tracking_ran {
+            s.stack.insert(PE_RAN_SENTINEL, r.arena.const_u64(1u64, 8u32))
+            if r.stack_rsp_off(s) is .Some(ro) { r.pe_ran_rsp = ro - 8i64 }
+            return true
+        }
+        let .Some(blk_arg) = r.build_event_block(mut pl, s, ef.clone(), given_v) else { return false }
+        let saved_rsp = s.get_reg(mut r.arena, REG_RSP)
+        if r.stack_rsp_off(s) is .Some(ro) {
+            let p_ro = r.arena.ptr("stack", ro - 8i64)
+            s.set_reg(mut r.arena, REG_RSP, p_ro)
+        }
+        r.run_event_ran(pe, syms, mut pl, this_v, what_v, ef, given_v, blk_arg, mut s, depth)?
+        s.set_reg(mut r.arena, REG_RSP, saved_rsp)
+        return true
+    }
+
+    // Subclass ProcessEvent (e.g. AActor::ProcessEvent): record call, trace its real machine code
+    // to derive the exact guard condition for reaching UObject::ProcessEvent, then run event_ran.
+    let .Some(blk_arg) = r.build_event_block(mut pl, s, ef.clone(), given_v) else { return false }
+    let .Some(pe_ent) = syms.lookup_rva(rva) else { return false }
+    let .Some(pe_code) = pe.read_rva(rva, pe_ent.size) else { return false }
+    let pe_cfg = build_cfg(pe_code.view_of(), pe.image_base + rva) catch { _ => return false }
+
+    let fn_lbl = "@function ${ef.owner}::${ef.name};"
+    let z0 = r.arena.const_u64(0u64, 64u32)
+    s.calls.push(CallRecord {
+        cond: NODE_ONE
+        name: ">${cname}"
+        args: [this_v, z0, blk_arg.0].to_vec()
+        arg_kinds: ["thing", "lit:${fn_lbl}", blk_arg.1.clone()].to_vec()
+    })
+    let saved_rsp = s.get_reg(mut r.arena, REG_RSP)
+    let saved_tracking = r.pe_tracking_ran
+    let saved_ran_rsp = r.pe_ran_rsp
+    let saved_in_pe = r.in_process_event
+    r.pe_tracking_ran = true
+    r.pe_ran_rsp = 0i64
+    r.in_process_event = true
+    s.stack.insert(PE_RAN_SENTINEL, r.arena.const_u64(0u64, 8u32))
+    let call_rsp = r.arena.add(saved_rsp, r.arena.const_i64(-8i64, 64u32))
+    s.set_reg(mut r.arena, REG_RSP, call_rsp)
+    r.call_depth += 1u32
+    r.active_calls.insert(rva)
+    let trace_in = s.clone()
+    let s_traced = try {
+        r.run_cfg_with_syms(pe, syms, mut pl, pe_cfg, pe.image_base + rva, .None, move trace_in, depth + 1u32)?
+    } catch {
+        e => {
+            r.active_calls.remove(rva)
+            r.call_depth -= 1u32
+            r.pe_tracking_ran = saved_tracking
+            r.pe_ran_rsp = saved_ran_rsp
+            r.in_process_event = saved_in_pe
+            fail e
+        }
+    }
+    r.active_calls.remove(rva)
+    r.call_depth -= 1u32
+    let ran_rsp = r.pe_ran_rsp
+    r.pe_tracking_ran = saved_tracking
+    r.pe_ran_rsp = saved_ran_rsp
+    let ran_b = s_traced.stack.lookup(PE_RAN_SENTINEL) ?? r.arena.const_u64(0u64, 8u32)
+    s_traced.stack.remove(PE_RAN_SENTINEL)
+    s_traced.set_reg(mut r.arena, REG_RSP, saved_rsp)
+    let ran = r.arena.ext(ran_b, 0u32, 1u32)
+    if r.arena.is_const_val(ran, 0u64) {
+        r.in_process_event = saved_in_pe
+        s = s_traced
+        return true
+    }
+    let on = s_traced.clone()
+    on.facts = r.arena.add_fact(on.facts.clone(), ran)
+    let p_ran = r.arena.ptr("stack", ran_rsp)
+    on.set_reg(mut r.arena, REG_RSP, p_ran)
+    let ran_res: Result<(), LiftError> = try {
+        r.run_event_ran(pe, syms, mut pl, this_v, what_v, ef, given_v, blk_arg, mut on, depth)?
+        .Ok(())
+    } catch { e => .Err(e) }
+    r.in_process_event = saved_in_pe
+    match ran_res {
+        .Ok(_) => {}
+        .Err(e) => fail e
+    }
+    on.set_reg(mut r.arena, REG_RSP, saved_rsp)
+    s = if r.arena.is_const_val(ran, 1u64) { on } else { join_states(mut r.arena, ran, on, s_traced) }
+    true
+}

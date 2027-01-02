@@ -184,10 +184,7 @@ pub fn aai_attack_coordinator_tick(mut this: blood_ark_server_core.AAIAttackCoor
 
 /// @derived pure-blood AActor::DoDestroy
 pub fn a_actor_do_destroy(this: blood_ark_server_core.AActor, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">AActor::Destroy(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if false { "T" } else { "F" }},${if true { "T" } else { "F" }})") }
-    if heard.on && (!((this.object_flags & 0x4000u32) != 0u32)) {
-        heard.call(">UWorld::DestroyActor(${heard.thing(blood_ark_server_core.ark_place(16, 0))},${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
-    }
+    if heard.on { heard.call(">AActor::Destroy(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${0u64})") }
 }
 
 /// @derived pure-blood AActor::ForceDestroy
@@ -1349,23 +1346,56 @@ pub fn a_controller_tick_actor(this: blood_ark_server_core.AController, arg2: u6
 }
 
 /// @derived pure-blood ADamageVolumeBase::Tick
-pub fn a_damage_volume_base_tick(this: blood_ark_server_core.ADamageVolumeBase, arg2: u64, xmm1: u64, world_ptr: u64, mut heard: blood_ark_server_core.Heard) {
+pub fn a_damage_volume_base_tick(this: blood_ark_server_core.ADamageVolumeBase, arg2: u64, xmm1: u64, n1_34: blood_ark_server_core.ULevel, n17_36: blood_ark_server_core.UWorld, n18_37: blood_ark_server_core.ULevel, world_ptr: u64, mut heard: blood_ark_server_core.Heard) {
+    let (b1, b2, b3) = (((((this.object_flags & 0x10u32) != 0u32) || (((n1_34.object_flags & 0x100u32) != 0u32) || ((n1_34.object_flags & 0x8000u32) != 0u32))) || (n1_34.owning_world == 0u64)), (n17_36.persistent_level == 0u64), (n18_37.actors_items_data_count == 0i32))
+    let b4 = !b1
+    let (b5, b6) = ((b4 && (n17_36.persistent_level != 0u64)), (b4 && b2))
+    let (b7, b8) = ((b5 && (n18_37.actors_items_data_count != 0i32)), (b5 && b3))
+    let (b9, b10, b11) = ((b7 && n17_36.b_actors_initialized), (b6 || b8), (b7 && !n17_36.b_actors_initialized))
+    let b12 = (b10 || b11)
+    let b13 = (b1 || b12)
+    let b14 = (b13 && ((this.object_flags & 0x10u32) != 0u32))
+    let (b15, b16, b17) = ((b9 || b14), (b14 && b12), !b14)
+    let (b18, b19, b20, b21) = ((b15 && b16), (b15 && b17), !b15, (this.b_allow_receive_tick_event_on_dedicated_server && b15))
+    let (b22, b23, b24) = ((this.b_allow_receive_tick_event_on_dedicated_server && b18), (this.b_allow_receive_tick_event_on_dedicated_server && b19), (b20 && b12))
+    let b25 = (this.b_allow_receive_tick_event_on_dedicated_server && b24)
     if heard.on { heard.call(">AActor::Tick(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.f32(std.f32.from_bits(xmm1.to_u32()))})") }
     if heard.on && (this.b_allow_receive_tick_event_on_dedicated_server) {
         heard.call(">AActor::ReceiveTick(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.f32(std.f32.from_bits(xmm1.to_u32()))})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(blood_ark_server_core.ark_place(5, 291))},${heard.name(0x80000008u64)},~)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ADamageVolumeBase;,@stack65704;,nReceiveTick;)")
+        heard.call(">folded-low32(nReceiveTick;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map ADamageVolumeBase+56;)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AVolume;,@stack65704;,nReceiveTick;)")
+        heard.call(">folded-low32(nReceiveTick;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AVolume+56;)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ABrush;,@stack65704;,nReceiveTick;)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65704;,nReceiveTick;)")
+        heard.call(">folded-low32(nReceiveTick;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AActor;,34)")
+        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AActor::ReceiveTick;,@stack65664;{DeltaSeconds=${heard.f32(std.f32.from_bits(xmm1.to_u32()))}})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (this.b_allow_receive_tick_event_on_dedicated_server) {
-        heard.call(">UClass::FindFunctionByName(${heard.thing(this.class)},${heard.name(0x80000008u64)},~)")
+    if heard.on && (b22) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (this.b_allow_receive_tick_event_on_dedicated_server) {
-        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -128))})")
+    if heard.on && (b23) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on { heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
-    if heard.on { heard.call(">FLatentActionManager::ProcessLatentActions(${heard.thing(world_ptr.wrapping_add(1968u64))},${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+    if heard.on && (b25) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b21) {
+        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AActor::ReceiveTick;,@stack65664;{DeltaSeconds=${heard.f32(std.f32.from_bits(xmm1.to_u32()))}})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">FLatentActionManager::ProcessLatentActions(${heard.thing(world_ptr.wrapping_add(1968u64))},${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
     if heard.on && (this.b_auto_destroy_when_finished) {
         heard.call(">AActor::GetComponents(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -96))})")
-    }
-    if heard.on && (this.b_auto_destroy_when_finished) {
         heard.call(">AActor::Destroy(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${0u64})")
     }
 }
@@ -1843,10 +1873,7 @@ pub fn a_dropped_item_freeze_physics(this: blood_ark_server_core.ADroppedItem, n
 
 /// @derived pure-blood ADroppedItemTorch::Suicide
 pub fn a_dropped_item_torch_suicide(this: blood_ark_server_core.ADroppedItemTorch, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">AActor::Destroy(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if false { "T" } else { "F" }},${if true { "T" } else { "F" }})") }
-    if heard.on && (!((this.object_flags & 0x4000u32) != 0u32)) {
-        heard.call(">UWorld::DestroyActor(${heard.thing(blood_ark_server_core.ark_place(16, 0))},${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
-    }
+    if heard.on { heard.call(">AActor::Destroy(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${0u64})") }
 }
 
 /// @derived pure-blood ADynamicCaptureManager::ForceUpdateAll
@@ -1889,23 +1916,50 @@ pub fn a_dynamic_capture_manager_force_update_all(this: blood_ark_server_core.AD
 }
 
 /// @derived pure-blood ADynamicCaptureManager::Tick
-pub fn a_dynamic_capture_manager_tick(this: blood_ark_server_core.ADynamicCaptureManager, arg2: u64, xmm1: u64, world_ptr: u64, mut heard: blood_ark_server_core.Heard) {
+pub fn a_dynamic_capture_manager_tick(this: blood_ark_server_core.ADynamicCaptureManager, arg2: u64, xmm1: u64, n1_34: blood_ark_server_core.ULevel, n17_36: blood_ark_server_core.UWorld, n18_37: blood_ark_server_core.ULevel, world_ptr: u64, mut heard: blood_ark_server_core.Heard) {
+    let (b1, b2, b3) = (((((this.object_flags & 0x10u32) != 0u32) || (((n1_34.object_flags & 0x100u32) != 0u32) || ((n1_34.object_flags & 0x8000u32) != 0u32))) || (n1_34.owning_world == 0u64)), (n17_36.persistent_level == 0u64), (n18_37.actors_items_data_count == 0i32))
+    let b4 = !b1
+    let (b5, b6) = ((b4 && (n17_36.persistent_level != 0u64)), (b4 && b2))
+    let (b7, b8) = ((b5 && (n18_37.actors_items_data_count != 0i32)), (b5 && b3))
+    let (b9, b10, b11) = ((b7 && n17_36.b_actors_initialized), (b6 || b8), (b7 && !n17_36.b_actors_initialized))
+    let b12 = (b10 || b11)
+    let b13 = (b1 || b12)
+    let b14 = (b13 && ((this.object_flags & 0x10u32) != 0u32))
+    let (b15, b16, b17) = ((b9 || b14), (b14 && b12), !b14)
+    let (b18, b19, b20, b21) = ((b15 && b16), (b15 && b17), !b15, (this.b_allow_receive_tick_event_on_dedicated_server && b15))
+    let (b22, b23, b24) = ((this.b_allow_receive_tick_event_on_dedicated_server && b18), (this.b_allow_receive_tick_event_on_dedicated_server && b19), (b20 && b12))
+    let b25 = (this.b_allow_receive_tick_event_on_dedicated_server && b24)
     if heard.on { heard.call(">AActor::Tick(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.f32(std.f32.from_bits(xmm1.to_u32()))})") }
     if heard.on && (this.b_allow_receive_tick_event_on_dedicated_server) {
         heard.call(">AActor::ReceiveTick(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.f32(std.f32.from_bits(xmm1.to_u32()))})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(blood_ark_server_core.ark_place(5, 283))},${heard.name(0x80000008u64)},~)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map ADynamicCaptureManager;,@stack65664;,nReceiveTick;)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65664;,nReceiveTick;)")
+        heard.call(">folded-low32(nReceiveTick;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AActor;,34)")
+        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AActor::ReceiveTick;,@stack65624;{DeltaSeconds=${heard.f32(std.f32.from_bits(xmm1.to_u32()))}})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (this.b_allow_receive_tick_event_on_dedicated_server) {
-        heard.call(">UClass::FindFunctionByName(${heard.thing(this.class)},${heard.name(0x80000008u64)},~)")
+    if heard.on && (b22) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (this.b_allow_receive_tick_event_on_dedicated_server) {
-        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -88))})")
+    if heard.on && (b23) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on { heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
-    if heard.on { heard.call(">FLatentActionManager::ProcessLatentActions(${heard.thing(world_ptr.wrapping_add(1968u64))},${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+    if heard.on && (b25) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b21) {
+        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AActor::ReceiveTick;,@stack65624;{DeltaSeconds=${heard.f32(std.f32.from_bits(xmm1.to_u32()))}})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">FLatentActionManager::ProcessLatentActions(${heard.thing(world_ptr.wrapping_add(1968u64))},${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
     if heard.on && (this.b_auto_destroy_when_finished) {
         heard.call(">AActor::GetComponents(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -56))})")
-    }
-    if heard.on && (this.b_auto_destroy_when_finished) {
         heard.call(">AActor::Destroy(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${0u64})")
     }
 }
@@ -2960,10 +3014,755 @@ pub fn a_mission_type_process_path_results(mut this: blood_ark_server_core.AMiss
     this.path_results_pairs_elements_num_free_indices = 0i32
 }
 
+priv struct NlS_a_mission_type_modular_mission_base_execute_next_mission_module {
+    pub v25: u64 = 0u64
+    pub v26: u64 = 0u64
+    pub v28: u64 = 0u64
+    pub v36: u64 = 0u64
+    pub v42: u64 = 0u64
+    pub v43: u64 = 0u64
+    pub v45: u64 = 0u64
+    pub v46: u64 = 0u64
+    pub v47: u64 = 0u64
+    pub v48: u64 = 0u64
+    pub v52: u64 = 0u64
+    pub v53: u64 = 0u64
+    pub v72: u64 = 0u64
+    pub v76: u64 = 0u64
+    pub v79: u64 = 0u64
+    pub b85: bool = false
+    pub b149: bool = false
+    pub v168: u64 = 0u64
+    pub v169: u32 = 0u32
+    pub v170: u32 = 0u32
+    pub b171: bool = false
+    pub b172: bool = false
+    pub b173: bool = false
+    pub v174: u32 = 0u32
+    pub b179: bool = false
+    pub b180: bool = false
+    pub b182: bool = false
+    pub b183: bool = false
+    pub b184: bool = false
+    pub b185: bool = false
+    pub b196: bool = false
+    pub b197: bool = false
+    pub b220: bool = false
+    pub b330: bool = false
+    pub b366: bool = false
+    pub b376: bool = false
+    pub b377: bool = false
+    pub b379: bool = false
+    pub b380: bool = false
+    pub b381: bool = false
+    pub b382: bool = false
+    pub b399: bool = false
+    pub b400: bool = false
+    pub b401: bool = false
+    pub b402: bool = false
+    pub b403: bool = false
+    pub b404: bool = false
+    pub b405: bool = false
+    pub b406: bool = false
+    pub b407: bool = false
+    pub b408: bool = false
+    pub v409: u64 = 0u64
+    pub v410: u32 = 0u32
+    pub v411: u64 = 0u64
+    pub v412: u32 = 0u32
+    pub b413: bool = false
+    pub b414: bool = false
+    pub b416: bool = false
+    pub b417: bool = false
+    pub b418: bool = false
+    pub b419: bool = false
+    pub b424: bool = false
+    pub b425: bool = false
+    pub b426: bool = false
+    pub b427: bool = false
+    pub b428: bool = false
+    pub b432: bool = false
+    pub b444: bool = false
+    pub b447: bool = false
+    pub b448: bool = false
+    pub b450: bool = false
+    pub b451: bool = false
+    pub b452: bool = false
+    pub b453: bool = false
+    pub b454: bool = false
+    pub b460: bool = false
+    pub v568: u64 = 0u64
+    pub b642: bool = false
+    pub b669: bool = false
+    pub b670: bool = false
+    pub b671: bool = false
+    pub b672: bool = false
+    pub b673: bool = false
+    pub b674: bool = false
+    pub v680: u64 = 0u64
+    pub v692: u64 = 0u64
+    pub v719: u64 = 0u64
+    pub b721: bool = false
+    pub b723: bool = false
+}
+
+priv fn a_mission_type_modular_mission_base_execute_next_mission_module_s0(this: blood_ark_server_core.AMissionType_ModularMissionBase, arg2: u64, n1_2: blood_ark_server_core.ULevel, n17_4: blood_ark_server_core.UWorld, n18_5: blood_ark_server_core.ULevel, u_mission_module_interface: blood_ark_server_core.UClass, n1_23: blood_ark_server_core.FGraphEvent, n1_34: blood_ark_server_core.FTickTaskLevel, n1_73: blood_ark_server_core.FGraphEvent, n1_84: blood_ark_server_core.UNewMissionModuleBase, arr_7426_u32: Vec<u32>, arr_534_u64: Vec<u64>, arr_1621_u32: Vec<u32>, arr_1700_u32: Vec<u32>, arr_1701_u32: Vec<u32>, arr_1703_u32: Vec<u32>, arr_1705_u32: Vec<u32>, arr_3117_u32: Vec<u32>, arr_7426_u64: Vec<u64>, mut st: NlS_a_mission_type_modular_mission_base_execute_next_mission_module, heard: blood_ark_server_core.Heard) {
+    let (b1, b2, b3, v4, b5, v6, b7, b8, v9, v10, v11, v12, v13, v14, v15, b16, b17, v18, v19, v20, b21, b22, v23, v24, v25, v26, b27, v28, v29, b30, v31, v32, v33, v34, v35, v36, b37, v38, b39, v40) = (((((this.object_flags & 0x10u32) != 0u32) || (((n1_2.object_flags & 0x100u32) != 0u32) || ((n1_2.object_flags & 0x8000u32) != 0u32))) || (n1_2.owning_world == 0u64)), (n17_4.persistent_level == 0u64), (n18_5.actors_items_data_count == 0i32), ((if this.primary_actor_tick_b_tick_even_when_paused { 1u8 } else { 0u8 }) | ((if this.primary_actor_tick_b_can_ever_tick { 1u8 } else { 0u8 }) << 1u8) | ((if this.primary_actor_tick_b_start_with_tick_enabled { 1u8 } else { 0u8 }) << 2u8) | ((if this.primary_actor_tick_b_allow_tick_on_dedicated_server { 1u8 } else { 0u8 }) << 3u8) | ((if this.primary_actor_tick_b_run_on_any_thread { 1u8 } else { 0u8 }) << 4u8) | ((if this.primary_actor_tick_b_use_fast_path { 1u8 } else { 0u8 }) << 5u8) | ((if this.primary_actor_tick_b_use_fast_path_tick_after { 1u8 } else { 0u8 }) << 6u8) | ((if this.primary_actor_tick_b_registered { 1u8 } else { 0u8 }) << 7u8)), (this.role == 3u8), this.curr_module.to_u32().wrapping_add(1u32), (((u_mission_module_interface.class_flags & 0x4000u32) != 0u32) && (this.class != 0u64)), (((if this.primary_actor_tick_b_tick_enabled { 1u8 } else { 0u8 }) & 0x1u8) != 0u8), this.server_cached_phase_requirements_data, this.mission_phase_index.to_i64().to_u64(), this.server_cached_phase_requirements_count.to_u32(), this.server_cached_phase_requirements_room.to_u32(), ((if this.mission_completed { 1u8 } else { 0u8 }) | ((if this.current_module_completed { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_deactivated_modules { 1u8 } else { 0u8 }) << 2u8)), this.curr_module.to_u32(), n1_23.subsequent_list_head, (this.detach_fence_completion_event_reference == 0u64), (n1_23.reference_count_counter == 1i32), n1_23.reference_count_counter.to_u32(), n1_23.reference_count_counter.to_u32().wrapping_add(0xffffffffu32), n1_73.subsequent_list_head, (this.primary_actor_tick_completion_handle_reference != 0u64), (n1_73.reference_count_counter == 1i32), n1_73.reference_count_counter.to_u32(), n1_73.reference_count_counter.to_u32().wrapping_add(0xffffffffu32), 0x8000038fu64, blood_ark_server_core.ark_place(5, 6), !((this.object_flags & 0x4000u32) != 0u32), 0x800003a5u64, (if this.primary_actor_tick_b_use_fast_path_tick_after { n1_34.fast_path_tick_after_functions_hash_size.to_u32() } else { n1_34.fast_path_tick_functions_hash_size.to_u32() }), (if this.primary_actor_tick_b_tick_enabled { (if this.primary_actor_tick_b_use_fast_path { ((if this.primary_actor_tick_b_use_fast_path_tick_after { n1_34.fast_path_tick_after_functions_hash_secondary_data_data } else { n1_34.fast_path_tick_functions_hash_secondary_data_data }) == 0u64) } else { (n1_34.all_enabled_tick_functions_hash_secondary_data_data == 0u64) }) } else { (n1_34.all_disabled_tick_functions_hash_secondary_data_data == 0u64) }), 0x9e3779b9u32.wrapping_sub((blood_ark_server_core.ark_place(1, 40) >> 4u64).to_u32()), this.primary_actor_tick_tick_task_level.wrapping_add(168u64), this.primary_actor_tick_tick_task_level.wrapping_add(88u64), this.primary_actor_tick_tick_task_level.wrapping_add(8u64), this.primary_actor_tick_tick_task_level.wrapping_add(248u64), this.primary_actor_tick_tick_task_level.wrapping_add(328u64), (n1_34.newly_spawned_tick_functions_hash_size == 0i32), n1_34.newly_spawned_tick_functions_hash_size.to_u32().wrapping_add(0xffffffffu32), (this.primary_actor_tick_prerequisites_data == 0u64), this.primary_actor_tick_tick_task_level.to_u32().wrapping_add(328u32))
+    let (v41, v42, v43, b44, v45, v46, v47, v48, b49, b50, b51, v52, v53) = ((if this.primary_actor_tick_b_tick_enabled { (if this.primary_actor_tick_b_use_fast_path { (if this.primary_actor_tick_b_use_fast_path_tick_after { this.primary_actor_tick_tick_task_level.to_u32().wrapping_add(168u32) } else { this.primary_actor_tick_tick_task_level.to_u32().wrapping_add(88u32) }) } else { this.primary_actor_tick_tick_task_level.to_u32().wrapping_add(8u32) }) } else { this.primary_actor_tick_tick_task_level.to_u32().wrapping_add(248u32) }), 0x8000038cu64, (if (0u64 == blood_ark_server_core.ark_place(3, 56)) { 0u64 } else { 0u64 }), (this.current_module == 0u64), 0x800003a6u64, blood_ark_server_core.ark_place(5, 294), 0x800000b3u64, 0x800003a7u64, (this.curr_requirements_title.to_u32() == 0u32), ((this.curr_requirements_title >> 32u64).to_u32() == 0u32), ((this.curr_requirements_title >> 32u64).to_u32() == 1u32), 0x8000038du64, 0u64)
+    let (b54, b55, b56, b57, b58, b59, b60, b61, b62, b63, b64, b65, b66, b67, b68, b69, b70, b71, v72, b73, v74, v75, v76, v77, v78, v79, b80, b81, b82, b83, b84, b85) = (!b1, ((v4 & 0x1u8) != 0u8), ((v6 & 0x80000000u32) != 0u32), (v6.to_i32() < this.modules_count), ((v4 & 0x2u8) != 0u8), ((v4 & 0x4u8) != 0u8), ((v4 & 0x8u8) != 0u8), ((v4 & 0x10u8) != 0u8), ((v4 & 0x20u8) != 0u8), ((v4 & 0x40u8) != 0u8), ((v4 & 0x80u8) != 0u8), ((!((this.mission_phase_index.to_u32() & 0x80000000u32) != 0u32) && (this.mission_phase_index < this.phases_count)) && (((arr_7426_u32.get_cloned(v10) ?? 0u32) & 0x4u32) != 0u32)), ((v13 & 0x1u8) != 0u8), ((v13 & 0x2u8) != 0u8), ((v13 & 0x4u8) != 0u8), (n1_23.reference_count_counter != 1i32), (this.detach_fence_completion_event_reference != 0u64), (b21 && b22), (arr_534_u64.get_cloned(v6.to_i32().to_i64().to_u64()) ?? 0u64), (if this.primary_actor_tick_b_tick_enabled { (if this.primary_actor_tick_b_use_fast_path { (v29 == 0u32) } else { (n1_34.all_enabled_tick_functions_hash_size == 0i32) }) } else { (n1_34.all_disabled_tick_functions_hash_size == 0i32) }), (((blood_ark_server_core.ark_place(1, 40) >> 4u64).to_u32() & 0xffffffu32) ^ (v31 >> 8u32)), (if this.primary_actor_tick_b_tick_enabled { (if this.primary_actor_tick_b_use_fast_path { v29 } else { n1_34.all_enabled_tick_functions_hash_size.to_u32() }) } else { n1_34.all_disabled_tick_functions_hash_size.to_u32() }).wrapping_add(0xffffffffu32), (if this.primary_actor_tick_b_tick_enabled { (if this.primary_actor_tick_b_use_fast_path { (if this.primary_actor_tick_b_use_fast_path_tick_after { v32 } else { v33 }) } else { v34 }) } else { v35 }), (v36 >> 32u64).to_u32(), (if this.primary_actor_tick_b_tick_enabled { (if this.primary_actor_tick_b_use_fast_path { (if this.primary_actor_tick_b_use_fast_path_tick_after { (v32 >> 32u64).to_u32() } else { (v33 >> 32u64).to_u32() }) } else { (v34 >> 32u64).to_u32() }) } else { (v35 >> 32u64).to_u32() }), (arr_7426_u64.get_cloned(v10) ?? 0u64), (this.current_module != 0u64), (b49 && b50), (this.curr_requirements_title.to_u32() != 0u32), ((this.curr_requirements_title >> 32u64).to_u32() != 1u32), ((this.curr_requirements_title >> 32u64).to_u32() != 0u32), (v43 == blood_ark_server_core.ark_place(4, -8168)))
+    let (b86, b87, b88, b89, b90, v91, b92, v93, v94, b95, b96) = ((b54 && (n17_4.persistent_level != 0u64)), (b54 && b2), !b56, !b57, (b16 || b69), (if ((this.object_flags & 0x4000u32) != 0u32) { v23 } else { (if b71 { v24 } else { (if (b21 && (n1_73.reference_count_counter != 1i32)) { v24 } else { v23 }) }) }), (b27 && b54), ((v31 & 0xffu32) | (v74 << 8u32)), ((((v75 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64() & 0x7fffffffffffu64), !b81, (b82 || b83))
+    let (b97, b98, b99, b100, v101, b102, v103, v104, b105) = ((b86 && (n18_5.actors_items_data_count != 0i32)), (b86 && b3), (b5 && b88), (b56 || b89), (if ((this.object_flags & 0x4000u32) != 0u32) { v18 } else { (if b90 { (if (b70 && b69) { v19 } else { v18 }) } else { v19 }) }), (b88 && b57), v93.wrapping_add((blood_ark_server_core.ark_place(1, 40) >> 4u64).to_u32()), (blood_ark_server_core.ark_place(1, 40) >> 4u64).to_u32().wrapping_sub(v93), (b96 && b49))
+    let (b106, b107, b108, b109, v110, b111, b112) = ((b97 && n17_4.b_actors_initialized), (b87 || b98), (b97 && !n17_4.b_actors_initialized), ((b5 && b56) || (b99 && b89)), 0u32.wrapping_sub(v103), (b105 && b51), (b105 && b83))
+    let (b113, b114, v115, v116, b117) = ((b107 || b108), ((b99 && b57) || b109), (v110 & 0x7ffffu32), (v110 >> 19u32).to_u16(), ((b96 && b82) || b112))
+    let (b118, v119, v120, v121, b122, b123, b124, v125, b126, b127, v128, b129, b130, b131) = ((b1 || b113), (if b114 { (if b65 { 0u64 } else { v9 }) } else { v9 }), (if b114 { (if b65 { 0u32 } else { v11 }) } else { v11 }), (if b114 { (if b65 { 0u32 } else { v12 }) } else { v12 }), (if b114 { (b100 || b66) } else { b66 }), (if b114 { (if b100 { this.current_module_completed } else { b67 }) } else { b67 }), (if b114 { (if b100 { this.b_deactivated_modules } else { b68 }) } else { b68 }), (if b114 { v6 } else { v14 }), (b114 && b102), (b114 && (b102 && b7)), ((v74 >> 5u32) ^ v115), (b27 && b114), (b114 && b65), (b111 || b117))
+    let (b132, v133, v134, v135, b136, b137, b138, v139, b140, b141, v142, v143, b144, b145, b146, b147, b148) = ((b118 && ((this.object_flags & 0x10u32) != 0u32)), (if ((this.object_flags & 0x4000u32) != 0u32) { v9 } else { v119 }), (if ((this.object_flags & 0x4000u32) != 0u32) { v11 } else { v120 }), (if ((this.object_flags & 0x4000u32) != 0u32) { v12 } else { v121 }), (if ((this.object_flags & 0x4000u32) != 0u32) { b66 } else { b122 }), (if ((this.object_flags & 0x4000u32) != 0u32) { b67 } else { b123 }), (if ((this.object_flags & 0x4000u32) != 0u32) { b68 } else { b124 }), (if ((this.object_flags & 0x4000u32) != 0u32) { v14 } else { v125 }), (b27 && b126), (b27 && b127), (v128 >> 12u32).to_u8(), (v128 | (v110 & 0xfff80000u32)), (b27 && b130), (b131 && b96), (b131 && b49), (b131 && b82), (b131 && (b49 && b51)))
+    let (b149, b150, b151, v152, b153, b154, b155, b156, b157, v158) = ((b106 || b132), (b132 && b113), !b132, v104.wrapping_sub(v143), (b145 && b49), (b145 && b82), (b146 && b50), (b146 && b84), !b148, (if b148 { blood_ark_server_core.ark_place(1, 1320) } else { blood_ark_server_core.ark_place(1, 1304) }))
+    let (b159, b160, b161, b162, b163, b164, b165, b166, b167, v168, v169, v170, b171, b172, b173, v174, v175, v176, v177, v178, b179, b180, b181, b182, b183, b184, b185, b186, b187, b188, v189, v190, v191, b192, b193, b194, b195, b196, b197, b198) = ((if b149 { (if ((this.object_flags & 0x4000u32) != 0u32) { b55 } else { (if this.primary_actor_tick_b_registered { this.primary_actor_tick_b_tick_even_when_paused } else { b55 }) }) } else { b55 }), (if b149 { (if ((this.object_flags & 0x4000u32) != 0u32) { b58 } else { (if this.primary_actor_tick_b_registered { this.primary_actor_tick_b_can_ever_tick } else { b58 }) }) } else { b58 }), (if b149 { (if ((this.object_flags & 0x4000u32) != 0u32) { b59 } else { (if this.primary_actor_tick_b_registered { this.primary_actor_tick_b_start_with_tick_enabled } else { b59 }) }) } else { b59 }), (if b149 { (if ((this.object_flags & 0x4000u32) != 0u32) { b60 } else { (if this.primary_actor_tick_b_registered { this.primary_actor_tick_b_allow_tick_on_dedicated_server } else { b60 }) }) } else { b60 }), (if b149 { (if ((this.object_flags & 0x4000u32) != 0u32) { b61 } else { (if this.primary_actor_tick_b_registered { this.primary_actor_tick_b_run_on_any_thread } else { b61 }) }) } else { b61 }), (if b149 { (if ((this.object_flags & 0x4000u32) != 0u32) { b62 } else { (if this.primary_actor_tick_b_registered { this.primary_actor_tick_b_use_fast_path } else { b62 }) }) } else { b62 }), (if b149 { (if ((this.object_flags & 0x4000u32) != 0u32) { b63 } else { (if this.primary_actor_tick_b_registered { this.primary_actor_tick_b_use_fast_path_tick_after } else { b63 }) }) } else { b63 }), (if b149 { (if ((this.object_flags & 0x4000u32) != 0u32) { b64 } else { (!this.primary_actor_tick_b_registered && b64) }) } else { b64 }), (if b149 { (if ((this.object_flags & 0x4000u32) != 0u32) { b8 } else { (if this.primary_actor_tick_b_registered { this.primary_actor_tick_b_tick_enabled } else { b8 }) }) } else { b8 }), (if b149 { v133 } else { v9 }), (if b149 { v134 } else { v11 }), (if b149 { v135 } else { v12 }), (if b149 { b136 } else { b66 }), (if b149 { b137 } else { b67 }), (if b149 { b138 } else { b68 }), (if b149 { v139 } else { v14 }), (if b149 { (if ((this.object_flags & 0x4000u32) != 0u32) { v15 } else { (if b90 { v15 } else { 0u64 }) }) } else { v15 }), (if b149 { v101 } else { v18 }), (if b149 { (if ((this.object_flags & 0x4000u32) != 0u32) { v20 } else { (if b71 { 0u64 } else { v20 }) }) } else { v20 }), (if b149 { v91 } else { v23 }), (b149 && b150), (b149 && b151), !b149, (b149 && b27), (b149 && b92), (b149 && b140), (b149 && b141), (b7 && b149), (b149 && (b27 && (b70 && b17))), (b149 && (b27 && this.primary_actor_tick_b_registered)), (v152.to_u8() & 0x7fu8), ((v152 >> 7u32).to_u16() & 0x1fffu16), (v152 >> 20u32).to_u16(), (b149 && (b27 && (this.primary_actor_tick_b_registered && n1_34.b_tick_newly_spawned))), (b149 && (b27 && (this.primary_actor_tick_prerequisites_data != 0u64))), (b149 && (b27 && b71)), (b149 && (b27 && ((v72 & 0x1u64) != 0u64))), (b149 && b129), (b149 && b144), (b65 && b149))
+    let (b199, b200, b201, b202, b203, b204, b205, b206) = ((b149 && (b27 && b80)), (b149 && (b27 && (b80 && !((n1_84.object_flags & 0x4000u32) != 0u32)))), (b27 && b149), (b149 && (b27 && b95)), (b153 && b50), (b153 && b84), (b147 || b156), (b149 && (b27 && (v43 != blood_ark_server_core.ark_place(4, -8168)))))
+    let (b207, b208, b209, b210, b211, b212, b213, b214, b215, v216, v217, v218, v219, b220, b221, b222, b223, b224, b225, b226, b227, v228, v229, b230, b231, b232, b233, b234, b235, b236, b237, b238, b239, b240, b241, b242, b243, b244, b245, b246) = ((if b7 { b159 } else { b55 }), (if b7 { b160 } else { b58 }), (if b7 { b161 } else { b59 }), (if b7 { b162 } else { b60 }), (if b7 { b163 } else { b61 }), (if b7 { b164 } else { b62 }), (if b7 { b165 } else { b63 }), (if b7 { b166 } else { b64 }), (if b7 { b167 } else { b8 }), (if b7 { v175 } else { v15 }), (if b7 { v176 } else { v18 }), (if b7 { v177 } else { v20 }), (if b7 { v178 } else { v23 }), (b181 && b113), (b7 && b179), (b7 && b180), (b102 && b186), (b7 && b182), (b7 && b183), (b7 && b187), (b7 && b188), (v142 ^ v189), (v116 ^ v190), (b7 && b192), (b7 && b193), (b7 && b194), (b7 && b195), (b65 && b179), (b65 && b180), (b114 && b198), (b65 && b182), (b65 && b183), (b65 && b199), (b65 && b200), (b27 && b179), (b27 && b180), (b149 && b201), (b27 && b182), (b27 && b183), (b27 && b199))
+    let (b247, b248, b249, b250, b251, b252) = ((b27 && b200), (b27 && b202), (b154 || b204), (b155 || b205), (b147 || b204), (b65 && b206))
+    let (b253, b254, b255, b256, b257, b258, b259, b260, b261, v262, v263, v264, v265, b266, b267, b268, b269, b270, b271, b272, b273, v274, v275, b276, b277, b278, b279, b280, b281, b282, b283, b284, b285, b286, b287, b288, b289, b290, b291, b292) = ((if b100 { b55 } else { b207 }), (if b100 { b58 } else { b208 }), (if b100 { b59 } else { b209 }), (if b100 { b60 } else { b210 }), (if b100 { b61 } else { b211 }), (if b100 { b62 } else { b212 }), (if b100 { b63 } else { b213 }), (if b100 { b64 } else { b214 }), (if b100 { b8 } else { b215 }), (if b100 { v15 } else { v216 }), (if b100 { v18 } else { v217 }), (if b100 { v20 } else { v218 }), (if b100 { v23 } else { v219 }), (b102 && b221), (b102 && b222), (b7 && b220), (b114 && b223), (b102 && b224), (b102 && b225), (b102 && b226), (b102 && b227), (v228.to_u32() | (v229.to_u32() << 7u32) | (v152 & 0xfff00000u32)), (v229 & 0x1ffu16), (b102 && b230), (b102 && b231), (b102 && b232), (b102 && b233), (b114 && b234), (b114 && b235), (b65 && b220), (b27 && b236), (b114 && b237), (b114 && b238), (b114 && b239), (b114 && b240), (b149 && b241), (b149 && b242), (b27 && b220), (b65 && b243), (b149 && b244))
+    let (b293, b294, b295, b296, b297, b298, b299, b300) = ((b149 && b245), (b149 && b246), (b149 && b247), (b149 && b248), (b203 || b249), (b250 && b82), (b155 || b251), (b114 && b252))
+    let (b301, b302, b303, b304, b305, b306, b307, b308, b309, v310, v311, v312, v313, b314, b315, b316, b317, b318, b319, b320, b321, v322, b323, b324, b325, b326, b327, b328, b329, b330, b331, b332, b333, b334, b335, b336, b337, b338, b339, b340) = ((if b114 { b253 } else { b55 }), (if b114 { b254 } else { b58 }), (if b114 { b255 } else { b59 }), (if b114 { b256 } else { b60 }), (if b114 { b257 } else { b61 }), (if b114 { b258 } else { b62 }), (if b114 { b259 } else { b63 }), (if b114 { b260 } else { b64 }), (if b114 { b261 } else { b8 }), (if b114 { v262 } else { v15 }), (if b114 { v263 } else { v18 }), (if b114 { v264 } else { v20 }), (if b114 { v265 } else { v23 }), (b114 && b266), (b114 && b267), (b102 && b268), (b27 && b269), (b114 && b270), (b114 && b271), (b114 && b272), (b114 && b273), v93.wrapping_sub(v274), (b114 && b276), (b114 && b277), (b114 && b278), (b114 && b279), (b27 && b280), (b27 && b281), (b114 && b282), (b149 && b283), (b27 && b284), (b27 && b285), (b27 && b286), (b27 && b287), (b65 && b288), (b65 && b289), (b149 && b290), (b114 && b291), (b65 && b292), (b65 && b293))
+    let (b341, b342, b343, b344, b345, b346, b347, b348, b349) = ((b65 && b294), (b65 && b295), (b65 && b296), (b297 && (b82 || b84)), (b299 && b49), (b297 && b49), (b297 && b82), (b297 && b81), (b27 && b300))
+    let (b350, b351, b352, b353, b354, b355, b356, b357, b358, v359, v360, v361, v362, b363, b364, b365, b366, b367, b368, b369, b370, v371, b372, b373, b374, b375, b376, b377, b378, b379, b380, b381, b382, b383, b384, b385, b386, b387, b388, b389) = ((if ((this.object_flags & 0x4000u32) != 0u32) { b55 } else { b301 }), (if ((this.object_flags & 0x4000u32) != 0u32) { b58 } else { b302 }), (if ((this.object_flags & 0x4000u32) != 0u32) { b59 } else { b303 }), (if ((this.object_flags & 0x4000u32) != 0u32) { b60 } else { b304 }), (if ((this.object_flags & 0x4000u32) != 0u32) { b61 } else { b305 }), (if ((this.object_flags & 0x4000u32) != 0u32) { b62 } else { b306 }), (if ((this.object_flags & 0x4000u32) != 0u32) { b63 } else { b307 }), (if ((this.object_flags & 0x4000u32) != 0u32) { b64 } else { b308 }), (if ((this.object_flags & 0x4000u32) != 0u32) { b8 } else { b309 }), (if ((this.object_flags & 0x4000u32) != 0u32) { v15 } else { v310 }), (if ((this.object_flags & 0x4000u32) != 0u32) { v18 } else { v311 }), (if ((this.object_flags & 0x4000u32) != 0u32) { v20 } else { v312 }), (if ((this.object_flags & 0x4000u32) != 0u32) { v23 } else { v313 }), (b27 && b314), (b27 && b315), (b114 && b316), (b149 && b317), (b27 && b318), (b27 && b319), (b27 && b320), (b27 && b321), v322.wrapping_sub(v143), (b27 && b323), (b27 && b324), (b27 && b325), (b27 && b326), (b149 && b327), (b149 && b328), (b27 && b329), (b149 && b331), (b149 && b332), (b149 && b333), (b149 && b334), (b114 && b335), (b114 && b336), (b65 && b337), (b27 && b338), (b114 && b339), (b114 && b340), (b114 && b341))
+    let (b390, b391, b392, b393, b394, b395, b396, b397, v398, b399) = ((b114 && b342), (b114 && b343), (b344 && b49), (b344 && b82), (b345 && b84), (b346 && b50), (b346 && b84), !b348, (if b348 { blood_ark_server_core.ark_place(1, 1336) } else { v158 }), (b149 && b349))
+    let (b400, b401, b402, b403, b404, b405, b406, b407, b408, v409, v410, v411, v412, b413, b414, b415, b416, b417, b418, b419, v420, v421, v422, v423, b424, b425, b426, b427, b428, b429, b430, b431, b432, b433, b434, b435, b436, b437, b438, b439) = ((if b149 { b350 } else { b55 }), (if b149 { b351 } else { b58 }), (if b149 { b352 } else { b59 }), (if b149 { b353 } else { b60 }), (if b149 { b354 } else { b61 }), (if b149 { b355 } else { b62 }), (if b149 { b356 } else { b63 }), (if b149 { b357 } else { b64 }), (if b149 { b358 } else { b8 }), (if b149 { v359 } else { v15 }), (if b149 { v360 } else { v18 }), (if b149 { v361 } else { v20 }), (if b149 { v362 } else { v23 }), (b149 && b363), (b149 && b364), (b27 && b365), (b149 && b367), (b149 && b368), (b149 && b369), (b149 && b370), ((v371 >> 5u32).to_u16() & 0x7ffu16), v371.to_u16(), ((v371 >> 16u32).to_u8() & 0x7fu8), (v371 >> 23u32).to_u16(), (b149 && b372), (b149 && b373), (b149 && b374), (b149 && b375), (b149 && b378), (b27 && b383), (b27 && b384), (b114 && b385), (b149 && b386), (b27 && b387), (b27 && b388), (b27 && b389), (b27 && b390), (b27 && b391), (b392 && b50), (b392 && b84))
+    let (b440, b441, b442, b443) = ((b298 || b394), (b347 || b396), (b397 && b148), (b397 && b157))
+    let (b444, v445, v446, b447, b448, b449, b450, b451, b452, b453, b454, b455, b456, b457, b458) = ((b149 && b415), (v228 ^ v422), (v275 ^ v423), (b149 && b429), (b149 && b430), (b27 && b431), (b149 && b433), (b149 && b434), (b149 && b435), (b149 && b436), (b149 && b437), (b393 || b439), (b395 || b441), (b347 || b439), !b440)
+    let (v459, b460, b461, b462, b463) = (((v371 & 0xffffu32) | (v445.to_u32() << 16u32) | (v446.to_u32() << 23u32)), (b149 && b449), (b438 || b455), (b456 && b82), (b395 || b457))
+    let (v464, v465, b466, b467, b468, b469, b470, b471) = (v143.wrapping_sub(v459), v274.wrapping_sub(v459), (b461 && b440), (b463 && b49), (b461 && b49), (b461 && b82), (b461 && b458), !b461)
+    let (v472, b473, b474, b475, b476, b477, b478, v479) = (v464.wrapping_sub(v274), (b466 && b49), (b466 && b82), (b467 && b83), (b468 && b51), (b468 && b83), (b471 || b440), (if b470 { blood_ark_server_core.ark_place(1, 1368) } else { v398 }))
+    let (v480, v481, v482, v483, b484, b485, b486, b487, b488, b489, b490) = ((v472.to_u16() & 0x7ffu16), ((v472 >> 11u32).to_u8() & 0x7fu8), ((v472 >> 18u32).to_u16() & 0x1ffu16), (v472 >> 27u32).to_u8(), (b473 && b51), (b473 && b83), (b462 || b475), (b469 || b477), (b478 && b348), (b478 && b442), (b478 && b443))
+    let (v491, v492, v493, b494, b495, b496, b497) = ((v420 ^ v480), (v445 ^ v481), (v446 ^ v482), (b474 || b485), (b476 || b487), (b469 || b485), !b486)
+    let (v498, v499, b500, b501, b502) = ((v491 >> 3u16).to_u8(), (v491.to_u32() | (v492.to_u32() << 11u32) | (v493.to_u32() << 18u32) | (v472 & 0xf8000000u32)), (b484 || b494), (b495 && b82), (b476 || b496))
+    let (v503, b504, b505, b506, b507) = (v465.wrapping_sub(v499), (b500 && b486), (b502 && b49), (b500 && b497), !b500)
+    let (v508, v509, v510, v511, v512, b513, b514, b515, b516, v517) = (v503.to_u8(), ((v503 >> 8u32).to_u8() & 0x7fu8), ((v503 >> 15u32).to_u16() & 0x1ffu16), ((v503 >> 24u32).to_u8() & 0x1fu8), (v503 >> 29u32).to_u8(), (b504 && !this.b_use_mission_tag_as_string_if_lookup_fails), (b504 && this.b_use_mission_tag_as_string_if_lookup_fails), (b505 && b84), (b507 || b486), (if b506 { blood_ark_server_core.ark_place(1, 1400) } else { v479 }))
+    let (v518, v519, v520, v521, b522, b523, b524, b525, b526, b527, b528) = ((v498 ^ v508), (v492 ^ v509), (v493 ^ v510), (v483 ^ v511), (b514 && b49), (b514 && b82), (b501 || b515), (b516 && b470), (b516 && b488), (b516 && b489), (b516 && b490))
+    let (v529, v530, b531, b532, b533) = ((v518.to_u32() | (v519.to_u32() << 8u32) | (v520.to_u32() << 15u32) | (v521.to_u32() << 24u32) | (v503 & 0xe0000000u32)), (v520.to_u8() & 0x7fu8), (b522 && b50), (b522 && b84), !b524)
+    let (v534, b535) = (v459.wrapping_sub(v529), (b523 || b532))
+    let (v536, b537) = (v534.wrapping_sub(v499), (b531 || b535))
+    let (v538, v539, v540, v541, b542, b543) = ((v536 >> 10u32).to_u8(), (v536.to_u16() & 0x3ffu16), ((v536 >> 18u32).to_u8() & 0x7fu8), (v536 >> 25u32).to_u8(), (b537 && b533), (b537 && b524))
+    let (v544, v545, v546, b547, b548, v549) = ((v518 ^ v538), (v519 ^ v540), (v530 ^ v541), (b513 || b542), !b543, (if b543 { blood_ark_server_core.ark_place(4, -12664) } else { v517 }))
+    let (v550, v551, b552, b553, b554, b555, b556, b557, b558, v559) = ((v544 >> 5u8), ((v536 & 0x3ffu32) | (v544.to_u32() << 10u32) | (v545.to_u32() << 18u32) | (v546.to_u32() << 25u32)), (b95 && b547), !b547, (b548 && b506), (b548 && b525), (b548 && b526), (b548 && b527), (b548 && b528), (if b547 { 0u64 } else { v549 }))
+    let (v560, b561, b562, b563, b564, b565, b566, b567, v568) = (v499.wrapping_sub(v551), (b27 && b552), (b553 && b543), (b553 && b554), (b553 && b555), (b553 && b556), (b553 && b557), (b553 && b558), (if b81 { (if b44 { blood_ark_server_core.ark_place(4, -12200) } else { blood_ark_server_core.ark_place(4, -12640) }) } else { v559 }))
+    let (v569, b570, b571, b572, b573, b574, b575, b576) = (v560.wrapping_sub(v529), (b149 && b561), (b95 && b562), (b95 && b563), (b95 && b564), (b95 && b565), (b95 && b566), (b95 && b567))
+    let (v577, v578, v579, v580, b581, b582, b583, b584, b585, b586, b587) = ((v569.to_u8() & 0x7u8), ((v569 >> 3u32).to_u8() & 0x7fu8), ((v569 >> 10u32).to_u8() & 0x7fu8), (v569 >> 17u32).to_u16(), (b27 && b570), (b27 && b571), (b27 && b572), (b27 && b573), (b27 && b574), (b27 && b575), (b27 && b576))
+    let (v588, v589, v590, v591, b592, b593, b594, b595, b596, b597, b598) = ((v550 ^ v577), (v545 ^ v578), (v546 ^ v579), (((v580 << 1u16).to_i16() >> 1i16).to_i64().to_u64() & 0x7fffffffffffu64), (b149 && b581), (b149 && b582), (b149 && b583), (b149 && b584), (b149 && b585), (b149 && b586), (b149 && b587))
+    let (v599, v600, v601, v602, v603, v604, v605, v606, b607, b608, b609, b610, b611, b612, b613) = ((v588 & (v75.to_u8() & 0x7u8)), (v589 & ((v75 >> 3u32).to_u8() & 0x7fu8)), (v590 & ((v75 >> 10u32).to_u8() & 0x7fu8)), (v591 & v94), (v588 & (v38.to_u8() & 0x7u8)), (v589 & ((v38 >> 3u32).to_u8() & 0x7fu8)), (v590 & ((v38 >> 10u32).to_u8() & 0x7fu8)), (v591 & ((((v38 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64() & 0x7fffffffffffu64)), (b65 && b592), (b27 && b593), (b27 && b594), (b27 && b595), (b27 && b596), (b27 && b597), (b27 && b598))
+    let (v614, v615, b616, b617, b618, b619, b620, b621, b622) = ((v602 & 0x1fffffffffffu64), (v606 & 0x1fffffffffffu64), (b114 && b607), (b149 && b608), (b149 && b609), (b149 && b610), (b149 && b611), (b149 && b612), (b149 && b613))
+    let (v623, v624, b625, b626, b627, b628, b629, b630, b631) = (((v599.to_u64() << 2u64) | (v600.to_u64() << 5u64) | (v601.to_u64() << 12u64) | (v614 << 19u64)), ((v603.to_u64() << 2u64) | (v604.to_u64() << 5u64) | (v605.to_u64() << 12u64) | (v615 << 19u64)), (b27 && b616), (b65 && b617), (b65 && b618), (b65 && b619), (b65 && b620), (b65 && b621), (b65 && b622))
+    let (v632, v633, v634, v635, v636, v637, v638, v639, v640, v641, b642, b643, b644, b645, b646, b647, b648) = (v623.wrapping_add(224u64), v623.wrapping_add(144u64), v623.wrapping_add(64u64), v623.wrapping_add(304u64), (arr_1700_u32.get_cloned(v623) ?? 0u32), (arr_1701_u32.get_cloned(v623) ?? 0u32), (arr_1703_u32.get_cloned(v623) ?? 0u32), (arr_1705_u32.get_cloned(v623) ?? 0u32), v624.wrapping_add(384u64), (arr_3117_u32.get_cloned(v624) ?? 0u32), (b149 && b625), (b114 && b626), (b114 && b627), (b114 && b628), (b114 && b629), (b114 && b630), (b114 && b631))
+    let (v649, v650, v651, v652, v653, b654, b655, v656, b657, b658, b659, b660, b661, b662) = ((arr_1621_u32.get_cloned(v632) ?? 0u32), (arr_1621_u32.get_cloned(v633) ?? 0u32), (arr_1621_u32.get_cloned(v634) ?? 0u32), (arr_1621_u32.get_cloned(v635) ?? 0u32), (if this.primary_actor_tick_b_use_fast_path_tick_after { v636 } else { v637 }), (v638 == 0xffffffffu32), (v639 == 0xffffffffu32), (arr_1621_u32.get_cloned(v640) ?? 0u32), (b27 && b643), (b27 && b644), (b27 && b645), (b27 && b646), (b27 && b647), (b27 && b648))
+    let (v663, b664, b665, b666, v667, v668, b669, b670, b671, b672, b673, b674) = ((if this.primary_actor_tick_b_use_fast_path_tick_after { v649 } else { v650 }), (v651 == 0xffffffffu32), (v652 == 0xffffffffu32), (v653 == 0xffffffffu32), (if this.primary_actor_tick_b_use_fast_path { v653 } else { v638 }), (if (n1_34.newly_spawned_tick_functions_hash_secondary_data_data == 0u64) { v656 } else { v641 }), (b149 && b657), (b149 && b658), (b149 && b659), (b149 && b660), (b149 && b661), (b149 && b662))
+    let (b675, b676, v677, v678, b679, v680) = ((v663 == 0xffffffffu32), (if this.primary_actor_tick_b_use_fast_path { b666 } else { b654 }), (if this.primary_actor_tick_b_use_fast_path { v663 } else { v651 }), (if this.primary_actor_tick_b_tick_enabled { v667 } else { v639 }), (v668 == 0xffffffffu32), v668.to_u64())
+    let (b681, b682, v683, b684, b685) = ((if this.primary_actor_tick_b_use_fast_path { b675 } else { b664 }), (if this.primary_actor_tick_b_tick_enabled { b676 } else { b655 }), (if this.primary_actor_tick_b_tick_enabled { v677 } else { v652 }), (b37 || b679), ((n1_34.newly_spawned_tick_functions_hash_size != 0i32) && b679))
+    let (b686, v687, b688, v689, v690) = ((if this.primary_actor_tick_b_tick_enabled { b681 } else { b665 }), (if b30 { v683 } else { v678 }), !b684, (if b685 { v668 } else { v40 }), (if b685 { 0u32 } else { v77 }))
+    let (b691, v692, b693, v694, v695) = ((if b30 { b686 } else { b682 }), v687.to_u64(), (n1_34.b_tick_newly_spawned && b688), (if b684 { v689 } else { v40 }), (if b684 { v690 } else { v77 }))
+    let (b696, b697, b698) = ((b73 || b691), (this.primary_actor_tick_b_registered && b693), (!b73 && b691))
+    let (b699, b700, v701, v702) = (!b696, (b27 && b697), (if b698 { v687 } else { v41 }), (if b698 { 0u32 } else { v78 }))
+    let (b703, b704, v705, v706) = ((this.primary_actor_tick_b_registered && b699), (b149 && b700), (if b696 { v701 } else { v41 }), (if b696 { v702 } else { v78 }))
+    let (b707, b708, v709, v710) = ((b27 && b703), (b7 && b704), (if n1_34.b_tick_newly_spawned { v694 } else { v705 }), (if n1_34.b_tick_newly_spawned { v695 } else { v706 }))
+    let (b711, b712, v713) = ((b149 && b707), (b102 && b708), (v709.to_u64() | (v710.to_u64() << 32u64)))
+    let (b714, b715, v716) = ((b7 && b711), (b114 && b712), (if this.primary_actor_tick_b_registered { v713 } else { blood_ark_server_core.ark_place(1, 40) }))
+    let (b717, b718, v719) = ((b102 && b714), (b27 && b715), (if b39 { v716 } else { this.primary_actor_tick_prerequisites_data }))
+    let (b720, b721) = ((b114 && b717), (b149 && b718))
+    let b722 = (b27 && b720)
+    let b723 = (b149 && b722)
+    st.v25 = v25
+    st.v26 = v26
+    st.v28 = v28
+    st.v36 = v36
+    st.v42 = v42
+    st.v43 = v43
+    st.v45 = v45
+    st.v46 = v46
+    st.v47 = v47
+    st.v48 = v48
+    st.v52 = v52
+    st.v53 = v53
+    st.v72 = v72
+    st.v76 = v76
+    st.v79 = v79
+    st.b85 = b85
+    st.b149 = b149
+    st.v168 = v168
+    st.v169 = v169
+    st.v170 = v170
+    st.b171 = b171
+    st.b172 = b172
+    st.b173 = b173
+    st.v174 = v174
+    st.b179 = b179
+    st.b180 = b180
+    st.b182 = b182
+    st.b183 = b183
+    st.b184 = b184
+    st.b185 = b185
+    st.b196 = b196
+    st.b197 = b197
+    st.b220 = b220
+    st.b330 = b330
+    st.b366 = b366
+    st.b376 = b376
+    st.b377 = b377
+    st.b379 = b379
+    st.b380 = b380
+    st.b381 = b381
+    st.b382 = b382
+    st.b399 = b399
+    st.b400 = b400
+    st.b401 = b401
+    st.b402 = b402
+    st.b403 = b403
+    st.b404 = b404
+    st.b405 = b405
+    st.b406 = b406
+    st.b407 = b407
+    st.b408 = b408
+    st.v409 = v409
+    st.v410 = v410
+    st.v411 = v411
+    st.v412 = v412
+    st.b413 = b413
+    st.b414 = b414
+    st.b416 = b416
+    st.b417 = b417
+    st.b418 = b418
+    st.b419 = b419
+    st.b424 = b424
+    st.b425 = b425
+    st.b426 = b426
+    st.b427 = b427
+    st.b428 = b428
+    st.b432 = b432
+    st.b444 = b444
+    st.b447 = b447
+    st.b448 = b448
+    st.b450 = b450
+    st.b451 = b451
+    st.b452 = b452
+    st.b453 = b453
+    st.b454 = b454
+    st.b460 = b460
+    st.v568 = v568
+    st.b642 = b642
+    st.b669 = b669
+    st.b670 = b670
+    st.b671 = b671
+    st.b672 = b672
+    st.b673 = b673
+    st.b674 = b674
+    st.v680 = v680
+    st.v692 = v692
+    st.v719 = v719
+    st.b721 = b721
+    st.b723 = b723
+}
+
 /// @derived pure-blood AMissionType_ModularMissionBase::ExecuteNextMissionModule
-pub fn a_mission_type_modular_mission_base_execute_next_mission_module(this: blood_ark_server_core.AMissionType_ModularMissionBase, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x8000038fu64)})") }
-    if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(0u64)})") }
+pub fn a_mission_type_modular_mission_base_execute_next_mission_module(mut this: blood_ark_server_core.AMissionType_ModularMissionBase, arg2: u64, n1_2: blood_ark_server_core.ULevel, n17_4: blood_ark_server_core.UWorld, n18_5: blood_ark_server_core.ULevel, u_mission_module_interface: blood_ark_server_core.UClass, mut n1_23: blood_ark_server_core.FGraphEvent, n1_34: blood_ark_server_core.FTickTaskLevel, mut n1_73: blood_ark_server_core.FGraphEvent, n1_84: blood_ark_server_core.UNewMissionModuleBase, arr_7426_u32: Vec<u32>, arr_534_u64: Vec<u64>, arr_1621_u32: Vec<u32>, arr_1700_u32: Vec<u32>, arr_1701_u32: Vec<u32>, arr_1703_u32: Vec<u32>, arr_1705_u32: Vec<u32>, arr_3117_u32: Vec<u32>, arr_7426_u64: Vec<u64>, mut heard: blood_ark_server_core.Heard) {
+    let st = NlS_a_mission_type_modular_mission_base_execute_next_mission_module {}
+    a_mission_type_modular_mission_base_execute_next_mission_module_s0(this, arg2, n1_2, n17_4, n18_5, u_mission_module_interface, n1_23, n1_34, n1_73, n1_84, arr_7426_u32, arr_534_u64, arr_1621_u32, arr_1700_u32, arr_1701_u32, arr_1703_u32, arr_1705_u32, arr_3117_u32, arr_7426_u64, mut st, heard)
+    if heard.on {
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(st.v25)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(st.v26)},${heard.name(st.v25)},~)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AMissionType_ModularMissionBase;,@stack65624;,nExecuteNextMissionModule;)")
+        heard.call(">folded-low32(nExecuteNextMissionModule;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AMissionType_ModularMissionBase+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AMissionType_ModularMissionBase;,11)")
+        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AMissionType_ModularMissionBase::ExecuteNextMissionModule;,${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b179) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b180) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b220) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b149) {
+        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AMissionType_ModularMissionBase::ExecuteNextMissionModule;,${heard.thing(0u64)})")
+    }
+    if heard.on && (st.b182) {
+        heard.call(">AActor::GetFunctionCallspace(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AMissionType_ModularMissionBase::ExecuteNextMissionModule;,${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b183) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(blood_ark_server_core.ark_place(1, 304))})")
+    }
+    if heard.on && (st.b182) {
+        heard.call(">FFrame::FFrame(@stack65848;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AMissionType_ModularMissionBase::ExecuteNextMissionModule;,${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65752;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65752;)")
+        heard.call(">MSVCR120%21memcpy(@;,@;,0)")
+        heard.call(">MSVCR120%21memset(@;,0,0)")
+        heard.call(">UFunction::Invoke(@function AMissionType_ModularMissionBase::ExecuteNextMissionModule;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack65848;,@no result;)")
+        heard.call(">AMissionType_ModularMissionBase::execExecuteNextMissionModule(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack65848;,@no result;)")
+        heard.call(">AMissionType_ModularMissionBase::ExecuteNextMissionModule_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b184) {
+        heard.call(">UClass::ImplementsInterface(${heard.thing(this.class)},${heard.thing(blood_ark_server_core.ark_place(5, 293))})")
+    }
+    if heard.on && (st.b185) {
+        heard.call(">IMissionModuleInterface::Execute_RunMissionModule(${heard.thing(blood_ark_server_core.ark_place(1, 0))},(TSubclassOf<UNewMissionModuleBase> Class=${heard.thing(st.v72)}))")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(st.v28)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(st.v26)},${heard.name(st.v28)},${0u64})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AMissionType_ModularMissionBase;,@stack69536;,nRunMissionModule;)")
+        heard.call(">folded-low32(nRunMissionModule;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AMissionType_ModularMissionBase+56;)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UMissionModuleInterface;,@stack69528;,nRunMissionModule;)")
+        heard.call(">folded-low32(nRunMissionModule;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UMissionModuleInterface+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UMissionModuleInterface;,0)")
+        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UMissionModuleInterface::RunMissionModule;,@stack69456;{ModuleClass=(TSubclassOf<UNewMissionModuleBase> Class=${heard.thing(st.v72)})})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b413) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b414) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b444) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b366) {
+        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UMissionModuleInterface::RunMissionModule;,@stack69456;{ModuleClass=(TSubclassOf<UNewMissionModuleBase> Class=${heard.thing(st.v72)})})")
+    }
+    if heard.on && (st.b416) {
+        heard.call(">AActor::GetFunctionCallspace(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UMissionModuleInterface::RunMissionModule;,@stack69456;{ModuleClass=(TSubclassOf<UNewMissionModuleBase> Class=${heard.thing(st.v72)})},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b417) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(blood_ark_server_core.ark_place(1, 304))})")
+    }
+    if heard.on && (st.b416) {
+        heard.call(">__chkstk(32)")
+        heard.call(">FFrame::FFrame(@stack69760;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UMissionModuleInterface::RunMissionModule;,@stack69808;,${heard.thing(0u64)},@property UMissionModuleInterface::RunMissionModule.ModuleClass;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack69664;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack69664;)")
+        heard.call(">MSVCR120%21memcpy(@stack69808;,@stack69456;,16)")
+        heard.call(">MSVCR120%21memset(@stack69792;,0,0)")
+        heard.call(">UFunction::Invoke(@function UMissionModuleInterface::RunMissionModule;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack69760;,${heard.thing(blood_ark_server_core.ark_place(4, -3912))})")
+        heard.call(">UMissionModuleInterface::execRunMissionModule(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack69760;,${heard.thing(blood_ark_server_core.ark_place(4, -3912))})")
+        heard.call(">UObjectPropertyBase::CopyCompleteValueToScriptVM(@property UMissionModuleInterface::RunMissionModule.ModuleClass;,@stack73248;,@stack69808;)")
+        heard.call(">UObjectProperty::GetObjectPropertyValue(@property UMissionModuleInterface::RunMissionModule.ModuleClass;,@stack69808;)")
+        heard.call(">folded%5bAMissionType_ModularMissionBase::`scalar deleting destructor'/AMissionType_ModularMissionBase::`vector deleting destructor'%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${st.v72})")
+        heard.call(">AMissionType_ModularMissionBase::~AMissionType_ModularMissionBase(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">folded%5bIMissionModuleInterface::~IMissionModuleInterface/IPointOfInterestCompanionInterface::~IPointOfInterestCompanionInterface%5d(${heard.thing(blood_ark_server_core.ark_place(1, 2752))})")
+        heard.call(">AMissionType::~AMissionType(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">folded%5bFOnAudioFinished::~FOnAudioFinished/+124%5d(${heard.thing(blood_ark_server_core.ark_place(1, 2080))})")
+        heard.call(">folded%5bFOnAudioFinished::~FOnAudioFinished/+124%5d(${heard.thing(blood_ark_server_core.ark_place(1, 2064))})")
+        heard.call(">folded%5bFOnAudioFinished::~FOnAudioFinished/+124%5d(${heard.thing(blood_ark_server_core.ark_place(1, 2048))})")
+        heard.call(">folded%5bFOnAudioFinished::~FOnAudioFinished/+124%5d(${heard.thing(blood_ark_server_core.ark_place(1, 2032))})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(1, 1968))},${heard.thing(st.v72)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(1, 1760))},${heard.thing(st.v72)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(1, 1552))},${heard.thing(st.v72)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(1, 1416))},${heard.thing(st.v72)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(1, 1400))},${heard.thing(st.v72)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(1, 1368))},${heard.thing(st.v72)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(1, 1336))},${heard.thing(st.v72)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(1, 1320))},${heard.thing(st.v72)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(1, 1304))},${heard.thing(st.v72)})")
+        heard.call(">AActor::~AActor(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">FRenderCommandFence::~FRenderCommandFence(${heard.thing(blood_ark_server_core.ark_place(1, 1112))})")
+    }
+    if heard.on && (st.b418) {
+        heard.call(">TLockFreeClassAllocator_TLSCache<FGraphEvent%2c128%3e::Free(${heard.thing(blood_ark_server_core.ark_place(1, 1112))},${heard.thing(this.detach_fence_completion_event_reference)})")
+        heard.call(">operator new(${24u64})")
+    }
+    if heard.on && (st.b416) {
+        heard.call(">folded%5bFOnAudioFinished::~FOnAudioFinished/+124%5d(${heard.thing(blood_ark_server_core.ark_place(1, 1048))})")
+        heard.call(">TMulticastDelegate_NoParams<void%3e::~TMulticastDelegate_NoParams<void%3e(${heard.thing(blood_ark_server_core.ark_place(1, 1016))})")
+        heard.call(">FMulticastDelegateBase<FWeakObjectPtr%3e::~FMulticastDelegateBase<FWeakObjectPtr%3e(${heard.thing(blood_ark_server_core.ark_place(1, 1016))})")
+        heard.call(">folded%5bFOnAudioFinished::~FOnAudioFinished/+124%5d(${heard.thing(blood_ark_server_core.ark_place(1, 1000))})")
+        heard.call(">folded%5bFOnAudioFinished::~FOnAudioFinished/+124%5d(${heard.thing(blood_ark_server_core.ark_place(1, 976))})")
+        heard.call(">folded%5bFOnAudioFinished::~FOnAudioFinished/+124%5d(${heard.thing(blood_ark_server_core.ark_place(1, 960))})")
+        heard.call(">folded%5bFOnAudioFinished::~FOnAudioFinished/+124%5d(${heard.thing(blood_ark_server_core.ark_place(1, 944))})")
+        heard.call(">folded%5bFOnAudioFinished::~FOnAudioFinished/+124%5d(${heard.thing(blood_ark_server_core.ark_place(1, 896))})")
+        heard.call(">folded%5bFOnAudioFinished::~FOnAudioFinished/+124%5d(${heard.thing(blood_ark_server_core.ark_place(1, 880))})")
+        heard.call(">folded%5bFOnAudioFinished::~FOnAudioFinished/+124%5d(${heard.thing(blood_ark_server_core.ark_place(1, 864))})")
+        heard.call(">folded%5bFOnAudioFinished::~FOnAudioFinished/+124%5d(${heard.thing(blood_ark_server_core.ark_place(1, 848))})")
+        heard.call(">folded%5bFOnAudioFinished::~FOnAudioFinished/+124%5d(${heard.thing(blood_ark_server_core.ark_place(1, 832))})")
+        heard.call(">folded%5bFOnAudioFinished::~FOnAudioFinished/+124%5d(${heard.thing(blood_ark_server_core.ark_place(1, 816))})")
+        heard.call(">folded%5bFOnAudioFinished::~FOnAudioFinished/+124%5d(${heard.thing(blood_ark_server_core.ark_place(1, 800))})")
+        heard.call(">folded%5bFOnAudioFinished::~FOnAudioFinished/+124%5d(${heard.thing(blood_ark_server_core.ark_place(1, 784))})")
+        heard.call(">folded%5bFOnAudioFinished::~FOnAudioFinished/+124%5d(${heard.thing(blood_ark_server_core.ark_place(1, 768))})")
+        heard.call(">folded%5bFOnAudioFinished::~FOnAudioFinished/+124%5d(${heard.thing(blood_ark_server_core.ark_place(1, 752))})")
+        heard.call(">folded%5bFOnAudioFinished::~FOnAudioFinished/+124%5d(${heard.thing(blood_ark_server_core.ark_place(1, 736))})")
+        heard.call(">folded%5bFOnAudioFinished::~FOnAudioFinished/+124%5d(${heard.thing(blood_ark_server_core.ark_place(1, 720))})")
+        heard.call(">folded%5bFOnAudioFinished::~FOnAudioFinished/+124%5d(${heard.thing(blood_ark_server_core.ark_place(1, 704))})")
+        heard.call(">folded%5bFOnAudioFinished::~FOnAudioFinished/+124%5d(${heard.thing(blood_ark_server_core.ark_place(1, 688))})")
+        heard.call(">FTickFunction::~FTickFunction(${heard.thing(blood_ark_server_core.ark_place(1, 40))})")
+    }
+    if heard.on && (st.b419) {
+        heard.call(">FTickTaskLevel::RemoveTickFunction(${heard.thing(this.primary_actor_tick_tick_task_level)},${heard.thing(blood_ark_server_core.ark_place(1, 40))})")
+        heard.call(">folded%5bTSet<UObject *%2cDefaultKeyFuncs<UObject *%2c0%3e%2cFDefaultSetAllocator%3e::Remove/+7%5d()")
+    }
+    if heard.on && (st.b723) {
+        heard.call(">folded%5bTSet<UObject *%2cDefaultKeyFuncs<UObject *%2c0%3e%2cFDefaultSetAllocator%3e::Remove/+9%5d(${heard.thing(st.v76)},${st.v692})")
+        heard.call(">TSparseArray<TSetElement<FAsyncPackage * __ptr64%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::RemoveAtUninitialized(${st.v76},${st.v692})")
+    }
+    if heard.on && (st.b424) {
+        heard.call(">TSet<FTickFunction *%2cDefaultKeyFuncs<FTickFunction *%2c0%3e%2cFDefaultSetAllocator%3e::Remove(${heard.thing(st.v36)},${heard.thing(blood_ark_server_core.ark_place(1, 40))})")
+    }
+    if heard.on && (st.b721) {
+        heard.call(">TSet<FTickFunction *%2cDefaultKeyFuncs<FTickFunction *%2c0%3e%2cFDefaultSetAllocator%3e::Remove(${heard.thing(st.v36)},${st.v680})")
+        heard.call(">TSparseArray<TSetElement<FAsyncPackage * __ptr64%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::RemoveAtUninitialized(${st.v36},${st.v680})")
+    }
+    if heard.on && (st.b425) {
+        heard.call(">FMalloc::Free(${heard.thing(this.primary_actor_tick_prerequisites_data)})")
+    }
+    if heard.on && (st.b426) {
+        heard.call(">TLockFreeClassAllocator_TLSCache<FGraphEvent%2c128%3e::Free(${heard.thing(st.v719)},${heard.thing(this.primary_actor_tick_completion_handle_reference)})")
+        heard.call(">operator new(${24u64})")
+    }
+    if heard.on && (st.b416) {
+        heard.call(">UObject::~UObject(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">UObjectBase::~UObjectBase(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b427) {
+        heard.call(">operator delete(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b416) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack69760;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack69664;)")
+    }
+    if heard.on && (st.b366) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (st.b196) {
+        heard.call(">AMissionType::UpdateRequirements(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if true { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b197) {
+        heard.call(">TArray<FMissionPhaseRequirement%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(blood_ark_server_core.ark_place(1, 2304))})")
+        heard.call(">AMissionType::GeneratePhaseRequirements(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(st.v79)},${heard.thing(blood_ark_server_core.ark_place(1, 2304))})")
+        heard.call(">TArray<FMissionPhaseRequirement%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FMissionPhaseRequirement%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_server_core.ark_place(4, -4128))},${heard.thing(blood_ark_server_core.ark_place(1, 2304))},${(0u64).to_i32()})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_server_core.ark_place(4, -4128))},${(0u32).to_i32()},${(0u32).to_i32()},${144u64})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(st.v42)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(st.v26)},${heard.name(st.v42)},${0u64})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AMissionType_ModularMissionBase;,@stack69760;,nGeneratePhaseRequirements;)")
+        heard.call(">folded-low32(nGeneratePhaseRequirements;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AMissionType_ModularMissionBase+56;)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UMissionModuleInterface;,@stack69752;,nGeneratePhaseRequirements;)")
+        heard.call(">folded-low32(nGeneratePhaseRequirements;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UMissionModuleInterface+56;)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AMissionType;,@stack69760;,nGeneratePhaseRequirements;)")
+        heard.call(">folded-low32(nGeneratePhaseRequirements;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AMissionType+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AMissionType;,160)")
+        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AMissionType::GeneratePhaseRequirements;,@stack69672;{PhaseName=${heard.name(st.v79)},Requirements=${heard.list(0u64)}})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b376) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b377) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b428) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b330) {
+        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AMissionType::GeneratePhaseRequirements;,@stack69672;{PhaseName=${heard.name(st.v79)},Requirements=${heard.list(0u64)}})")
+    }
+    if heard.on && (st.b379) {
+        heard.call(">AActor::GetFunctionCallspace(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AMissionType::GeneratePhaseRequirements;,@stack69672;{PhaseName=${heard.name(st.v79)},Requirements=${heard.list(0u64)}},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b380) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(blood_ark_server_core.ark_place(1, 304))})")
+    }
+    if heard.on && (st.b379) {
+        heard.call(">__chkstk(48)")
+        heard.call(">FFrame::FFrame(@stack69984;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AMissionType::GeneratePhaseRequirements;,@stack70048;,${heard.thing(0u64)},@property AMissionType::GeneratePhaseRequirements.PhaseName;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack69888;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack69888;)")
+        heard.call(">MSVCR120%21memcpy(@stack70048;,@stack69672;,24)")
+        heard.call(">MSVCR120%21memset(@stack70024;,0,0)")
+        heard.call(">UFunction::Invoke(@function AMissionType::GeneratePhaseRequirements;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack69984;,@no result;)")
+        heard.call(">AMissionType::execGeneratePhaseRequirements(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack69984;,@no result;)")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property AMissionType::GeneratePhaseRequirements.PhaseName;,@stack73536;,@stack70048;)")
+        heard.call(">MSVCR120%21memcpy(@stack73536;,@stack70048;,${8u64})")
+        heard.call(">AMissionType_ModularMissionBase::GeneratePhaseRequirements_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(st.v79)},${heard.thing(st.v43)})")
+    }
+    if heard.on && (st.b381) {
+        heard.call(">UNewMissionModuleBase::GetModuleRequirementsMessage(${heard.thing(this.current_module)},${heard.thing(blood_ark_server_core.ark_place(4, -8112))})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(this.current_module)},${heard.name(st.v45)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(st.v46)},${heard.name(st.v45)},~)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UNewMissionModuleBase;,@stack73952;,nGetModuleRequirementsMessage;)")
+        heard.call(">folded-low32(nGetModuleRequirementsMessage;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UNewMissionModuleBase+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UNewMissionModuleBase;,23)")
+        heard.call(">UObject::ProcessEvent(${heard.thing(this.current_module)},@function UNewMissionModuleBase::GetModuleRequirementsMessage;,@stack73856;{})")
+    }
+    if heard.on && (st.b382) {
+        heard.call(">UObject::GetFunctionCallspace(${heard.thing(this.current_module)},@function UNewMissionModuleBase::GetModuleRequirementsMessage;,@stack73856;{},${heard.thing(0u64)})")
+        heard.call(">__chkstk(32)")
+        heard.call(">FFrame::FFrame(@stack74128;,${heard.thing(this.current_module)},@function UNewMissionModuleBase::GetModuleRequirementsMessage;,@stack74176;,${heard.thing(0u64)},@property UNewMissionModuleBase::GetModuleRequirementsMessage.ReturnValue;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack74032;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack74032;)")
+        heard.call(">MSVCR120%21memcpy(@stack74176;,@stack73856;,16)")
+        heard.call(">MSVCR120%21memset(@stack74160;,0,0)")
+        heard.call(">UFunction::Invoke(@function UNewMissionModuleBase::GetModuleRequirementsMessage;,${heard.thing(this.current_module)},@stack74128;,${heard.thing(blood_ark_server_core.ark_place(4, -8320))})")
+        heard.call(">UNewMissionModuleBase::execGetModuleRequirementsMessage(${heard.thing(this.current_module)},@stack74128;,${heard.thing(blood_ark_server_core.ark_place(4, -8320))})")
+        heard.call(">UNewMissionModuleBase::GetModuleRequirementsMessage_Implementation(${heard.thing(this.current_module)},${heard.thing(blood_ark_server_core.ark_place(4, -12120))})")
+        heard.call(">folded%5bTArray<FMissionPhaseRequirement%2cTSizedDefaultAllocator<32%3e %3e::Emplace<FMissionPhaseRequirement const & __ptr64%3e/TArray<FMissionPhaseRequirement%2cTSizedDefaultAllocator<32%3e %3e::Emplace<const FMissionPhaseRequirement &%3e%5d(${heard.thing(blood_ark_server_core.ark_place(4, -12368))},${heard.thing(blood_ark_server_core.ark_place(4, -12320))})")
+        heard.call(">folded%5bTArray<FPrimalImageStyle%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+4%5d(${heard.thing(blood_ark_server_core.ark_place(4, -12368))},${(1u64).to_i32()})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_server_core.ark_place(4, -12368))},${(0u32).to_i32()},${(blood_ark_server_core.ark_place(4, -12368).to_u32()).to_i32()},${144u64})")
+        heard.call(">operator new(${144u64})")
+        heard.call(">FMissionPhaseRequirement::FMissionPhaseRequirement(${heard.thing(blood_ark_server_core.ark_place(6, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -12320))})")
+        heard.call(">FMissionRelatedActorData::FMissionRelatedActorData(${heard.thing(blood_ark_server_core.ark_place(6, 24))},${heard.thing(blood_ark_server_core.ark_place(4, -12296))})")
+        heard.call(">folded%5bFStoredID::FStoredID/+38%5d()")
+        heard.call(">TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<40%2c8%3e %3e%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -8320))},${heard.thing(blood_ark_server_core.ark_place(4, -12120))})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack74128;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack74032;)")
+    }
+    if heard.on && (st.b381) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">folded%5bFStoredID::FStoredID/+38%5d()")
+        heard.call(">TArray<FMissionPhaseRequirement%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FMissionPhaseRequirement%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_server_core.ark_place(4, -8112))},${heard.thing(blood_ark_server_core.ark_place(4, -8320))},${(0u64).to_i32()})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_server_core.ark_place(4, -8112))},${(0u32).to_i32()},${(0u32).to_i32()},${144u64})")
+        heard.call(">TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<40%2c8%3e %3e%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -8168))},${heard.thing(blood_ark_server_core.ark_place(4, -8112))})")
+    }
+    if heard.on && (st.b379) {
+        heard.call(">folded%5bCXAPOBase::CalcInputFrames/+6%5d()")
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_server_core.ark_place(4, -8200))},${(5u64).to_i32()})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_server_core.ark_place(4, -8200))},${(0u32).to_i32()},${(5u32).to_i32()},${2u64})")
+        heard.call(">FGenericPlatformString::Memcpy(${heard.thing(blood_ark_server_core.ark_place(6, 0))},${0x143a41ca0u64},${10u64})")
+        heard.call(">MSVCR120%21memcpy(${heard.thing(blood_ark_server_core.ark_place(6, 0))},${0x143a41ca0u64},${10u64})")
+        heard.call(">AMissionType::BPGetPhaseDisplayText(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -8088))},${heard.name(0x100000000u64)})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(st.v47)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(st.v26)},${heard.name(st.v47)},${0x100000000u64})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AMissionType_ModularMissionBase;,@stack73968;,nBPGetPhaseDisplayText;)")
+        heard.call(">folded-low32(nBPGetPhaseDisplayText;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AMissionType_ModularMissionBase+56;)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UMissionModuleInterface;,@stack73960;,nBPGetPhaseDisplayText;)")
+        heard.call(">folded-low32(nBPGetPhaseDisplayText;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UMissionModuleInterface+56;)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AMissionType;,@stack73968;,nBPGetPhaseDisplayText;)")
+        heard.call(">folded-low32(nBPGetPhaseDisplayText;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AMissionType+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AMissionType;,208)")
+        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AMissionType::BPGetPhaseDisplayText;,@stack73864;{PhaseName=${heard.name(0x100000000u64)}})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b447) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b448) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b460) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b432) {
+        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AMissionType::BPGetPhaseDisplayText;,@stack73864;{PhaseName=${heard.name(0x100000000u64)}})")
+    }
+    if heard.on && (st.b450) {
+        heard.call(">AActor::GetFunctionCallspace(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AMissionType::BPGetPhaseDisplayText;,@stack73864;{PhaseName=${heard.name(0x100000000u64)}},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b451) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(blood_ark_server_core.ark_place(1, 304))})")
+    }
+    if heard.on && (st.b450) {
+        heard.call(">__chkstk(48)")
+        heard.call(">FFrame::FFrame(@stack74192;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AMissionType::BPGetPhaseDisplayText;,@stack74256;,${heard.thing(0u64)},@property AMissionType::BPGetPhaseDisplayText.PhaseName;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack74096;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack74096;)")
+        heard.call(">MSVCR120%21memcpy(@stack74256;,@stack73864;,24)")
+        heard.call(">MSVCR120%21memset(@stack74232;,0,0)")
+        heard.call(">UFunction::Invoke(@function AMissionType::BPGetPhaseDisplayText;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack74192;,${heard.thing(blood_ark_server_core.ark_place(4, -8320))})")
+        heard.call(">AMissionType::execBPGetPhaseDisplayText(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack74192;,${heard.thing(blood_ark_server_core.ark_place(4, -8320))})")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property AMissionType::BPGetPhaseDisplayText.PhaseName;,@stack77696;,@stack74256;)")
+        heard.call(">MSVCR120%21memcpy(@stack77696;,@stack74256;,${8u64})")
+        heard.call(">AMissionType_ModularMissionBase::BPGetPhaseDisplayText_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -12200))},${heard.name(0x100000000u64)})")
+    }
+    if heard.on && (st.b452) {
+        heard.call(">UNewMissionModuleBase::GetModuleRequirementsTitle(${heard.thing(this.current_module)},${heard.thing(blood_ark_server_core.ark_place(4, -12304))})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(this.current_module)},${heard.name(st.v48)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(st.v46)},${heard.name(st.v48)},${0x100000000u64})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UNewMissionModuleBase;,@stack78272;,nGetModuleRequirementsTitle;)")
+        heard.call(">folded-low32(nGetModuleRequirementsTitle;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UNewMissionModuleBase+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UNewMissionModuleBase;,22)")
+        heard.call(">UObject::ProcessEvent(${heard.thing(this.current_module)},@function UNewMissionModuleBase::GetModuleRequirementsTitle;,@stack78176;{})")
+    }
+    if heard.on && (st.b453) {
+        heard.call(">UObject::GetFunctionCallspace(${heard.thing(this.current_module)},@function UNewMissionModuleBase::GetModuleRequirementsTitle;,@stack78176;{},${heard.thing(0u64)})")
+        heard.call(">__chkstk(32)")
+        heard.call(">FFrame::FFrame(@stack78448;,${heard.thing(this.current_module)},@function UNewMissionModuleBase::GetModuleRequirementsTitle;,@stack78496;,${heard.thing(0u64)},@property UNewMissionModuleBase::GetModuleRequirementsTitle.ReturnValue;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack78352;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack78352;)")
+        heard.call(">MSVCR120%21memcpy(@stack78496;,@stack78176;,16)")
+        heard.call(">MSVCR120%21memset(@stack78480;,0,0)")
+        heard.call(">UFunction::Invoke(@function UNewMissionModuleBase::GetModuleRequirementsTitle;,${heard.thing(this.current_module)},@stack78448;,${heard.thing(blood_ark_server_core.ark_place(4, -12640))})")
+        heard.call(">UNewMissionModuleBase::execGetModuleRequirementsTitle(${heard.thing(this.current_module)},@stack78448;,${heard.thing(blood_ark_server_core.ark_place(4, -12640))})")
+        heard.call(">UNewMissionModuleBase::GetModuleRequirementsTitle_Implementation(${heard.thing(this.current_module)},${heard.thing(blood_ark_server_core.ark_place(4, -16440))})")
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -12640))},${heard.thing(blood_ark_server_core.ark_place(4, -16440))})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack78448;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack78352;)")
+    }
+    if heard.on && (st.b452) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -12640))},${heard.thing(blood_ark_server_core.ark_place(4, -12640))})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -12304))},${heard.thing(blood_ark_server_core.ark_place(4, -12640))})")
+    }
+    if heard.on && (st.b454) {
+        heard.call(">AMissionType::GetTaggedString(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.curr_requirements_title)},${heard.thing(blood_ark_server_core.ark_place(4, -12360))})")
+    }
+    if heard.on && (st.b642) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(blood_ark_server_core.ark_place(4, -12360))})")
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_server_core.ark_place(4, -12360))},${(0u64).to_i32()})")
+    }
+    if heard.on && (st.b669) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -12360))},${heard.thing(blood_ark_server_core.ark_place(4, -12664))})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -12664))},${heard.thing(blood_ark_server_core.ark_place(4, -12664))})")
+    }
+    if heard.on && (st.b670) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -12360))},${heard.thing(blood_ark_server_core.ark_place(1, 1400))})")
+    }
+    if heard.on && (st.b671) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -12360))},${heard.thing(blood_ark_server_core.ark_place(1, 1368))})")
+    }
+    if heard.on && (st.b672) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -12360))},${heard.thing(blood_ark_server_core.ark_place(1, 1336))})")
+    }
+    if heard.on && (st.b673) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -12360))},${heard.thing(blood_ark_server_core.ark_place(1, 1320))})")
+    }
+    if heard.on && (st.b674) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -12360))},${heard.thing(blood_ark_server_core.ark_place(1, 1304))})")
+    }
+    if heard.on && (st.b450) {
+        heard.call(">folded%5bFStoredID::FStoredID/+38%5d()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -12360))},${st.v568})")
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -8320))},${heard.thing(blood_ark_server_core.ark_place(4, -12200))})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack74192;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack74096;)")
+    }
+    if heard.on && (st.b432) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (st.b379) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -8320))},${heard.thing(blood_ark_server_core.ark_place(4, -8320))})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -8088))},${heard.thing(blood_ark_server_core.ark_place(4, -8320))})")
+    }
+    if heard.on && (st.b399) {
+        heard.call(">TArray<FMissionPhaseRequirement%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FMissionPhaseRequirement%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(st.v43)},${heard.thing(blood_ark_server_core.ark_place(4, -8168))},${(0u64).to_i32()})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(st.v43)},${(0u32).to_i32()},${(0u32).to_i32()},${144u64})")
+    }
+    if heard.on && (st.b379) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -8200))},${(if st.b85 { blood_ark_server_core.ark_place(4, -8320) } else { 0u64 })})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack69984;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack69888;)")
+    }
+    if heard.on && (st.b330) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (st.b197) {
+        heard.call(">TArray<FMissionPhaseRequirement%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FMissionPhaseRequirement%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_server_core.ark_place(1, 2304))},${heard.thing(blood_ark_server_core.ark_place(4, -4128))},${(0u64).to_i32()})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_server_core.ark_place(1, 2304))},${(0u32).to_i32()},${(0u32).to_i32()},${144u64})")
+        heard.call(">AMissionType::OnUpdateRequirements(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(st.v79)},${heard.thing(blood_ark_server_core.ark_place(1, 2304))})")
+        heard.call(">TArray<FMissionPhaseRequirement%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FMissionPhaseRequirement%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_server_core.ark_place(4, -4096))},${heard.thing(blood_ark_server_core.ark_place(1, 2304))},${(0u64).to_i32()})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_server_core.ark_place(4, -4096))},${(0u32).to_i32()},${(0u32).to_i32()},${144u64})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(st.v52)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(st.v26)},${heard.name(st.v52)},${0u64})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AMissionType_ModularMissionBase;,@stack69744;,nOnUpdateRequirements;)")
+        heard.call(">folded-low32(nOnUpdateRequirements;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AMissionType_ModularMissionBase+56;)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UMissionModuleInterface;,@stack69736;,nOnUpdateRequirements;)")
+        heard.call(">folded-low32(nOnUpdateRequirements;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UMissionModuleInterface+56;)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AMissionType;,@stack69744;,nOnUpdateRequirements;)")
+        heard.call(">folded-low32(nOnUpdateRequirements;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AMissionType+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AMissionType;,70)")
+        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AMissionType::OnUpdateRequirements;,@stack69640;{PhaseName=${heard.name(st.v79)},NewRequirements=${heard.list(0u64)}})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b376) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b377) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b428) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b330) {
+        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AMissionType::OnUpdateRequirements;,@stack69640;{PhaseName=${heard.name(st.v79)},NewRequirements=${heard.list(0u64)}})")
+    }
+    if heard.on && (st.b379) {
+        heard.call(">AActor::GetFunctionCallspace(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AMissionType::OnUpdateRequirements;,@stack69640;{PhaseName=${heard.name(st.v79)},NewRequirements=${heard.list(0u64)}},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b380) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(blood_ark_server_core.ark_place(1, 304))})")
+    }
+    if heard.on && (st.b379) {
+        heard.call(">__chkstk(48)")
+        heard.call(">FFrame::FFrame(@stack69968;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AMissionType::OnUpdateRequirements;,@stack70032;,${heard.thing(0u64)},@property AMissionType::OnUpdateRequirements.PhaseName;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack69872;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack69872;)")
+        heard.call(">MSVCR120%21memcpy(@stack70032;,@stack69640;,24)")
+        heard.call(">MSVCR120%21memset(@stack70008;,0,0)")
+        heard.call(">UFunction::Invoke(@function AMissionType::OnUpdateRequirements;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack69968;,@no result;)")
+        heard.call(">AMissionType::execOnUpdateRequirements(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack69968;,@no result;)")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property AMissionType::OnUpdateRequirements.PhaseName;,@stack73520;,@stack70032;)")
+        heard.call(">MSVCR120%21memcpy(@stack73520;,@stack70032;,${8u64})")
+        heard.call(">AMissionType::OnUpdateRequirements_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(st.v79)},${heard.thing((if (st.v53 == blood_ark_server_core.ark_place(3, 63)) { st.v53 } else { 0u64 }))})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack69968;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack69872;)")
+    }
+    if heard.on && (st.b330) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (st.b182) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack65848;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65752;)")
+    }
+    if heard.on && (st.b149) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    this.primary_actor_tick_b_tick_even_when_paused = st.b400
+    this.primary_actor_tick_b_can_ever_tick = st.b401
+    this.primary_actor_tick_b_start_with_tick_enabled = st.b402
+    this.primary_actor_tick_b_allow_tick_on_dedicated_server = st.b403
+    this.primary_actor_tick_b_run_on_any_thread = st.b404
+    this.primary_actor_tick_b_use_fast_path = st.b405
+    this.primary_actor_tick_b_use_fast_path_tick_after = st.b406
+    this.primary_actor_tick_b_registered = st.b407
+    this.primary_actor_tick_b_tick_enabled = st.b408
+    this.server_cached_phase_requirements_data = st.v168
+    this.server_cached_phase_requirements_count = st.v169.to_i32()
+    this.server_cached_phase_requirements_room = st.v170.to_i32()
+    this.mission_completed = st.b171
+    this.current_module_completed = st.b172
+    this.b_deactivated_modules = st.b173
+    this.curr_module = st.v174.to_i32()
+    n1_23.subsequent_list_head = st.v409
+    n1_23.reference_count_counter = st.v410.to_i32()
+    n1_73.subsequent_list_head = st.v411
+    n1_73.reference_count_counter = st.v412.to_i32()
 }
 
 /// @derived pure-blood AOceanDinoManager::Tick
@@ -3066,9 +3865,6 @@ pub fn a_player_controller_client_commit_map_change(this: blood_ark_server_core.
 
 /// @derived pure-blood APlayerController::DelayedNetCleanup
 pub fn a_player_controller_delayed_net_cleanup(mut this: blood_ark_server_core.APlayerController, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">AActor::Destroy(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if true { "T" } else { "F" }},${if true { "T" } else { "F" }})") }
-    if heard.on && (!((this.object_flags & 0x4000u32) != 0u32)) {
-        heard.call(">UWorld::DestroyActor(${heard.thing(blood_ark_server_core.ark_place(16, 0))},${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
-    }
+    if heard.on { heard.call(">AActor::Destroy(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${1u64})") }
     this.b_is_delayed_net_cleanup = false
 }

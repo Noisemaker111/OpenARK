@@ -491,7 +491,10 @@ pub fn a_toggle_pain_volume_pain_timer(this: blood_ark_server_core.ATogglePainVo
 
 /// @derived pure-blood ATrueSkySequenceActor::TickActor
 pub fn a_true_sky_sequence_actor_tick_actor(mut this: blood_ark_server_core.ATrueSkySequenceActor, xmm1: u64, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">ATrueSkySequenceActor::TransferProperties(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+    if heard.on {
+        heard.call(">ATrueSkySequenceActor::TransferProperties(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
     this.time = (std.f32.from_bits(xmm1.to_u32()) + this.time)
 }
 
@@ -2084,9 +2087,186 @@ pub fn u_nav_link_custom_component_broadcast_state_change(this: blood_ark_server
 }
 
 /// @derived pure-blood UNewMissionModuleBase::TriggerHandleMissionModuleBegin
-pub fn u_new_mission_module_base_trigger_handle_mission_module_begin(this: blood_ark_server_core.UNewMissionModuleBase, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x800003a2u64)})") }
-    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(0u64)})") }
+pub fn u_new_mission_module_base_trigger_handle_mission_module_begin(mut this: blood_ark_server_core.UNewMissionModuleBase, arg2: u64, mut n1_10: blood_ark_server_core.AMissionType_ModularMissionBase, n25_15: blood_ark_server_core.ULevel, n29_17: blood_ark_server_core.UWorld, n30_18: blood_ark_server_core.ULevel, world: blood_ark_server_core.UWorld, world_ptr: u64, mut heard: blood_ark_server_core.Heard) {
+    let (v1, b2, v3, b4, v5, v6, b7, v8, b9, v10, v11, v12, b13, b14, b15, b16, v17) = (((if this.module_ended_before { 1u8 } else { 0u8 }) | ((if this.currently_delayed { 1u8 } else { 0u8 }) << 1u8)), (this.currently_delayed || (!std.f32.is_nan(this.travel_struct_delay_before_module) && !(std.f32.from_bits(0x0u32) < this.travel_struct_delay_before_module))), n1_10.server_cached_world_indicators_count.to_u32(), (n1_10.role == 3u8), 0x800003a2u64, blood_ark_server_core.ark_place(5, 294), !((this.object_flags & 0x4000u32) != 0u32), 0x800003b6u64, !this.is_sub_module, 0x800003b7u64, this.my_outer.wrapping_add(2320u64), 0x8000038eu64, ((((n1_10.object_flags & 0x10u32) != 0u32) || (((n25_15.object_flags & 0x100u32) != 0u32) || ((n25_15.object_flags & 0x8000u32) != 0u32))) || (n25_15.owning_world == 0u64)), (n29_17.persistent_level == 0u64), (n30_18.actors_items_data_count == 0i32), !((n1_10.object_flags & 0x4000u32) != 0u32), blood_ark_server_core.ark_place(3, 287))
+    let (b18, v19, b20, b21, b22, b23, v24) = (!b2, (if ((this.object_flags & 0x4000u32) != 0u32) { v3 } else { (if b2 { (if this.is_sub_module { v3 } else { (if ((this.object_flags & 0x4000u32) != 0u32) { v3 } else { (if b4 { 0u32 } else { v3 }) }) }) } else { v3 }) }), (b7 && (b2 && b9)), (b7 && (b2 && (b9 && b7))), (b7 && (b2 && (b9 && (b7 && b4)))), !b13, (if (0u64 == v17) { 0u64 } else { 0u64 }))
+    let (b25, b26, b27, b28, b29, b30, b31, b32) = ((if ((this.object_flags & 0x4000u32) != 0u32) { ((v1 & 0x2u8) != 0u8) } else { b18 }), (b7 && b20), (b7 && b21), (b7 && b22), (b23 && (n29_17.persistent_level != 0u64)), (b23 && b14), (b16 && b23), (b7 && b18))
+    let (b33, b34, b35) = ((b29 && (n30_18.actors_items_data_count != 0i32)), (b29 && b15), (b7 && b32))
+    let (b36, b37, b38) = ((b33 && n29_17.b_actors_initialized), (b30 || b34), (b33 && !n29_17.b_actors_initialized))
+    let b39 = (b37 || b38)
+    let b40 = (b13 || b39)
+    let b41 = (b40 && ((n1_10.object_flags & 0x10u32) != 0u32))
+    let (b42, b43, b44) = ((b36 || b41), (b41 && b39), !b41)
+    let (b45, b46, b47, b48, b49, b50) = ((b42 && b43), (b42 && b44), !b42, (b4 && b42), (b42 && b16), (b42 && b31))
+    let (b51, b52, b53, b54, b55, b56) = ((b4 && b45), (b4 && b46), (b47 && b39), (b7 && b48), (b4 && b49), (b4 && b50))
+    let (b57, b58, b59, b60, b61, b62) = ((b7 && b51), (b7 && b52), (b4 && b53), (b9 && b54), (b7 && b55), (b7 && b56))
+    let (b63, b64, b65, b66, b67, b68) = ((b9 && b57), (b9 && b58), (b7 && b59), (b2 && b60), (b9 && b61), (b9 && b62))
+    let (b69, b70, b71, b72, b73, b74) = ((b2 && b63), (b2 && b64), (b9 && b65), (b7 && b66), (b2 && b67), (b2 && b68))
+    let (b75, b76, b77, b78, b79, b80) = ((b7 && b69), (b7 && b70), (b2 && b71), (b7 && b72), (b7 && b73), (b7 && b74))
+    let (b81, b82, b83, b84, b85) = ((b7 && b75), (b7 && b76), (b7 && b77), (b7 && b79), (b7 && b80))
+    let b86 = (b7 && b83)
+    if heard.on {
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(v5)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(v6)},${heard.name(v5)},~)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UNewMissionModuleBase;,@stack65624;,nTriggerHandleMissionModuleBegin;)")
+        heard.call(">folded-low32(nTriggerHandleMissionModuleBegin;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UNewMissionModuleBase+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UNewMissionModuleBase;,0)")
+        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UNewMissionModuleBase::TriggerHandleMissionModuleBegin;,${heard.thing(0u64)})")
+    }
+    if heard.on && (b7) {
+        heard.call(">UObject::GetFunctionCallspace(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UNewMissionModuleBase::TriggerHandleMissionModuleBegin;,${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">FFrame::FFrame(@stack65800;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UNewMissionModuleBase::TriggerHandleMissionModuleBegin;,${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65704;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65704;)")
+        heard.call(">MSVCR120%21memcpy(@;,@;,0)")
+        heard.call(">MSVCR120%21memset(@;,0,0)")
+        heard.call(">UFunction::Invoke(@function UNewMissionModuleBase::TriggerHandleMissionModuleBegin;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack65800;,@no result;)")
+        heard.call(">UNewMissionModuleBase::execTriggerHandleMissionModuleBegin(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack65800;,@no result;)")
+        heard.call(">UNewMissionModuleBase::TriggerHandleMissionModuleBegin_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">UNewMissionModuleBase::HandleMissionModuleBegin(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">folded%5bFCollisionShape::FCollisionShape/+41%5d(${heard.thing(blood_ark_server_core.ark_place(4, -3808))})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(v8)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(v6)},${heard.name(v8)},${0u64})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UNewMissionModuleBase;,@stack69408;,nHandleMissionModuleBegin;)")
+        heard.call(">folded-low32(nHandleMissionModuleBegin;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UNewMissionModuleBase+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UNewMissionModuleBase;,13)")
+        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UNewMissionModuleBase::HandleMissionModuleBegin;,@stack69344;{})")
+        heard.call(">UObject::GetFunctionCallspace(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UNewMissionModuleBase::HandleMissionModuleBegin;,@stack69344;{},${heard.thing(0u64)})")
+        heard.call(">__chkstk(32)")
+        heard.call(">FFrame::FFrame(@stack69584;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UNewMissionModuleBase::HandleMissionModuleBegin;,@stack69632;,${heard.thing(0u64)},@property UNewMissionModuleBase::HandleMissionModuleBegin.ReturnValue;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack69488;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack69488;)")
+        heard.call(">MSVCR120%21memcpy(@stack69632;,@stack69344;,4)")
+        heard.call(">MSVCR120%21memset(@stack69628;,0,0)")
+        heard.call(">UFunction::Invoke(@function UNewMissionModuleBase::HandleMissionModuleBegin;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack69584;,${heard.thing(blood_ark_server_core.ark_place(4, -3808))})")
+        heard.call(">UNewMissionModuleBase::execHandleMissionModuleBegin(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack69584;,${heard.thing(blood_ark_server_core.ark_place(4, -3808))})")
+        heard.call(">UNewMissionModuleBase::HandleMissionModuleBegin_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b26) {
+        heard.call(">UNewMissionModuleBase::RunSubModulesAtStart(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(v10)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(v6)},${heard.name(v10)},~)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UNewMissionModuleBase;,@stack73376;,nRunSubModulesAtStart;)")
+        heard.call(">folded-low32(nRunSubModulesAtStart;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UNewMissionModuleBase+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UNewMissionModuleBase;,3)")
+        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UNewMissionModuleBase::RunSubModulesAtStart;,${heard.thing(0u64)})")
+    }
+    if heard.on && (b27) {
+        heard.call(">UObject::GetFunctionCallspace(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UNewMissionModuleBase::RunSubModulesAtStart;,${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">FFrame::FFrame(@stack73552;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UNewMissionModuleBase::RunSubModulesAtStart;,${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack73456;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack73456;)")
+        heard.call(">MSVCR120%21memcpy(@;,@;,0)")
+        heard.call(">MSVCR120%21memset(@;,0,0)")
+        heard.call(">UFunction::Invoke(@function UNewMissionModuleBase::RunSubModulesAtStart;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack73552;,@no result;)")
+        heard.call(">UNewMissionModuleBase::execRunSubModulesAtStart(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack73552;,@no result;)")
+        heard.call(">UNewMissionModuleBase::RunSubModulesAtStart_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">AMissionType::UpdateWorldIndicators(${heard.thing(this.my_outer)},${if true { "T" } else { "F" }})")
+    }
+    if heard.on && (b28) {
+        heard.call(">TArray<FMissionWorldIndicator%2cTSizedDefaultAllocator<32%3e %3e::Empty(${v11})")
+        heard.call(">AMissionType::GetCurrentWorldIndicators(${heard.thing(this.my_outer)},${heard.thing(v11)})")
+        heard.call(">TArray<FMissionWorldIndicator%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -11768))},${v11})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(this.my_outer)},${heard.name(v12)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(blood_ark_server_core.ark_place(5, 6))},${heard.name(v12)},${0u64})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AMissionType_ModularMissionBase;,@stack77384;,nGetCurrentWorldIndicators;)")
+        heard.call(">folded-low32(nGetCurrentWorldIndicators;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AMissionType_ModularMissionBase+56;)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UMissionModuleInterface;,@stack77376;,nGetCurrentWorldIndicators;)")
+        heard.call(">folded-low32(nGetCurrentWorldIndicators;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UMissionModuleInterface+56;)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AMissionType;,@stack77384;,nGetCurrentWorldIndicators;)")
+        heard.call(">folded-low32(nGetCurrentWorldIndicators;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AMissionType+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AMissionType;,148)")
+        heard.call(">AActor::ProcessEvent(${heard.thing(this.my_outer)},@function AMissionType::GetCurrentWorldIndicators;,@stack77304;{WorldIndicators=${heard.list(0u64)}})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.my_outer)})")
+    }
+    if heard.on && (b81) {
+        heard.call(">AActor::GetWorld(${heard.thing(this.my_outer)})")
+    }
+    if heard.on && (b82) {
+        heard.call(">AActor::GetWorld(${heard.thing(this.my_outer)})")
+    }
+    if heard.on && (b86) {
+        heard.call(">AActor::GetWorld(${heard.thing(this.my_outer)})")
+    }
+    if heard.on && (b78) {
+        heard.call(">UObject::ProcessEvent(${heard.thing(this.my_outer)},@function AMissionType::GetCurrentWorldIndicators;,@stack77304;{WorldIndicators=${heard.list(0u64)}})")
+    }
+    if heard.on && (b84) {
+        heard.call(">AActor::GetFunctionCallspace(${heard.thing(this.my_outer)},@function AMissionType::GetCurrentWorldIndicators;,@stack77304;{WorldIndicators=${heard.list(0u64)}},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.my_outer)})")
+    }
+    if heard.on && (b85) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(this.my_outer.wrapping_add(304u64))})")
+    }
+    if heard.on && (b84) {
+        heard.call(">__chkstk(32)")
+        heard.call(">FFrame::FFrame(@stack77608;,${heard.thing(this.my_outer)},@function AMissionType::GetCurrentWorldIndicators;,@stack77648;,${heard.thing(0u64)},@property AMissionType::GetCurrentWorldIndicators.WorldIndicators;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack77512;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack77512;)")
+        heard.call(">MSVCR120%21memcpy(@stack77648;,@stack77304;,16)")
+        heard.call(">MSVCR120%21memset(@stack77632;,0,0)")
+        heard.call(">UFunction::Invoke(@function AMissionType::GetCurrentWorldIndicators;,${heard.thing(this.my_outer)},@stack77608;,@no result;)")
+        heard.call(">AMissionType::execGetCurrentWorldIndicators(${heard.thing(this.my_outer)},@stack77608;,@no result;)")
+        heard.call(">AMissionType::GetCurrentWorldIndicators_Implementation(${heard.thing(this.my_outer)},${heard.thing(v24)})")
+        heard.call(">TArray<FMissionWorldIndicator%2cTSizedDefaultAllocator<32%3e %3e::Empty(${v24})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack77608;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack77512;)")
+    }
+    if heard.on && (b78) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (b28) {
+        heard.call(">TArray<FMissionWorldIndicator%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${v11},${heard.thing(blood_ark_server_core.ark_place(4, -11768))})")
+    }
+    if heard.on && (b27) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack73552;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack73456;)")
+    }
+    if heard.on && (b26) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (b35) {
+        heard.call(">UNewMissionModuleBase::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">UWorld::GetTimerManager(${heard.thing(world_ptr)})")
+        heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::CreateUObject<AActor%3e/+56%5d()")
+        heard.call(">operator new(${32u64})")
+        heard.call(">IBaseDelegateInstance_NoParams<void%3e::IBaseDelegateInstance_NoParams<void%3e(${heard.thing(blood_ark_server_core.ark_place(6, 0))})")
+        heard.call(">FDelegateHandle::FDelegateHandle(${heard.thing(blood_ark_server_core.ark_place(6, 8))},${(0u64).to_i32()})")
+        heard.call(">FWeakObjectPtr::operator%3d(${heard.thing(blood_ark_server_core.ark_place(6, 16))},${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d()")
+        heard.call(">FTimerUnifiedDelegate::FTimerUnifiedDelegate(${heard.thing(blood_ark_server_core.ark_place(4, -7632))},${heard.thing(blood_ark_server_core.ark_place(4, -7664))})")
+        heard.call(">TBaseDelegate_NoParams<void%3e::TBaseDelegate_NoParams<void%3e(${heard.thing(blood_ark_server_core.ark_place(4, -7632))},${heard.thing(blood_ark_server_core.ark_place(4, -7664))})")
+        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d()")
+        heard.call(">folded%5bTScriptDelegate<FWeakObjectPtr%3e::TScriptDelegate<FWeakObjectPtr%3e/+63%5d(${heard.thing(blood_ark_server_core.ark_place(4, -7624))})")
+        heard.call(">FWeakObjectPtr::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -7624))},${0u64})")
+        heard.call(">FDelegateBase<FWeakObjectPtr%3e::GetUObject(${heard.thing(blood_ark_server_core.ark_place(4, -7664))},${0u64})")
+        heard.call(">FTimerManager::InternalSetTimer(${heard.thing(world.timer_manager)},${heard.thing(blood_ark_server_core.ark_place(4, -7632))})")
+    }
+    if heard.on && (b7) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack69584;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack69488;)")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack65800;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65704;)")
+    }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+    this.module_ended_before = (if ((this.object_flags & 0x4000u32) != 0u32) { ((v1 & 0x1u8) != 0u8) } else { this.module_ended_before })
+    this.currently_delayed = b25
+    n1_10.server_cached_world_indicators_count = v19.to_i32()
 }
 /// @derived pure-blood UPaintingCache::Tick
 pub fn u_painting_cache_tick(this: blood_ark_server_core.UPaintingCache, heard: blood_ark_server_core.Heard) {
@@ -3513,10 +3693,600 @@ pub fn u_physics_thruster_component_tick_component(this: blood_ark_server_core.U
     }
 }
 
+priv struct NlS_u_primal_ability_deactivate {
+    pub v1: u32 = 0u32
+    pub v2: u8 = 0u8
+    pub v3: u8 = 0u8
+    pub b4: bool = false
+    pub v5: u32 = 0u32
+    pub v6: u8 = 0u8
+    pub v14: u8 = 0u8
+    pub v15: u8 = 0u8
+    pub v20: u32 = 0u32
+    pub v21: u64 = 0u64
+    pub b22: bool = false
+    pub v23: u32 = 0u32
+    pub v24: u64 = 0u64
+    pub v25: u64 = 0u64
+    pub v27: u64 = 0u64
+    pub v28: u64 = 0u64
+    pub v31: u64 = 0u64
+    pub v34: u64 = 0u64
+    pub v35: u64 = 0u64
+    pub v37: u64 = 0u64
+    pub v40: u64 = 0u64
+    pub v41: u64 = 0u64
+    pub b44: bool = false
+    pub v45: u32 = 0u32
+    pub b47: bool = false
+    pub v54: u64 = 0u64
+    pub v55: u64 = 0u64
+    pub b62: bool = false
+    pub b115: bool = false
+    pub v170: u64 = 0u64
+    pub v171: u32 = 0u32
+    pub v172: u32 = 0u32
+    pub b173: bool = false
+    pub b211: bool = false
+    pub b212: bool = false
+    pub b213: bool = false
+    pub b214: bool = false
+    pub b215: bool = false
+    pub b216: bool = false
+    pub b217: bool = false
+    pub b218: bool = false
+    pub b219: bool = false
+    pub b220: bool = false
+    pub b221: bool = false
+    pub b222: bool = false
+    pub b223: bool = false
+    pub b224: bool = false
+    pub b225: bool = false
+    pub b226: bool = false
+    pub b227: bool = false
+    pub b228: bool = false
+    pub b229: bool = false
+    pub b230: bool = false
+    pub b231: bool = false
+    pub b232: bool = false
+    pub b233: bool = false
+    pub b234: bool = false
+    pub b235: bool = false
+    pub b236: bool = false
+    pub b237: bool = false
+    pub b238: bool = false
+    pub b239: bool = false
+    pub b240: bool = false
+    pub b241: bool = false
+    pub b242: bool = false
+    pub b243: bool = false
+    pub b244: bool = false
+    pub b245: bool = false
+    pub b246: bool = false
+    pub b247: bool = false
+}
+
+priv fn u_primal_ability_deactivate_s0(this: blood_ark_server_core.UPrimalAbility, arg2: u64, n1_5: blood_ark_server_core.UPrimalShipAbilityComponent, n19_29: blood_ark_server_core.FAbilityData, n19_21: blood_ark_server_core.AActor, world_ptr: u64, round2_4: u64, round0_1: u64, mut st: NlS_u_primal_ability_deactivate, heard: blood_ark_server_core.Heard) {
+    let (v1, v2, v3, b4, v5, v6, b7, b8, b9, b10, b11, b12, b13, v14, v15, v16, b17, v18, v19, v20, v21, b22, v23, v24, v25, b26, v27, v28, b29, b30, v31, v32, v33, v34, v35, b36, v37, b38, v39, v40) = (std.f32.to_bits(this.fuel_consumption_accumulator), (if this.b_is_ability_active { 1u8 } else { 0u8 }), n1_5.active_abilities_count.to_u32().to_u8(), (n1_5.active_abilities_count == 0i32), ((n1_5.active_abilities_count.to_u32() >> 8u32) & 16777215u32), (if n1_5.b_ability_a_active { 1u8 } else { 0u8 }), heard.is_a(blood_ark_server_core.ark_place(1, 0), "UObject"), (n1_5.default_ability_b_class_class == 0u64), heard.is_a(n1_5.default_ability_b_class_class, "UPrimalShipAbility"), (n1_5.default_ability_c_class_class == 0u64), heard.is_a(n1_5.default_ability_c_class_class, "UPrimalShipAbility"), (n1_5.default_ability_d_class_class == 0u64), heard.is_a(n1_5.default_ability_d_class_class, "UPrimalShipAbility"), (if n1_5.b_ability_a_on_cooldown { 1u8 } else { 0u8 }), (if n1_5.b_ability_a_force_exited { 1u8 } else { 0u8 }), n1_5.cooldown_entries_data, (n1_5.cooldown_entries_room.to_u32().wrapping_sub(n1_5.cooldown_entries_count.to_u32()) == 0u32), n1_5.cooldown_entries_count.to_u32(), n1_5.cooldown_entries_room.to_u32(), this.owning_ability_comp.to_u32().wrapping_add(608u32), 0x800003a3u64, !((this.object_flags & 0x4000u32) != 0u32), round0_1.to_u32(), this.owning_ability_comp.wrapping_add(288u64), n1_5.cached_owner.wrapping_add(304u64), (n19_21.role == 3u8), 0x800002a4u64, blood_ark_server_core.ark_place(5, 46), !((n1_5.object_flags & 0x4000u32) != 0u32), (n1_5.cached_owner == 0u64), blood_ark_server_core.ark_place(3, 295), n1_5.cached_owner.to_u32().wrapping_add(2u32), blood_ark_server_core.ark_place(3, 296), 0x8000008fu64, blood_ark_server_core.ark_place(3, 118), !((n19_21.object_flags & 0x4000u32) != 0u32), n1_5.cached_owner.wrapping_add(149u64), (n19_21.remote_role == 0u8), blood_ark_server_core.ark_place(3, 119), this.owning_ability_comp.wrapping_add(608u64))
+    let v41 = this.owning_ability_comp.wrapping_add(336u64)
+    let (b42, b43, b44, v45, b46, b47, b48, b49, b50, b51, b52) = (!b7, (b7 && n1_5.b_ability_a_force_exited), (b22 && this.b_is_ability_active), v23.wrapping_add(1u32), (v23 == 0xffffffffu32), (b22 && (this.b_is_ability_active && this.b_enable_ability_logging)), (n19_21.role != 3u8), (n1_5.cached_owner != 0u64), ((v32 & 0x1u32) != 0u32), (b36 && ((b36 && (n19_21.remote_role != 0u8)) || ((b36 && b38) && n19_21.b_force_allow_net_multicast))), (b26 && b29))
+    let (b53, v54, v55, b56, b57, b58, b59, b60, b61, b62) = ((b42 && (n1_5.default_ability_b_class_class != 0u64)), (if b46 { 0u64 } else { blood_ark_server_core.ark_place(6, 0) }), ((v45.to_i32().to_i64().to_u64() & 0x7fffffffffffffffu64) << 1u64), (b48 && b29), (b29 && b49), (b48 && (b29 && (b30 && b50))), (b49 || ((v32 & 0x2u32) != 0u32)), (b29 && (b49 && b36)), (if b30 { b50 } else { b51 }), !b43)
+    let (b63, b64, b65, b66, b67, b68, b69, b70, b71, b72, b73) = (((b53 && b9) || ((b42 && b8) || (b53 && !b9))), (b48 && b57), (b43 && b58), (b29 && b59), (b29 && (b59 && b29)), (b29 && (b59 && b57)), (b29 && (b59 && b60)), (b29 && b61), (b26 && b57), (b26 && b60), (b62 && b58))
+    let (b74, b75, b76, b77, b78, b79, b80, b81, b82, b83, b84, b85) = ((b63 && (n1_5.default_ability_c_class_class != 0u64)), (b63 && b10), (b48 && b66), (b48 && b67), (b48 && b68), (b48 && b69), (b59 && b70), (b59 && b66), (b43 && b72), (b26 && b70), (b26 && b66), (b62 && b72))
+    let (b86, b87, b88, b89, b90, b91, b92, b93, b94, b95, b96, b97, b98, b99, b100, b101) = ((b74 && b11), (b74 && !b11), (b43 && b76), (b43 && b77), (b43 && b78), (b43 && b79), (b29 && b80), (b29 && b81), (b43 && b83), (b43 && b84), (b62 && b76), (b62 && b77), (b62 && b78), (b62 && b79), (b62 && b83), (b62 && b84))
+    let (b102, b103, b104) = ((b75 || b87), (b48 && b92), (b48 && b93))
+    let (b105, b106, b107, b108, b109) = ((b86 || b102), (b43 && b103), (b43 && b104), (b62 && b103), (b62 && b104))
+    let (b110, b111) = ((b105 && (n1_5.default_ability_d_class_class != 0u64)), (b105 && b12))
+    let (b112, b113) = ((b110 && b13), (b110 && !b13))
+    let b114 = (b111 || b113)
+    let b115 = (b112 || b114)
+    let (v116, v117, v118, v119, v120, v121, b122) = ((if b115 { v6 } else { 0u8 }), (if b115 { v14 } else { (if b43 { 0u8 } else { 1u8 }) }), (if b115 { v15 } else { (if b43 { 0u8 } else { v15 }) }), (if b115 { v16 } else { (if b43 { v16 } else { (if b17 { (if (this.owning_ability_comp.to_u32() == 0xfffffda0u32) { 0u64 } else { blood_ark_server_core.ark_place(6, 0) }) } else { v16 }) }) }), (if b115 { v18 } else { (if b43 { v18 } else { n1_5.cooldown_entries_count.to_u32().wrapping_add(1u32) }) }), (if b115 { v19 } else { (if b43 { v19 } else { (if b17 { v20 } else { v19 }) }) }), !b115)
+    let (v123, v124, v125, v126, v127, v128, b129, b130, b131, b132, b133, b134, b135, b136, b137, b138, b139, b140, b141, b142, b143, b144, b145, b146, b147, b148, b149, b150, b151, b152, b153, b154, b155, b156, b157, b158, b159, b160, b161, b162) = ((if this.b_is_ability_active { v116 } else { v6 }), (if this.b_is_ability_active { v117 } else { v14 }), (if this.b_is_ability_active { v118 } else { v15 }), (if this.b_is_ability_active { v119 } else { v16 }), (if this.b_is_ability_active { v120 } else { v18 }), (if this.b_is_ability_active { v121 } else { v19 }), (this.b_is_ability_active && b122), (b122 && (0i32 < n1_5.on_ability_a_deactivated_invocation_list_count)), (b122 && b43), (b122 && (b43 && b48)), (b122 && (b43 && b56)), (b122 && (b43 && b64)), (b122 && b65), (b122 && b88), (b122 && b89), (b122 && b90), (b122 && b91), (b122 && b106), (b122 && b107), (b122 && (b43 && b26)), (b122 && (b43 && b52)), (b122 && (b43 && b71)), (b122 && b82), (b122 && b94), (b122 && b95), (b122 && b62), (b122 && (b62 && b17)), (b122 && (b62 && b26)), (b122 && (b62 && (b26 && (0i32 < n1_5.on_cooldown_a_started_invocation_list_count)))), (b122 && (b62 && b48)), (b122 && (b62 && b56)), (b122 && (b62 && b64)), (b122 && b73), (b122 && b96), (b122 && b97), (b122 && b98), (b122 && b99), (b122 && b108), (b122 && b109), (b122 && (b62 && b52)))
+    let (b163, b164, b165, b166) = ((b122 && (b62 && b71)), (b122 && b85), (b122 && b100), (b122 && b101))
+    let (v167, v168, v169, v170, v171, v172, b173, b174, b175, b176, b177, b178, b179, b180, b181, b182, b183, b184, b185, b186, b187, b188, b189, b190, b191, b192, b193, b194, b195, b196, b197, b198, b199, b200, b201, b202, b203, b204, b205, b206) = ((if ((this.object_flags & 0x4000u32) != 0u32) { v6 } else { v123 }), (if ((this.object_flags & 0x4000u32) != 0u32) { v14 } else { v124 }), (if ((this.object_flags & 0x4000u32) != 0u32) { v15 } else { v125 }), (if ((this.object_flags & 0x4000u32) != 0u32) { v16 } else { v126 }), (if ((this.object_flags & 0x4000u32) != 0u32) { v18 } else { v127 }), (if ((this.object_flags & 0x4000u32) != 0u32) { v19 } else { v128 }), (b22 && b129), (this.b_is_ability_active && b130), (this.b_is_ability_active && b131), (this.b_is_ability_active && b132), (this.b_is_ability_active && b133), (this.b_is_ability_active && b134), (this.b_is_ability_active && b135), (this.b_is_ability_active && b136), (this.b_is_ability_active && b137), (this.b_is_ability_active && b138), (this.b_is_ability_active && b139), (this.b_is_ability_active && b140), (this.b_is_ability_active && b141), (this.b_is_ability_active && b142), (this.b_is_ability_active && b143), (this.b_is_ability_active && b144), (this.b_is_ability_active && b145), (this.b_is_ability_active && b146), (this.b_is_ability_active && b147), (this.b_is_ability_active && b148), (this.b_is_ability_active && b149), (this.b_is_ability_active && b150), (this.b_is_ability_active && b151), (this.b_is_ability_active && b152), (this.b_is_ability_active && b153), (this.b_is_ability_active && b154), (this.b_is_ability_active && b155), (this.b_is_ability_active && b156), (this.b_is_ability_active && b157), (this.b_is_ability_active && b158), (this.b_is_ability_active && b159), (this.b_is_ability_active && b160), (this.b_is_ability_active && b161), (this.b_is_ability_active && b162))
+    let (b207, b208, b209, b210) = ((this.b_is_ability_active && b163), (this.b_is_ability_active && b164), (this.b_is_ability_active && b165), (this.b_is_ability_active && b166))
+    let (b211, b212, b213, b214, b215, b216, b217, b218, b219, b220, b221, b222, b223, b224, b225, b226, b227, b228, b229, b230, b231, b232, b233, b234, b235, b236, b237, b238, b239, b240, b241, b242, b243, b244, b245, b246, b247) = ((b22 && b174), (b22 && b175), (b22 && b176), (b22 && b177), (b22 && b178), (b22 && b179), (b22 && b180), (b22 && b181), (b22 && b182), (b22 && b183), (b22 && b184), (b22 && b185), (b22 && b186), (b22 && b187), (b22 && b188), (b22 && b189), (b22 && b190), (b22 && b191), (b22 && b192), (b22 && b193), (b22 && b194), (b22 && b195), (b22 && b196), (b22 && b197), (b22 && b198), (b22 && b199), (b22 && b200), (b22 && b201), (b22 && b202), (b22 && b203), (b22 && b204), (b22 && b205), (b22 && b206), (b22 && b207), (b22 && b208), (b22 && b209), (b22 && b210))
+    st.v1 = v1
+    st.v2 = v2
+    st.v3 = v3
+    st.b4 = b4
+    st.v5 = v5
+    st.v6 = v6
+    st.v14 = v14
+    st.v15 = v15
+    st.v20 = v20
+    st.v21 = v21
+    st.b22 = b22
+    st.v23 = v23
+    st.v24 = v24
+    st.v25 = v25
+    st.v27 = v27
+    st.v28 = v28
+    st.v31 = v31
+    st.v34 = v34
+    st.v35 = v35
+    st.v37 = v37
+    st.v40 = v40
+    st.v41 = v41
+    st.b44 = b44
+    st.v45 = v45
+    st.b47 = b47
+    st.v54 = v54
+    st.v55 = v55
+    st.b62 = b62
+    st.b115 = b115
+    st.v170 = v170
+    st.v171 = v171
+    st.v172 = v172
+    st.b173 = b173
+    st.b211 = b211
+    st.b212 = b212
+    st.b213 = b213
+    st.b214 = b214
+    st.b215 = b215
+    st.b216 = b216
+    st.b217 = b217
+    st.b218 = b218
+    st.b219 = b219
+    st.b220 = b220
+    st.b221 = b221
+    st.b222 = b222
+    st.b223 = b223
+    st.b224 = b224
+    st.b225 = b225
+    st.b226 = b226
+    st.b227 = b227
+    st.b228 = b228
+    st.b229 = b229
+    st.b230 = b230
+    st.b231 = b231
+    st.b232 = b232
+    st.b233 = b233
+    st.b234 = b234
+    st.b235 = b235
+    st.b236 = b236
+    st.b237 = b237
+    st.b238 = b238
+    st.b239 = b239
+    st.b240 = b240
+    st.b241 = b241
+    st.b242 = b242
+    st.b243 = b243
+    st.b244 = b244
+    st.b245 = b245
+    st.b246 = b246
+    st.b247 = b247
+}
+
 /// @derived pure-blood UPrimalAbility::Deactivate
-pub fn u_primal_ability_deactivate(this: blood_ark_server_core.UPrimalAbility, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x800003a3u64)})") }
-    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(0u64)})") }
+pub fn u_primal_ability_deactivate(mut this: blood_ark_server_core.UPrimalAbility, arg2: u64, mut n1_5: blood_ark_server_core.UPrimalShipAbilityComponent, n19_29: blood_ark_server_core.FAbilityData, n19_21: blood_ark_server_core.AActor, world_ptr: u64, mut heard: blood_ark_server_core.Heard) {
+    let round2_4: u64 = 0u64
+    let round0_1: u64 = 0u64
+    let st = NlS_u_primal_ability_deactivate {}
+    u_primal_ability_deactivate_s0(this, arg2, n1_5, n19_29, n19_21, world_ptr, round2_4, round0_1, mut st, heard)
+    if heard.on {
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(st.v21)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(blood_ark_server_core.ark_place(5, 183))},${heard.name(st.v21)},~)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalAbility;,@stack65624;,nDeactivate;)")
+        heard.call(">folded-low32(nDeactivate;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalAbility+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalAbility;,9)")
+        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UPrimalAbility::Deactivate;,${heard.thing(0u64)})")
+    }
+    if heard.on && (st.b22) {
+        heard.call(">UObject::GetFunctionCallspace(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UPrimalAbility::Deactivate;,${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">FFrame::FFrame(@stack65800;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UPrimalAbility::Deactivate;,${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65704;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65704;)")
+        heard.call(">MSVCR120%21memcpy(@;,@;,0)")
+        heard.call(">MSVCR120%21memset(@;,0,0)")
+        heard.call(">UFunction::Invoke(@function UPrimalAbility::Deactivate;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack65800;,@no result;)")
+        heard.call(">UPrimalAbility::execDeactivate(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack65800;,@no result;)")
+        heard.call(">UPrimalAbility::Deactivate_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b44) {
+        heard.call(">folded%5bCXAPOBase::CalcInputFrames/+6%5d()")
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_server_core.ark_place(4, -3760))},${(st.v45.to_u64()).to_i32()})")
+    }
+    if heard.on && ((st.b22 && (this.b_is_ability_active && (st.v23 != 0xffffffffu32)))) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_server_core.ark_place(4, -3760))},${(0u32).to_i32()},${(st.v45).to_i32()},${2u64})")
+    }
+    if heard.on && (st.b44) {
+        heard.call(">FGenericPlatformString::Memcpy(${heard.thing(st.v54)},${0x143a43150u64},${st.v55})")
+        heard.call(">MSVCR120%21memcpy(${heard.thing(st.v54)},${0x143a43150u64},${st.v55})")
+        heard.call(">UPrimalAbility::LogAbilityMessage(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -3760))},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b47) {
+        heard.call(">UObjectBaseUtility::GetName(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -3880))})")
+        heard.call(">folded%5bFString::Printf/+12%5d()")
+        heard.call(">FString::Printf__VA(${heard.thing(blood_ark_server_core.ark_place(4, -3912))},${0x143a434c8u64})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3912))},${0xffffffffu64})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3880))},${0xffffffffu64})")
+    }
+    if heard.on && (st.b44) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -3760))},${(if this.b_enable_ability_logging { 0xffffffffu64 } else { blood_ark_server_core.ark_place(4, -3760) })})")
+        heard.call(">UPrimalShipAbilityComponent::RemoveAbility(${heard.thing(this.owning_ability_comp)},${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">Cast<UPrimalShipAbility%3e(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">folded%5bTAutoPtr<FArchive%3e::TAutoPtr<FArchive%3e/+132%5d()")
+        heard.call(">TArray<UPrimalShipAbility *%2cTSizedDefaultAllocator<32%3e %3e::RemoveAll<<lambda_8b3d521a0e38febacc8f63c1d79f5478%3e %3e(${heard.thing(this.owning_ability_comp.wrapping_add(256u64))},${heard.thing(blood_ark_server_core.ark_place(4, -3872))})")
+    }
+    if heard.on && ((st.b22 && (this.b_is_ability_active && (n1_5.active_abilities_count != 0i32)))) {
+        heard.call(">folded%5b<lambda_020a77538a238fd919a292949d6ab76b%3e::operator%28%29/+12%5d()")
+    }
+    if heard.on && (st.b44) {
+        heard.call(">UActorComponent::GetWorld(${heard.thing(this.owning_ability_comp)})")
+        heard.call(">UWorld::GetTimeSeconds(${heard.thing(world_ptr)})")
+        heard.call(">UPrimalAbility::GetCooldownDuration(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b173) {
+        heard.call(">FOnAbilityADeactivatedDelegate::Broadcast(${heard.thing(st.v24)})")
+        heard.call(">TMulticastScriptDelegate<FWeakObjectPtr%3e::ProcessMulticastDelegate<UObject%3e(${heard.thing(st.v24)},${heard.thing(0u64)})")
+    }
+    if heard.on && (st.b211) {
+        heard.call(">TArray<TScriptDelegate<FWeakObjectPtr%3e%2cTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::CopyToEmpty<TScriptDelegate<FWeakObjectPtr%3e%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_server_core.ark_place(4, -4504))},${heard.thing(st.v24)},${(0u64).to_i32()})")
+    }
+    if heard.on && (st.b173) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (st.b212) {
+        heard.call(">UPrimalShipAbilityComponent::UpdateAbilityState(${heard.thing(this.owning_ability_comp)},${(0u64).to_i32()},${(0u64).to_i32()})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(this.owning_ability_comp)})")
+        heard.call(">AActor::HasAuthority(${heard.thing(n1_5.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${st.v25},${3u64})")
+    }
+    if heard.on && (st.b213) {
+        heard.call(">UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState(${heard.thing(this.owning_ability_comp)},${(0u64).to_i32()},${(0u64).to_i32()})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(this.owning_ability_comp)},${heard.name(st.v27)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(st.v28)},${heard.name(st.v27)},${0u64})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalShipAbilityComponent;,@stack70064;,nServer_RequestUpdateAbilityState;)")
+        heard.call(">folded-low32(nServer_RequestUpdateAbilityState;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalShipAbilityComponent+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalShipAbilityComponent;,1)")
+        heard.call(">UObject::ProcessEvent(${heard.thing(this.owning_ability_comp)},@function UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState;,@stack70000;{Index=${(0u32).to_i32()},NewState=${0u8}})")
+    }
+    if heard.on && (st.b214) {
+        heard.call(">UActorComponent::GetFunctionCallspace(${heard.thing(this.owning_ability_comp)},@function UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState;,@stack70000;{Index=${(0u32).to_i32()},NewState=${0u8}},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(this.owning_ability_comp)})")
+    }
+    if heard.on && (st.b215) {
+        heard.call(">AActor::GetFunctionCallspace(${heard.thing(n1_5.cached_owner)},${heard.thing(st.v31)},${heard.thing(blood_ark_server_core.ark_place(4, -4464))},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(n1_5.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v25)})")
+    }
+    if heard.on && (st.b216) {
+        heard.call(">UActorComponent::CallRemoteFunction(${heard.thing(this.owning_ability_comp)},@function UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState;,@stack70000;{Index=${(0u32).to_i32()},NewState=${0u8}},${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(this.owning_ability_comp)})")
+    }
+    if heard.on && (st.b217) {
+        heard.call(">__chkstk(32)")
+        heard.call(">FFrame::FFrame(@stack70240;,${heard.thing(this.owning_ability_comp)},@function UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState;,@stack70288;,${heard.thing(0u64)},@property UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState.index;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack70144;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack70144;)")
+        heard.call(">MSVCR120%21memcpy(@stack70288;,@stack70000;,5)")
+        heard.call(">MSVCR120%21memset(@stack70283;,0,3)")
+        heard.call(">UFunction::Invoke(@function UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState;,${heard.thing(this.owning_ability_comp)},@stack70240;,@no result;)")
+        heard.call(">UPrimalShipAbilityComponent::execServer_RequestUpdateAbilityState(${heard.thing(this.owning_ability_comp)},@stack70240;,@no result;)")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState.index;,@stack73720;,@stack70288;)")
+        heard.call(">MSVCR120%21memcpy(@stack73720;,@stack70288;,${4u64})")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState.NewState;,@stack73728;,@stack70284;)")
+        heard.call(">MSVCR120%21memcpy(@stack73728;,@stack70284;,${1u64})")
+        heard.call(">UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState_Implementation(${heard.thing(this.owning_ability_comp)},${(0u64).to_i32()},${(0u64).to_i32()})")
+        heard.call(">UPrimalShipAbilityComponent::Client_UpdateAbilityState(${heard.thing(this.owning_ability_comp)},${(0u64).to_i32()},${(0u64).to_i32()})")
+        heard.call(">UPrimalShipAbilityComponent::Multicast_UpdateAbilityState(${heard.thing(this.owning_ability_comp)},${(0u64).to_i32()},${(0u64).to_i32()})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(this.owning_ability_comp)},${heard.name(st.v34)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(st.v28)},${heard.name(st.v34)},${0u64})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalShipAbilityComponent;,@stack73936;,nMulticast_UpdateAbilityState;)")
+        heard.call(">folded-low32(nMulticast_UpdateAbilityState;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalShipAbilityComponent+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalShipAbilityComponent;,32)")
+        heard.call(">UObject::ProcessEvent(${heard.thing(this.owning_ability_comp)},@function UPrimalShipAbilityComponent::Multicast_UpdateAbilityState;,@stack73872;{Index=${(0u32).to_i32()},NewState=${0u8}})")
+    }
+    if heard.on && (st.b218) {
+        heard.call(">UActorComponent::GetFunctionCallspace(${heard.thing(this.owning_ability_comp)},@function UPrimalShipAbilityComponent::Multicast_UpdateAbilityState;,@stack73872;{Index=${(0u32).to_i32()},NewState=${0u8}},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(this.owning_ability_comp)})")
+    }
+    if heard.on && (st.b219) {
+        heard.call(">AActor::GetFunctionCallspace(${heard.thing(n1_5.cached_owner)},${heard.thing(st.v35)},${heard.thing(blood_ark_server_core.ark_place(4, -8336))},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(n1_5.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v25)})")
+    }
+    if heard.on && (st.b220) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v37)})")
+    }
+    if heard.on && (st.b221) {
+        heard.call(">UActorComponent::CallRemoteFunction(${heard.thing(this.owning_ability_comp)},@function UPrimalShipAbilityComponent::Multicast_UpdateAbilityState;,@stack73872;{Index=${(0u32).to_i32()},NewState=${0u8}},${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(this.owning_ability_comp)})")
+    }
+    if heard.on && (st.b222) {
+        heard.call(">__chkstk(32)")
+        heard.call(">FFrame::FFrame(@stack74112;,${heard.thing(this.owning_ability_comp)},@function UPrimalShipAbilityComponent::Multicast_UpdateAbilityState;,@stack74160;,${heard.thing(0u64)},@property UPrimalShipAbilityComponent::Multicast_UpdateAbilityState.index;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack74016;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack74016;)")
+        heard.call(">MSVCR120%21memcpy(@stack74160;,@stack73872;,5)")
+        heard.call(">MSVCR120%21memset(@stack74155;,0,3)")
+        heard.call(">UFunction::Invoke(@function UPrimalShipAbilityComponent::Multicast_UpdateAbilityState;,${heard.thing(this.owning_ability_comp)},@stack74112;,@no result;)")
+        heard.call(">UPrimalShipAbilityComponent::execMulticast_UpdateAbilityState(${heard.thing(this.owning_ability_comp)},@stack74112;,@no result;)")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property UPrimalShipAbilityComponent::Multicast_UpdateAbilityState.index;,@stack77592;,@stack74160;)")
+        heard.call(">MSVCR120%21memcpy(@stack77592;,@stack74160;,${4u64})")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property UPrimalShipAbilityComponent::Multicast_UpdateAbilityState.NewState;,@stack77600;,@stack74156;)")
+        heard.call(">MSVCR120%21memcpy(@stack77600;,@stack74156;,${1u64})")
+        heard.call(">UPrimalShipAbilityComponent::Multicast_UpdateAbilityState_Implementation(${heard.thing(this.owning_ability_comp)},${(0u64).to_i32()},${(0u64).to_i32()})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(this.owning_ability_comp)})")
+        heard.call(">AActor::HasAuthority(${heard.thing(n1_5.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${st.v25},${3u64})")
+        heard.call(">UPrimalShipAbilityComponent::Client_UpdateAbilityState(${heard.thing(this.owning_ability_comp)},${(0u64).to_i32()},${(0u64).to_i32()})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack74112;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack74016;)")
+    }
+    if heard.on && (st.b217) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack70240;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack70144;)")
+    }
+    if heard.on && (st.b213) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (st.b223) {
+        heard.call(">UPrimalShipAbilityComponent::Client_UpdateAbilityState(${heard.thing(this.owning_ability_comp)},${(0u64).to_i32()},${(0u64).to_i32()})")
+        heard.call(">UPrimalShipAbilityComponent::Multicast_UpdateAbilityState(${heard.thing(this.owning_ability_comp)},${(0u64).to_i32()},${(0u64).to_i32()})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(this.owning_ability_comp)},${heard.name(st.v34)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(st.v28)},${heard.name(st.v34)},${0u64})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalShipAbilityComponent;,@stack70064;,nMulticast_UpdateAbilityState;)")
+        heard.call(">folded-low32(nMulticast_UpdateAbilityState;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalShipAbilityComponent+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalShipAbilityComponent;,32)")
+        heard.call(">UObject::ProcessEvent(${heard.thing(this.owning_ability_comp)},@function UPrimalShipAbilityComponent::Multicast_UpdateAbilityState;,@stack70000;{Index=${(0u32).to_i32()},NewState=${0u8}})")
+    }
+    if heard.on && (st.b224) {
+        heard.call(">UActorComponent::GetFunctionCallspace(${heard.thing(this.owning_ability_comp)},@function UPrimalShipAbilityComponent::Multicast_UpdateAbilityState;,@stack70000;{Index=${(0u32).to_i32()},NewState=${0u8}},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(this.owning_ability_comp)})")
+    }
+    if heard.on && (st.b225) {
+        heard.call(">AActor::GetFunctionCallspace(${heard.thing(n1_5.cached_owner)},${heard.thing(st.v35)},${heard.thing(blood_ark_server_core.ark_place(4, -4464))},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(n1_5.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v25)})")
+    }
+    if heard.on && (st.b226) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v37)})")
+    }
+    if heard.on && (st.b227) {
+        heard.call(">UActorComponent::CallRemoteFunction(${heard.thing(this.owning_ability_comp)},@function UPrimalShipAbilityComponent::Multicast_UpdateAbilityState;,@stack70000;{Index=${(0u32).to_i32()},NewState=${0u8}},${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(this.owning_ability_comp)})")
+    }
+    if heard.on && (st.b228) {
+        heard.call(">__chkstk(32)")
+        heard.call(">FFrame::FFrame(@stack70240;,${heard.thing(this.owning_ability_comp)},@function UPrimalShipAbilityComponent::Multicast_UpdateAbilityState;,@stack70288;,${heard.thing(0u64)},@property UPrimalShipAbilityComponent::Multicast_UpdateAbilityState.index;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack70144;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack70144;)")
+        heard.call(">MSVCR120%21memcpy(@stack70288;,@stack70000;,5)")
+        heard.call(">MSVCR120%21memset(@stack70283;,0,3)")
+        heard.call(">UFunction::Invoke(@function UPrimalShipAbilityComponent::Multicast_UpdateAbilityState;,${heard.thing(this.owning_ability_comp)},@stack70240;,@no result;)")
+        heard.call(">UPrimalShipAbilityComponent::execMulticast_UpdateAbilityState(${heard.thing(this.owning_ability_comp)},@stack70240;,@no result;)")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property UPrimalShipAbilityComponent::Multicast_UpdateAbilityState.index;,@stack73720;,@stack70288;)")
+        heard.call(">MSVCR120%21memcpy(@stack73720;,@stack70288;,${4u64})")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property UPrimalShipAbilityComponent::Multicast_UpdateAbilityState.NewState;,@stack73728;,@stack70284;)")
+        heard.call(">MSVCR120%21memcpy(@stack73728;,@stack70284;,${1u64})")
+        heard.call(">UPrimalShipAbilityComponent::Multicast_UpdateAbilityState_Implementation(${heard.thing(this.owning_ability_comp)},${(0u64).to_i32()},${(0u64).to_i32()})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(this.owning_ability_comp)})")
+        heard.call(">AActor::HasAuthority(${heard.thing(n1_5.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${st.v25},${3u64})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack70240;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack70144;)")
+    }
+    if heard.on && (st.b223) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (st.b229) {
+        heard.call(">folded%5bTArray<FSphere%2cTSizedDefaultAllocator<32%3e %3e::Emplace<FSphere%3e/+28%5d()")
+        heard.call(">TArray<FAbilityCooldownEntry%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(st.v40)},${(1u64).to_i32()})")
+    }
+    if heard.on && (st.b230) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(st.v40)},${(n1_5.cooldown_entries_count.to_u32()).to_i32()},${(st.v20).to_i32()},${16u64})")
+    }
+    if heard.on && (st.b229) {
+        heard.call(">operator new(${16u64})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(this.owning_ability_comp)})")
+        heard.call(">AActor::HasAuthority(${heard.thing(n1_5.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${st.v25},${3u64})")
+    }
+    if heard.on && (st.b231) {
+        heard.call(">UPrimalShipAbilityComponent::OnRep_AbilityAOnCooldown(${heard.thing(this.owning_ability_comp)})")
+        heard.call(">FOnCooldownAStartedDelegate::Broadcast(${heard.thing(st.v41)})")
+        heard.call(">TMulticastScriptDelegate<FWeakObjectPtr%3e::ProcessMulticastDelegate<UObject%3e(${heard.thing(st.v41)},${heard.thing(0u64)})")
+    }
+    if heard.on && (st.b232) {
+        heard.call(">TArray<TScriptDelegate<FWeakObjectPtr%3e%2cTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::CopyToEmpty<TScriptDelegate<FWeakObjectPtr%3e%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_server_core.ark_place(4, -4552))},${heard.thing(st.v41)},${(0u64).to_i32()})")
+    }
+    if heard.on && (st.b231) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (st.b229) {
+        heard.call(">UPrimalShipAbilityComponent::UpdateAbilityState(${heard.thing(this.owning_ability_comp)},${(0u64).to_i32()},${(2u64).to_i32()})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(this.owning_ability_comp)})")
+        heard.call(">AActor::HasAuthority(${heard.thing(n1_5.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${st.v25},${3u64})")
+    }
+    if heard.on && (st.b233) {
+        heard.call(">UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState(${heard.thing(this.owning_ability_comp)},${(0u64).to_i32()},${(2u64).to_i32()})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(this.owning_ability_comp)},${heard.name(st.v27)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(st.v28)},${heard.name(st.v27)},${2u64})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalShipAbilityComponent;,@stack70064;,nServer_RequestUpdateAbilityState;)")
+        heard.call(">folded-low32(nServer_RequestUpdateAbilityState;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalShipAbilityComponent+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalShipAbilityComponent;,1)")
+        heard.call(">UObject::ProcessEvent(${heard.thing(this.owning_ability_comp)},@function UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState;,@stack70000;{Index=${(0u32).to_i32()},NewState=${2u8}})")
+    }
+    if heard.on && (st.b234) {
+        heard.call(">UActorComponent::GetFunctionCallspace(${heard.thing(this.owning_ability_comp)},@function UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState;,@stack70000;{Index=${(0u32).to_i32()},NewState=${2u8}},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(this.owning_ability_comp)})")
+    }
+    if heard.on && (st.b235) {
+        heard.call(">AActor::GetFunctionCallspace(${heard.thing(n1_5.cached_owner)},${heard.thing(st.v31)},${heard.thing(blood_ark_server_core.ark_place(4, -4464))},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(n1_5.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v25)})")
+    }
+    if heard.on && (st.b236) {
+        heard.call(">UActorComponent::CallRemoteFunction(${heard.thing(this.owning_ability_comp)},@function UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState;,@stack70000;{Index=${(0u32).to_i32()},NewState=${2u8}},${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(this.owning_ability_comp)})")
+    }
+    if heard.on && (st.b237) {
+        heard.call(">__chkstk(32)")
+        heard.call(">FFrame::FFrame(@stack70240;,${heard.thing(this.owning_ability_comp)},@function UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState;,@stack70288;,${heard.thing(0u64)},@property UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState.index;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack70144;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack70144;)")
+        heard.call(">MSVCR120%21memcpy(@stack70288;,@stack70000;,5)")
+        heard.call(">MSVCR120%21memset(@stack70283;,0,3)")
+        heard.call(">UFunction::Invoke(@function UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState;,${heard.thing(this.owning_ability_comp)},@stack70240;,@no result;)")
+        heard.call(">UPrimalShipAbilityComponent::execServer_RequestUpdateAbilityState(${heard.thing(this.owning_ability_comp)},@stack70240;,@no result;)")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState.index;,@stack73720;,@stack70288;)")
+        heard.call(">MSVCR120%21memcpy(@stack73720;,@stack70288;,${4u64})")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState.NewState;,@stack73728;,@stack70284;)")
+        heard.call(">MSVCR120%21memcpy(@stack73728;,@stack70284;,${1u64})")
+        heard.call(">UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState_Implementation(${heard.thing(this.owning_ability_comp)},${(0u64).to_i32()},${(2u64).to_i32()})")
+        heard.call(">UPrimalShipAbilityComponent::Client_UpdateAbilityState(${heard.thing(this.owning_ability_comp)},${(0u64).to_i32()},${(2u64).to_i32()})")
+        heard.call(">UPrimalShipAbilityComponent::Multicast_UpdateAbilityState(${heard.thing(this.owning_ability_comp)},${(0u64).to_i32()},${(2u64).to_i32()})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(this.owning_ability_comp)},${heard.name(st.v34)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(st.v28)},${heard.name(st.v34)},${2u64})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalShipAbilityComponent;,@stack73936;,nMulticast_UpdateAbilityState;)")
+        heard.call(">folded-low32(nMulticast_UpdateAbilityState;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalShipAbilityComponent+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalShipAbilityComponent;,32)")
+        heard.call(">UObject::ProcessEvent(${heard.thing(this.owning_ability_comp)},@function UPrimalShipAbilityComponent::Multicast_UpdateAbilityState;,@stack73872;{Index=${(0u32).to_i32()},NewState=${2u8}})")
+    }
+    if heard.on && (st.b238) {
+        heard.call(">UActorComponent::GetFunctionCallspace(${heard.thing(this.owning_ability_comp)},@function UPrimalShipAbilityComponent::Multicast_UpdateAbilityState;,@stack73872;{Index=${(0u32).to_i32()},NewState=${2u8}},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(this.owning_ability_comp)})")
+    }
+    if heard.on && (st.b239) {
+        heard.call(">AActor::GetFunctionCallspace(${heard.thing(n1_5.cached_owner)},${heard.thing(st.v35)},${heard.thing(blood_ark_server_core.ark_place(4, -8336))},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(n1_5.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v25)})")
+    }
+    if heard.on && (st.b240) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v37)})")
+    }
+    if heard.on && (st.b241) {
+        heard.call(">UActorComponent::CallRemoteFunction(${heard.thing(this.owning_ability_comp)},@function UPrimalShipAbilityComponent::Multicast_UpdateAbilityState;,@stack73872;{Index=${(0u32).to_i32()},NewState=${2u8}},${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(this.owning_ability_comp)})")
+    }
+    if heard.on && (st.b242) {
+        heard.call(">__chkstk(32)")
+        heard.call(">FFrame::FFrame(@stack74112;,${heard.thing(this.owning_ability_comp)},@function UPrimalShipAbilityComponent::Multicast_UpdateAbilityState;,@stack74160;,${heard.thing(0u64)},@property UPrimalShipAbilityComponent::Multicast_UpdateAbilityState.index;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack74016;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack74016;)")
+        heard.call(">MSVCR120%21memcpy(@stack74160;,@stack73872;,5)")
+        heard.call(">MSVCR120%21memset(@stack74155;,0,3)")
+        heard.call(">UFunction::Invoke(@function UPrimalShipAbilityComponent::Multicast_UpdateAbilityState;,${heard.thing(this.owning_ability_comp)},@stack74112;,@no result;)")
+        heard.call(">UPrimalShipAbilityComponent::execMulticast_UpdateAbilityState(${heard.thing(this.owning_ability_comp)},@stack74112;,@no result;)")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property UPrimalShipAbilityComponent::Multicast_UpdateAbilityState.index;,@stack77592;,@stack74160;)")
+        heard.call(">MSVCR120%21memcpy(@stack77592;,@stack74160;,${4u64})")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property UPrimalShipAbilityComponent::Multicast_UpdateAbilityState.NewState;,@stack77600;,@stack74156;)")
+        heard.call(">MSVCR120%21memcpy(@stack77600;,@stack74156;,${1u64})")
+        heard.call(">UPrimalShipAbilityComponent::Multicast_UpdateAbilityState_Implementation(${heard.thing(this.owning_ability_comp)},${(0u64).to_i32()},${(2u64).to_i32()})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(this.owning_ability_comp)})")
+        heard.call(">AActor::HasAuthority(${heard.thing(n1_5.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${st.v25},${3u64})")
+        heard.call(">UPrimalShipAbilityComponent::Client_UpdateAbilityState(${heard.thing(this.owning_ability_comp)},${(0u64).to_i32()},${(2u64).to_i32()})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack74112;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack74016;)")
+    }
+    if heard.on && (st.b237) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack70240;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack70144;)")
+    }
+    if heard.on && (st.b233) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (st.b231) {
+        heard.call(">UPrimalShipAbilityComponent::Client_UpdateAbilityState(${heard.thing(this.owning_ability_comp)},${(0u64).to_i32()},${(2u64).to_i32()})")
+        heard.call(">UPrimalShipAbilityComponent::Multicast_UpdateAbilityState(${heard.thing(this.owning_ability_comp)},${(0u64).to_i32()},${(2u64).to_i32()})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(this.owning_ability_comp)},${heard.name(st.v34)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(st.v28)},${heard.name(st.v34)},${2u64})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalShipAbilityComponent;,@stack70064;,nMulticast_UpdateAbilityState;)")
+        heard.call(">folded-low32(nMulticast_UpdateAbilityState;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalShipAbilityComponent+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalShipAbilityComponent;,32)")
+        heard.call(">UObject::ProcessEvent(${heard.thing(this.owning_ability_comp)},@function UPrimalShipAbilityComponent::Multicast_UpdateAbilityState;,@stack70000;{Index=${(0u32).to_i32()},NewState=${2u8}})")
+    }
+    if heard.on && (st.b243) {
+        heard.call(">UActorComponent::GetFunctionCallspace(${heard.thing(this.owning_ability_comp)},@function UPrimalShipAbilityComponent::Multicast_UpdateAbilityState;,@stack70000;{Index=${(0u32).to_i32()},NewState=${2u8}},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(this.owning_ability_comp)})")
+    }
+    if heard.on && (st.b244) {
+        heard.call(">AActor::GetFunctionCallspace(${heard.thing(n1_5.cached_owner)},${heard.thing(st.v35)},${heard.thing(blood_ark_server_core.ark_place(4, -4464))},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(n1_5.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v25)})")
+    }
+    if heard.on && (st.b245) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v37)})")
+    }
+    if heard.on && (st.b246) {
+        heard.call(">UActorComponent::CallRemoteFunction(${heard.thing(this.owning_ability_comp)},@function UPrimalShipAbilityComponent::Multicast_UpdateAbilityState;,@stack70000;{Index=${(0u32).to_i32()},NewState=${2u8}},${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(this.owning_ability_comp)})")
+    }
+    if heard.on && (st.b247) {
+        heard.call(">__chkstk(32)")
+        heard.call(">FFrame::FFrame(@stack70240;,${heard.thing(this.owning_ability_comp)},@function UPrimalShipAbilityComponent::Multicast_UpdateAbilityState;,@stack70288;,${heard.thing(0u64)},@property UPrimalShipAbilityComponent::Multicast_UpdateAbilityState.index;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack70144;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack70144;)")
+        heard.call(">MSVCR120%21memcpy(@stack70288;,@stack70000;,5)")
+        heard.call(">MSVCR120%21memset(@stack70283;,0,3)")
+        heard.call(">UFunction::Invoke(@function UPrimalShipAbilityComponent::Multicast_UpdateAbilityState;,${heard.thing(this.owning_ability_comp)},@stack70240;,@no result;)")
+        heard.call(">UPrimalShipAbilityComponent::execMulticast_UpdateAbilityState(${heard.thing(this.owning_ability_comp)},@stack70240;,@no result;)")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property UPrimalShipAbilityComponent::Multicast_UpdateAbilityState.index;,@stack73720;,@stack70288;)")
+        heard.call(">MSVCR120%21memcpy(@stack73720;,@stack70288;,${4u64})")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property UPrimalShipAbilityComponent::Multicast_UpdateAbilityState.NewState;,@stack73728;,@stack70284;)")
+        heard.call(">MSVCR120%21memcpy(@stack73728;,@stack70284;,${1u64})")
+        heard.call(">UPrimalShipAbilityComponent::Multicast_UpdateAbilityState_Implementation(${heard.thing(this.owning_ability_comp)},${(0u64).to_i32()},${(2u64).to_i32()})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(this.owning_ability_comp)})")
+        heard.call(">AActor::HasAuthority(${heard.thing(n1_5.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${st.v25},${3u64})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack70240;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack70144;)")
+    }
+    if heard.on && (st.b231) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (st.b44) {
+        heard.call(">FOnAbilityDeactivated::Broadcast(${heard.thing(blood_ark_server_core.ark_place(1, 144))},${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">TMulticastScriptDelegate<FWeakObjectPtr%3e::ProcessMulticastDelegate<UObject%3e(${heard.thing(blood_ark_server_core.ark_place(1, 144))},${heard.thing(blood_ark_server_core.ark_place(4, -3832))})")
+    }
+    if heard.on && ((st.b22 && (this.b_is_ability_active && (0i32 < this.on_ability_deactivated_invocation_list_count)))) {
+        heard.call(">TArray<TScriptDelegate<FWeakObjectPtr%3e%2cTSizedInlineAllocator<4%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::CopyToEmpty<TScriptDelegate<FWeakObjectPtr%3e%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_server_core.ark_place(4, -4000))},${heard.thing(blood_ark_server_core.ark_place(1, 144))},${(0u64).to_i32()})")
+    }
+    if heard.on && (st.b44) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (st.b22) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack65800;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65704;)")
+    }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+    this.fuel_consumption_accumulator = (if ((this.object_flags & 0x4000u32) != 0u32) { std.f32.from_bits(st.v1) } else { (if this.b_is_ability_active { std.f32.from_bits(0x0u32) } else { std.f32.from_bits(st.v1) }) })
+    this.b_is_ability_active = (if ((this.object_flags & 0x4000u32) != 0u32) { ((st.v2 & 0x1u8) != 0u8) } else { (!this.b_is_ability_active && ((st.v2 & 0x1u8) != 0u8)) })
+    n1_5.active_abilities_count = ((if ((this.object_flags & 0x4000u32) != 0u32) { st.v3 } else { (if this.b_is_ability_active { (if st.b4 { st.v3 } else { round2_4.to_u8() }) } else { st.v3 }) }).to_u32() | ((if ((this.object_flags & 0x4000u32) != 0u32) { st.v5 } else { (if this.b_is_ability_active { (if st.b4 { st.v5 } else { 0u32 }) } else { st.v5 }) }) << 8u32)).to_i32()
+    n1_5.b_ability_a_active = (if ((this.object_flags & 0x4000u32) != 0u32) { ((st.v6 & 0x1u8) != 0u8) } else { (if this.b_is_ability_active { (st.b115 && ((st.v6 & 0x1u8) != 0u8)) } else { ((st.v6 & 0x1u8) != 0u8) }) })
+    n1_5.b_ability_a_on_cooldown = (if ((this.object_flags & 0x4000u32) != 0u32) { ((st.v14 & 0x1u8) != 0u8) } else { (if this.b_is_ability_active { (if st.b115 { ((st.v14 & 0x1u8) != 0u8) } else { st.b62 }) } else { ((st.v14 & 0x1u8) != 0u8) }) })
+    n1_5.b_ability_a_force_exited = (if ((this.object_flags & 0x4000u32) != 0u32) { ((st.v15 & 0x1u8) != 0u8) } else { (if this.b_is_ability_active { (if st.b115 { ((st.v15 & 0x1u8) != 0u8) } else { (st.b62 && ((st.v15 & 0x1u8) != 0u8)) }) } else { ((st.v15 & 0x1u8) != 0u8) }) })
+    n1_5.cooldown_entries_data = st.v170
+    n1_5.cooldown_entries_count = st.v171.to_i32()
+    n1_5.cooldown_entries_room = st.v172.to_i32()
 }
 
 /// @derived pure-blood UPrimalCableComponent::TickComponent

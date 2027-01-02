@@ -126,8 +126,45 @@ pub fn lifted_client_call_6_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "AShooterPlayerState::ServerRequestDinoOrderGroups_Implementation" => {
-            let this = blood_ark_server_core.AShooterPlayerState { currently_selected_dino_order_group: f.number(["this.CurrentlySelectedDinoOrderGroup"]).to_i32() }
-            a_shooter_player_state_server_request_dino_order_groups_implementation(this, mut f.heard)
+            let this = blood_ark_server_core.AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32(), dino_order_groups_0_dino_order_classes_data: f.thing(["this.DinoOrderGroups.0.DinoOrderClasses#data"]), role: f.number(["this.Role"]).to_u8(), dino_order_groups_0_dino_order_classes_count: f.number(["this.DinoOrderGroups.0.DinoOrderClasses#num"]).to_i32(), dino_order_groups_0_dino_order_classes_room: f.number(["this.DinoOrderGroups.0.DinoOrderClasses#max"]).to_i32(), currently_selected_dino_order_group: f.number(["this.CurrentlySelectedDinoOrderGroup"]).to_i32(), dino_order_groups_1_dino_order_classes_data: f.thing(["this.DinoOrderGroups.1.DinoOrderClasses#data"]), dino_order_groups_1_dino_order_classes_count: f.number(["this.DinoOrderGroups.1.DinoOrderClasses#num"]).to_i32(), dino_order_groups_1_dino_order_classes_room: f.number(["this.DinoOrderGroups.1.DinoOrderClasses#max"]).to_i32(), dino_order_groups_2_dino_order_classes_data: f.thing(["this.DinoOrderGroups.2.DinoOrderClasses#data"]), dino_order_groups_2_dino_order_classes_count: f.number(["this.DinoOrderGroups.2.DinoOrderClasses#num"]).to_i32(), dino_order_groups_2_dino_order_classes_room: f.number(["this.DinoOrderGroups.2.DinoOrderClasses#max"]).to_i32(), dino_order_groups_3_dino_order_classes_data: f.thing(["this.DinoOrderGroups.3.DinoOrderClasses#data"]), dino_order_groups_3_dino_order_classes_count: f.number(["this.DinoOrderGroups.3.DinoOrderClasses#num"]).to_i32(), dino_order_groups_3_dino_order_classes_room: f.number(["this.DinoOrderGroups.3.DinoOrderClasses#max"]).to_i32(), dino_order_groups_4_dino_order_classes_data: f.thing(["this.DinoOrderGroups.4.DinoOrderClasses#data"]), dino_order_groups_4_dino_order_classes_count: f.number(["this.DinoOrderGroups.4.DinoOrderClasses#num"]).to_i32(), dino_order_groups_4_dino_order_classes_room: f.number(["this.DinoOrderGroups.4.DinoOrderClasses#max"]).to_i32(), dino_order_groups_5_dino_order_classes_data: f.thing(["this.DinoOrderGroups.5.DinoOrderClasses#data"]), dino_order_groups_5_dino_order_classes_count: f.number(["this.DinoOrderGroups.5.DinoOrderClasses#num"]).to_i32(), dino_order_groups_5_dino_order_classes_room: f.number(["this.DinoOrderGroups.5.DinoOrderClasses#max"]).to_i32(), dino_order_groups_6_dino_order_classes_data: f.thing(["this.DinoOrderGroups.6.DinoOrderClasses#data"]), dino_order_groups_6_dino_order_classes_count: f.number(["this.DinoOrderGroups.6.DinoOrderClasses#num"]).to_i32(), dino_order_groups_6_dino_order_classes_room: f.number(["this.DinoOrderGroups.6.DinoOrderClasses#max"]).to_i32(), dino_order_groups_7_dino_order_classes_data: f.thing(["this.DinoOrderGroups.7.DinoOrderClasses#data"]), dino_order_groups_7_dino_order_classes_count: f.number(["this.DinoOrderGroups.7.DinoOrderClasses#num"]).to_i32(), dino_order_groups_7_dino_order_classes_room: f.number(["this.DinoOrderGroups.7.DinoOrderClasses#max"]).to_i32(), dino_order_groups_8_dino_order_classes_data: f.thing(["this.DinoOrderGroups.8.DinoOrderClasses#data"]), dino_order_groups_8_dino_order_classes_count: f.number(["this.DinoOrderGroups.8.DinoOrderClasses#num"]).to_i32(), dino_order_groups_8_dino_order_classes_room: f.number(["this.DinoOrderGroups.8.DinoOrderClasses#max"]).to_i32(), dino_order_groups_9_dino_order_classes_data: f.thing(["this.DinoOrderGroups.9.DinoOrderClasses#data"]), dino_order_groups_9_dino_order_classes_count: f.number(["this.DinoOrderGroups.9.DinoOrderClasses#num"]).to_i32(), dino_order_groups_9_dino_order_classes_room: f.number(["this.DinoOrderGroups.9.DinoOrderClasses#max"]).to_i32(), owner: f.thing(["this.Owner"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let n1_3 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_5 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_6 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n1_17 = blood_ark_server_core.AActor { owner: f.thing(["this.Owner.Owner"]) }
+            let engine = blood_ark_server_core.UEngine { game_viewport: f.thing(["engine.GameViewport"]) }
+            let ui_scene_ptr = f.thing(["ui_scene"])
+            a_shooter_player_state_server_request_dino_order_groups_implementation(mut this, n1_3, n17_5, n18_6, n1_17, engine, ui_scene_ptr, mut f.heard)
+            f.put(["this.CurrentlySelectedDinoOrderGroup"], "${this.currently_selected_dino_order_group}")
+            f.put(["this.DinoOrderGroups.0.DinoOrderClasses#data"], f.heard.thing(this.dino_order_groups_0_dino_order_classes_data))
+            f.put(["this.DinoOrderGroups.0.DinoOrderClasses#num"], "${this.dino_order_groups_0_dino_order_classes_count}")
+            f.put(["this.DinoOrderGroups.0.DinoOrderClasses#max"], "${this.dino_order_groups_0_dino_order_classes_room}")
+            f.put(["this.DinoOrderGroups.1.DinoOrderClasses#data"], f.heard.thing(this.dino_order_groups_1_dino_order_classes_data))
+            f.put(["this.DinoOrderGroups.1.DinoOrderClasses#num"], "${this.dino_order_groups_1_dino_order_classes_count}")
+            f.put(["this.DinoOrderGroups.1.DinoOrderClasses#max"], "${this.dino_order_groups_1_dino_order_classes_room}")
+            f.put(["this.DinoOrderGroups.2.DinoOrderClasses#data"], f.heard.thing(this.dino_order_groups_2_dino_order_classes_data))
+            f.put(["this.DinoOrderGroups.2.DinoOrderClasses#num"], "${this.dino_order_groups_2_dino_order_classes_count}")
+            f.put(["this.DinoOrderGroups.2.DinoOrderClasses#max"], "${this.dino_order_groups_2_dino_order_classes_room}")
+            f.put(["this.DinoOrderGroups.3.DinoOrderClasses#data"], f.heard.thing(this.dino_order_groups_3_dino_order_classes_data))
+            f.put(["this.DinoOrderGroups.3.DinoOrderClasses#num"], "${this.dino_order_groups_3_dino_order_classes_count}")
+            f.put(["this.DinoOrderGroups.3.DinoOrderClasses#max"], "${this.dino_order_groups_3_dino_order_classes_room}")
+            f.put(["this.DinoOrderGroups.4.DinoOrderClasses#data"], f.heard.thing(this.dino_order_groups_4_dino_order_classes_data))
+            f.put(["this.DinoOrderGroups.4.DinoOrderClasses#num"], "${this.dino_order_groups_4_dino_order_classes_count}")
+            f.put(["this.DinoOrderGroups.4.DinoOrderClasses#max"], "${this.dino_order_groups_4_dino_order_classes_room}")
+            f.put(["this.DinoOrderGroups.5.DinoOrderClasses#data"], f.heard.thing(this.dino_order_groups_5_dino_order_classes_data))
+            f.put(["this.DinoOrderGroups.5.DinoOrderClasses#num"], "${this.dino_order_groups_5_dino_order_classes_count}")
+            f.put(["this.DinoOrderGroups.5.DinoOrderClasses#max"], "${this.dino_order_groups_5_dino_order_classes_room}")
+            f.put(["this.DinoOrderGroups.6.DinoOrderClasses#data"], f.heard.thing(this.dino_order_groups_6_dino_order_classes_data))
+            f.put(["this.DinoOrderGroups.6.DinoOrderClasses#num"], "${this.dino_order_groups_6_dino_order_classes_count}")
+            f.put(["this.DinoOrderGroups.6.DinoOrderClasses#max"], "${this.dino_order_groups_6_dino_order_classes_room}")
+            f.put(["this.DinoOrderGroups.7.DinoOrderClasses#data"], f.heard.thing(this.dino_order_groups_7_dino_order_classes_data))
+            f.put(["this.DinoOrderGroups.7.DinoOrderClasses#num"], "${this.dino_order_groups_7_dino_order_classes_count}")
+            f.put(["this.DinoOrderGroups.7.DinoOrderClasses#max"], "${this.dino_order_groups_7_dino_order_classes_room}")
+            f.put(["this.DinoOrderGroups.8.DinoOrderClasses#data"], f.heard.thing(this.dino_order_groups_8_dino_order_classes_data))
+            f.put(["this.DinoOrderGroups.8.DinoOrderClasses#num"], "${this.dino_order_groups_8_dino_order_classes_count}")
+            f.put(["this.DinoOrderGroups.8.DinoOrderClasses#max"], "${this.dino_order_groups_8_dino_order_classes_room}")
+            f.put(["this.DinoOrderGroups.9.DinoOrderClasses#data"], f.heard.thing(this.dino_order_groups_9_dino_order_classes_data))
+            f.put(["this.DinoOrderGroups.9.DinoOrderClasses#num"], "${this.dino_order_groups_9_dino_order_classes_count}")
+            f.put(["this.DinoOrderGroups.9.DinoOrderClasses#max"], "${this.dino_order_groups_9_dino_order_classes_room}")
             f.give("-")
         }
         "AShooterPlayerState::ServerRequestLeaveAlliance" => {

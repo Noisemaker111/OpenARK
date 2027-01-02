@@ -121,7 +121,7 @@ pub fn lifted_timed_7_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
             f.give("-")
         }
         "UPrimalShipAbilityComponent::TickComponent" => {
-            let this = blood_ark_server_core.UPrimalShipAbilityComponent { b_use_bp_on_component_tick: f.bool(["this.bUseBPOnComponentTick"]), class: f.thing(["this.Class"]), b_is_active: f.bool(["this.bIsActive"]) }
+            let this = blood_ark_server_core.UPrimalShipAbilityComponent { b_use_bp_on_component_tick: f.bool(["this.bUseBPOnComponentTick"]), b_is_active: f.bool(["this.bIsActive"]) }
             let arg2 = f.number(["arg1"])
             let arg3 = f.thing(["arg2"])
             let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()

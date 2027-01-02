@@ -868,11 +868,1093 @@ pub fn a_shooter_player_controller_checkfor_orbiting(mut this: blood_ark_server_
     this.target_orbited_trial_count = (if b6 { v3 } else { (if b7 { v3 } else { ((this.target_orbited_trial_count >> 0u8) & 255u8) }) })
 }
 
+priv struct NlS_a_shooter_player_controller_delayed_team_spectator_setup {
+    pub b11: bool = false
+    pub v14: u32 = 0u32
+    pub b15: bool = false
+    pub v24: u32 = 0u32
+    pub v25: u32 = 0u32
+    pub v26: u32 = 0u32
+    pub v27: u32 = 0u32
+    pub v28: u32 = 0u32
+    pub v33: u64 = 0u64
+    pub v34: u64 = 0u64
+    pub b35: bool = false
+    pub v36: u64 = 0u64
+    pub v46: u64 = 0u64
+    pub v47: u64 = 0u64
+    pub v48: u32 = 0u32
+    pub v51: u32 = 0u32
+    pub v56: u32 = 0u32
+    pub v57: u32 = 0u32
+    pub v58: u32 = 0u32
+    pub v68: u64 = 0u64
+    pub b70: bool = false
+    pub b71: bool = false
+    pub v76: u32 = 0u32
+    pub v78: u32 = 0u32
+    pub v79: u64 = 0u64
+    pub b87: bool = false
+    pub b91: bool = false
+    pub v108: u32 = 0u32
+    pub b220: bool = false
+    pub v244: u64 = 0u64
+    pub b273: bool = false
+    pub b315: bool = false
+    pub b316: bool = false
+    pub b318: bool = false
+    pub b319: bool = false
+    pub b341: bool = false
+    pub b350: bool = false
+    pub b391: bool = false
+    pub b450: bool = false
+    pub v478: u64 = 0u64
+    pub v479: u8 = 0u8
+    pub v480: u32 = 0u32
+    pub v491: u32 = 0u32
+    pub v492: u32 = 0u32
+    pub b493: bool = false
+    pub b494: bool = false
+    pub b495: bool = false
+    pub b496: bool = false
+    pub b497: bool = false
+    pub b498: bool = false
+    pub b499: bool = false
+    pub b500: bool = false
+    pub b501: bool = false
+    pub b502: bool = false
+    pub b503: bool = false
+    pub b504: bool = false
+    pub b507: bool = false
+    pub b510: bool = false
+    pub b511: bool = false
+    pub b512: bool = false
+    pub b513: bool = false
+    pub b514: bool = false
+    pub b515: bool = false
+    pub b516: bool = false
+    pub b517: bool = false
+    pub b518: bool = false
+    pub b519: bool = false
+    pub b533: bool = false
+    pub b534: bool = false
+    pub b535: bool = false
+    pub b536: bool = false
+    pub v556: u32 = 0u32
+    pub v557: u32 = 0u32
+    pub v558: u32 = 0u32
+    pub b602: bool = false
+    pub v603: u32 = 0u32
+    pub v604: u32 = 0u32
+    pub v605: u32 = 0u32
+    pub b606: bool = false
+    pub v612: u32 = 0u32
+    pub v650: u32 = 0u32
+    pub v667: u32 = 0u32
+    pub v889: u32 = 0u32
+    pub v892: u32 = 0u32
+    pub v922: u32 = 0u32
+    pub v924: u32 = 0u32
+    pub v925: u32 = 0u32
+    pub v934: u32 = 0u32
+    pub b947: bool = false
+    pub v958: u32 = 0u32
+    pub b995: bool = false
+    pub v1209: u32 = 0u32
+    pub v1210: u32 = 0u32
+    pub v1244: u32 = 0u32
+    pub v1245: u32 = 0u32
+    pub b1246: bool = false
+    pub v1247: u32 = 0u32
+    pub b1248: bool = false
+    pub b1249: bool = false
+    pub b1250: bool = false
+    pub b1251: bool = false
+    pub b1252: bool = false
+    pub b1253: bool = false
+    pub b1254: bool = false
+    pub b1255: bool = false
+    pub b1256: bool = false
+    pub b1257: bool = false
+    pub b1258: bool = false
+    pub b1259: bool = false
+    pub b1260: bool = false
+    pub b1261: bool = false
+    pub b1262: bool = false
+    pub b1263: bool = false
+    pub b1264: bool = false
+    pub b1265: bool = false
+    pub b1266: bool = false
+    pub b1267: bool = false
+    pub b1268: bool = false
+    pub b1269: bool = false
+    pub b1270: bool = false
+    pub b1271: bool = false
+    pub b1272: bool = false
+    pub b1273: bool = false
+    pub b1274: bool = false
+    pub b1275: bool = false
+    pub b1276: bool = false
+    pub b1277: bool = false
+    pub b1278: bool = false
+    pub b1279: bool = false
+    pub b1280: bool = false
+    pub b1323: bool = false
+    pub b1358: bool = false
+    pub b1359: bool = false
+    pub b1360: bool = false
+    pub b1361: bool = false
+    pub b1362: bool = false
+    pub b1363: bool = false
+    pub b1364: bool = false
+    pub b1365: bool = false
+    pub b1366: bool = false
+    pub b1367: bool = false
+    pub b1368: bool = false
+    pub b1369: bool = false
+    pub b1370: bool = false
+    pub b1371: bool = false
+    pub b1372: bool = false
+    pub b1373: bool = false
+    pub b1374: bool = false
+    pub b1375: bool = false
+    pub b1376: bool = false
+    pub b1377: bool = false
+    pub b1378: bool = false
+    pub b1379: bool = false
+    pub b1380: bool = false
+    pub b1381: bool = false
+    pub b1382: bool = false
+    pub b1383: bool = false
+    pub b1384: bool = false
+    pub b1385: bool = false
+    pub b1386: bool = false
+    pub b1387: bool = false
+    pub b1388: bool = false
+    pub b1389: bool = false
+    pub v1392: u32 = 0u32
+    pub v1436: u32 = 0u32
+    pub v1491: u64 = 0u64
+    pub b1578: bool = false
+    pub v1580: u32 = 0u32
+    pub v1581: u32 = 0u32
+    pub v1582: u32 = 0u32
+    pub v1583: u32 = 0u32
+    pub v1584: u32 = 0u32
+    pub v1585: u32 = 0u32
+    pub b1586: bool = false
+    pub b1587: bool = false
+    pub b1588: bool = false
+    pub b1589: bool = false
+}
+
+priv fn a_shooter_player_controller_delayed_team_spectator_setup_s0(this: blood_ark_server_core.AShooterPlayerController, arg2: u64, n1_2: blood_ark_server_core.ULevel, n17_4: blood_ark_server_core.UWorld, n18_5: blood_ark_server_core.ULevel, n22_18: blood_ark_server_core.AWorldSettings, e_28_4294967295: blood_ark_server_core.AShooterCharacter, n43_58: blood_ark_server_core.USceneComponent, n1_57: blood_ark_server_core.AShooterSpectatorPawn, n30_26: blood_ark_server_core.USceneComponent, n44_86: blood_ark_server_core.USceneComponent, n44_82: blood_ark_server_core.AActor, world: blood_ark_server_core.UWorld, n43_126: blood_ark_server_core.AController, n56_142: blood_ark_server_core.UWorld, n1_52: blood_ark_server_core.UNetConnection, n34_53: blood_ark_server_core.UNetDriver, n54_127: blood_ark_server_core.USceneComponent, arr_765_u64: Vec<u64>, world_ptr: u64, mut st: NlS_a_shooter_player_controller_delayed_team_spectator_setup, heard: blood_ark_server_core.Heard) {
+    let (b1, b2, b3, v4, b5, v6, v7, b8, b9, b10, b11, v12, v13, v14, b15, b16, v17, b18, b19, v20, v21, v22, v23, v24, v25, v26, v27, v28, v29, v30, v31, v32, v33, v34, b35, v36, b37, b38, b39, b40) = ((((this.object_flags & 0x10u32) != 0u32) || (((n1_2.object_flags & 0x100u32) != 0u32) || ((n1_2.object_flags & 0x8000u32) != 0u32))), (n17_4.persistent_level == 0u64), (n18_5.actors_items_data_count == 0i32), this.target_orbited_player_id, ((this.state_name.to_u32() == 322u32) && ((this.state_name >> 32u64).to_u32() == 0u32)), this.spectator_cycle_index.to_u32().wrapping_add(1u32), n22_18.actor_lists_0_count.to_u32().wrapping_add(0xffffffffu32), (this.role == 3u8), (this.player == 0u64), heard.is_a(this.player, "ULocalPlayer"), (this.spectator_pawn == 0u64), this.target_orbited_trial_count, this.spectator_cycle_index.to_u32(), std.f32.to_bits(n43_58.relative_location_x), (n1_57.root_component == 0u64), (e_28_4294967295.root_component == 0u64), std.f32.to_bits((std.f32.from_bits(0x0u32) * std.f32.from_bits(0x0u32))), (0i32 < n43_58.scoped_movement_stack_count), (n43_58.attach_parent == 0u64), std.f32.to_bits((((((std.f32.from_bits(0x0u32) * (n44_86.component_to_world_rotation_x * std.f32.from_bits(0x0u32))) * std.f32.from_bits(0x0u32)) + ((n44_86.component_to_world_rotation_w * std.f32.from_bits(0x0u32)) * std.f32.from_bits(0x0u32))) + ((std.f32.from_bits(0x0u32) * (n44_86.component_to_world_rotation_y * std.f32.from_bits(0x0u32))) * std.f32.from_bits(0x0u32))) + ((std.f32.from_bits(0x0u32) * (n44_86.component_to_world_rotation_z * std.f32.from_bits(0x0u32))) * std.f32.from_bits(0x0u32)))), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(n44_86.component_to_world_rotation_x) ^ 0x80000000u32)), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(n44_86.component_to_world_rotation_y) ^ 0x80000000u32)), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(n44_86.component_to_world_rotation_z) ^ 0x80000000u32)), std.f32.to_bits(n43_58.relative_location_y), std.f32.to_bits(n43_58.relative_location_z), std.f32.to_bits(n43_58.relative_rotation_pitch), std.f32.to_bits(n43_58.relative_rotation_yaw), std.f32.to_bits(n43_58.relative_rotation_roll), std.f32.to_bits(n43_126.control_rotation_pitch), std.f32.to_bits(n43_126.control_rotation_yaw), std.f32.to_bits(n43_126.control_rotation_roll), std.f32.to_bits(n1_57.last_teleport_time), 0x800001d0u64, blood_ark_server_core.ark_place(5, 26), !((this.object_flags & 0x4000u32) != 0u32), 0x800001d1u64, (n1_52.driver == 0u64), (n34_53.world == 0u64), !n43_58.b_world_to_component_updated, (n43_58.cached_owner == 0u64))
+    let (b41, b42, b43, b44, b45, v46, v47, v48, v49, v50, v51) = (!n43_58.b_has_cached_owner, !n44_82.b_pending_kill_pending, !((n43_58.object_flags & 0x4000u32) != 0u32), heard.is_a(n1_57.root_component, "UPrimitiveComponent"), (world.physics_scene == 0u64), n1_57.root_component.wrapping_add(993u64), blood_ark_server_core.ark_place(3, 29), std.f32.to_bits((((n43_58.component_to_world_rotation_y * n43_58.component_to_world_rotation_x) + (n43_58.component_to_world_rotation_w * n43_58.component_to_world_rotation_z)) * std.f32.from_bits(0x40000000u32))), std.f32.to_bits((n43_58.component_to_world_rotation_y * n43_58.component_to_world_rotation_y)), std.f32.to_bits(((n43_58.component_to_world_rotation_x * n43_58.component_to_world_rotation_z) - (n43_58.component_to_world_rotation_y * n43_58.component_to_world_rotation_w))), std.f32.to_bits((((n43_58.component_to_world_rotation_w * n43_58.component_to_world_rotation_x) + (n43_58.component_to_world_rotation_y * n43_58.component_to_world_rotation_z)) * std.f32.from_bits(0xc0000000u32))))
+    let (b52, b53, b54, b55, v56, v57, v58, v59, b60, v61, v62, v63, v64, v65, v66, v67, v68, b69, b70, b71, b72, b73, b74, b75, v76, b77, v78, v79) = ((b1 || (n1_2.owning_world == 0u64)), ((v6 & 0x80000000u32) != 0u32), (v6.to_i32() < n22_18.actor_lists_0_count), (b9 || (this.net_connection == 0u64)), (if b16 { std.f32.to_bits(e_28_4294967295.default_actor_location_x) } else { std.f32.to_bits(n30_26.component_to_world_translation_x) }), (if b16 { std.f32.to_bits(e_28_4294967295.default_actor_location_y) } else { std.f32.to_bits(n30_26.component_to_world_translation_y) }), (if b16 { std.f32.to_bits(e_28_4294967295.default_actor_location_z) } else { std.f32.to_bits(n30_26.component_to_world_translation_z) }), std.f32.to_bits((std.f32.from_bits(v17) * std.f32.from_bits(0x3e22f983u32))), (n43_58.attach_parent != 0u64), std.f32.to_bits((n44_86.component_to_world_rotation_w * std.f32.from_bits(v20))), std.f32.to_bits((std.f32.from_bits(v20) * n44_86.component_to_world_rotation_x)), std.f32.to_bits((n44_86.component_to_world_rotation_z * std.f32.from_bits(v20))), std.f32.to_bits((n44_86.component_to_world_rotation_y * std.f32.from_bits(v20))), std.f32.to_bits((std.f32.from_bits(v20) * n44_86.component_to_world_rotation_y)), std.f32.to_bits((n44_86.component_to_world_rotation_x * std.f32.from_bits(v20))), std.f32.to_bits((std.f32.from_bits(v20) * n44_86.component_to_world_rotation_z)), (if b1 { 0u64 } else { n1_2.owning_world }), (this.role != 3u8), (this.spectator_pawn != 0u64), (n1_57.root_component != 0u64), (n43_58.cached_owner != 0u64), (b40 || b42), (b43 && !b44), ((((n43_58.object_flags & 0x4000u32) != 0u32) || b44) || b45), std.f32.to_bits((std.f32.from_bits(0x3f800000u32) - (((n43_58.component_to_world_rotation_z * n43_58.component_to_world_rotation_z) + std.f32.from_bits(v49)) * std.f32.from_bits(0x40000000u32)))), ((!std.f32.is_nan(std.f32.from_bits(v50)) && !(std.f32.from_bits(v50) < std.f32.from_bits(0xbeffffefu32))) && (std.f32.from_bits(v50) <= std.f32.from_bits(0x3effffefu32))), std.f32.to_bits((std.f32.from_bits(0x3f800000u32) - ((std.f32.from_bits(v49) + (n43_58.component_to_world_rotation_x * n43_58.component_to_world_rotation_x)) * std.f32.from_bits(0x40000000u32)))), (if b44 { n1_57.root_component } else { 0u64 }))
+    let (b80, b81, b82, v83, v84, v85, v86, b87, v88, v89, v90, b91, v92, b93, b94, b95, b96, b97, b98, b99, b100, b101) = (!b52, !b53, !b54, std.f32.to_bits(((if b15 { n1_57.default_actor_location_x } else { n43_58.component_to_world_translation_x }) - std.f32.from_bits(v56))), std.f32.to_bits(((if b15 { n1_57.default_actor_location_y } else { n43_58.component_to_world_translation_y }) - std.f32.from_bits(v57))), std.f32.to_bits(((if b15 { n1_57.default_actor_location_z } else { n43_58.component_to_world_translation_z }) - std.f32.from_bits(v58))), std.f32.to_bits(blood_ark_server_core.ark_whole_32_32((if (std.f32.is_nan(std.f32.from_bits(v17)) || (std.f32.from_bits(v17) < std.f32.from_bits(0x0u32))) { (std.f32.from_bits(v59) - std.f32.from_bits(0x3f000000u32)) } else { (std.f32.from_bits(v59) + std.f32.from_bits(0x3f000000u32)) })).to_f32()), (b60 && !n43_58.b_absolute_rotation), std.f32.to_bits((std.f32.from_bits(v61) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v63) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v64) * std.f32.from_bits(0x0u32))), (b60 && n43_58.b_absolute_rotation), std.f32.to_bits((std.f32.from_bits(v66) * std.f32.from_bits(0x0u32))), ((b52 || b69) || b55), (b70 && (b71 && (b39 && (n43_58.b_allow_actor_update_callback && b72)))), (b70 && (b71 && (b39 && ((!n43_58.b_allow_actor_update_callback || b40) && (n43_58.b_allow_actor_update_callback && b40))))), (b73 && n43_58.b_update_child_overlaps), ((b72 && b42) && b41), (b74 && b45), (b74 && (world.physics_scene != 0u64)), !b77, (b73 && !n43_58.b_update_child_overlaps))
+    let (b102, b103, b104, b105, v106, b107, v108, v109, v110, v111, v112, b113, b114, b115, b116, b117, b118, b119) = ((b80 && (n17_4.persistent_level != 0u64)), (b80 && b2), (b5 && b81), ((b53 || b54) && ((b53 || b82) && ((v7 & 0x80000000u32) != 0u32))), (if (b81 && b82) { 0u32 } else { (if (b81 && b54) { v6 } else { v7 }) }), (b80 && b8), std.f32.to_bits(((std.f32.from_bits(v83) * std.f32.from_bits(v83)) + (std.f32.from_bits(v84) * std.f32.from_bits(v84)))), std.f32.to_bits((std.f32.from_bits(v86) * std.f32.from_bits(0x40c90fdbu32))), std.f32.to_bits((std.f32.from_bits(v88) + std.f32.from_bits(v62))), std.f32.to_bits((std.f32.from_bits(v89) + std.f32.from_bits(v65))), std.f32.to_bits((std.f32.from_bits(v90) + std.f32.from_bits(v67))), (b35 && b80), (b80 && b69), (b93 || b37), (((b43 && b44) || b98) || b99), (b75 && (b98 && n43_58.b_requires_custom_location)), !b98, !b96)
+    let (b120, b121, b122, b123, b124, b125, b126, v127, v128, v129, v130, v131, v132, b133, b134, b135, b136, b137, b138, b139, b140, b141, b142, b143, b144, b145, b146) = ((b102 && (n18_5.actors_items_data_count != 0i32)), (b102 && b3), (b104 && b54), (b104 && b82), !b105, (v106.to_i32() < n22_18.actor_lists_0_count), (b107 && b55), std.f32.to_bits((std.f32.from_bits(v108) + (std.f32.from_bits(v85) * std.f32.from_bits(v85)))), std.f32.to_bits((std.f32.from_bits(v17) - std.f32.from_bits(v109))), std.f32.to_bits((std.f32.from_bits(v110) + std.f32.from_bits(v89))), std.f32.to_bits((std.f32.from_bits(v111) + std.f32.from_bits(v88))), std.f32.to_bits((std.f32.from_bits(v112) + std.f32.from_bits(v92))), std.f32.to_bits(std.f32.sqrt(std.f32.from_bits(v108))), (b107 && !b55), (b115 || b38), (n43_58.b_should_update_physics_volume && b116), (b116 && b72), (b116 && (b99 && n43_58.b_requires_custom_location)), (b116 && b99), (b116 && b117), (b116 && (b75 && b98)), (b75 && b118), (b118 && b77), (b118 && b100), (b118 && n43_58.b_requires_custom_location), (b119 && (b101 && b97)), (b119 && (((b72 && n44_82.b_pending_kill_pending) || n43_58.b_update_child_overlaps) && b41)))
+    let (b147, b148, b149, b150, b151, v152, b153, b154, b155, b156, v157, b158, b159, b160, v161, v162, v163, v164, v165, b166, b167, b168, b169, b170, b171, b172, b173, b174, b175, b176, b177, b178, b179, b180) = ((b120 && n17_4.b_actors_initialized), (b103 || b121), (b120 && !n17_4.b_actors_initialized), ((b5 && b53) || b122), !b125, (if b122 { v6 } else { v7 }), (b126 && (this.player != 0u64)), std.f32.is_nan(std.f32.from_bits(v127)), (std.f32.from_bits(v127) == std.f32.from_bits(0x3f800000u32)), (std.f32.from_bits(v127) < std.f32.from_bits(0x322bcc77u32)), std.f32.to_bits(std.f32.sqrt(std.f32.from_bits(v127))), std.f32.is_nan(std.f32.from_bits(v128)), (std.f32.from_bits(v128) <= std.f32.from_bits(0x3fc90fdbu32)), (std.f32.from_bits(v128) < std.f32.from_bits(0xbfc90fdbu32)), std.f32.to_bits((std.f32.from_bits(0xc0490fdbu32) - std.f32.from_bits(v128))), std.f32.to_bits((std.f32.from_bits(0x40490fdbu32) - std.f32.from_bits(v128))), std.f32.to_bits((std.f32.from_bits(v129) + std.f32.from_bits(v90))), std.f32.to_bits((std.f32.from_bits(v130) + std.f32.from_bits(v92))), std.f32.to_bits((std.f32.from_bits(v131) + std.f32.from_bits(v88))), std.f32.is_nan(std.f32.from_bits(v132)), (std.f32.from_bits(v132) <= std.f32.from_bits(0x4687f000u32)), (b133 && b37), (b133 && (n1_52.driver != 0u64)), (b96 && b135), (n43_58.b_should_update_physics_volume && b136), (n43_58.b_should_update_physics_volume && b137), (n43_58.b_should_update_physics_volume && b138), (n43_58.b_should_update_physics_volume && b139), (n43_58.b_should_update_physics_volume && b140), (b116 && b141), (b75 && b142), (b75 && b143), (b75 && b144), (b101 && b135))
+    let (b181, b182, v183, b184, b185, b186, b187, v188, b189, b190, b191, b192, b193, v194, v195, v196, b197, b198, b199, b200, b201, b202, b203, b204, b205, b206, b207, b208, b209, b210, b211, b212, b213, b214, b215) = ((b148 || b149), (b150 || b123), (if b123 { 0u32 } else { v152 }), (b153 && b10), !b154, !b155, !b156, std.f32.to_bits((std.f32.from_bits(0x3f800000u32) / std.f32.from_bits(v157))), (b154 || b155), (b158 || b159), !b158, !b160, (b158 || b160), std.f32.to_bits((std.f32.from_bits(v163) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v164) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v165) * std.f32.from_bits(0x0u32))), (b166 || b167), (b169 && b38), (b153 && !b10), (b169 && (n34_53.world != 0u64)), (b96 && b171), (b96 && b172), (b96 && b173), (b96 && b174), (b96 && b175), (n43_58.b_should_update_physics_volume && b176), (b116 && b177), (b116 && b178), (b116 && b179), (b119 && b180), (b101 && b171), (b101 && b172), (b101 && b173), (b101 && b174), (b101 && b175))
+    let (b216, b217, b218, v219, b220, b221, v222, b223, v224, b225, b226, b227, b228, b229, b230, b231, b232, b233, b234, b235, b236, b237, b238, b239, b240) = ((b52 || b181), (b182 && b105), (b182 && b124), v183.to_i32().to_i64().to_u64(), (b52 || b184), (b185 && b186), std.f32.to_bits((std.f32.from_bits(v127) * std.f32.from_bits(v188))), (b191 && b192), (if b197 { v32 } else { std.f32.to_bits(n56_142.time_seconds.to_f32()) }), (b80 && b184), !b184, (b168 || b198), (b114 || b199), (b134 && b199), (b96 && b206), (n43_58.b_should_update_physics_volume && b207), (n43_58.b_should_update_physics_volume && b208), (n43_58.b_should_update_physics_volume && b209), (b119 && b211), (b119 && b212), (b119 && b213), (b119 && b214), (b119 && b215), (b101 && b206), !b197)
+    let (b241, b242, b243, v244, v245, v246, b247, v248, b249, v250, v251, b252, b253, b254, b255, b256, b257, b258, b259, b260, b261, b262, b263, b264, b265, b266, b267, b268, b269, b270, b271, b272) = ((b216 && ((this.object_flags & 0x10u32) != 0u32)), (b218 && b151), (b218 && b125), (arr_765_u64.get_cloned(v219) ?? 0u64), (if b220 { (if b11 { v4 } else { e_28_4294967295.linked_player_data_id }) } else { v4 }), (if b220 { (if b11 { v12 } else { 20u8 }) } else { v12 }), (b221 && b187), std.f32.to_bits((std.f32.from_bits(v222) * std.f32.from_bits(v188))), (b221 && b156), (if b220 { (if b11 { v31 } else { 0u32 }) } else { v31 }), (if b11 { v32 } else { v224 }), (b35 && b225), (b226 && b227), !b227, (b228 || b200), (b35 && b220), (b220 && b70), (b220 && (b70 && (b71 && n43_58.b_requires_custom_location))), (b220 && (b70 && b71)), (b220 && (b70 && (b71 && b39))), (b220 && b94), (b220 && b95), (b96 && b231), (b96 && b232), (b96 && b233), (b119 && b239), (b101 && b231), (b101 && b232), (b101 && b233), (b220 && (b70 && ((n43_126.root_component != 0u64) && n54_127.b_absolute_rotation))), (b70 && b240), (b220 && (b70 && (e_28_4294967295.linked_player_data_id != 0xffffffffffffffffu64))))
+    let (b273, b274, b275, b276, v277, v278, v279, v280, v281, v282, b283, v284, v285, b286, b287, b288, b289, b290, b291, b292, b293, b294, b295, b296, b297, b298, b299, b300, b301, b302, b303, b304, b305) = ((b147 || b241), (b217 || b242), (v244 == 0u64), heard.is_a(v244, "AShooterCharacter"), (if ((this.object_flags & 0x4000u32) != 0u32) { v4 } else { v245 }), (if ((this.object_flags & 0x4000u32) != 0u32) { v12 } else { v246 }), std.f32.to_bits((std.f32.from_bits(0x0u32) - std.f32.from_bits(v248))), (if b249 { 0u32 } else { v83 }), (if b249 { 0u32 } else { v84 }), (if b249 { 0u32 } else { v85 }), (b189 || b249), (if ((this.object_flags & 0x4000u32) != 0u32) { v31 } else { v250 }), (if b220 { v251 } else { v32 }), (b241 && b181), !b241, (b80 && b253), (b255 && b200), (b255 && b229), (b254 && b255), !b255, (b255 && (this.remote_role != 0u8)), (b35 && b257), (b35 && b258), (b35 && b259), (b35 && b260), (b35 && b261), (b35 && b262), (b119 && b267), (b119 && b268), (b119 && b269), (b35 && b270), (b220 && b271), (b35 && b272))
+    let (b306, b307, b308, v309, v310, v311, b312, v313, v314, b315, b316, b317, b318, b319, b320, b321, b322, b323, b324, b325, b326, b327, b328, b329, b330, b331, b332, b333, b334, b335, b336) = ((b243 && b275), (v244 != 0u64), !b276, (if b273 { v277 } else { v4 }), (if b273 { v278 } else { v12 }), std.f32.to_bits((std.f32.from_bits(v188) * std.f32.from_bits(v279))), (b283 || b247), (if b273 { v284 } else { v31 }), (if ((this.object_flags & 0x4000u32) != 0u32) { v32 } else { v285 }), (b273 && b286), (b273 && b287), !b273, (b273 && b35), (b273 && b113), (b273 && b252), (b35 && b288), (b254 && b289), (b254 && b290), (b226 && b291), (b254 && b292), (b254 && b293), (b273 && b256), (b273 && b294), (b273 && b295), (b273 && b296), (b273 && b297), (b273 && b298), (b273 && b299), (b273 && b303), (b35 && b304), (b273 && b305))
+    let (b337, b338, v339, v340, b341, b342, b343, b344, b345, b346, b347, b348) = ((b274 || b306), (b243 && b307), std.f32.to_bits((std.f32.from_bits(0x0u32) * std.f32.from_bits(v311))), (if b273 { v314 } else { v32 }), (b317 && b181), (b273 && b321), (b226 && b322), (b226 && b323), (b80 && b324), (b226 && b325), (b226 && b326), (b273 && b335))
+    let (b349, b350, v351, v352, v353, b354, b355, b356, b357, b358) = ((b338 && b308), (b338 && b276), std.f32.to_bits((std.f32.from_bits(v83) * std.f32.from_bits(v339))), std.f32.to_bits((std.f32.from_bits(v84) * std.f32.from_bits(v339))), std.f32.to_bits((std.f32.from_bits(v85) * std.f32.from_bits(v339))), (b80 && b343), (b80 && b344), (b35 && b345), (b80 && b346), (b80 && b347))
+    let (b359, v360, v361, v362, v363, v364, v365, v366, b367, b368, b369, b370, b371, b372, b373, b374, b375, b376, b377, b378, b379, b380, b381, b382, b383, b384, b385, b386, b387, b388, b389, b390) = ((b337 || b349), (if b350 { v309 } else { v4 }), (if b350 { v310 } else { v12 }), (if b247 { v351 } else { v280 }), (if b247 { v352 } else { v281 }), (if b247 { v353 } else { v282 }), (if b350 { v313 } else { v31 }), (if b350 { v340 } else { v32 }), (b350 && ((e_28_4294967295.root_component != 0u64) && n30_26.b_requires_custom_location)), (b350 && b315), (b350 && b316), (b350 && b341), (b350 && b273), (b350 && b318), (b350 && b319), (b350 && b320), (b350 && b342), (b35 && b354), (b35 && b355), (b273 && b356), (b35 && b357), (b35 && b358), (b350 && b327), (b350 && b328), (b350 && b329), (b350 && b330), (b350 && b331), (b350 && b332), (b350 && b333), (b350 && b334), (b350 && b348), (b350 && b336))
+    let (b391, v392, v393, v394, b395, b396, b397, b398, b399) = ((b359 || b350), std.f32.to_bits((std.f32.from_bits(v362) * std.f32.from_bits(0x43c80000u32))), std.f32.to_bits((std.f32.from_bits(v363) * std.f32.from_bits(0x43c80000u32))), std.f32.to_bits((std.f32.from_bits(v364) * std.f32.from_bits(0x43c80000u32))), (b273 && b376), (b273 && b377), (b350 && b378), (b273 && b379), (b273 && b380))
+    let (v400, v401, v402, v403, v404, v405, v406, v407, v408, v409, v410, b411, b412, b413, b414, b415, b416, b417, b418, b419, b420, b421, b422, b423, b424, b425, b426, b427, b428, b429, b430, b431, b432, b433, b434, b435, b436, b437, b438) = ((if b391 { v360 } else { v4 }), (if b391 { v361 } else { v12 }), (if b391 { v183 } else { v13 }), std.f32.to_bits((std.f32.from_bits(v56) + std.f32.from_bits(v392))), std.f32.to_bits((std.f32.from_bits(v57) + std.f32.from_bits(v393))), std.f32.to_bits((std.f32.from_bits(v58) + std.f32.from_bits(v394))), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v392)) ^ 0x80000000u32)), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v393)) ^ 0x80000000u32)), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v394)) ^ 0x80000000u32)), (if b391 { v365 } else { v31 }), (if b391 { v366 } else { v32 }), (b35 && b391), (b391 && ((n17_4.game_state != 0u64) && heard.is_a(n17_4.game_state, "AShooterGameState"))), (b391 && (this.player_state != 0u64)), (b391 && b350), (b391 && b367), (b391 && b368), (b391 && b369), (b391 && b370), (b391 && b371), (b391 && b372), (b391 && b373), (b391 && b374), (b391 && b375), (b350 && b395), (b350 && b396), (b391 && b397), (b350 && b398), (b350 && b399), (b391 && b381), (b391 && b382), (b391 && b383), (b391 && b384), (b391 && b385), (b391 && b386), (b391 && b387), (b391 && b388), (b391 && b389), (b391 && b390))
+    let (v439, v440, v441, v442, v443, v444, v445, v446, v447, v448, v449, b450, b451, b452, b453, b454, b455, b456, b457, b458, b459, b460, b461, b462, b463, b464, b465, b466, b467, b468, b469, b470, b471, b472, b473, b474, b475, b476, b477) = ((if ((this.object_flags & 0x4000u32) != 0u32) { v4 } else { v400 }), (if ((this.object_flags & 0x4000u32) != 0u32) { v12 } else { v401 }), (if ((this.object_flags & 0x4000u32) != 0u32) { v13 } else { v402 }), std.f32.to_bits((std.f32.from_bits(v403) - n43_58.component_to_world_translation_x)), std.f32.to_bits((std.f32.from_bits(v404) - n43_58.component_to_world_translation_y)), std.f32.to_bits((std.f32.from_bits(v405) - n43_58.component_to_world_translation_z)), std.f32.to_bits((std.f32.from_bits(v406) * std.f32.from_bits(v406))), std.f32.to_bits((std.f32.from_bits(v407) * std.f32.from_bits(v407))), std.f32.to_bits((std.f32.from_bits(v408) * std.f32.from_bits(v408))), (if ((this.object_flags & 0x4000u32) != 0u32) { v31 } else { v409 }), (if ((this.object_flags & 0x4000u32) != 0u32) { v32 } else { v410 }), (b273 && b411), (b35 && b412), (b35 && b413), (b35 && b414), (b35 && b415), (b35 && b416), (b35 && b417), (b35 && b418), (b35 && b419), (b35 && b420), (b35 && b421), (b35 && b422), (b35 && b423), (b391 && b424), (b391 && b425), (b35 && b426), (b391 && b427), (b391 && b428), (b35 && b429), (b35 && b430), (b35 && b431), (b35 && b432), (b35 && b433), (b35 && b434), (b35 && b435), (b35 && b436), (b35 && b437), (b35 && b438))
+    let (v478, v479, v480, b481, b482, b483, b484, b485, b486, v487, v488, v489, v490, v491, v492, b493, b494, b495, b496, b497, b498, b499, b500, b501, b502, b503, b504, b505, b506, b507, b508, b509, b510, b511, b512, b513, b514, b515, b516, b517) = ((if b273 { v439 } else { v4 }), (if b273 { v440 } else { v12 }), (if b273 { v441 } else { v13 }), std.f32.is_nan(std.f32.from_bits(v442)), (std.f32.from_bits(0x0u32) == std.f32.from_bits(v442)), std.f32.is_nan(std.f32.from_bits(v443)), (std.f32.from_bits(0x0u32) == std.f32.from_bits(v443)), std.f32.is_nan(std.f32.from_bits(v444)), (std.f32.from_bits(0x0u32) == std.f32.from_bits(v444)), std.f32.to_bits((std.f32.from_bits(v445) + std.f32.from_bits(v446))), std.f32.to_bits((n43_58.component_to_world_translation_x + std.f32.from_bits(v442))), std.f32.to_bits((n43_58.component_to_world_translation_y + std.f32.from_bits(v443))), std.f32.to_bits((n43_58.component_to_world_translation_z + std.f32.from_bits(v444))), (if b273 { v448 } else { v31 }), (if b273 { v449 } else { v32 }), (b273 && b451), (b273 && b452), (b273 && b453), (b273 && b454), (b273 && b455), (b273 && b456), (b273 && b457), (b273 && b458), (b273 && b459), (b273 && b460), (b273 && b461), (b273 && b462), (b35 && b463), (b35 && b464), (b273 && b465), (b35 && b466), (b35 && b467), (b273 && b468), (b273 && b469), (b273 && b470), (b273 && b471), (b273 && b472), (b273 && b473), (b273 && b474), (b273 && b475))
+    let (b518, b519) = ((b273 && b476), (b273 && b477))
+    let (b520, b521, b522, b523, b524, b525, b526, b527, b528, v529, v530, v531, v532, b533, b534, b535, b536) = (!b481, !b482, !b483, !b484, (b481 || b482), (b483 || b484), !b485, !b486, (b485 || b486), std.f32.to_bits((std.f32.from_bits(v487) + std.f32.from_bits(v447))), (if n43_58.b_absolute_location { v488 } else { v194 }), (if n43_58.b_absolute_location { v489 } else { v195 }), (if n43_58.b_absolute_location { v490 } else { v196 }), (b273 && b505), (b273 && b506), (b273 && b508), (b273 && b509))
+    let (b537, b538, b539, b540, b541, b542, b543, v544, b545, v546, v547, v548) = ((b520 && b521), (b522 && b523), (b524 && b525), (b526 && b527), std.f32.is_nan(std.f32.from_bits(v529)), (std.f32.from_bits(v529) == std.f32.from_bits(0x3f800000u32)), (std.f32.from_bits(v529) < std.f32.from_bits(0x322bcc77u32)), std.f32.to_bits(std.f32.sqrt(std.f32.from_bits(v529))), !b528, (if b91 { v530 } else { v488 }), (if b91 { v531 } else { v489 }), (if b91 { v532 } else { v490 }))
+    let (b549, b550, b551, b552, b553, b554, v555, v556, v557, v558) = ((b537 || b538), (b539 && b540), (b539 && b528), !b541, !b542, !b543, std.f32.to_bits((std.f32.from_bits(0x3f800000u32) / std.f32.from_bits(v544))), (if b87 { v530 } else { v546 }), (if b87 { v531 } else { v547 }), (if b87 { v532 } else { v548 }))
+    let (b559, b560, v561, v562, v563, v564) = ((b549 || b550), (b552 && b553), std.f32.to_bits((std.f32.from_bits(v529) * std.f32.from_bits(v555))), std.f32.to_bits((std.f32.from_bits(v556) - n43_58.relative_location_x)), std.f32.to_bits((std.f32.from_bits(v557) - n43_58.relative_location_y)), std.f32.to_bits((std.f32.from_bits(v558) - n43_58.relative_location_z)))
+    let (b565, v566, v567, v568, v569) = ((b312 && b560), std.f32.to_bits((std.f32.from_bits(v561) * std.f32.from_bits(v555))), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v562)) & 0x7fffffffu32)), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v563)) & 0x7fffffffu32)), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v564)) & 0x7fffffffu32)))
+    let (b570, v571, b572, b573, b574, b575, b576, b577, b578) = ((b565 && b554), std.f32.to_bits((std.f32.from_bits(0x0u32) - std.f32.from_bits(v566))), (b565 && b543), std.f32.is_nan(std.f32.from_bits(v567)), (std.f32.from_bits(v567) < std.f32.from_bits(0x38d1b717u32)), std.f32.is_nan(std.f32.from_bits(v568)), (std.f32.from_bits(v568) < std.f32.from_bits(0x38d1b717u32)), std.f32.is_nan(std.f32.from_bits(v569)), (std.f32.from_bits(v569) < std.f32.from_bits(0x38d1b717u32)))
+    let (v579, v580, v581, v582, b583, b584, b585, b586, b587, b588, b589, b590, b591) = (std.f32.to_bits((std.f32.from_bits(v555) * std.f32.from_bits(v571))), (if b572 { 0u32 } else { v408 }), (if b572 { 0u32 } else { v406 }), (if b572 { 0u32 } else { v407 }), !b573, !b574, !b575, !b576, (b573 || b574), (b575 || b576), !b577, !b578, (b577 || b578))
+    let (v592, b593, b594, b595, b596) = (std.f32.to_bits((std.f32.from_bits(0x0u32) * std.f32.from_bits(v579))), (b583 && b584), (b585 && b586), (b587 && b588), (b589 && b590))
+    let (v597, v598, v599, b600, b601, b602) = (std.f32.to_bits((std.f32.from_bits(v408) * std.f32.from_bits(v592))), std.f32.to_bits((std.f32.from_bits(v406) * std.f32.from_bits(v592))), std.f32.to_bits((std.f32.from_bits(v407) * std.f32.from_bits(v592))), (b593 || b594), (b595 && b596), (b595 && b591))
+    let (v603, v604, v605, b606) = ((if b570 { v597 } else { v580 }), (if b570 { v598 } else { v581 }), (if b570 { v599 } else { v582 }), (b600 || b601))
+    let (v607, v608, v609) = (std.f32.to_bits((std.f32.from_bits(v604) * std.f32.from_bits(v604))), std.f32.to_bits((std.f32.from_bits(v605) * std.f32.from_bits(v605))), std.f32.to_bits(std.f32.atan2(std.f32.from_bits(v605), std.f32.from_bits(v604))))
+    let (v610, v611) = (std.f32.to_bits((std.f32.from_bits(v607) + std.f32.from_bits(v608))), std.f32.to_bits((std.f32.from_bits(v609) * std.f32.from_bits(0x43340000u32))))
+    let (v612, v613) = (std.f32.to_bits(std.f32.sqrt(std.f32.from_bits(v610))), std.f32.to_bits((std.f32.from_bits(v611) * std.f32.from_bits(0x3ea2f983u32))))
+    let (v614, v615, v616) = (std.f32.to_bits(std.f32.atan2(std.f32.from_bits(v603), std.f32.from_bits(v612))), std.f32.to_bits((std.f32.from_bits(0x0u32) * std.f32.from_bits(v613))), (if b11 { v30 } else { v613 }))
+    let (v617, b618, b619, v620, v621) = (std.f32.to_bits((std.f32.from_bits(v614) * std.f32.from_bits(0x43340000u32))), std.f32.is_nan(std.f32.from_bits(v615)), (std.f32.from_bits(v615) < std.f32.from_bits(0x0u32)), std.f32.to_bits((std.f32.from_bits(v615) * std.f32.from_bits(0x3e22f983u32))), (if b220 { v616 } else { v30 }))
+    let (v622, b623, v624, v625, v626) = (std.f32.to_bits((std.f32.from_bits(v617) * std.f32.from_bits(0x3ea2f983u32))), (b618 || b619), std.f32.to_bits((std.f32.from_bits(v620) - std.f32.from_bits(0x3f000000u32))), std.f32.to_bits((std.f32.from_bits(v620) + std.f32.from_bits(0x3f000000u32))), (if ((this.object_flags & 0x4000u32) != 0u32) { v30 } else { v621 }))
+    let (v627, v628, v629, v630) = (std.f32.to_bits((std.f32.from_bits(0x0u32) * std.f32.from_bits(v622))), (if b623 { v624 } else { v625 }), (if b11 { v29 } else { v622 }), (if b273 { v626 } else { v30 }))
+    let (b631, b632, v633, v634, v635, v636) = (std.f32.is_nan(std.f32.from_bits(v627)), (std.f32.from_bits(v627) < std.f32.from_bits(0x0u32)), std.f32.to_bits((std.f32.from_bits(v627) * std.f32.from_bits(0x3e22f983u32))), blood_ark_server_core.ark_whole_32_32(std.f32.from_bits(v628)).to_u32(), (if b220 { v629 } else { v29 }), (if b350 { v630 } else { v30 }))
+    let (b637, v638, v639, v640, v641, v642) = ((b631 || b632), std.f32.to_bits((std.f32.from_bits(v633) - std.f32.from_bits(0x3f000000u32))), std.f32.to_bits((std.f32.from_bits(v633) + std.f32.from_bits(0x3f000000u32))), std.f32.to_bits(v634.to_i32().to_f32()), (if ((this.object_flags & 0x4000u32) != 0u32) { v29 } else { v635 }), (if b391 { v636 } else { v30 }))
+    let (v643, v644, v645, v646) = ((if b637 { v638 } else { v639 }), std.f32.to_bits((std.f32.from_bits(v640) * std.f32.from_bits(0x40c90fdbu32))), (if b273 { v641 } else { v29 }), (if ((this.object_flags & 0x4000u32) != 0u32) { v30 } else { v642 }))
+    let (v647, v648, v649, v650) = (blood_ark_server_core.ark_whole_32_32(std.f32.from_bits(v643)).to_u32(), std.f32.to_bits((std.f32.from_bits(v615) - std.f32.from_bits(v644))), (if b350 { v645 } else { v29 }), (if b273 { v646 } else { v30 }))
+    let (v651, b652, b653, b654, v655, v656, v657) = (std.f32.to_bits(v647.to_i32().to_f32()), std.f32.is_nan(std.f32.from_bits(v648)), (std.f32.from_bits(v648) <= std.f32.from_bits(0x3fc90fdbu32)), (std.f32.from_bits(v648) < std.f32.from_bits(0xbfc90fdbu32)), std.f32.to_bits((std.f32.from_bits(0xc0490fdbu32) - std.f32.from_bits(v648))), std.f32.to_bits((std.f32.from_bits(0x40490fdbu32) - std.f32.from_bits(v648))), (if b391 { v649 } else { v29 }))
+    let (v658, b659, b660, b661, b662, v663) = (std.f32.to_bits((std.f32.from_bits(v651) * std.f32.from_bits(0x40c90fdbu32))), (b652 || b653), (b652 || b654), !b652, !b654, (if ((this.object_flags & 0x4000u32) != 0u32) { v29 } else { v657 }))
+    let (v664, b665, b666, v667) = (std.f32.to_bits((std.f32.from_bits(v627) - std.f32.from_bits(v658))), !b659, (b661 && b662), (if b273 { v663 } else { v29 }))
+    let (b668, b669, b670, v671, v672) = (std.f32.is_nan(std.f32.from_bits(v664)), (std.f32.from_bits(v664) <= std.f32.from_bits(0x3fc90fdbu32)), (std.f32.from_bits(v664) < std.f32.from_bits(0xbfc90fdbu32)), std.f32.to_bits((std.f32.from_bits(0xc0490fdbu32) - std.f32.from_bits(v664))), std.f32.to_bits((std.f32.from_bits(0x40490fdbu32) - std.f32.from_bits(v664))))
+    let (b673, b674, b675, b676) = ((b668 || b669), (b668 || b670), !b668, !b670)
+    let (b677, b678, b679) = (!b673, (b675 && b676), (b673 && b674))
+    let (b680, b681, v682) = ((b677 || b674), (b673 && b678), (if b679 { v671 } else { v672 }))
+    let (b683, v684, v685) = ((b680 || b681), (if b681 { v664 } else { v682 }), (if b681 { 0x3f800000u32 } else { 0xbf800000u32 }))
+    let (b686, b687, v688) = ((b683 && b665), (b683 && b659), std.f32.to_bits((std.f32.from_bits(v684) * std.f32.from_bits(v684))))
+    let (b689, b690, v691, v692) = ((b687 && b660), (b687 && b666), std.f32.to_bits((std.f32.from_bits(v688) * std.f32.from_bits(0x32cd365bu32))), std.f32.to_bits((std.f32.from_bits(v688) * std.f32.from_bits(0x348bdd11u32))))
+    let (b693, v694, v695, v696, v697) = ((b686 || b689), std.f32.to_bits((std.f32.from_bits(0x3638b88eu32) - std.f32.from_bits(v691))), (if b689 { v655 } else { v656 }), std.f32.to_bits((std.f32.from_bits(0x37cfb4c2u32) - std.f32.from_bits(v692))), (if b690 { 0x3f800000u32 } else { 0xbf800000u32 }))
+    let (b698, v699, v700, v701) = ((b693 || b690), std.f32.to_bits((std.f32.from_bits(v694) * std.f32.from_bits(v688))), (if b690 { v648 } else { v695 }), std.f32.to_bits((std.f32.from_bits(v696) * std.f32.from_bits(v688))))
+    let (b702, v703, v704, v705) = ((b698 && b190), std.f32.to_bits((std.f32.from_bits(v699) - std.f32.from_bits(0x39500bf1u32))), std.f32.to_bits((std.f32.from_bits(v700) * std.f32.from_bits(v700))), std.f32.to_bits((std.f32.from_bits(v701) - std.f32.from_bits(0x3ab609aau32))))
+    let (b706, b707, v708, v709, v710, v711) = ((b702 && b223), (b702 && b193), std.f32.to_bits((std.f32.from_bits(v703) * std.f32.from_bits(v688))), std.f32.to_bits((std.f32.from_bits(v704) * std.f32.from_bits(0x32cd365bu32))), std.f32.to_bits((std.f32.from_bits(v705) * std.f32.from_bits(v688))), std.f32.to_bits((std.f32.from_bits(v704) * std.f32.from_bits(0x348bdd11u32))))
+    let (v712, v713, v714, v715, v716, v717) = ((if b707 { v161 } else { v162 }), (if b706 { 0x3f800000u32 } else { 0xbf800000u32 }), std.f32.to_bits((std.f32.from_bits(v708) + std.f32.from_bits(0x3c088886u32))), std.f32.to_bits((std.f32.from_bits(0x3638b88eu32) - std.f32.from_bits(v709))), std.f32.to_bits((std.f32.from_bits(v710) + std.f32.from_bits(0x3d2aaaa3u32))), std.f32.to_bits((std.f32.from_bits(0x37cfb4c2u32) - std.f32.from_bits(v711))))
+    let (v718, v719, v720, v721, v722) = ((if b706 { v128 } else { v712 }), std.f32.to_bits((std.f32.from_bits(v714) * std.f32.from_bits(v688))), std.f32.to_bits((std.f32.from_bits(v715) * std.f32.from_bits(v704))), std.f32.to_bits((std.f32.from_bits(v716) * std.f32.from_bits(v688))), std.f32.to_bits((std.f32.from_bits(v717) * std.f32.from_bits(v704))))
+    let (v723, v724, v725, v726, v727) = (std.f32.to_bits((std.f32.from_bits(v718) * std.f32.from_bits(v718))), std.f32.to_bits((std.f32.from_bits(v719) - std.f32.from_bits(0x3e2aaaabu32))), std.f32.to_bits((std.f32.from_bits(v720) - std.f32.from_bits(0x39500bf1u32))), std.f32.to_bits((std.f32.from_bits(v721) - std.f32.from_bits(0x3f000000u32))), std.f32.to_bits((std.f32.from_bits(v722) - std.f32.from_bits(0x3ab609aau32))))
+    let (v728, v729, v730, v731, v732, v733) = (std.f32.to_bits((std.f32.from_bits(v723) * std.f32.from_bits(0x348bdd11u32))), std.f32.to_bits((std.f32.from_bits(v724) * std.f32.from_bits(v688))), std.f32.to_bits((std.f32.from_bits(v725) * std.f32.from_bits(v704))), std.f32.to_bits((std.f32.from_bits(v723) * std.f32.from_bits(0x32cd365bu32))), std.f32.to_bits((std.f32.from_bits(v726) * std.f32.from_bits(v688))), std.f32.to_bits((std.f32.from_bits(v727) * std.f32.from_bits(v704))))
+    let (v734, v735, v736, v737, v738, v739) = (std.f32.to_bits((std.f32.from_bits(0x37cfb4c2u32) - std.f32.from_bits(v728))), std.f32.to_bits((std.f32.from_bits(v729) + std.f32.from_bits(0x3f800000u32))), std.f32.to_bits((std.f32.from_bits(v730) + std.f32.from_bits(0x3c088886u32))), std.f32.to_bits((std.f32.from_bits(0x3638b88eu32) - std.f32.from_bits(v731))), std.f32.to_bits((std.f32.from_bits(v732) + std.f32.from_bits(0x3f800000u32))), std.f32.to_bits((std.f32.from_bits(v733) + std.f32.from_bits(0x3d2aaaa3u32))))
+    let (v740, v741, v742, v743, v744, v745) = (std.f32.to_bits((std.f32.from_bits(v734) * std.f32.from_bits(v723))), std.f32.to_bits((std.f32.from_bits(v735) * std.f32.from_bits(v684))), std.f32.to_bits((std.f32.from_bits(v736) * std.f32.from_bits(v704))), std.f32.to_bits((std.f32.from_bits(v737) * std.f32.from_bits(v723))), std.f32.to_bits((std.f32.from_bits(v738) * std.f32.from_bits(v685))), std.f32.to_bits((std.f32.from_bits(v739) * std.f32.from_bits(v704))))
+    let (v746, v747, v748, v749) = (std.f32.to_bits((std.f32.from_bits(v740) - std.f32.from_bits(0x3ab609aau32))), std.f32.to_bits((std.f32.from_bits(v742) - std.f32.from_bits(0x3e2aaaabu32))), std.f32.to_bits((std.f32.from_bits(v743) - std.f32.from_bits(0x39500bf1u32))), std.f32.to_bits((std.f32.from_bits(v745) - std.f32.from_bits(0x3f000000u32))))
+    let (v750, v751, v752, v753) = (std.f32.to_bits((std.f32.from_bits(v746) * std.f32.from_bits(v723))), std.f32.to_bits((std.f32.from_bits(v747) * std.f32.from_bits(v704))), std.f32.to_bits((std.f32.from_bits(v748) * std.f32.from_bits(v723))), std.f32.to_bits((std.f32.from_bits(v749) * std.f32.from_bits(v704))))
+    let (v754, v755, v756, v757) = (std.f32.to_bits((std.f32.from_bits(v750) + std.f32.from_bits(0x3d2aaaa3u32))), std.f32.to_bits((std.f32.from_bits(v751) + std.f32.from_bits(0x3f800000u32))), std.f32.to_bits((std.f32.from_bits(v752) + std.f32.from_bits(0x3c088886u32))), std.f32.to_bits((std.f32.from_bits(v753) + std.f32.from_bits(0x3f800000u32))))
+    let (v758, v759, v760, v761) = (std.f32.to_bits((std.f32.from_bits(v754) * std.f32.from_bits(v723))), std.f32.to_bits((std.f32.from_bits(v755) * std.f32.from_bits(v700))), std.f32.to_bits((std.f32.from_bits(v756) * std.f32.from_bits(v723))), std.f32.to_bits((std.f32.from_bits(v757) * std.f32.from_bits(v697))))
+    let (v762, v763) = (std.f32.to_bits((std.f32.from_bits(v758) - std.f32.from_bits(0x3f000000u32))), std.f32.to_bits((std.f32.from_bits(v760) - std.f32.from_bits(0x3e2aaaabu32))))
+    let (v764, v765) = (std.f32.to_bits((std.f32.from_bits(v762) * std.f32.from_bits(v723))), std.f32.to_bits((std.f32.from_bits(v763) * std.f32.from_bits(v723))))
+    let (v766, v767) = (std.f32.to_bits((std.f32.from_bits(v764) + std.f32.from_bits(0x3f800000u32))), std.f32.to_bits((std.f32.from_bits(v765) + std.f32.from_bits(0x3f800000u32))))
+    let (v768, v769) = (std.f32.to_bits((std.f32.from_bits(v766) * std.f32.from_bits(v713))), std.f32.to_bits((std.f32.from_bits(v767) * std.f32.from_bits(v718))))
+    let (v770, v771, v772, v773) = (std.f32.to_bits((std.f32.from_bits(v768) * std.f32.from_bits(v741))), std.f32.to_bits((std.f32.from_bits(v769) * std.f32.from_bits(v744))), std.f32.to_bits((std.f32.from_bits(v768) * std.f32.from_bits(v744))), std.f32.to_bits((std.f32.from_bits(v769) * std.f32.from_bits(v741))))
+    let (v774, v775, v776, v777, v778, v779, v780, v781) = (std.f32.to_bits((std.f32.from_bits(v770) * std.f32.from_bits(v759))), std.f32.to_bits((std.f32.from_bits(v771) * std.f32.from_bits(v761))), std.f32.to_bits((std.f32.from_bits(v770) * std.f32.from_bits(v761))), std.f32.to_bits((std.f32.from_bits(v771) * std.f32.from_bits(v759))), std.f32.to_bits((std.f32.from_bits(v772) * std.f32.from_bits(v759))), std.f32.to_bits((std.f32.from_bits(v773) * std.f32.from_bits(v761))), std.f32.to_bits((std.f32.from_bits(v772) * std.f32.from_bits(v761))), std.f32.to_bits((std.f32.from_bits(v773) * std.f32.from_bits(v759))))
+    let (v782, v783, v784, v785) = (std.f32.to_bits((std.f32.from_bits(v774) - std.f32.from_bits(v775))), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v776)) ^ 0x80000000u32)), std.f32.to_bits((std.f32.from_bits(v778) - std.f32.from_bits(v779))), std.f32.to_bits((std.f32.from_bits(v780) + std.f32.from_bits(v781))))
+    let (v786, v787, v788, v789, v790, v791, v792, v793, v794, v795, v796, v797, v798, v799, v800, v801, v802, v803, v804) = (std.f32.to_bits((std.f32.from_bits(v782) - n43_58.component_to_world_rotation_x)), std.f32.to_bits((std.f32.from_bits(v783) - std.f32.from_bits(v777))), std.f32.to_bits((std.f32.from_bits(v784) - n43_58.component_to_world_rotation_z)), std.f32.to_bits((std.f32.from_bits(v785) - n43_58.component_to_world_rotation_w)), std.f32.to_bits((std.f32.from_bits(v782) + n43_58.component_to_world_rotation_x)), std.f32.to_bits((n43_58.component_to_world_rotation_z + std.f32.from_bits(v784))), std.f32.to_bits((n43_58.component_to_world_rotation_w + std.f32.from_bits(v785))), std.f32.to_bits((std.f32.from_bits(v785) * std.f32.from_bits(v21))), std.f32.to_bits((n44_86.component_to_world_rotation_w * std.f32.from_bits(v782))), std.f32.to_bits((std.f32.from_bits(v784) * std.f32.from_bits(v22))), std.f32.to_bits((n44_86.component_to_world_rotation_w * std.f32.from_bits(v784))), std.f32.to_bits((std.f32.from_bits(v782) * std.f32.from_bits(v22))), std.f32.to_bits((std.f32.from_bits(v785) * std.f32.from_bits(v23))), std.f32.to_bits((std.f32.from_bits(v784) * std.f32.from_bits(v21))), std.f32.to_bits((std.f32.from_bits(v785) * std.f32.from_bits(v22))), std.f32.to_bits((std.f32.from_bits(v782) * std.f32.from_bits(v23))), std.f32.to_bits((std.f32.from_bits(v782) * std.f32.from_bits(v21))), std.f32.to_bits((n44_86.component_to_world_rotation_w * std.f32.from_bits(v785))), std.f32.to_bits((std.f32.from_bits(v784) * std.f32.from_bits(v23))))
+    let (v805, v806, v807, v808, v809, v810, v811, v812, v813, v814, v815, v816, v817, v818, v819, v820, v821, v822, v823, v824, v825) = (std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v786)) & 0x7fffffffu32)), std.f32.to_bits((std.f32.from_bits(v787) - n43_58.component_to_world_rotation_y)), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v788)) & 0x7fffffffu32)), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v789)) & 0x7fffffffu32)), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v790)) & 0x7fffffffu32)), std.f32.to_bits((n43_58.component_to_world_rotation_y + std.f32.from_bits(v787))), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v791)) & 0x7fffffffu32)), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v792)) & 0x7fffffffu32)), std.f32.to_bits((std.f32.from_bits(v793) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v795) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v787) * std.f32.from_bits(v23))), std.f32.to_bits((std.f32.from_bits(v787) * std.f32.from_bits(v21))), std.f32.to_bits((std.f32.from_bits(v797) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v798) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v799) * std.f32.from_bits(0x0u32))), std.f32.to_bits((n44_86.component_to_world_rotation_w * std.f32.from_bits(v787))), std.f32.to_bits((std.f32.from_bits(v800) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v801) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v802) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v787) * std.f32.from_bits(v22))), std.f32.to_bits((std.f32.from_bits(v804) * std.f32.from_bits(0x0u32))))
+    let (b826, b827, v828, b829, b830, b831, b832, b833, b834, v835, b836, b837, b838, b839, v840, v841, v842, v843, v844, v845) = (std.f32.is_nan(std.f32.from_bits(v805)), (std.f32.from_bits(v805) < std.f32.from_bits(0x38d1b717u32)), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v806)) & 0x7fffffffu32)), std.f32.is_nan(std.f32.from_bits(v807)), (std.f32.from_bits(v807) < std.f32.from_bits(0x38d1b717u32)), std.f32.is_nan(std.f32.from_bits(v808)), (std.f32.from_bits(v808) < std.f32.from_bits(0x38d1b717u32)), std.f32.is_nan(std.f32.from_bits(v809)), (std.f32.from_bits(v809) < std.f32.from_bits(0x38d1b717u32)), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v810)) & 0x7fffffffu32)), std.f32.is_nan(std.f32.from_bits(v811)), (std.f32.from_bits(v811) < std.f32.from_bits(0x38d1b717u32)), std.f32.is_nan(std.f32.from_bits(v812)), (std.f32.from_bits(v812) < std.f32.from_bits(0x38d1b717u32)), std.f32.to_bits((std.f32.from_bits(v813) + std.f32.from_bits(v794))), std.f32.to_bits((std.f32.from_bits(v815) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v816) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v819) + std.f32.from_bits(v820))), std.f32.to_bits((std.f32.from_bits(v823) + std.f32.from_bits(v803))), std.f32.to_bits((std.f32.from_bits(v824) * std.f32.from_bits(0x0u32))))
+    let (b846, b847, b848, b849, b850, b851, b852, b853, b854, b855, b856, b857, b858, b859, b860, b861, b862, b863, v864, v865, v866, v867) = (!b826, !b827, (b826 || b827), std.f32.is_nan(std.f32.from_bits(v828)), (std.f32.from_bits(v828) < std.f32.from_bits(0x38d1b717u32)), !b829, !b830, (b829 || b830), (b831 || b832), !b833, !b834, (b833 || b834), std.f32.is_nan(std.f32.from_bits(v835)), (std.f32.from_bits(v835) < std.f32.from_bits(0x38d1b717u32)), !b836, !b837, (b836 || b837), (b838 || b839), std.f32.to_bits((std.f32.from_bits(v840) + std.f32.from_bits(v814))), std.f32.to_bits((std.f32.from_bits(v842) + std.f32.from_bits(v796))), std.f32.to_bits((std.f32.from_bits(v843) + std.f32.from_bits(v821))), std.f32.to_bits((std.f32.from_bits(v844) + std.f32.from_bits(v845))))
+    let (b868, b869, b870, b871, b872, b873, b874, b875, b876, b877, b878, b879, b880, v881, v882, v883, v884) = ((b846 && b847), (b551 && b848), !b849, !b850, (b849 || b850), (b851 && b852), !b854, (b855 && b856), !b858, !b859, (b858 || b859), (b860 && b861), !b863, std.f32.to_bits((std.f32.from_bits(v864) + std.f32.from_bits(v841))), std.f32.to_bits((std.f32.from_bits(v865) + std.f32.from_bits(v817))), std.f32.to_bits((std.f32.from_bits(v866) + std.f32.from_bits(v822))), std.f32.to_bits((std.f32.from_bits(v867) + std.f32.from_bits(v825))))
+    let (b885, b886, b887, b888, v889, v890, v891, v892) = ((b551 && b868), (b870 && b871), (b869 && b872), (b876 && b877), (if b87 { v881 } else { v782 }), std.f32.to_bits((std.f32.from_bits(v882) + std.f32.from_bits(v818))), (if b87 { v883 } else { v787 }), (if b87 { v884 } else { v785 }))
+    let (b893, b894, b895, v896, v897, v898, v899, v900, v901, v902) = ((b869 && b886), (b887 && b873), (b887 && b853), (if b87 { v890 } else { v784 }), std.f32.to_bits((std.f32.from_bits(v891) * std.f32.from_bits(v892))), std.f32.to_bits((std.f32.from_bits(v891) * std.f32.from_bits(v889))), std.f32.to_bits((std.f32.from_bits(v891) * std.f32.from_bits(v891))), std.f32.to_bits((std.f32.from_bits(v892) * std.f32.from_bits(v889))), std.f32.to_bits((std.f32.from_bits(v889) * std.f32.from_bits(v889))), std.f32.to_bits(std.f32.atan2(std.f32.from_bits(v889), std.f32.from_bits(v892))))
+    let (b903, b904, v905, v906, v907, v908, v909, v910) = ((b885 || b893), (b895 && b874), std.f32.to_bits((std.f32.from_bits(v889) * std.f32.from_bits(v896))), std.f32.to_bits((std.f32.from_bits(v892) * std.f32.from_bits(v896))), std.f32.to_bits((std.f32.from_bits(v896) * std.f32.from_bits(v896))), std.f32.to_bits((std.f32.from_bits(v891) * std.f32.from_bits(v896))), std.f32.to_bits((std.f32.from_bits(v899) + std.f32.from_bits(v901))), std.f32.to_bits((std.f32.from_bits(v902) * std.f32.from_bits(0x40000000u32))))
+    let (b911, v912, v913, v914, v915, v916) = ((b903 || b894), std.f32.to_bits((std.f32.from_bits(v905) - std.f32.from_bits(v897))), std.f32.to_bits((std.f32.from_bits(v898) + std.f32.from_bits(v906))), std.f32.to_bits((std.f32.from_bits(v907) + std.f32.from_bits(v899))), std.f32.to_bits((std.f32.from_bits(v900) + std.f32.from_bits(v908))), std.f32.to_bits((std.f32.from_bits(v909) * std.f32.from_bits(0x40000000u32))))
+    let (b917, b918, b919, b920, v921, v922, v923, v924, v925) = ((b911 || b904), std.f32.is_nan(std.f32.from_bits(v912)), (std.f32.from_bits(v912) < std.f32.from_bits(0xbeffffefu32)), (std.f32.from_bits(v912) <= std.f32.from_bits(0x3effffefu32)), std.f32.to_bits((std.f32.from_bits(v912) * std.f32.from_bits(0x40000000u32))), std.f32.to_bits((std.f32.from_bits(v913) * std.f32.from_bits(0x40000000u32))), std.f32.to_bits((std.f32.from_bits(v914) * std.f32.from_bits(0x40000000u32))), std.f32.to_bits((std.f32.from_bits(v915) * std.f32.from_bits(0xc0000000u32))), std.f32.to_bits((std.f32.from_bits(0x3f800000u32) - std.f32.from_bits(v916))))
+    let (b926, b927, b928, b929, b930, b931, v932, b933, v934, v935) = ((b917 && b875), (b917 && b857), !b918, !b919, std.f32.is_nan(std.f32.from_bits(v921)), (std.f32.from_bits(v921) < std.f32.from_bits(0x0u32)), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v921)) & 0x7fffffffu32)), !b920, std.f32.to_bits((std.f32.from_bits(0x3f800000u32) - std.f32.from_bits(v923))), std.f32.to_bits(std.f32.atan2(std.f32.from_bits(v924), std.f32.from_bits(v925))))
+    let (b936, b937, b938, b939, b940, v941, v942, v943) = ((b559 || b926), (b927 && b888), (b927 && b878), (b928 && b929), (b930 || b931), std.f32.to_bits((std.f32.from_bits(0x3f800000u32) - std.f32.from_bits(v932))), std.f32.to_bits((std.f32.from_bits(v932) * std.f32.from_bits(0x3aa57a2cu32))), std.f32.to_bits(std.f32.atan2(std.f32.from_bits(v922), std.f32.from_bits(v934))))
+    let (b944, b945, b946, b947, b948, b949, v950, b951, v952, v953) = ((b936 || b937), (b938 && b879), (b938 && b862), (b939 && b920), std.f32.is_nan(std.f32.from_bits(v941)), (std.f32.from_bits(v941) < std.f32.from_bits(0x0u32)), std.f32.to_bits((std.f32.from_bits(0x3bda90c5u32) - std.f32.from_bits(v942))), (b939 && b933), std.f32.to_bits((std.f32.from_bits(v943) * std.f32.from_bits(0x0u32))), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v943)) ^ 0x80000000u32)))
+    let (b954, b955, b956, v957, v958, v959, v960, b961) = ((b944 || b945), (b946 && b880), (b948 || b949), std.f32.to_bits((std.f32.from_bits(v950) * std.f32.from_bits(v932))), (if b951 { 0x3fc90fdbu32 } else { 0x4096cbe4u32 }), std.f32.to_bits((std.f32.from_bits(v952) / std.f32.from_bits(0x0u32))), (if b951 { v943 } else { v953 }), !b947)
+    let (b962, v963, v964, v965, v966) = ((b954 || b955), (if b956 { 0u32 } else { v941 }), std.f32.to_bits((std.f32.from_bits(v957) - std.f32.from_bits(0x3c8bfc66u32))), blood_ark_server_core.ark_whole_32_32(std.f32.from_bits(v959)).to_u32(), std.f32.to_bits((std.f32.from_bits(v960) - std.f32.from_bits(v910))))
+    let (b967, b968, v969, v970, v971, v972) = ((b962 && b18), (b962 && !b18), std.f32.to_bits(std.f32.sqrt(std.f32.from_bits(v963))), std.f32.to_bits((std.f32.from_bits(v964) * std.f32.from_bits(v932))), std.f32.to_bits(v965.to_i32().to_f32()), (if b947 { v935 } else { v966 }))
+    let (b973, b974, v975, v976, v977) = ((b968 && b524), (b968 && b537), std.f32.to_bits((std.f32.from_bits(v970) + std.f32.from_bits(0x3cfd10f8u32))), std.f32.to_bits((std.f32.from_bits(v971) - std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v972) * std.f32.from_bits(0x0u32))))
+    let (b978, b979, v980, v981, v982) = ((b973 && b525), (b973 && b538), std.f32.to_bits((std.f32.from_bits(v975) * std.f32.from_bits(v932))), std.f32.to_bits((std.f32.from_bits(v976) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v977) / std.f32.from_bits(0x0u32))))
+    let (b983, b984, b985, v986, v987, v988) = ((b978 && b528), (b974 || b979), (b978 && b545), std.f32.to_bits((std.f32.from_bits(v980) - std.f32.from_bits(0x3d4d8392u32))), std.f32.to_bits((std.f32.from_bits(v952) - std.f32.from_bits(v981))), blood_ark_server_core.ark_whole_32_32(std.f32.from_bits(v982)).to_u32())
+    let (b989, b990, v991, v992, b993, v994) = ((b967 || b983), (b984 || b985), std.f32.to_bits((std.f32.from_bits(v986) * std.f32.from_bits(v932))), std.f32.to_bits((std.f32.from_bits(v987) + std.f32.from_bits(0x0u32))), (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v987)), std.f32.to_bits(v988.to_i32().to_f32()))
+    let (b995, v996, v997, v998, b999, b1000, b1001, b1002, b1003, b1004, b1005, b1006, b1007, b1008, b1009, b1010, b1011, b1012, b1013, b1014, b1015, b1016, b1017, b1018, b1019, b1020, b1021, b1022, b1023, b1024) = ((b989 || b990), std.f32.to_bits((std.f32.from_bits(v991) + std.f32.from_bits(0x3db63a9eu32))), (v987 ^ v992), std.f32.to_bits((std.f32.from_bits(v994) - std.f32.from_bits(0x0u32))), (b990 && b41), (b990 && (b96 && b97)), (b990 && (b96 && n43_58.b_should_update_physics_volume)), (b990 && b170), (b990 && b201), (b990 && b202), (b990 && b203), (b990 && b204), (b990 && b205), (b990 && b230), (b990 && b263), (b990 && b264), (b990 && b265), (b990 && b145), (b990 && (b119 && (b101 && n43_58.b_should_update_physics_volume))), (b990 && b210), (b990 && b234), (b990 && b235), (b990 && b236), (b990 && b237), (b990 && b238), (b990 && b266), (b990 && b300), (b990 && b301), (b990 && b302), (b990 && b146))
+    let (v1025, v1026, v1027, b1028, b1029, b1030, b1031, b1032, b1033, b1034, b1035, b1036, b1037, b1038, b1039, b1040, b1041, b1042, b1043, b1044, b1045, b1046, b1047, b1048, b1049, b1050, b1051, b1052, b1053, b1054, b1055, b1056, b1057, b1058, b1059, b1060) = (std.f32.to_bits((std.f32.from_bits(v996) * std.f32.from_bits(v932))), (if b993 { v997 } else { 0u32 }), std.f32.to_bits((std.f32.from_bits(v998) * std.f32.from_bits(0x0u32))), (b995 && n43_58.b_requires_custom_location), (b71 && b995), (b995 && b87), (b995 && ((b19 || n43_58.b_absolute_rotation) && b91)), (b995 && b947), (b995 && b961), (b995 && b990), (b995 && b999), (b995 && b1000), (b995 && b1001), (b995 && b1002), (b995 && b1003), (b995 && b1004), (b995 && b1005), (b995 && b1006), (b995 && b1007), (b995 && b1008), (b995 && b1009), (b995 && b1010), (b995 && b1011), (b995 && b1012), (b995 && b1013), (b995 && b1014), (b995 && b1015), (b995 && b1016), (b995 && b1017), (b995 && b1018), (b995 && b1019), (b995 && b1020), (b995 && b1021), (b995 && b1022), (b995 && b1023), (b995 && b1024))
+    let (v1061, v1062, v1063, b1064, b1065, b1066, b1067, b1068, b1069, b1070, b1071, b1072, b1073, b1074, b1075, b1076, b1077, b1078, b1079, b1080, b1081, b1082, b1083, b1084, b1085, b1086, b1087, b1088, b1089, b1090, b1091, b1092, b1093, b1094, b1095, b1096) = (std.f32.to_bits((std.f32.from_bits(v1025) - std.f32.from_bits(0x3e5bbfcau32))), (v992 ^ v1026), std.f32.to_bits((std.f32.from_bits(v977) - std.f32.from_bits(v1027))), (b71 && b1028), (b70 && b1029), (b71 && b1030), (b71 && b1031), (b71 && b1032), (b71 && b1033), (b71 && b1034), (b71 && b1035), (b71 && b1036), (b71 && b1037), (b71 && b1038), (b71 && b1039), (b71 && b1040), (b71 && b1041), (b71 && b1042), (b71 && b1043), (b71 && b1044), (b71 && b1045), (b71 && b1046), (b71 && b1047), (b71 && b1048), (b71 && b1049), (b71 && b1050), (b71 && b1051), (b71 && b1052), (b71 && b1053), (b71 && b1054), (b71 && b1055), (b71 && b1056), (b71 && b1057), (b71 && b1058), (b71 && b1059), (b71 && b1060))
+    let (v1097, b1098, v1099, v1100, b1101, b1102, b1103, b1104, b1105, b1106, b1107, b1108, b1109, b1110, b1111, b1112, b1113, b1114, b1115, b1116, b1117, b1118, b1119, b1120, b1121, b1122, b1123, b1124, b1125, b1126, b1127, b1128, b1129, b1130, b1131, b1132, b1133, b1134) = (std.f32.to_bits((std.f32.from_bits(v1061) * std.f32.from_bits(v932))), (std.f32.from_bits(0x0u32) < std.f32.from_bits(v1062)), std.f32.to_bits((std.f32.from_bits(v1062) - std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v1063) + std.f32.from_bits(0x0u32))), (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v1063)), (b70 && b1064), (b220 && b1065), (b70 && b1066), (b70 && b1067), (b70 && b1068), (b70 && b1069), (b70 && b1070), (b70 && b1071), (b70 && b1072), (b70 && b1073), (b70 && b1074), (b70 && b1075), (b70 && b1076), (b70 && b1077), (b70 && b1078), (b70 && b1079), (b70 && b1080), (b70 && b1081), (b70 && b1082), (b70 && b1083), (b70 && b1084), (b70 && b1085), (b70 && b1086), (b70 && b1087), (b70 && b1088), (b70 && b1089), (b70 && b1090), (b70 && b1091), (b70 && b1092), (b70 && b1093), (b70 && b1094), (b70 && b1095), (b70 && b1096))
+    let (v1135, v1136, v1137, b1138, b1139, b1140, b1141, b1142, b1143, b1144, b1145, b1146, b1147, b1148, b1149, b1150, b1151, b1152, b1153, b1154, b1155, b1156, b1157, b1158, b1159, b1160, b1161, b1162, b1163, b1164, b1165, b1166, b1167, b1168, b1169, b1170) = (std.f32.to_bits((std.f32.from_bits(v1097) + std.f32.from_bits(0x3fc90fdau32))), (v1062 ^ v1099), (v1063 ^ v1100), (b220 && b1102), (b35 && b1103), (b220 && b1104), (b220 && b1105), (b220 && b1106), (b220 && b1107), (b220 && b1108), (b220 && b1109), (b220 && b1110), (b220 && b1111), (b220 && b1112), (b220 && b1113), (b220 && b1114), (b220 && b1115), (b220 && b1116), (b220 && b1117), (b220 && b1118), (b220 && b1119), (b220 && b1120), (b220 && b1121), (b220 && b1122), (b220 && b1123), (b220 && b1124), (b220 && b1125), (b220 && b1126), (b220 && b1127), (b220 && b1128), (b220 && b1129), (b220 && b1130), (b220 && b1131), (b220 && b1132), (b220 && b1133), (b220 && b1134))
+    let (v1171, v1172, v1173, b1174, b1175, b1176, b1177, b1178, b1179, b1180, b1181, b1182, b1183, b1184, b1185, b1186, b1187, b1188, b1189, b1190, b1191, b1192, b1193, b1194, b1195, b1196, b1197, b1198, b1199, b1200, b1201, b1202, b1203, b1204, b1205, b1206) = (std.f32.to_bits((std.f32.from_bits(v969) * std.f32.from_bits(v1135))), (if b1098 { v1136 } else { 0u32 }), (if b1101 { v1137 } else { 0u32 }), (b35 && b1138), (b273 && b1139), (b35 && b1140), (b35 && b1141), (b35 && b1142), (b35 && b1143), (b35 && b1144), (b35 && b1145), (b35 && b1146), (b35 && b1147), (b35 && b1148), (b35 && b1149), (b35 && b1150), (b35 && b1151), (b35 && b1152), (b35 && b1153), (b35 && b1154), (b35 && b1155), (b35 && b1156), (b35 && b1157), (b35 && b1158), (b35 && b1159), (b35 && b1160), (b35 && b1161), (b35 && b1162), (b35 && b1163), (b35 && b1164), (b35 && b1165), (b35 && b1166), (b35 && b1167), (b35 && b1168), (b35 && b1169), (b35 && b1170))
+    let (v1207, v1208, v1209, v1210, b1211, b1212, b1213, b1214, b1215, b1216, b1217, b1218, b1219, b1220, b1221, b1222, b1223, b1224, b1225, b1226, b1227, b1228, b1229, b1230, b1231, b1232, b1233, b1234, b1235, b1236, b1237, b1238, b1239, b1240, b1241, b1242, b1243) = (std.f32.to_bits((std.f32.from_bits(v1171) - std.f32.from_bits(0x3fc90fdau32))), std.f32.to_bits((std.f32.from_bits(0x3fc90fdau32) - std.f32.from_bits(v1171))), (v1062 ^ v1172), (v1100 ^ v1173), (b273 && b1174), (b350 && b1175), (b273 && b1176), (b273 && b1177), (b273 && b1178), (b273 && b1179), (b273 && b1180), (b273 && b1181), (b273 && b1182), (b273 && b1183), (b273 && b1184), (b273 && b1185), (b273 && b1186), (b273 && b1187), (b273 && b1188), (b273 && b1189), (b273 && b1190), (b273 && b1191), (b273 && b1192), (b273 && b1193), (b273 && b1194), (b273 && b1195), (b273 && b1196), (b273 && b1197), (b273 && b1198), (b273 && b1199), (b273 && b1200), (b273 && b1201), (b273 && b1202), (b273 && b1203), (b273 && b1204), (b273 && b1205), (b273 && b1206))
+    let (v1244, v1245, b1246, v1247, b1248, b1249, b1250, b1251, b1252, b1253, b1254, b1255, b1256, b1257, b1258, b1259, b1260, b1261, b1262, b1263, b1264, b1265, b1266, b1267, b1268, b1269, b1270, b1271, b1272, b1273, b1274, b1275, b1276, b1277, b1278, b1279, b1280) = ((if b940 { v1207 } else { v1208 }), std.f32.to_bits((std.f32.from_bits(v1209) - n43_58.relative_rotation_yaw)), (std.f32.from_bits(0x0u32) < std.f32.from_bits(v1210)), std.f32.to_bits((std.f32.from_bits(v1210) - std.f32.from_bits(0x0u32))), (b350 && b1211), (b391 && b1212), (b350 && b1213), (b350 && b1214), (b350 && b1215), (b350 && b1216), (b350 && b1217), (b350 && b1218), (b350 && b1219), (b350 && b1220), (b350 && b1221), (b350 && b1222), (b350 && b1223), (b350 && b1224), (b350 && b1225), (b350 && b1226), (b350 && b1227), (b350 && b1228), (b350 && b1229), (b350 && b1230), (b350 && b1231), (b350 && b1232), (b350 && b1233), (b350 && b1234), (b350 && b1235), (b350 && b1236), (b350 && b1237), (b350 && b1238), (b350 && b1239), (b350 && b1240), (b350 && b1241), (b350 && b1242), (b350 && b1243))
+    st.b11 = b11
+    st.v14 = v14
+    st.b15 = b15
+    st.v24 = v24
+    st.v25 = v25
+    st.v26 = v26
+    st.v27 = v27
+    st.v28 = v28
+    st.v33 = v33
+    st.v34 = v34
+    st.b35 = b35
+    st.v36 = v36
+    st.v46 = v46
+    st.v47 = v47
+    st.v48 = v48
+    st.v51 = v51
+    st.v56 = v56
+    st.v57 = v57
+    st.v58 = v58
+    st.v68 = v68
+    st.b70 = b70
+    st.b71 = b71
+    st.v76 = v76
+    st.v78 = v78
+    st.v79 = v79
+    st.b87 = b87
+    st.b91 = b91
+    st.v108 = v108
+    st.b220 = b220
+    st.v244 = v244
+    st.b273 = b273
+    st.b315 = b315
+    st.b316 = b316
+    st.b318 = b318
+    st.b319 = b319
+    st.b341 = b341
+    st.b350 = b350
+    st.b391 = b391
+    st.b450 = b450
+    st.v478 = v478
+    st.v479 = v479
+    st.v480 = v480
+    st.v491 = v491
+    st.v492 = v492
+    st.b493 = b493
+    st.b494 = b494
+    st.b495 = b495
+    st.b496 = b496
+    st.b497 = b497
+    st.b498 = b498
+    st.b499 = b499
+    st.b500 = b500
+    st.b501 = b501
+    st.b502 = b502
+    st.b503 = b503
+    st.b504 = b504
+    st.b507 = b507
+    st.b510 = b510
+    st.b511 = b511
+    st.b512 = b512
+    st.b513 = b513
+    st.b514 = b514
+    st.b515 = b515
+    st.b516 = b516
+    st.b517 = b517
+    st.b518 = b518
+    st.b519 = b519
+    st.b533 = b533
+    st.b534 = b534
+    st.b535 = b535
+    st.b536 = b536
+    st.v556 = v556
+    st.v557 = v557
+    st.v558 = v558
+    st.b602 = b602
+    st.v603 = v603
+    st.v604 = v604
+    st.v605 = v605
+    st.b606 = b606
+    st.v612 = v612
+    st.v650 = v650
+    st.v667 = v667
+    st.v889 = v889
+    st.v892 = v892
+    st.v922 = v922
+    st.v924 = v924
+    st.v925 = v925
+    st.v934 = v934
+    st.b947 = b947
+    st.v958 = v958
+    st.b995 = b995
+    st.v1209 = v1209
+    st.v1210 = v1210
+    st.v1244 = v1244
+    st.v1245 = v1245
+    st.b1246 = b1246
+    st.v1247 = v1247
+    st.b1248 = b1248
+    st.b1249 = b1249
+    st.b1250 = b1250
+    st.b1251 = b1251
+    st.b1252 = b1252
+    st.b1253 = b1253
+    st.b1254 = b1254
+    st.b1255 = b1255
+    st.b1256 = b1256
+    st.b1257 = b1257
+    st.b1258 = b1258
+    st.b1259 = b1259
+    st.b1260 = b1260
+    st.b1261 = b1261
+    st.b1262 = b1262
+    st.b1263 = b1263
+    st.b1264 = b1264
+    st.b1265 = b1265
+    st.b1266 = b1266
+    st.b1267 = b1267
+    st.b1268 = b1268
+    st.b1269 = b1269
+    st.b1270 = b1270
+    st.b1271 = b1271
+    st.b1272 = b1272
+    st.b1273 = b1273
+    st.b1274 = b1274
+    st.b1275 = b1275
+    st.b1276 = b1276
+    st.b1277 = b1277
+    st.b1278 = b1278
+    st.b1279 = b1279
+    st.b1280 = b1280
+}
+
+priv fn a_shooter_player_controller_delayed_team_spectator_setup_s1(this: blood_ark_server_core.AShooterPlayerController, arg2: u64, n1_2: blood_ark_server_core.ULevel, n17_4: blood_ark_server_core.UWorld, n18_5: blood_ark_server_core.ULevel, n22_18: blood_ark_server_core.AWorldSettings, e_28_4294967295: blood_ark_server_core.AShooterCharacter, n43_58: blood_ark_server_core.USceneComponent, n1_57: blood_ark_server_core.AShooterSpectatorPawn, n30_26: blood_ark_server_core.USceneComponent, n44_86: blood_ark_server_core.USceneComponent, n44_82: blood_ark_server_core.AActor, world: blood_ark_server_core.UWorld, n43_126: blood_ark_server_core.AController, n56_142: blood_ark_server_core.UWorld, n1_52: blood_ark_server_core.UNetConnection, n34_53: blood_ark_server_core.UNetDriver, n54_127: blood_ark_server_core.USceneComponent, arr_765_u64: Vec<u64>, world_ptr: u64, mut st: NlS_a_shooter_player_controller_delayed_team_spectator_setup, heard: blood_ark_server_core.Heard) {
+    let (v1281, v1282, v1283, b1284, b1285, b1286, b1287, b1288, b1289, b1290, b1291, b1292, b1293, b1294, b1295, b1296, b1297, b1298, b1299, b1300, b1301, b1302, b1303, b1304, b1305, b1306, b1307, b1308, b1309, b1310, b1311, b1312, b1313, b1314, b1315, b1316) = ((if st.b947 { st.v1244 } else { st.v958 }), std.f32.to_bits((std.f32.from_bits(st.v1245) % std.f32.from_bits(0x43b40000u32))), (st.v1210 ^ st.v1247), (st.b391 && st.b1248), (st.b35 && st.b1249), (st.b391 && st.b1250), (st.b391 && st.b1251), (st.b391 && st.b1252), (st.b391 && st.b1253), (st.b391 && st.b1254), (st.b391 && st.b1255), (st.b391 && st.b1256), (st.b391 && st.b1257), (st.b391 && st.b1258), (st.b391 && st.b1259), (st.b391 && st.b1260), (st.b391 && st.b1261), (st.b391 && st.b1262), (st.b391 && st.b1263), (st.b391 && st.b1264), (st.b391 && st.b1265), (st.b391 && st.b1266), (st.b391 && st.b1267), (st.b391 && st.b1268), (st.b391 && st.b1269), (st.b391 && st.b1270), (st.b391 && st.b1271), (st.b391 && st.b1272), (st.b391 && st.b1273), (st.b391 && st.b1274), (st.b391 && st.b1275), (st.b391 && st.b1276), (st.b391 && st.b1277), (st.b391 && st.b1278), (st.b391 && st.b1279), (st.b391 && st.b1280))
+    let (v1317, b1318, b1319, v1320, v1321, b1322, b1323, b1324, b1325, b1326, b1327, b1328, b1329, b1330, b1331, b1332, b1333, b1334, b1335, b1336, b1337, b1338, b1339, b1340, b1341, b1342, b1343, b1344, b1345, b1346, b1347, b1348, b1349, b1350, b1351, b1352, b1353, b1354) = (std.f32.to_bits((std.f32.from_bits(v1281) * std.f32.from_bits(0x0u32))), std.f32.is_nan(std.f32.from_bits(v1282)), (std.f32.from_bits(v1282) < std.f32.from_bits(0x0u32)), std.f32.to_bits((std.f32.from_bits(v1282) + std.f32.from_bits(0x43b40000u32))), (if st.b1246 { v1283 } else { 0u32 }), (st.b35 && b1284), (st.b273 && b1285), (st.b35 && b1286), (st.b35 && b1287), (st.b35 && b1288), (st.b35 && b1289), (st.b35 && b1290), (st.b35 && b1291), (st.b35 && b1292), (st.b35 && b1293), (st.b35 && b1294), (st.b35 && b1295), (st.b35 && b1296), (st.b35 && b1297), (st.b35 && b1298), (st.b35 && b1299), (st.b35 && b1300), (st.b35 && b1301), (st.b35 && b1302), (st.b35 && b1303), (st.b35 && b1304), (st.b35 && b1305), (st.b35 && b1306), (st.b35 && b1307), (st.b35 && b1308), (st.b35 && b1309), (st.b35 && b1310), (st.b35 && b1311), (st.b35 && b1312), (st.b35 && b1313), (st.b35 && b1314), (st.b35 && b1315), (st.b35 && b1316))
+    let (v1355, b1356, v1357, b1358, b1359, b1360, b1361, b1362, b1363, b1364, b1365, b1366, b1367, b1368, b1369, b1370, b1371, b1372, b1373, b1374, b1375, b1376, b1377, b1378, b1379, b1380, b1381, b1382, b1383, b1384, b1385, b1386, b1387, b1388, b1389) = (std.f32.to_bits((std.f32.from_bits(v1317) / std.f32.from_bits(0x0u32))), (b1318 || b1319), (st.v1210 ^ v1321), (st.b273 && b1322), (st.b273 && b1324), (st.b273 && b1325), (st.b273 && b1326), (st.b273 && b1327), (st.b273 && b1328), (st.b273 && b1329), (st.b273 && b1330), (st.b273 && b1331), (st.b273 && b1332), (st.b273 && b1333), (st.b273 && b1334), (st.b273 && b1335), (st.b273 && b1336), (st.b273 && b1337), (st.b273 && b1338), (st.b273 && b1339), (st.b273 && b1340), (st.b273 && b1341), (st.b273 && b1342), (st.b273 && b1343), (st.b273 && b1344), (st.b273 && b1345), (st.b273 && b1346), (st.b273 && b1347), (st.b273 && b1348), (st.b273 && b1349), (st.b273 && b1350), (st.b273 && b1351), (st.b273 && b1352), (st.b273 && b1353), (st.b273 && b1354))
+    let (v1390, v1391, v1392) = (blood_ark_server_core.ark_whole_32_32(std.f32.from_bits(v1355)).to_u32(), (if b1356 { v1320 } else { v1282 }), std.f32.to_bits((std.f32.from_bits(v1357) - n43_58.relative_rotation_roll)))
+    let (v1393, b1394, b1395, v1396, v1397) = (std.f32.to_bits(v1390.to_i32().to_f32()), std.f32.is_nan(std.f32.from_bits(v1391)), (std.f32.from_bits(v1391) <= std.f32.from_bits(0x43340000u32)), std.f32.to_bits((std.f32.from_bits(v1391) - std.f32.from_bits(0x43b40000u32))), std.f32.to_bits((std.f32.from_bits(v1392) % std.f32.from_bits(0x43b40000u32))))
+    let (v1398, b1399, b1400, b1401, v1402) = (std.f32.to_bits((std.f32.from_bits(v1393) - std.f32.from_bits(0x0u32))), (b1394 || b1395), std.f32.is_nan(std.f32.from_bits(v1397)), (std.f32.from_bits(v1397) < std.f32.from_bits(0x0u32)), std.f32.to_bits((std.f32.from_bits(v1397) + std.f32.from_bits(0x43b40000u32))))
+    let (v1403, v1404, b1405) = (std.f32.to_bits((std.f32.from_bits(v1398) * std.f32.from_bits(0x0u32))), (if b1399 { v1391 } else { v1396 }), (b1400 || b1401))
+    let (v1406, v1407, v1408) = (std.f32.to_bits((std.f32.from_bits(v1317) - std.f32.from_bits(v1403))), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v1404)) & 0x7fffffffu32)), (if b1405 { v1402 } else { v1397 }))
+    let (v1409, b1410, b1411, b1412, b1413, b1414, v1415) = (std.f32.to_bits((std.f32.from_bits(v1406) + std.f32.from_bits(0x0u32))), (std.f32.from_bits(0x0u32) <= std.f32.from_bits(v1406)), std.f32.is_nan(std.f32.from_bits(v1407)), (std.f32.from_bits(v1407) < std.f32.from_bits(0x38d1b717u32)), std.f32.is_nan(std.f32.from_bits(v1408)), (std.f32.from_bits(v1408) <= std.f32.from_bits(0x43340000u32)), std.f32.to_bits((std.f32.from_bits(v1408) - std.f32.from_bits(0x43b40000u32))))
+    let (v1416, b1417, b1418, b1419, b1420) = ((v1406 ^ v1409), !b1411, !b1412, (b1411 || b1412), (b1413 || b1414))
+    let (v1421, b1422, v1423) = ((if b1410 { v1416 } else { 0u32 }), (b1417 && b1418), (if b1420 { v1408 } else { v1415 }))
+    let (v1424, v1425) = ((v1409 ^ v1421), std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v1423)) & 0x7fffffffu32)))
+    let (b1426, v1427, b1428, b1429) = ((std.f32.from_bits(0x0u32) < std.f32.from_bits(v1424)), std.f32.to_bits((std.f32.from_bits(v1424) - std.f32.from_bits(0x0u32))), std.f32.is_nan(std.f32.from_bits(v1425)), (std.f32.from_bits(v1425) < std.f32.from_bits(0x38d1b717u32)))
+    let (v1430, b1431, b1432) = ((v1424 ^ v1427), !b1428, !b1429)
+    let (v1433, b1434) = ((if b1426 { v1430 } else { 0u32 }), (b1431 && b1432))
+    let v1435 = (v1424 ^ v1433)
+    let v1436 = std.f32.to_bits((std.f32.from_bits(v1435) - n43_58.relative_rotation_pitch))
+    let v1437 = std.f32.to_bits((std.f32.from_bits(v1436) % std.f32.from_bits(0x43b40000u32)))
+    let (b1438, b1439, v1440) = (std.f32.is_nan(std.f32.from_bits(v1437)), (std.f32.from_bits(v1437) < std.f32.from_bits(0x0u32)), std.f32.to_bits((std.f32.from_bits(v1437) + std.f32.from_bits(0x43b40000u32))))
+    let b1441 = (b1438 || b1439)
+    let v1442 = (if b1441 { v1440 } else { v1437 })
+    let (b1443, b1444, v1445) = (std.f32.is_nan(std.f32.from_bits(v1442)), (std.f32.from_bits(v1442) <= std.f32.from_bits(0x43340000u32)), std.f32.to_bits((std.f32.from_bits(v1442) - std.f32.from_bits(0x43b40000u32))))
+    let b1446 = (b1443 || b1444)
+    let v1447 = (if b1446 { v1442 } else { v1445 })
+    let v1448 = std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v1447)) & 0x7fffffffu32))
+    let (b1449, b1450) = (std.f32.is_nan(std.f32.from_bits(v1448)), (std.f32.from_bits(v1448) < std.f32.from_bits(0x38d1b717u32)))
+    let (b1451, b1452, b1453) = (!b1449, !b1450, (b1449 || b1450))
+    let (b1454, b1455) = ((b1451 && b1452), (st.b602 && b1453))
+    let (b1456, b1457, b1458) = ((st.b602 && b1454), (b1455 && b1422), (b1455 && b1419))
+    let (b1459, b1460, b1461) = ((st.b606 || b1456), (b1458 && b1434), !b1457)
+    let (b1462, b1463, b1464) = ((b1459 || b1457), !b1460, (b1461 && b1456))
+    let (b1465, b1466, b1467) = ((b1462 || b1460), (b1463 && b1457), (b1463 && b1464))
+    let (v1468, v1469, v1470, v1471, v1472, v1473, b1474, b1475, b1476, b1477, b1478, v1479) = ((if b1465 { st.v556 } else { st.v14 }), (if b1465 { st.v557 } else { st.v24 }), (if b1465 { st.v558 } else { st.v25 }), (if b1465 { v1435 } else { st.v26 }), (if b1465 { st.v1209 } else { st.v27 }), (if b1465 { v1357 } else { st.v28 }), (b1465 && b1460), (b1465 && b1466), (b1465 && b1467), (st.b995 && b1465), !b1465, (if b1465 { 0u64 } else { (if st.b87 { (n43_58.attach_socket_name >> 8u64) } else { (if st.b91 { (n43_58.attach_socket_name >> 8u64) } else { (blood_ark_server_core.ark_place(4, -9544) >> 8u64) }) }) }))
+    let (v1480, v1481, v1482, v1483, v1484, v1485, b1486, b1487, b1488, b1489, b1490, v1491) = ((if st.b995 { v1468 } else { st.v14 }), (if st.b995 { v1469 } else { st.v24 }), (if st.b995 { v1470 } else { st.v25 }), (if st.b995 { v1471 } else { st.v26 }), (if st.b995 { v1472 } else { st.v27 }), (if st.b995 { v1473 } else { st.v28 }), (st.b995 && b1474), (st.b995 && b1475), (st.b995 && b1476), (st.b71 && b1477), (st.b995 && b1478), (1u8.to_u64() | (v1479 << 8u64)))
+    let (v1492, v1493, v1494, v1495, v1496, v1497, b1498, b1499, b1500, b1501, b1502) = ((if st.b15 { st.v14 } else { v1480 }), (if st.b15 { st.v24 } else { v1481 }), (if st.b15 { st.v25 } else { v1482 }), (if st.b15 { st.v26 } else { v1483 }), (if st.b15 { st.v27 } else { v1484 }), (if st.b15 { st.v28 } else { v1485 }), (st.b71 && b1486), (st.b71 && b1487), (st.b71 && b1488), (st.b70 && b1489), (st.b71 && b1490))
+    let (v1503, v1504, v1505, v1506, v1507, v1508, b1509, b1510, b1511, b1512, b1513) = ((if st.b11 { st.v14 } else { v1492 }), (if st.b11 { st.v24 } else { v1493 }), (if st.b11 { st.v25 } else { v1494 }), (if st.b11 { st.v26 } else { v1495 }), (if st.b11 { st.v27 } else { v1496 }), (if st.b11 { st.v28 } else { v1497 }), (st.b70 && b1498), (st.b70 && b1499), (st.b70 && b1500), (st.b220 && b1501), (st.b70 && b1502))
+    let (v1514, v1515, v1516, v1517, v1518, v1519, b1520, b1521, b1522, b1523, b1524) = ((if st.b220 { v1503 } else { st.v14 }), (if st.b220 { v1504 } else { st.v24 }), (if st.b220 { v1505 } else { st.v25 }), (if st.b220 { v1506 } else { st.v26 }), (if st.b220 { v1507 } else { st.v27 }), (if st.b220 { v1508 } else { st.v28 }), (st.b220 && b1509), (st.b220 && b1510), (st.b220 && b1511), (st.b35 && b1512), (st.b220 && b1513))
+    let (v1525, v1526, v1527, v1528, v1529, v1530, b1531, b1532, b1533, b1534, b1535) = ((if ((this.object_flags & 0x4000u32) != 0u32) { st.v14 } else { v1514 }), (if ((this.object_flags & 0x4000u32) != 0u32) { st.v24 } else { v1515 }), (if ((this.object_flags & 0x4000u32) != 0u32) { st.v25 } else { v1516 }), (if ((this.object_flags & 0x4000u32) != 0u32) { st.v26 } else { v1517 }), (if ((this.object_flags & 0x4000u32) != 0u32) { st.v27 } else { v1518 }), (if ((this.object_flags & 0x4000u32) != 0u32) { st.v28 } else { v1519 }), (st.b35 && b1520), (st.b35 && b1521), (st.b35 && b1522), (st.b273 && b1523), (st.b35 && b1524))
+    let (v1536, v1537, v1538, v1539, v1540, v1541, b1542, b1543, b1544, b1545, b1546) = ((if st.b273 { v1525 } else { st.v14 }), (if st.b273 { v1526 } else { st.v24 }), (if st.b273 { v1527 } else { st.v25 }), (if st.b273 { v1528 } else { st.v26 }), (if st.b273 { v1529 } else { st.v27 }), (if st.b273 { v1530 } else { st.v28 }), (st.b273 && b1531), (st.b273 && b1532), (st.b273 && b1533), (st.b350 && b1534), (st.b273 && b1535))
+    let (v1547, v1548, v1549, v1550, v1551, v1552, b1553, b1554, b1555, b1556, b1557) = ((if st.b350 { v1536 } else { st.v14 }), (if st.b350 { v1537 } else { st.v24 }), (if st.b350 { v1538 } else { st.v25 }), (if st.b350 { v1539 } else { st.v26 }), (if st.b350 { v1540 } else { st.v27 }), (if st.b350 { v1541 } else { st.v28 }), (st.b350 && b1542), (st.b350 && b1543), (st.b350 && b1544), (st.b391 && b1545), (st.b350 && b1546))
+    let (v1558, v1559, v1560, v1561, v1562, v1563, b1564, b1565, b1566, b1567, b1568) = ((if st.b391 { v1547 } else { st.v14 }), (if st.b391 { v1548 } else { st.v24 }), (if st.b391 { v1549 } else { st.v25 }), (if st.b391 { v1550 } else { st.v26 }), (if st.b391 { v1551 } else { st.v27 }), (if st.b391 { v1552 } else { st.v28 }), (st.b391 && b1553), (st.b391 && b1554), (st.b391 && b1555), (st.b35 && b1556), (st.b391 && b1557))
+    let (v1569, v1570, v1571, v1572, v1573, v1574, b1575, b1576, b1577, b1578, b1579) = ((if ((this.object_flags & 0x4000u32) != 0u32) { st.v14 } else { v1558 }), (if ((this.object_flags & 0x4000u32) != 0u32) { st.v24 } else { v1559 }), (if ((this.object_flags & 0x4000u32) != 0u32) { st.v25 } else { v1560 }), (if ((this.object_flags & 0x4000u32) != 0u32) { st.v26 } else { v1561 }), (if ((this.object_flags & 0x4000u32) != 0u32) { st.v27 } else { v1562 }), (if ((this.object_flags & 0x4000u32) != 0u32) { st.v28 } else { v1563 }), (st.b35 && b1564), (st.b35 && b1565), (st.b35 && b1566), (st.b273 && b1567), (st.b35 && b1568))
+    let (v1580, v1581, v1582, v1583, v1584, v1585, b1586, b1587, b1588, b1589) = ((if st.b273 { v1569 } else { st.v14 }), (if st.b273 { v1570 } else { st.v24 }), (if st.b273 { v1571 } else { st.v25 }), (if st.b273 { v1572 } else { st.v26 }), (if st.b273 { v1573 } else { st.v27 }), (if st.b273 { v1574 } else { st.v28 }), (st.b273 && b1575), (st.b273 && b1576), (st.b273 && b1577), (st.b273 && b1579))
+    st.b1323 = b1323
+    st.b1358 = b1358
+    st.b1359 = b1359
+    st.b1360 = b1360
+    st.b1361 = b1361
+    st.b1362 = b1362
+    st.b1363 = b1363
+    st.b1364 = b1364
+    st.b1365 = b1365
+    st.b1366 = b1366
+    st.b1367 = b1367
+    st.b1368 = b1368
+    st.b1369 = b1369
+    st.b1370 = b1370
+    st.b1371 = b1371
+    st.b1372 = b1372
+    st.b1373 = b1373
+    st.b1374 = b1374
+    st.b1375 = b1375
+    st.b1376 = b1376
+    st.b1377 = b1377
+    st.b1378 = b1378
+    st.b1379 = b1379
+    st.b1380 = b1380
+    st.b1381 = b1381
+    st.b1382 = b1382
+    st.b1383 = b1383
+    st.b1384 = b1384
+    st.b1385 = b1385
+    st.b1386 = b1386
+    st.b1387 = b1387
+    st.b1388 = b1388
+    st.b1389 = b1389
+    st.v1392 = v1392
+    st.v1436 = v1436
+    st.v1491 = v1491
+    st.b1578 = b1578
+    st.v1580 = v1580
+    st.v1581 = v1581
+    st.v1582 = v1582
+    st.v1583 = v1583
+    st.v1584 = v1584
+    st.v1585 = v1585
+    st.b1586 = b1586
+    st.b1587 = b1587
+    st.b1588 = b1588
+    st.b1589 = b1589
+}
+
 /// @derived pure-blood AShooterPlayerController::DelayedTeamSpectatorSetup
-pub fn a_shooter_player_controller_delayed_team_spectator_setup(this: blood_ark_server_core.AShooterPlayerController, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">AShooterPlayerController::ServerCycleSpectator(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if true { "T" } else { "F" }})") }
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x800001d0u64)})") }
-    if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -71))})") }
+pub fn a_shooter_player_controller_delayed_team_spectator_setup(mut this: blood_ark_server_core.AShooterPlayerController, arg2: u64, n1_2: blood_ark_server_core.ULevel, n17_4: blood_ark_server_core.UWorld, n18_5: blood_ark_server_core.ULevel, n22_18: blood_ark_server_core.AWorldSettings, e_28_4294967295: blood_ark_server_core.AShooterCharacter, mut n43_58: blood_ark_server_core.USceneComponent, mut n1_57: blood_ark_server_core.AShooterSpectatorPawn, n30_26: blood_ark_server_core.USceneComponent, n44_86: blood_ark_server_core.USceneComponent, n44_82: blood_ark_server_core.AActor, world: blood_ark_server_core.UWorld, mut n43_126: blood_ark_server_core.AController, n56_142: blood_ark_server_core.UWorld, n1_52: blood_ark_server_core.UNetConnection, n34_53: blood_ark_server_core.UNetDriver, n54_127: blood_ark_server_core.USceneComponent, arr_765_u64: Vec<u64>, world_ptr: u64, mut heard: blood_ark_server_core.Heard) {
+    let st = NlS_a_shooter_player_controller_delayed_team_spectator_setup {}
+    a_shooter_player_controller_delayed_team_spectator_setup_s0(this, arg2, n1_2, n17_4, n18_5, n22_18, e_28_4294967295, n43_58, n1_57, n30_26, n44_86, n44_82, world, n43_126, n56_142, n1_52, n34_53, n54_127, arr_765_u64, world_ptr, mut st, heard)
+    a_shooter_player_controller_delayed_team_spectator_setup_s1(this, arg2, n1_2, n17_4, n18_5, n22_18, e_28_4294967295, n43_58, n1_57, n30_26, n44_86, n44_82, world, n43_126, n56_142, n1_52, n34_53, n54_127, arr_765_u64, world_ptr, mut st, heard)
+    if heard.on {
+        heard.call(">AShooterPlayerController::ServerCycleSpectator(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if true { "T" } else { "F" }})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(st.v33)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(st.v34)},${heard.name(st.v33)},~)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65672;,nServerCycleSpectator;)")
+        heard.call(">folded-low32(nServerCycleSpectator;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AShooterPlayerController;,149)")
+        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AShooterPlayerController::ServerCycleSpectator;,@stack65607;{bNext=${if true { "T" } else { "F" }}})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b315) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b316) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b341) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b273) {
+        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AShooterPlayerController::ServerCycleSpectator;,@stack65607;{bNext=${if true { "T" } else { "F" }}})")
+    }
+    if heard.on && (st.b318) {
+        heard.call(">AActor::GetFunctionCallspace(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AShooterPlayerController::ServerCycleSpectator;,@stack65607;{bNext=${if true { "T" } else { "F" }}},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b319) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(blood_ark_server_core.ark_place(1, 304))})")
+    }
+    if heard.on && (st.b318) {
+        heard.call(">__chkstk(16)")
+        heard.call(">FFrame::FFrame(@stack65896;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AShooterPlayerController::ServerCycleSpectator;,@stack65920;,${heard.thing(0u64)},@property AShooterPlayerController::ServerCycleSpectator.bNext;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65800;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65800;)")
+        heard.call(">MSVCR120%21memcpy(@stack65920;,@stack65607;,1)")
+        heard.call(">MSVCR120%21memset(@stack65919;,0,0)")
+        heard.call(">UFunction::Invoke(@function AShooterPlayerController::ServerCycleSpectator;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack65896;,@no result;)")
+        heard.call(">AShooterPlayerController::execServerCycleSpectator(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack65896;,@no result;)")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property AShooterPlayerController::ServerCycleSpectator.bNext;,@stack69368;,@stack65920;)")
+        heard.call(">MSVCR120%21memcpy(@stack69368;,@stack65920;,${1u64})")
+        heard.call(">AShooterPlayerController::ServerCycleSpectator_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if true { "T" } else { "F" }})")
+        heard.call(">AController::IsInState(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(322u64)})")
+    }
+    if heard.on && (st.b450) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">UWorld::GetWorldSettings(${heard.thing(st.v68)},${if false { "T" } else { "F" }},${if true { "T" } else { "F" }})")
+        heard.call(">folded%5bFStoredID::FStoredID/+38%5d()")
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FName%2cTSizedDefaultAllocator<32%3e %3e/+47%5d()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_server_core.ark_place(4, -4296))},${(0u32).to_i32()},${(n22_18.actor_lists_0_count.to_u32()).to_i32()},${8u64})")
+        heard.call(">MSVCR120%21memcpy(${heard.thing((if (n22_18.actor_lists_0_count == 0i32) { 0u64 } else { blood_ark_server_core.ark_place(6, 0) }))},${heard.thing(n22_18.actor_lists_0_data)},${((n22_18.actor_lists_0_count.to_i64().to_u64() & 0x1fffffffffffffffu64) << 3u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">Cast<AShooterGameState%3e(${heard.thing(n17_4.game_state)})")
+    }
+    if heard.on && (st.b493) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">Cast<AShooterGameState%3e(${heard.thing(n17_4.game_state)})")
+    }
+    if heard.on && (st.b450) {
+        heard.call(">AShooterPlayerController::GetShooterPlayerState(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b494) {
+        heard.call(">AShooterPlayerController::GetShooterPlayerState(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b495) {
+        heard.call(">Cast<AShooterCharacter%3e(${heard.thing(st.v244)})")
+    }
+    if heard.on && (st.b496) {
+        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(e_28_4294967295.root_component)},${heard.thing(blood_ark_server_core.ark_place(4, -4168))})")
+    }
+    if heard.on && (st.b495) {
+        heard.call(">AShooterPlayerController::ClientTeleportSpectator(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -3976))},${e_28_4294967295.linked_player_data_id})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(st.v36)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(st.v34)},${heard.name(st.v36)},~)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack70008;,nClientTeleportSpectator;)")
+        heard.call(">folded-low32(nClientTeleportSpectator;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AShooterPlayerController;,310)")
+        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AShooterPlayerController::ClientTeleportSpectator;,@stack69936;{Location=(Vector X=${heard.f32(std.f32.from_bits(st.v56))},Y=${heard.f32(std.f32.from_bits(st.v57))},Z=${heard.f32(std.f32.from_bits(st.v58))}),PlayerID=${e_28_4294967295.linked_player_data_id}})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b497) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b498) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b499) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b500) {
+        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AShooterPlayerController::ClientTeleportSpectator;,@stack69936;{Location=(Vector X=${heard.f32(std.f32.from_bits(st.v56))},Y=${heard.f32(std.f32.from_bits(st.v57))},Z=${heard.f32(std.f32.from_bits(st.v58))}),PlayerID=${e_28_4294967295.linked_player_data_id}})")
+    }
+    if heard.on && (st.b501) {
+        heard.call(">AActor::GetFunctionCallspace(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AShooterPlayerController::ClientTeleportSpectator;,@stack69936;{Location=(Vector X=${heard.f32(std.f32.from_bits(st.v56))},Y=${heard.f32(std.f32.from_bits(st.v57))},Z=${heard.f32(std.f32.from_bits(st.v58))}),PlayerID=${e_28_4294967295.linked_player_data_id}},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b502) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(blood_ark_server_core.ark_place(1, 304))})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(blood_ark_server_core.ark_place(1, 304))},${3u64})")
+    }
+    if heard.on && (st.b503) {
+        heard.call(">APlayerController::GetNetConnection(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">APlayerController::GetNetOwningPlayer(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">Cast<ULocalPlayer%3e(${heard.thing(this.player)})")
+    }
+    if heard.on && (st.b504) {
+        heard.call(">APlayerController::GetNetConnection(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b533) {
+        heard.call(">APlayerController::GetNetConnection(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b534) {
+        heard.call(">APlayerController::GetNetConnection(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">APlayerController::GetNetOwningPlayer(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">Cast<ULocalPlayer%3e(${heard.thing(this.player)})")
+    }
+    if heard.on && (st.b507) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(blood_ark_server_core.ark_place(1, 149))},${0u64})")
+    }
+    if heard.on && (st.b535) {
+        heard.call(">APlayerController::GetNetConnection(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">APlayerController::GetNetOwningPlayer(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">APlayerController::HasNetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b536) {
+        heard.call(">AActor::CallRemoteFunction(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AShooterPlayerController::ClientTeleportSpectator;,@stack69936;{Location=(Vector X=${heard.f32(std.f32.from_bits(st.v56))},Y=${heard.f32(std.f32.from_bits(st.v57))},Z=${heard.f32(std.f32.from_bits(st.v58))}),PlayerID=${e_28_4294967295.linked_player_data_id}},${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b510) {
+        heard.call(">__chkstk(48)")
+        heard.call(">FFrame::FFrame(@stack70232;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AShooterPlayerController::ClientTeleportSpectator;,@stack70288;,${heard.thing(0u64)},@property AShooterPlayerController::ClientTeleportSpectator.Location;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack70136;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack70136;)")
+        heard.call(">MSVCR120%21memcpy(@stack70288;,@stack69936;,24)")
+        heard.call(">MSVCR120%21memset(@stack70264;,0,0)")
+        heard.call(">UFunction::Invoke(@function AShooterPlayerController::ClientTeleportSpectator;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack70232;,@no result;)")
+        heard.call(">AShooterPlayerController::execClientTeleportSpectator(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack70232;,@no result;)")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property AShooterPlayerController::ClientTeleportSpectator.Location;,@stack73784;,@stack70288;)")
+        heard.call(">MSVCR120%21memcpy(@stack73784;,@stack70288;,${12u64})")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property AShooterPlayerController::ClientTeleportSpectator.PlayerId;,@stack73736;,@stack70272;)")
+        heard.call(">MSVCR120%21memcpy(@stack73736;,@stack70272;,${8u64})")
+        heard.call(">AShooterPlayerController::ClientTeleportSpectator_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -8232))},${e_28_4294967295.linked_player_data_id})")
+    }
+    if heard.on && (st.b511) {
+        heard.call(">AShooterSpectatorPawn::TeleportSpectatorTo(${heard.thing(this.spectator_pawn)},${heard.thing(blood_ark_server_core.ark_place(4, -8424))})")
+    }
+    if heard.on && (st.b512) {
+        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(n1_57.root_component)},${heard.thing(blood_ark_server_core.ark_place(4, -9136))})")
+    }
+    if heard.on && (st.b511) {
+        heard.call(">MSVCR120%21sqrtf(${heard.f32(std.f32.from_bits(st.v108))})")
+        heard.call(">FVector::Rotation(${heard.thing(blood_ark_server_core.ark_place(4, -9412))},${heard.thing(blood_ark_server_core.ark_place(4, -9064))})")
+        heard.call(">MSVCR120%21atan2f(${heard.f32(std.f32.from_bits(st.v605))},${heard.f32(std.f32.from_bits(st.v604))})")
+        heard.call(">MSVCR120%21atan2f(${heard.f32(std.f32.from_bits(st.v603))},${heard.f32(std.f32.from_bits(st.v612))})")
+        heard.call(">AActor::SetActorLocationAndRotation(${heard.thing(this.spectator_pawn)},${heard.thing(blood_ark_server_core.ark_place(4, -9152))},${heard.thing(blood_ark_server_core.ark_place(4, -9000))},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b513) {
+        heard.call(">AActor::DoSetActorLocation(${heard.thing(this.spectator_pawn)},${heard.thing(blood_ark_server_core.ark_place(4, -9152))})")
+    }
+    if heard.on && (st.b512) {
+        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(n1_57.root_component)},${heard.thing(blood_ark_server_core.ark_place(4, -9576))})")
+    }
+    if heard.on && (st.b513) {
+        heard.call(">USceneComponent::IsSymmetricCollision(${heard.thing(n1_57.root_component)})")
+        heard.call(">FRotator::Quaternion(${heard.thing(blood_ark_server_core.ark_place(4, -9000))},${heard.thing(blood_ark_server_core.ark_place(4, -9544))})")
+        heard.call(">USceneComponent::MoveComponentImpl(${heard.thing(n1_57.root_component)},${heard.thing(blood_ark_server_core.ark_place(4, -9560))},${heard.thing(blood_ark_server_core.ark_place(4, -9544))},${if false { "T" } else { "F" }},${heard.thing(0u64)},${((if n43_58.b_client_sync_always_update_physics_collision { 0u8 } else { 2u8 }).to_u32()).to_i32()},${if n43_58.b_client_sync_always_update_physics_collision { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b514) {
+        heard.call(">USceneComponent::UpdateComponentToWorld(${heard.thing(n1_57.root_component)},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b515) {
+        heard.call(">UActorComponent::GetOwner(${heard.thing(n1_57.root_component)})")
+        heard.call(">AActor::IsUpdatingComponentTransforms(${heard.thing(n43_58.cached_owner)},${heard.thing(n1_57.root_component)})")
+    }
+    if heard.on && (st.b516) {
+        heard.call(">UActorComponent::GetOwner(${heard.thing(n1_57.root_component)})")
+    }
+    if heard.on && (st.b514) {
+        heard.call(">FRotator::Quaternion(${heard.thing(n1_57.root_component.wrapping_add(356u64))},${heard.thing(blood_ark_server_core.ark_place(4, -9960))})")
+        heard.call(">USceneComponent::UpdateComponentToWorldWithParent(${heard.thing(n1_57.root_component)},${heard.thing(n43_58.attach_parent)})")
+    }
+    if heard.on && (st.b1358) {
+        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(n1_57.root_component)},${heard.thing(blood_ark_server_core.ark_place(4, -9896))})")
+    }
+    if heard.on && (st.b1323) {
+        heard.call(">USceneComponent::InternalSetWorldLocationAndRotation(${heard.thing(n1_57.root_component)},${heard.thing(blood_ark_server_core.ark_place(4, -9864))},${heard.thing(blood_ark_server_core.ark_place(4, -9544))},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b1359) {
+        heard.call(">USceneComponent::GetSocketTransform(${heard.thing(n43_58.attach_parent)},${heard.thing(blood_ark_server_core.ark_place(4, -10104))},${heard.name(n43_58.attach_socket_name)},${(0u64).to_i32()})")
+    }
+    if heard.on && (st.b1360) {
+        heard.call(">USceneComponent::GetSocketTransform(${heard.thing(n43_58.attach_parent)},${heard.thing(blood_ark_server_core.ark_place(4, -10104))},${heard.name(n43_58.attach_socket_name)},${(0u64).to_i32()})")
+    }
+    if heard.on && (st.b1323) {
+        heard.call(">FQuat::Rotator(${heard.thing(blood_ark_server_core.ark_place(4, -10120))},${heard.thing(blood_ark_server_core.ark_place(4, -10136))})")
+        heard.call(">MSVCR120%21atan2f(${heard.f32(std.f32.from_bits(st.v922))},${heard.f32(std.f32.from_bits(st.v934))})")
+    }
+    if heard.on && (st.b1361) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32(std.f32.from_bits(st.v924))},${heard.f32(std.f32.from_bits(st.v925))})")
+    }
+    if heard.on && (st.b1362) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32(std.f32.from_bits(st.v889))},${heard.f32(std.f32.from_bits(st.v892))})")
+    }
+    if heard.on && (st.b1586) {
+        heard.call(">MSVCR120%21fmodf(${heard.f32(std.f32.from_bits(st.v1436))},${heard.f32(std.f32.from_bits(0x43b40000u32))})")
+        heard.call(">MSVCR120%21fmodf(${heard.f32(std.f32.from_bits(st.v1245))},${heard.f32(std.f32.from_bits(0x43b40000u32))})")
+        heard.call(">MSVCR120%21fmodf(${heard.f32(std.f32.from_bits(st.v1392))},${heard.f32(std.f32.from_bits(0x43b40000u32))})")
+    }
+    if heard.on && (st.b1587) {
+        heard.call(">MSVCR120%21fmodf(${heard.f32(std.f32.from_bits(st.v1436))},${heard.f32(std.f32.from_bits(0x43b40000u32))})")
+        heard.call(">MSVCR120%21fmodf(${heard.f32(std.f32.from_bits(st.v1245))},${heard.f32(std.f32.from_bits(0x43b40000u32))})")
+    }
+    if heard.on && (st.b1588) {
+        heard.call(">MSVCR120%21fmodf(${heard.f32(std.f32.from_bits(st.v1436))},${heard.f32(std.f32.from_bits(0x43b40000u32))})")
+    }
+    if heard.on && (st.b1578) {
+        heard.call(">USceneComponent::UpdateComponentToWorldWithParent(${heard.thing(n1_57.root_component)},${heard.thing(n43_58.attach_parent)})")
+    }
+    if heard.on && (st.b1589) {
+        heard.call(">MSVCR120%21fmodf(${heard.f32(std.f32.from_bits(st.v1436))},${heard.f32(std.f32.from_bits(0x43b40000u32))})")
+        heard.call(">MSVCR120%21fmodf(${heard.f32(std.f32.from_bits(st.v1245))},${heard.f32(std.f32.from_bits(0x43b40000u32))})")
+        heard.call(">MSVCR120%21fmodf(${heard.f32(std.f32.from_bits(st.v1392))},${heard.f32(std.f32.from_bits(0x43b40000u32))})")
+    }
+    if heard.on && (st.b1323) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (st.b1363) {
+        heard.call(">USceneComponent::UpdateOverlaps(${heard.thing(n1_57.root_component)},${heard.thing(0u64)},${if true { "T" } else { "F" }},${heard.thing(0u64)})")
+    }
+    if heard.on && (st.b1364) {
+        heard.call(">UActorComponent::GetOwner(${heard.thing(n1_57.root_component)})")
+    }
+    if heard.on && (st.b1365) {
+        heard.call(">UActorComponent::GetOwner(${heard.thing(n1_57.root_component)})")
+    }
+    if heard.on && (st.b1366) {
+        heard.call(">USceneComponent::UpdatePhysicsVolume(${heard.thing(n1_57.root_component)},${if true { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b1367) {
+        heard.call(">UActorComponent::GetWorld(${heard.thing(n1_57.root_component)})")
+        heard.call(">UActorComponent::GetWorld(${heard.thing(n1_57.root_component)})")
+        heard.call(">FName::StaticInit(${heard.thing(blood_ark_server_core.ark_place(4, -13512))},${1u64})")
+        heard.call(">FName::SplitNameWithCheck(${0x143dc59f8u64},${heard.thing(blood_ark_server_core.ark_place(4, -12088))},${(st.v1491).to_i32()},${heard.thing(blood_ark_server_core.ark_place(4, -13544))})")
+        heard.call(">StringCast<char%2cwchar_t%3e(${heard.thing(blood_ark_server_core.ark_place(4, -13272))},${0x143dc59f8u64})")
+        heard.call(">TStringConversion<TStringConvert<wchar_t%2cchar%3e%2c128%3e::TStringConversion<TStringConvert<wchar_t%2cchar%3e%2c128%3e(${heard.thing(blood_ark_server_core.ark_place(4, -13272))},${0x143dc59f8u64})")
+        heard.call(">folded%5bFStoredID::FStoredID/+38%5d()")
+        heard.call(">TStringConversion<TStringConvert<wchar_t%2cchar%3e%2c128%3e::Init(${heard.thing(blood_ark_server_core.ark_place(4, -13272))},${0x143dc59f8u64},${(18u64).to_i32()},${(1u64).to_i32()})")
+        heard.call(">FGenericPlatformString::Convert<wchar_t%2cchar%3e(${heard.thing(blood_ark_server_core.ark_place(4, -13272))},${(19u64).to_i32()},${0x143dc59f8u64},${(19u64).to_i32()},${(63u8).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${80u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(80u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${104u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(104u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${121u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(121u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${115u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(115u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${105u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(105u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${99u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(99u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${115u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(115u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${86u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(86u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${111u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(111u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${108u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(108u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${117u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(117u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${109u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(109u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${101u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(101u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${84u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(84u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${114u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(114u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${97u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(97u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${99u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(99u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${101u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(101u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${0u64})")
+    }
+    if heard.on && (st.b1367) {
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(0u64).to_i8()})")
+        heard.call(">MSVCR120%21strncpy(${heard.thing(blood_ark_server_core.ark_place(4, -13112))},${heard.thing(blood_ark_server_core.ark_place(4, -13272))},${1024u64})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(n1_57.root_component)})")
+        heard.call(">folded%5bTSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::TSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e/+5%5d(${heard.thing(blood_ark_server_core.ark_place(4, -13408))})")
+        heard.call(">folded%5bFStoredID::FStoredID/+38%5d()")
+    }
+    if heard.on && (st.b1368) {
+        heard.call(">TSet<unsigned int%2cDefaultKeyFuncs<unsigned int%2c0%3e%2cFDefaultSetAllocator%3e::Emplace<unsigned int%3e(${heard.thing(blood_ark_server_core.ark_place(4, -13408))},${heard.thing(blood_ark_server_core.ark_place(4, -13528))})")
+    }
+    if heard.on && (st.b1367) {
+        heard.call(">folded%5bCast<UPrimitiveComponent%3e/+2%5d(${heard.thing(n1_57.root_component)})")
+    }
+    if heard.on && (st.b1369) {
+        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(n1_57.root_component)},${heard.thing(blood_ark_server_core.ark_place(4, -13528))})")
+    }
+    if heard.on && (st.b1370) {
+        heard.call(">UPrimitiveComponent::GetCollisionObjectType(${heard.thing(n1_57.root_component)})")
+        heard.call(">TEnumAsByte<enum ECollisionChannel%3e::operator enum ECollisionChannel(${heard.thing(st.v46)})")
+        heard.call(">UActorComponent::GetWorld(${heard.thing(n1_57.root_component)})")
+        heard.call(">FPhysXShapeAdaptor::FPhysXShapeAdaptor(${heard.thing(blood_ark_server_core.ark_place(4, -13320))},${heard.thing(st.v47)},${heard.thing(blood_ark_server_core.ark_place(4, -13464))})")
+        heard.call(">GeomOverlapMulti_PhysX<0%3e(${heard.thing(world_ptr)},${heard.thing(blood_ark_server_core.ark_place(4, -13320))})")
+    }
+    if heard.on && (st.b1371) {
+        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(n1_57.root_component)},${heard.thing(blood_ark_server_core.ark_place(4, -13528))})")
+    }
+    if heard.on && (st.b1372) {
+        heard.call(">UPrimitiveComponent::GetCollisionObjectType(${heard.thing(n1_57.root_component)})")
+        heard.call(">TEnumAsByte<enum ECollisionChannel%3e::operator enum ECollisionChannel(${heard.thing(st.v46)})")
+        heard.call(">UActorComponent::GetWorld(${heard.thing(n1_57.root_component)})")
+    }
+    if heard.on && (st.b1373) {
+        heard.call(">FQuat::Rotator(${heard.thing(blood_ark_server_core.ark_place(4, -13528))},${heard.thing(blood_ark_server_core.ark_place(4, -13464))})")
+        heard.call(">MSVCR120%21atan2f(${heard.f32(std.f32.from_bits(st.v48))},${heard.f32(std.f32.from_bits(st.v76))})")
+    }
+    if heard.on && (st.b1374) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32(std.f32.from_bits(st.v51))},${heard.f32(std.f32.from_bits(st.v78))})")
+    }
+    if heard.on && (st.b1375) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32(n43_58.component_to_world_rotation_x)},${heard.f32(n43_58.component_to_world_rotation_w)})")
+    }
+    if heard.on && (st.b1376) {
+        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(n1_57.root_component)},${heard.thing(blood_ark_server_core.ark_place(4, -13528))})")
+    }
+    if heard.on && (st.b1373) {
+        heard.call(">UPrimitiveComponent::GetCollisionObjectType(${heard.thing(n1_57.root_component)})")
+        heard.call(">TEnumAsByte<enum ECollisionChannel%3e::operator enum ECollisionChannel(${heard.thing(st.v46)})")
+        heard.call(">UActorComponent::GetWorld(${heard.thing(n1_57.root_component)})")
+        heard.call(">FRotator::Quaternion(${heard.thing(blood_ark_server_core.ark_place(4, -13464))},${heard.thing(blood_ark_server_core.ark_place(4, -13496))})")
+        heard.call(">UPrimitiveComponent::ComponentOverlapMultiImpl(${st.v79},${heard.thing(blood_ark_server_core.ark_place(4, -13512))})")
+    }
+    if heard.on && (st.b1367) {
+        heard.call(">USceneComponent::SetPhysicsVolume(${heard.thing(n1_57.root_component)},${heard.thing(world.default_physics_volume)})")
+        heard.call(">FComponentQueryParams::~FComponentQueryParams(${heard.thing(blood_ark_server_core.ark_place(4, -13432))})")
+        heard.call(">FCollisionQueryParams::~FCollisionQueryParams(${heard.thing(blood_ark_server_core.ark_place(4, -13432))})")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::~ForElementType<FSetElementId%3e(${heard.thing(blood_ark_server_core.ark_place(4, -13352))},${heard.thing(world.default_physics_volume)})")
+        heard.call(">folded%5bTSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::~TSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e/+5%5d(${heard.thing(blood_ark_server_core.ark_place(4, -13408))})")
+        heard.call(">folded%5bTSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::Empty/+5%5d(${heard.thing(blood_ark_server_core.ark_place(4, -13408))},${(0u64).to_i32()})")
+        heard.call(">TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<12%2c4%3e %3e%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(blood_ark_server_core.ark_place(4, -13408))})")
+    }
+    if heard.on && (st.b1366) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (st.b1377) {
+        heard.call(">UActorComponent::GetOwner(${heard.thing(n1_57.root_component)})")
+    }
+    if heard.on && (st.b1378) {
+        heard.call(">USceneComponent::UpdatePhysicsVolume(${heard.thing(n1_57.root_component)},${if true { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b1379) {
+        heard.call(">UActorComponent::GetWorld(${heard.thing(n1_57.root_component)})")
+        heard.call(">UActorComponent::GetWorld(${heard.thing(n1_57.root_component)})")
+        heard.call(">FName::StaticInit(${heard.thing(blood_ark_server_core.ark_place(4, -13512))},${1u64})")
+        heard.call(">FName::SplitNameWithCheck(${0x143dc59f8u64},${heard.thing(blood_ark_server_core.ark_place(4, -12088))},${(st.v1491).to_i32()},${heard.thing(blood_ark_server_core.ark_place(4, -13544))})")
+        heard.call(">StringCast<char%2cwchar_t%3e(${heard.thing(blood_ark_server_core.ark_place(4, -13272))},${0x143dc59f8u64})")
+        heard.call(">TStringConversion<TStringConvert<wchar_t%2cchar%3e%2c128%3e::TStringConversion<TStringConvert<wchar_t%2cchar%3e%2c128%3e(${heard.thing(blood_ark_server_core.ark_place(4, -13272))},${0x143dc59f8u64})")
+        heard.call(">folded%5bFStoredID::FStoredID/+38%5d()")
+        heard.call(">TStringConversion<TStringConvert<wchar_t%2cchar%3e%2c128%3e::Init(${heard.thing(blood_ark_server_core.ark_place(4, -13272))},${0x143dc59f8u64},${(18u64).to_i32()},${(1u64).to_i32()})")
+        heard.call(">FGenericPlatformString::Convert<wchar_t%2cchar%3e(${heard.thing(blood_ark_server_core.ark_place(4, -13272))},${(19u64).to_i32()},${0x143dc59f8u64},${(19u64).to_i32()},${(63u8).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${80u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(80u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${104u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(104u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${121u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(121u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${115u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(115u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${105u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(105u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${99u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(99u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${115u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(115u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${86u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(86u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${111u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(111u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${108u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(108u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${117u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(117u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${109u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(109u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${101u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(101u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${84u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(84u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${114u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(114u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${97u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(97u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${99u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(99u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${101u64})")
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(101u64).to_i8()})")
+        heard.call(">FGenericPlatformString::CanConvertChar<char%2cwchar_t%3e(${0u64})")
+    }
+    if heard.on && (st.b1379) {
+        heard.call(">folded%5bFSocket::Recv/+2098%5d()")
+        heard.call(">FGenericPlatformString::IsValidChar<char%3e(${(0u64).to_i8()})")
+        heard.call(">MSVCR120%21strncpy(${heard.thing(blood_ark_server_core.ark_place(4, -13112))},${heard.thing(blood_ark_server_core.ark_place(4, -13272))},${1024u64})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(n1_57.root_component)})")
+        heard.call(">folded%5bTSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::TSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e/+5%5d(${heard.thing(blood_ark_server_core.ark_place(4, -13408))})")
+        heard.call(">folded%5bFStoredID::FStoredID/+38%5d()")
+    }
+    if heard.on && (st.b1380) {
+        heard.call(">TSet<unsigned int%2cDefaultKeyFuncs<unsigned int%2c0%3e%2cFDefaultSetAllocator%3e::Emplace<unsigned int%3e(${heard.thing(blood_ark_server_core.ark_place(4, -13408))},${heard.thing(blood_ark_server_core.ark_place(4, -13528))})")
+    }
+    if heard.on && (st.b1379) {
+        heard.call(">folded%5bCast<UPrimitiveComponent%3e/+2%5d(${heard.thing(n1_57.root_component)})")
+    }
+    if heard.on && (st.b1381) {
+        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(n1_57.root_component)},${heard.thing(blood_ark_server_core.ark_place(4, -13528))})")
+    }
+    if heard.on && (st.b1382) {
+        heard.call(">UPrimitiveComponent::GetCollisionObjectType(${heard.thing(n1_57.root_component)})")
+        heard.call(">TEnumAsByte<enum ECollisionChannel%3e::operator enum ECollisionChannel(${heard.thing(st.v46)})")
+        heard.call(">UActorComponent::GetWorld(${heard.thing(n1_57.root_component)})")
+        heard.call(">FPhysXShapeAdaptor::FPhysXShapeAdaptor(${heard.thing(blood_ark_server_core.ark_place(4, -13320))},${heard.thing(st.v47)},${heard.thing(blood_ark_server_core.ark_place(4, -13464))})")
+        heard.call(">GeomOverlapMulti_PhysX<0%3e(${heard.thing(world_ptr)},${heard.thing(blood_ark_server_core.ark_place(4, -13320))})")
+    }
+    if heard.on && (st.b1383) {
+        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(n1_57.root_component)},${heard.thing(blood_ark_server_core.ark_place(4, -13528))})")
+    }
+    if heard.on && (st.b1384) {
+        heard.call(">UPrimitiveComponent::GetCollisionObjectType(${heard.thing(n1_57.root_component)})")
+        heard.call(">TEnumAsByte<enum ECollisionChannel%3e::operator enum ECollisionChannel(${heard.thing(st.v46)})")
+        heard.call(">UActorComponent::GetWorld(${heard.thing(n1_57.root_component)})")
+    }
+    if heard.on && (st.b1385) {
+        heard.call(">FQuat::Rotator(${heard.thing(blood_ark_server_core.ark_place(4, -13528))},${heard.thing(blood_ark_server_core.ark_place(4, -13464))})")
+        heard.call(">MSVCR120%21atan2f(${heard.f32(std.f32.from_bits(st.v48))},${heard.f32(std.f32.from_bits(st.v76))})")
+    }
+    if heard.on && (st.b1386) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32(std.f32.from_bits(st.v51))},${heard.f32(std.f32.from_bits(st.v78))})")
+    }
+    if heard.on && (st.b1387) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32(n43_58.component_to_world_rotation_x)},${heard.f32(n43_58.component_to_world_rotation_w)})")
+    }
+    if heard.on && (st.b1388) {
+        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(n1_57.root_component)},${heard.thing(blood_ark_server_core.ark_place(4, -13528))})")
+    }
+    if heard.on && (st.b1385) {
+        heard.call(">UPrimitiveComponent::GetCollisionObjectType(${heard.thing(n1_57.root_component)})")
+        heard.call(">TEnumAsByte<enum ECollisionChannel%3e::operator enum ECollisionChannel(${heard.thing(st.v46)})")
+        heard.call(">UActorComponent::GetWorld(${heard.thing(n1_57.root_component)})")
+        heard.call(">FRotator::Quaternion(${heard.thing(blood_ark_server_core.ark_place(4, -13464))},${heard.thing(blood_ark_server_core.ark_place(4, -13496))})")
+        heard.call(">UPrimitiveComponent::ComponentOverlapMultiImpl(${st.v79},${heard.thing(blood_ark_server_core.ark_place(4, -13512))})")
+    }
+    if heard.on && (st.b1379) {
+        heard.call(">USceneComponent::SetPhysicsVolume(${heard.thing(n1_57.root_component)},${heard.thing(world.default_physics_volume)})")
+        heard.call(">FComponentQueryParams::~FComponentQueryParams(${heard.thing(blood_ark_server_core.ark_place(4, -13432))})")
+        heard.call(">FCollisionQueryParams::~FCollisionQueryParams(${heard.thing(blood_ark_server_core.ark_place(4, -13432))})")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::~ForElementType<FSetElementId%3e(${heard.thing(blood_ark_server_core.ark_place(4, -13352))},${heard.thing(world.default_physics_volume)})")
+        heard.call(">folded%5bTSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::~TSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e/+5%5d(${heard.thing(blood_ark_server_core.ark_place(4, -13408))})")
+        heard.call(">folded%5bTSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::Empty/+5%5d(${heard.thing(blood_ark_server_core.ark_place(4, -13408))},${(0u64).to_i32()})")
+        heard.call(">TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<12%2c4%3e %3e%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(blood_ark_server_core.ark_place(4, -13408))})")
+    }
+    if heard.on && (st.b1378) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (st.b1389) {
+        heard.call(">UActorComponent::GetOwner(${heard.thing(n1_57.root_component)})")
+    }
+    if heard.on && (st.b511) {
+        heard.call(">AController::SetControlRotation(${heard.thing(n1_57.controller)},${heard.thing(blood_ark_server_core.ark_place(4, -9064))})")
+    }
+    if heard.on && (st.b517) {
+        heard.call(">AController::GetControlRotation(${heard.thing(n1_57.controller)},${heard.thing(blood_ark_server_core.ark_place(4, -9560))})")
+        heard.call(">FRotator::Quaternion(${heard.thing(blood_ark_server_core.ark_place(4, -9576))},${heard.thing(blood_ark_server_core.ark_place(4, -9544))})")
+        heard.call(">USceneComponent::SetWorldRotation(${heard.thing(n43_126.root_component)},${heard.thing(blood_ark_server_core.ark_place(4, -9544))})")
+    }
+    if heard.on && (st.b518) {
+        heard.call(">AActor::GetWorld(${heard.thing(this.spectator_pawn)})")
+    }
+    if heard.on && (st.b511) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">AShooterPlayerController::CheckforOrbitingInstantaneously(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (st.b519) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">UWorld::GetWorldSettings(${heard.thing(st.v68)},${if false { "T" } else { "F" }},${if true { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b511) {
+        heard.call(">AActor::GetWorldTimerManager(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::CreateUObject<APrimalShip%3e/+40%5d()")
+        heard.call(">operator new(${40u64})")
+        heard.call(">IBaseDelegateInstance_NoParams<void%3e::IBaseDelegateInstance_NoParams<void%3e(${heard.thing(blood_ark_server_core.ark_place(6, 0))})")
+        heard.call(">FDelegateHandle::FDelegateHandle(${heard.thing(blood_ark_server_core.ark_place(6, 8))},${(0u64).to_i32()})")
+        heard.call(">FWeakObjectPtr::operator%3d(${heard.thing(blood_ark_server_core.ark_place(6, 16))},${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d()")
+        heard.call(">FTimerUnifiedDelegate::FTimerUnifiedDelegate(${heard.thing(blood_ark_server_core.ark_place(4, -8344))},${heard.thing(blood_ark_server_core.ark_place(4, -8496))})")
+        heard.call(">TBaseDelegate_NoParams<void%3e::TBaseDelegate_NoParams<void%3e(${heard.thing(blood_ark_server_core.ark_place(4, -8344))},${heard.thing(blood_ark_server_core.ark_place(4, -8496))})")
+        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d()")
+        heard.call(">folded%5bTScriptDelegate<FWeakObjectPtr%3e::TScriptDelegate<FWeakObjectPtr%3e/+63%5d(${heard.thing(blood_ark_server_core.ark_place(4, -8336))})")
+        heard.call(">FWeakObjectPtr::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -8336))},${0u64})")
+        heard.call(">FDelegateBase<FWeakObjectPtr%3e::GetUObject(${heard.thing(blood_ark_server_core.ark_place(4, -8496))},${0u64})")
+        heard.call(">FTimerManager::InternalSetTimer(${heard.thing(n17_4.timer_manager)},${heard.thing(blood_ark_server_core.ark_place(4, -8344))})")
+    }
+    if heard.on && (st.b510) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack70232;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack70136;)")
+    }
+    if heard.on && (st.b500) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (st.b318) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack65896;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65800;)")
+    }
+    if heard.on && (st.b273) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    this.target_orbited_player_id = st.v478
+    this.target_orbited_trial_count = st.v479
+    this.spectator_cycle_index = st.v480.to_i32()
+    n43_58.relative_location_x = std.f32.from_bits(st.v1580)
+    n43_58.relative_location_y = std.f32.from_bits(st.v1581)
+    n43_58.relative_location_z = std.f32.from_bits(st.v1582)
+    n43_58.relative_rotation_pitch = std.f32.from_bits(st.v1583)
+    n43_58.relative_rotation_yaw = std.f32.from_bits(st.v1584)
+    n43_58.relative_rotation_roll = std.f32.from_bits(st.v1585)
+    n43_126.control_rotation_pitch = std.f32.from_bits(st.v667)
+    n43_126.control_rotation_yaw = std.f32.from_bits(st.v650)
+    n43_126.control_rotation_roll = std.f32.from_bits(st.v491)
+    n1_57.last_teleport_time = std.f32.from_bits(st.v492)
 }
 
 /// @derived pure-blood AShooterPlayerController::DisableEnemyInvisible
@@ -2528,9 +3610,202 @@ pub fn a_shooter_player_controller_save_profile(this: blood_ark_server_core.ASho
 }
 
 /// @derived pure-blood AShooterPlayerController::ServerRequestTamingInfoList
-pub fn a_shooter_player_controller_server_request_taming_info_list(this: blood_ark_server_core.AShooterPlayerController, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x8000039bu64)})") }
-    if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(0u64)})") }
+pub fn a_shooter_player_controller_server_request_taming_info_list(mut this: blood_ark_server_core.AShooterPlayerController, arg2: u64, n1_2: blood_ark_server_core.ULevel, n17_4: blood_ark_server_core.UWorld, n18_5: blood_ark_server_core.ULevel, n18_16: blood_ark_server_core.AShooterGameMode, n1_20: blood_ark_server_core.UNetConnection, n25_21: blood_ark_server_core.UNetDriver, engine: blood_ark_server_core.UEngine, ui_scene_ptr: u64, mut heard: blood_ark_server_core.Heard) {
+    let (b1, b2, b3, v4, b5, b6, b7, b8, v9, v10, v11, b12, v13, b14, b15) = (((((this.object_flags & 0x10u32) != 0u32) || (((n1_2.object_flags & 0x100u32) != 0u32) || ((n1_2.object_flags & 0x8000u32) != 0u32))) || (n1_2.owning_world == 0u64)), (n17_4.persistent_level == 0u64), (n18_5.actors_items_data_count == 0i32), (if this.b_sync_taming_without_ui { 1u8 } else { 0u8 }), ((n17_4.authority_game_mode != 0u64) && heard.is_a(n17_4.authority_game_mode, "AShooterGameMode")), (this.role == 3u8), (this.player == 0u64), heard.is_a(this.player, "ULocalPlayer"), this.active_waypoints_pairs_elements_data_count.to_u32().wrapping_sub(this.active_waypoints_pairs_elements_num_free_indices.to_u32()), 0x8000039bu64, blood_ark_server_core.ark_place(5, 26), !((this.object_flags & 0x4000u32) != 0u32), 0x80000219u64, (n1_20.driver == 0u64), (n25_21.world == 0u64))
+    let (b16, b17, b18, b19) = (!b1, (b7 || (this.net_connection == 0u64)), ((v9 == 0u32) || ((v9 & 0x80000000u32) != 0u32)), (this.role != 3u8))
+    let (b20, b21, b22, b23, b24, b25, b26) = ((b16 && (n17_4.persistent_level != 0u64)), (b16 && b2), (b16 && b6), (!this.b_sync_taming_without_ui || b18), (b12 && b16), (b16 && b19), ((b1 || b19) || b17))
+    let (b27, b28, b29, b30, b31) = ((b20 && (n18_5.actors_items_data_count != 0i32)), (b20 && b3), (b22 && b17), (b22 && !b17), (b26 || b14))
+    let (b32, b33, b34, b35, b36, b37, b38) = ((b27 && n17_4.b_actors_initialized), (b21 || b28), (b27 && !n17_4.b_actors_initialized), (b29 && (this.player != 0u64)), (b30 && b14), (b30 && (n1_20.driver != 0u64)), (b31 || b15))
+    let (b39, b40, b41, b42, b43) = ((b33 || b34), (b35 && b8), (b37 && b15), (b35 && !b8), (b37 && (n25_21.world != 0u64)))
+    let (b44, b45, b46, b47, b48, b49, b50) = ((b1 || b39), (b1 || b40), (b16 && b40), !b40, (b36 || b41), (b25 || b42), (b38 && b42))
+    let (b51, v52, b53, b54, b55, b56, b57, b58, b59) = ((b44 && ((this.object_flags & 0x10u32) != 0u32)), (if b45 { (if b23 { 0u8 } else { 1u8 }) } else { v4 }), (b12 && b46), (b47 && b48), !b48, (b49 || b43), (b12 && b45), (b45 && b23), (b45 && (this.b_sync_taming_without_ui && !b18)))
+    let (b60, v61, b62, b63, b64, b65, b66, b67, b68, b69, b70, b71) = ((b32 || b51), (if ((this.object_flags & 0x4000u32) != 0u32) { v4 } else { v52 }), (b51 && b39), !b51, (b16 && b54), (b56 && b43), (b56 && b50), (b55 && b56), !b56, (b56 && (this.remote_role != 0u8)), (b12 && b58), (b12 && b59))
+    let (v72, b73, b74, b75, b76, b77, b78, b79, b80, b81, b82, b83, b84, b85, b86, b87, b88, b89) = ((if b60 { v61 } else { v4 }), (b60 && b62), (b60 && b63), !b60, (b60 && b12), (b60 && b24), (b60 && (b12 && b5)), (b5 && b60), (b60 && b53), (b12 && b64), (b55 && b65), (b55 && b66), (b47 && b67), (b55 && b68), (b55 && b69), (b60 && b57), (b60 && b70), (b60 && b71))
+    let (v90, b91, b92, b93, b94, b95, b96, b97, b98, b99, b100, b101, b102, b103, b104, b105, b106) = ((if b5 { v72 } else { v4 }), (b75 && b39), (b5 && b73), (b5 && b74), (b12 && b79), (b5 && b76), (b5 && b77), (b5 && b80), (b60 && b81), (b47 && b82), (b47 && b83), (b16 && b84), (b47 && b85), (b47 && b86), (b5 && b87), (b5 && b88), (b5 && b89))
+    let (v107, b108, b109, b110, b111, b112, b113, b114, b115, b116, b117, b118, b119, b120, b121, b122, b123) = ((if ((this.object_flags & 0x4000u32) != 0u32) { v4 } else { v90 }), (b12 && b92), (b12 && b93), (b5 && b91), (b60 && b94), (b12 && b95), (b12 && b96), (b12 && b97), (b5 && b98), (b16 && b99), (b16 && b100), (b12 && b101), (b16 && b102), (b16 && b103), (b12 && b104), (b12 && b105), (b12 && b106))
+    let (v124, b125, b126, b127, b128, b129, b130, b131, b132, b133, b134, b135, b136, b137, b138, b139) = ((if b60 { v107 } else { v4 }), (b60 && b108), (b60 && b109), (b12 && b110), (b60 && b112), (b60 && b113), (b60 && b114), (b12 && b115), (b12 && b116), (b12 && b117), (b60 && b118), (b12 && b119), (b12 && b120), (b60 && b121), (b60 && b122), (b60 && b123))
+    let (b140, b141, b142, b143, b144, b145, b146) = ((b60 && b127), (b60 && b131), (b60 && b132), (b60 && b133), (b5 && b134), (b60 && b135), (b60 && b136))
+    let (b147, b148, b149, b150, b151) = ((b5 && b142), (b5 && b143), (b12 && b144), (b5 && b145), (b5 && b146))
+    let (b152, b153, b154, b155, b156) = ((b12 && b147), (b12 && b148), (b60 && b149), (b12 && b150), (b12 && b151))
+    let (b157, b158, b159, b160) = ((b60 && b152), (b60 && b153), (b60 && b155), (b60 && b156))
+    if heard.on {
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(v10)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(v11)},${heard.name(v10)},~)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack65624;,nServerRequestTamingInfoList;)")
+        heard.call(">folded-low32(nServerRequestTamingInfoList;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AShooterPlayerController;,84)")
+        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AShooterPlayerController::ServerRequestTamingInfoList;,${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b73) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b74) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b91) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b60) {
+        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AShooterPlayerController::ServerRequestTamingInfoList;,${heard.thing(0u64)})")
+    }
+    if heard.on && (b76) {
+        heard.call(">AActor::GetFunctionCallspace(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AShooterPlayerController::ServerRequestTamingInfoList;,${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b77) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(blood_ark_server_core.ark_place(1, 304))})")
+    }
+    if heard.on && (b76) {
+        heard.call(">FFrame::FFrame(@stack65848;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AShooterPlayerController::ServerRequestTamingInfoList;,${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65752;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65752;)")
+        heard.call(">MSVCR120%21memcpy(@;,@;,0)")
+        heard.call(">MSVCR120%21memset(@;,0,0)")
+        heard.call(">UFunction::Invoke(@function AShooterPlayerController::ServerRequestTamingInfoList;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack65848;,@no result;)")
+        heard.call(">AShooterPlayerController::execServerRequestTamingInfoList(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack65848;,@no result;)")
+        heard.call(">AShooterPlayerController::ServerRequestTamingInfoList_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">Cast<AShooterGameMode%3e(${heard.thing(n17_4.authority_game_mode)})")
+    }
+    if heard.on && (b78) {
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FName%2cTSizedDefaultAllocator<32%3e %3e/+47%5d()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_server_core.ark_place(4, -4616))},${(0u32).to_i32()},${(n18_16.actively_taming_dinos_count.to_u32()).to_i32()},${8u64})")
+        heard.call(">MSVCR120%21memcpy(${heard.thing((if (n18_16.actively_taming_dinos_count == 0i32) { 0u64 } else { blood_ark_server_core.ark_place(6, 0) }))},${heard.thing(n18_16.actively_taming_dinos_data)},${((n18_16.actively_taming_dinos_count.to_i64().to_u64() & 0x1fffffffffffffffu64) << 3u64)})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${heard.thing(blood_ark_server_core.ark_place(4, -4512))},${(n18_16.actively_taming_dinos_count.to_u32().to_u64() << 3u64)})")
+        heard.call(">AShooterPlayerController::ClientReceiveTamingInfoList(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -4512))})")
+        heard.call(">TArray<FTamingDinoInfo%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -4688))},${heard.thing(blood_ark_server_core.ark_place(4, -4512))})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(v13)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(v11)},${heard.name(v13)},~)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterPlayerController;,@stack70304;,nClientReceiveTamingInfoList;)")
+        heard.call(">folded-low32(nClientReceiveTamingInfoList;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterPlayerController+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AShooterPlayerController;,346)")
+        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AShooterPlayerController::ClientReceiveTamingInfoList;,@stack70224;{InfoList=${heard.list(0u64)}})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b125) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b126) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b140) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b111) {
+        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AShooterPlayerController::ClientReceiveTamingInfoList;,@stack70224;{InfoList=${heard.list(0u64)}})")
+    }
+    if heard.on && (b128) {
+        heard.call(">AActor::GetFunctionCallspace(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AShooterPlayerController::ClientReceiveTamingInfoList;,@stack70224;{InfoList=${heard.list(0u64)}},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b129) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(blood_ark_server_core.ark_place(1, 304))})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(blood_ark_server_core.ark_place(1, 304))},${3u64})")
+    }
+    if heard.on && (b130) {
+        heard.call(">APlayerController::GetNetConnection(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">APlayerController::GetNetOwningPlayer(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">Cast<ULocalPlayer%3e(${heard.thing(this.player)})")
+    }
+    if heard.on && (b141) {
+        heard.call(">APlayerController::GetNetConnection(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b157) {
+        heard.call(">APlayerController::GetNetConnection(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b158) {
+        heard.call(">APlayerController::GetNetConnection(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">APlayerController::GetNetOwningPlayer(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">Cast<ULocalPlayer%3e(${heard.thing(this.player)})")
+    }
+    if heard.on && (b154) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator%3d%3d(${heard.thing(blood_ark_server_core.ark_place(1, 149))},${0u64})")
+    }
+    if heard.on && (b159) {
+        heard.call(">APlayerController::GetNetConnection(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">APlayerController::GetNetOwningPlayer(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">APlayerController::HasNetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b160) {
+        heard.call(">AActor::CallRemoteFunction(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AShooterPlayerController::ClientReceiveTamingInfoList;,@stack70224;{InfoList=${heard.list(0u64)}},${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b137) {
+        heard.call(">__chkstk(32)")
+        heard.call(">FFrame::FFrame(@stack70528;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AShooterPlayerController::ClientReceiveTamingInfoList;,@stack70576;,${heard.thing(0u64)},@property AShooterPlayerController::ClientReceiveTamingInfoList.InfoList;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack70432;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack70432;)")
+        heard.call(">MSVCR120%21memcpy(@stack70576;,@stack70224;,16)")
+        heard.call(">MSVCR120%21memset(@stack70560;,0,0)")
+        heard.call(">UFunction::Invoke(@function AShooterPlayerController::ClientReceiveTamingInfoList;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack70528;,@no result;)")
+        heard.call(">AShooterPlayerController::execClientReceiveTamingInfoList(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack70528;,@no result;)")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property AShooterPlayerController::ClientReceiveTamingInfoList.InfoList;,@stack74056;,@stack70576;)")
+        heard.call(">MSVCR120%21memcpy(@stack74056;,@stack70576;,${16u64})")
+        heard.call(">AShooterPlayerController::ClientReceiveTamingInfoList_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -8520))})")
+        heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
+        heard.call(">UShooterGameViewportClient::GetUISceneFromClass(${heard.thing(engine.game_viewport)},${heard.thing(blood_ark_server_core.ark_place(5, 233))})")
+        heard.call(">UUI_Hub::IsSubMenuLoaded(${heard.thing(ui_scene_ptr)},${(4u64).to_i32()})")
+        heard.call(">TSet<TPair<int%2cint%3e%2cTDefaultMapKeyFuncs<int%2cint%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(ui_scene_ptr.wrapping_add(1696u64))},${heard.thing(blood_ark_server_core.ark_place(4, -8716))})")
+        heard.call(">AShooterPlayerController::SetSyncTamingDinosWithoutUI(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if this.b_sync_taming_without_ui { "T" } else { "F" }})")
+    }
+    if heard.on && (b138) {
+        heard.call(">AActor::GetWorldTimerManager(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::CreateUObject<APrimalShip%3e/+40%5d()")
+        heard.call(">operator new(${40u64})")
+        heard.call(">IBaseDelegateInstance_NoParams<void%3e::IBaseDelegateInstance_NoParams<void%3e(${heard.thing(blood_ark_server_core.ark_place(6, 0))})")
+        heard.call(">FDelegateHandle::FDelegateHandle(${heard.thing(blood_ark_server_core.ark_place(6, 8))},${(0u64).to_i32()})")
+        heard.call(">FWeakObjectPtr::operator%3d(${heard.thing(blood_ark_server_core.ark_place(6, 16))},${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d()")
+        heard.call(">FTimerUnifiedDelegate::FTimerUnifiedDelegate(${heard.thing(blood_ark_server_core.ark_place(4, -8720))},${heard.thing(blood_ark_server_core.ark_place(4, -8944))})")
+        heard.call(">TBaseDelegate_NoParams<void%3e::TBaseDelegate_NoParams<void%3e(${heard.thing(blood_ark_server_core.ark_place(4, -8720))},${heard.thing(blood_ark_server_core.ark_place(4, -8944))})")
+        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d()")
+        heard.call(">folded%5bTScriptDelegate<FWeakObjectPtr%3e::TScriptDelegate<FWeakObjectPtr%3e/+63%5d(${heard.thing(blood_ark_server_core.ark_place(4, -8712))})")
+        heard.call(">FWeakObjectPtr::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -8712))},${0u64})")
+        heard.call(">FDelegateBase<FWeakObjectPtr%3e::GetUObject(${heard.thing(blood_ark_server_core.ark_place(4, -8944))},${0u64})")
+        heard.call(">FTimerManager::InternalClearTimer(${heard.thing(n17_4.timer_manager)},${heard.thing(blood_ark_server_core.ark_place(4, -8720))})")
+    }
+    if heard.on && (b139) {
+        heard.call(">rand()")
+        heard.call(">AActor::GetWorldTimerManager(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::CreateUObject<APrimalShip%3e/+40%5d()")
+        heard.call(">operator new(${40u64})")
+        heard.call(">IBaseDelegateInstance_NoParams<void%3e::IBaseDelegateInstance_NoParams<void%3e(${heard.thing(blood_ark_server_core.ark_place(6, 0))})")
+        heard.call(">FDelegateHandle::FDelegateHandle(${heard.thing(blood_ark_server_core.ark_place(6, 8))},${(0u64).to_i32()})")
+        heard.call(">FWeakObjectPtr::operator%3d(${heard.thing(blood_ark_server_core.ark_place(6, 16))},${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d()")
+        heard.call(">FTimerUnifiedDelegate::FTimerUnifiedDelegate(${heard.thing(blood_ark_server_core.ark_place(4, -8752))},${heard.thing(blood_ark_server_core.ark_place(4, -8912))})")
+        heard.call(">TBaseDelegate_NoParams<void%3e::TBaseDelegate_NoParams<void%3e(${heard.thing(blood_ark_server_core.ark_place(4, -8752))},${heard.thing(blood_ark_server_core.ark_place(4, -8912))})")
+        heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d()")
+        heard.call(">folded%5bTScriptDelegate<FWeakObjectPtr%3e::TScriptDelegate<FWeakObjectPtr%3e/+63%5d(${heard.thing(blood_ark_server_core.ark_place(4, -8744))})")
+        heard.call(">FWeakObjectPtr::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -8744))},${0u64})")
+        heard.call(">FDelegateBase<FWeakObjectPtr%3e::GetUObject(${heard.thing(blood_ark_server_core.ark_place(4, -8912))},${0u64})")
+        heard.call(">FTimerManager::InternalSetTimer(${heard.thing(n17_4.timer_manager)},${heard.thing(blood_ark_server_core.ark_place(4, -8752))})")
+    }
+    if heard.on && (b137) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack70528;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack70432;)")
+    }
+    if heard.on && (b111) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (b76) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack65848;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65752;)")
+    }
+    if heard.on && (b60) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    this.b_sync_taming_without_ui = (if b60 { (if ((this.object_flags & 0x4000u32) != 0u32) { ((v4 & 0x1u8) != 0u8) } else { (if b5 { (if b60 { (if ((this.object_flags & 0x4000u32) != 0u32) { ((v4 & 0x1u8) != 0u8) } else { (if b45 { (this.b_sync_taming_without_ui && !b18) } else { ((v4 & 0x1u8) != 0u8) }) }) } else { ((v4 & 0x1u8) != 0u8) }) } else { ((v4 & 0x1u8) != 0u8) }) }) } else { ((v4 & 0x1u8) != 0u8) })
 }
 
 /// @derived pure-blood AShooterPlayerController::ShowPermaAttachDialog
@@ -3857,22 +5132,74 @@ pub fn a_shooter_projectile_update_target_physics(mut this: blood_ark_server_cor
 }
 
 /// @derived pure-blood AShooterProjectile_Swarm::DoSwarmSync
-pub fn a_shooter_projectile_swarm_do_swarm_sync(this: blood_ark_server_core.AShooterProjectile_Swarm, mut heard: blood_ark_server_core.Heard) {
-    let b1 = (this.role == 3u8)
+pub fn a_shooter_projectile_swarm_do_swarm_sync(this: blood_ark_server_core.AShooterProjectile_Swarm, n1_5: blood_ark_server_core.ULevel, n18_7: blood_ark_server_core.UWorld, n19_8: blood_ark_server_core.ULevel, mut heard: blood_ark_server_core.Heard) {
+    let (b1, v2, v3, b4, b5, b6, b7, b8, v9) = ((this.role == 3u8), 0x80000371u64, this.swarm_data_count.to_u32().to_u64(), ((((this.object_flags & 0x10u32) != 0u32) || (((n1_5.object_flags & 0x100u32) != 0u32) || ((n1_5.object_flags & 0x8000u32) != 0u32))) || (n1_5.owning_world == 0u64)), (n18_7.persistent_level == 0u64), (n19_8.actors_items_data_count == 0i32), !((this.object_flags & 0x4000u32) != 0u32), (this.remote_role == 0u8), blood_ark_server_core.ark_place(3, 267))
+    let b10 = !b4
+    let (b11, b12, b13, b14, b15) = ((b10 && (n18_7.persistent_level != 0u64)), (b10 && b5), (b7 && b10), (b10 && (this.remote_role != 0u8)), (b10 && b8))
+    let (b16, b17, b18) = ((b11 && (n19_8.actors_items_data_count != 0i32)), (b11 && b6), (b15 && this.b_force_allow_net_multicast))
+    let (b19, b20, b21, b22) = ((b16 && n18_7.b_actors_initialized), (b12 || b17), (b16 && !n18_7.b_actors_initialized), (b14 || b18))
+    let (b23, b24) = ((b20 || b21), (b10 && b22))
+    let (b25, b26) = ((b4 || b23), (b7 && b24))
+    let b27 = (b25 && ((this.object_flags & 0x10u32) != 0u32))
+    let (b28, b29, b30) = ((b19 || b27), (b27 && b23), !b27)
+    let (b31, b32, b33, b34, b35, b36, b37) = ((b28 && b29), (b28 && b30), !b28, (b1 && b28), (b28 && b7), (b28 && b13), (b28 && b26))
+    let (b38, b39, b40, b41, b42, b43) = ((b1 && b31), (b1 && b32), (b33 && b23), (b1 && b35), (b1 && b36), (b1 && b37))
+    let b44 = (b1 && b40)
     if heard.on && (b1) {
         heard.call(">AShooterProjectile_Swarm::MultiSyncSwarm(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(1, 1896))})")
-    }
-    if heard.on && (b1) {
         heard.call(">TArray<FBoid%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FBoid%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_server_core.ark_place(4, -88))},${heard.thing(blood_ark_server_core.ark_place(1, 1896))},${(0u64).to_i32()})")
-    }
-    if heard.on && (b1) {
         heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_server_core.ark_place(4, -88))},${(0u32).to_i32()},${(this.swarm_data_count.to_u32()).to_i32()},${84u64})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(v2)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(blood_ark_server_core.ark_place(5, 121))},${heard.name(v2)},~)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterProjectile_Swarm;,@stack65720;,nMultiSyncSwarm;)")
+        heard.call(">folded-low32(nMultiSyncSwarm;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterProjectile_Swarm+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AShooterProjectile_Swarm;,2)")
+        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AShooterProjectile_Swarm::MultiSyncSwarm;,@stack65624;{ServerSwarmData=${heard.list((if (v3.wrapping_mul(84u64) == 0u64) { 0u64 } else { blood_ark_server_core.ark_place(6, 0) }))}})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b1) {
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000371u64)})")
+    if heard.on && (b38) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b1) {
-        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -88))})")
+    if heard.on && (b39) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b44) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b34) {
+        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AShooterProjectile_Swarm::MultiSyncSwarm;,@stack65624;{ServerSwarmData=${heard.list((if (v3.wrapping_mul(84u64) == 0u64) { 0u64 } else { blood_ark_server_core.ark_place(6, 0) }))}})")
+    }
+    if heard.on && (b41) {
+        heard.call(">AActor::GetFunctionCallspace(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AShooterProjectile_Swarm::MultiSyncSwarm;,@stack65624;{ServerSwarmData=${heard.list((if (v3.wrapping_mul(84u64) == 0u64) { 0u64 } else { blood_ark_server_core.ark_place(6, 0) }))}},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b42) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(blood_ark_server_core.ark_place(1, 304))})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(blood_ark_server_core.ark_place(1, 149))})")
+    }
+    if heard.on && (b43) {
+        heard.call(">AActor::CallRemoteFunction(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AShooterProjectile_Swarm::MultiSyncSwarm;,@stack65624;{ServerSwarmData=${heard.list((if (v3.wrapping_mul(84u64) == 0u64) { 0u64 } else { blood_ark_server_core.ark_place(6, 0) }))}},${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b41) {
+        heard.call(">__chkstk(32)")
+        heard.call(">FFrame::FFrame(@stack65944;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function AShooterProjectile_Swarm::MultiSyncSwarm;,@stack65984;,${heard.thing(0u64)},@property AShooterProjectile_Swarm::MultiSyncSwarm.ServerSwarmData;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65848;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65848;)")
+        heard.call(">MSVCR120%21memcpy(@stack65984;,@stack65624;,16)")
+        heard.call(">MSVCR120%21memset(@stack65968;,0,0)")
+        heard.call(">UFunction::Invoke(@function AShooterProjectile_Swarm::MultiSyncSwarm;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack65944;,@no result;)")
+        heard.call(">AShooterProjectile_Swarm::execMultiSyncSwarm(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack65944;,@no result;)")
+        heard.call(">FFrame::StepExplicitProperty(${heard.thing(blood_ark_server_core.ark_place(4, -408))},${heard.thing(blood_ark_server_core.ark_place(4, -3936))},${heard.thing(v9)})")
+        heard.call(">AShooterProjectile_Swarm::MultiSyncSwarm_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -3936))})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack65944;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65848;)")
+    }
+    if heard.on && (b34) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     }
 }
 /// @derived pure-blood AShooterProjectile_Swarm::SpawnSwarm

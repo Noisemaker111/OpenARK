@@ -3073,8 +3073,267 @@ pub fn u_primal_ship_ability_component_server_request_update_ability_state(this:
 }
 
 /// @derived pure-blood UPrimalShipAbilityComponent::Server_SetDefaultAbility_Implementation
-pub fn u_primal_ship_ability_component_server_set_default_ability_implementation(this: blood_ark_server_core.UPrimalShipAbilityComponent, arg1: u64, arg2: u64, mut heard: blood_ark_server_core.Heard) {
-    if heard.on { heard.call(">UPrimalShipAbilityComponent::Mutlicast_SetDefaultAbility(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${(arg1).to_i32()},(TSubclassOf<UPrimalShipAbility> Class=${heard.thing(arg2)}))") }
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x800002a5u64)})") }
-    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -72))})") }
+pub fn u_primal_ship_ability_component_server_set_default_ability_implementation(mut this: blood_ark_server_core.UPrimalShipAbilityComponent, arg1: u64, arg2: u64, mut n1_2: blood_ark_server_core.AActor, world: blood_ark_server_core.UWorld, n18_99: blood_ark_server_core.UNetDriver, mut e_42_104: blood_ark_server_core.UActorChannel, n39_101: blood_ark_server_core.UNetConnection, n40_102: blood_ark_server_core.UNetConnection, arr_6855_u64: Vec<u64>, mut heard: blood_ark_server_core.Heard) {
+    let (v1, b2, v3, b4, b5, b6, v7, v8, v9, v10, b11, b12, v13, v14, v15, v16, b17, b18, b19, b20, b21, v22, v23, v24, b25, b26, v27, b28, b29, v30, b31, b32, v33, v34, v35, v36, v37, v38, v39) = (this.default_ability_a_class_class, (this.cached_owner == 0u64), this.cached_owner.to_u32().wrapping_add(2u32), (arg1.to_u32() == 0u32), (arg1.to_u32() == 1u32), (arg1.to_u32() == 2u32), this.default_ability_b_class_class, this.default_ability_c_class_class, this.default_ability_d_class_class, this.cached_ability_info_data, (this.cached_ability_info_room == 0i32), (blood_ark_server_core.ark_place(1, 624).to_u32() == 0u32), this.cached_ability_info_room.to_u32(), this.cached_ability_info_count.to_u32().to_u8(), ((this.cached_ability_info_count.to_u32() >> 8u32) & 16777215u32), n1_2.last_frame_force_net_update.to_u32(), !((n1_2.object_flags & 0x4000u32) != 0u32), (n1_2.last_frame_force_net_update == world.frame_counter), (n1_2.last_frame_force_net_update == 0i32), (world.net_driver == 0u64), (0i32 < n18_99.client_connections_count), std.f64.to_bits(n1_2.net_update_time), std.f64.to_bits((world.time_seconds - std.f64.from_bits(0x3f847ae147ae147bu64))), ((if e_42_104.spawn_acked { 1u8 } else { 0u8 }) | ((if e_42_104.b_actor_must_stay_dirty { 1u8 } else { 0u8 }) << 1u8) | ((if e_42_104.b_actor_still_initial { 1u8 } else { 0u8 }) << 2u8) | ((if e_42_104.b_is_replicating_actor { 1u8 } else { 0u8 }) << 3u8) | ((if e_42_104.b_force_net_update { 1u8 } else { 0u8 }) << 4u8) | ((if e_42_104.b_clear_recent_actor_refs { 1u8 } else { 0u8 }) << 5u8)), (n39_101.value == 0u64), (blood_ark_server_core.ark_place(1, 0).to_u32() == 0xffffffffu32), ((blood_ark_server_core.ark_place(1, 0).to_u32().to_i32().to_i64().to_u64() & 0x7ffffffffffffffu64) << 5u64).wrapping_add(n40_102.actor_channels_pairs_elements_data_data), ((arr_6855_u64.get_cloned(blood_ark_server_core.ark_place(1, 0).to_u32().to_i32().to_i64().to_u64()) ?? 0u64) == 0u64), (1i32 < n18_99.client_connections_count), 0x800002a5u64, !((this.object_flags & 0x4000u32) != 0u32), (n1_2.remote_role == 0u8), 0u64, 0u64, 0u64, 0u64, 0u32, 0u32, this.cached_owner.wrapping_add(305u64))
+    let (b40, b41, b42, v43, b44, b45, b46, b47, v48, b49, b50, b51, b52, b53, b54, b55, b56, b57) = ((this.cached_owner != 0u64), (arg1.to_u32() != 0u32), (if b4 { (this.default_ability_a_class_class == 0u64) } else { (if b5 { (this.default_ability_b_class_class == 0u64) } else { ((if b6 { this.default_ability_c_class_class } else { this.default_ability_d_class_class }) == 0u64) }) }), (if b4 { arg2 } else { v1 }), (v9 == 0u64), (v8 == 0u64), (if b4 { (v7 == 0u64) } else { ((if b5 { arg2 } else { v7 }) == 0u64) }), ((b17 && !n1_2.b_prevent_regular_force_net_update) && !(1i32 < n1_2.net_dormancy.to_u32().to_i32())), (if ((std.f64.is_nan(n1_2.net_update_time) || std.f64.is_nan(std.f64.from_bits(v23))) || (n1_2.net_update_time <= std.f64.from_bits(v23))) { std.f64.to_bits(n1_2.net_update_time) } else { v23 }), ((v24 & 0x1u8) != 0u8), (v27 == 0u64), (v27 == 0xfffffffffffffff8u64), ((v24 & 0x2u8) != 0u8), ((v24 & 0x4u8) != 0u8), ((v24 & 0x8u8) != 0u8), ((v24 & 0x10u8) != 0u8), ((v24 & 0x20u8) != 0u8), (b17 && ((b17 && (n1_2.remote_role != 0u8)) || ((b17 && b32) && n1_2.b_force_allow_net_multicast))))
+    let (b58, b59, b60, b61, b62, b63, b64, b65, b66, b67, b68, b69, b70) = ((b40 || ((v3 & 0x2u32) != 0u32)), (b41 && (arg1.to_u32() != 1u32)), (b41 && b5), !b42, (if b4 { b44 } else { (if b5 { b44 } else { ((if b6 { v9 } else { arg2 }) == 0u64) }) }), (if b4 { b45 } else { (if b5 { b45 } else { ((if b6 { arg2 } else { v8 }) == 0u64) }) }), ((v43 != 0u64) && heard.is_a(v43, "UPrimalShipAbility")), (b47 && b18), (b26 || b50), (v27 != 0u64), (v27 != 0xfffffffffffffff8u64), (b31 && b40), (if b2 { ((v3 & 0x1u32) != 0u32) } else { b57 }))
+    let (b71, b72, v73, v74, v75, v76, b77, b78, b79, b80, b81, b82, b83) = (((b59 && (arg1.to_u32() != 2u32)) && (arg1.to_u32() == 3u32)), (b59 && b6), (if b4 { v7 } else { (if b60 { arg2 } else { v7 }) }), (if b64 { (if b11 { (if b12 { 0u64 } else { blood_ark_server_core.ark_place(6, 0) }) } else { v10 }) } else { v10 }), (if b64 { (if b11 { blood_ark_server_core.ark_place(1, 624).to_u32() } else { v13 }) } else { v13 }), (if b64 { 1u8 } else { 0u8 }), (b65 && (n1_2.last_frame_force_net_update != 0i32)), (b65 && b19), ((blood_ark_server_core.ark_place(1, 0).to_u32() != 0xffffffffu32) && b67), (b31 && b70), (b31 && b58), (b64 && b11), !b65)
+    let (b84, v85, v86, v87, b88, v89, b90, b91, b92, b93, b94) = ((b71 || b72), (if b72 { this.default_ability_c_class_class } else { this.default_ability_d_class_class }), (if b72 { arg2 } else { v8 }), (if b72 { v9 } else { arg2 }), heard.is_a(v73, "UPrimalShipAbility"), v76.to_u32(), ((((n1_2.object_flags & 0x4000u32) != 0u32) || n1_2.b_prevent_regular_force_net_update) || b77), ((b47 && (n1_2.last_frame_force_net_update != world.frame_counter)) || b78), (b79 && b51), (b79 && b68), (b83 || b19))
+    let (b95, v96, v97, v98, b99, v100, v101, b102, b103, b104, b105, b106, b107, b108) = ((b84 || b60), (if b60 { this.default_ability_b_class_class } else { v85 }), (if b60 { v8 } else { v86 }), (if b60 { v9 } else { v87 }), !b88, v75.wrapping_sub(v89), v89.wrapping_add(1u32), (b91 && !n1_2.b_net_use_client_relevancy), (b91 && n1_2.b_net_use_client_relevancy), (b66 || b92), (b93 && b28), (b93 && ((arr_6855_u64.get_cloned(blood_ark_server_core.ark_place(1, 0).to_u32().to_i32().to_i64().to_u64()) ?? 0u64) != 0u64)), !b91, (b94 && (b17 && n1_2.b_prevent_regular_force_net_update)))
+    let (b109, v110, v111, v112, b113, b114, v115, v116, b117, b118, b119, b120, b121) = ((b95 || b4), (if b4 { this.default_ability_a_class_class } else { v96 }), (if b4 { v8 } else { v97 }), (if b4 { v9 } else { v98 }), (b46 || b99), (v100 == 0u32), v101.to_u8(), (v101 >> 8u32), (b102 && !n1_2.b_use_network_spatialization), (b102 && n1_2.b_use_network_spatialization), (b104 || b105), (b106 && !e_42_104.b_is_replicating_actor), (b107 || n1_2.b_net_use_client_relevancy))
+    let (b122, b123, b124, b125, b126, b127, v128, v129, b130, b131, b132, b133, b134, b135, b136, b137, b138, b139, b140) = ((b109 && b61), heard.is_a(v110, "UPrimalShipAbility"), (b109 && b42), heard.is_a(v112, "UPrimalShipAbility"), heard.is_a(v111, "UPrimalShipAbility"), (b113 || b46), (if b114 { (if b12 { 0u64 } else { blood_ark_server_core.ark_place(6, 0) }) } else { v74 }), (if b114 { blood_ark_server_core.ark_place(1, 624).to_u32() } else { v75 }), (b117 && !n1_2.b_only_relevant_to_owner), (b103 || b118), (b117 && n1_2.b_only_relevant_to_owner), (b119 || b120), (if b120 { e_42_104.spawn_acked } else { b49 }), (if b120 { e_42_104.b_actor_must_stay_dirty } else { b52 }), (if b120 { e_42_104.b_actor_still_initial } else { b53 }), (if b120 { e_42_104.b_is_replicating_actor } else { b54 }), (b120 || b55), (if b120 { e_42_104.b_clear_recent_actor_refs } else { b56 }), (b121 || n1_2.b_use_network_spatialization))
+    let (b141, b142, b143, b144, v145, v146, v147, v148, v149, b150, b151, v152, v153, b154, b155, b156, b157) = ((b122 && b123), !b123, !b125, !b126, (if b127 { v74 } else { v128 }), (if b113 { v75 } else { v129 }), (if b127 { v76 } else { v115 }), (if b127 { 0u32 } else { v116 }), (if b127 { v75 } else { v129 }), (b90 || b130), (b131 || b132), (if b130 { world.frame_counter.to_u32() } else { v16 }), (if b130 { v48 } else { v22 }), (b133 && b29), (b133 && !b29), !b127, (b140 || n1_2.b_only_relevant_to_owner))
+    let (b158, b159, b160, v161, b162, b163, b164, b165, b166, b167, b168, b169, b170, b171, b172, b173) = ((b122 && b142), (b62 || b143), (b63 || b144), (v147.to_u32() | (v148 << 8u32)), (b151 && b20), (b151 && (world.net_driver != 0u64)), (if b155 { b134 } else { b49 }), (if b155 { b135 } else { b52 }), (if b155 { b136 } else { b53 }), (if b155 { b137 } else { b54 }), (if b155 { b138 } else { b55 }), (if b155 { b139 } else { b56 }), (b156 && b114), !b151, (b157 && b77), (b157 && b108))
+    let (b174, b175, b176, v177, v178, b179, b180, b181, v182, v183, b184, b185, b186, b187, b188, b189, b190, b191) = ((b124 || b158), (b159 || b62), (b160 || b63), v146.wrapping_sub(v161), v161.wrapping_add(1u32), (b150 || b162), (b163 && !b21), (b163 && b21), (if b162 { world.frame_counter.to_u32() } else { v152 }), (if b162 { v48 } else { v153 }), (if b154 { b134 } else { b164 }), (if b154 { b135 } else { b165 }), (if b154 { b136 } else { b166 }), (if b154 { b137 } else { b167 }), (if b154 { b138 } else { b168 }), (if b154 { b139 } else { b169 }), (b171 || b20), !b162)
+    let (b192, b193, b194, v195, v196, b197, v198, v199, b200, b201, b202, b203, b204, b205, b206, b207, b208, b209, b210, b211, b212, b213) = ((b141 || b174), (b174 || b42), (v177 == 0u32), v178.to_u8(), (v178 >> 8u32), (b179 || b180), (if b180 { world.frame_counter.to_u32() } else { v182 }), (if b180 { v48 } else { v183 }), (if b25 { b49 } else { b184 }), (if b25 { b52 } else { b185 }), (if b25 { b53 } else { b186 }), (if b25 { b54 } else { b187 }), (if b25 { b55 } else { b188 }), (if b25 { b56 } else { b189 }), !b176, !b175, (b181 && (n39_101.value != 0u64)), !b181, (b190 || b21), (b191 && b130), (b191 && b172), (b191 && b173))
+    let (b214, b215, v216, v217, v218, v219, v220, b221, v222, v223, b224, b225, b226, b227, b228, b229, b230, b231, b232, b233, b234, b235) = ((b192 && b193), !b193, (if b194 { (if b12 { 0u64 } else { blood_ark_server_core.ark_place(6, 0) }) } else { v145 }), (if b194 { blood_ark_server_core.ark_place(1, 624).to_u32() } else { v146 }), (if b176 { v147 } else { v195 }), (if b176 { v148 } else { v196 }), (if b194 { blood_ark_server_core.ark_place(1, 624).to_u32() } else { v149 }), (b197 || b181), (if b181 { world.frame_counter.to_u32() } else { v198 }), (if b181 { v48 } else { v199 }), (if b181 { b200 } else { b49 }), (if b181 { b201 } else { b52 }), (if b181 { b202 } else { b53 }), (if b181 { b203 } else { b54 }), (if b181 { b204 } else { b55 }), (if b181 { b205 } else { b56 }), (b206 && b194), (b209 && b180), (b210 && b162), (b210 && b211), (b210 && b212), (b210 && b213))
+    let (b236, v237, v238, v239, v240, v241, v242, b243, b244, b245, b246, b247, b248, b249, b250, b251, b252, b253, b254, b255, b256) = ((b192 && b215), (if b176 { v145 } else { v216 }), (if b160 { v146 } else { v217 }), (v218.to_u32() | (v219 << 8u32)), (if b176 { v149 } else { v220 }), (if b221 { v222 } else { v16 }), (if b221 { v223 } else { v22 }), (if b221 { b224 } else { b49 }), (if b221 { b225 } else { b52 }), (if b221 { b226 } else { b53 }), (if b221 { b227 } else { b54 }), (if b221 { b228 } else { b55 }), (if b221 { b229 } else { b56 }), (b221 && b181), (b221 && b208), (b221 && b231), (b209 && b232), (b209 && b233), (b209 && b234), (b209 && b235), !b221)
+    let (b257, b258, v259, v260, b261, b262, b263, b264) = ((b236 && b61), (b236 && b42), v238.wrapping_sub(v239), v239.wrapping_add(1u32), (b221 && b252), (b221 && b253), (b221 && b254), (b221 && b255))
+    let (b265, b266, b267, v268, v269) = ((b257 && b123), (b257 && b142), (v259 == 0u32), v260.to_u8(), (v260 >> 8u32))
+    let (b270, v271, v272, v273, v274, b275) = ((b258 || b266), (if b267 { (if b12 { 0u64 } else { blood_ark_server_core.ark_place(6, 0) }) } else { v237 }), (if b175 { v218 } else { v268 }), (if b175 { v219 } else { v269 }), (if b267 { blood_ark_server_core.ark_place(1, 624).to_u32() } else { v240 }), (b207 && b267))
+    let (b276, v277, v278, v279) = ((b265 || b270), (if b175 { v237 } else { v271 }), (if b175 { v240 } else { v274 }), (if b270 { 0u64 } else { v110 }))
+    let b280 = (b214 || b276)
+    let (b281, b282, b283) = ((b280 && b40), (b280 && b2), !b280)
+    let (v284, v285, v286, v287, v288, v289, v290, v291, v292, v293, b294, b295, b296, b297, b298, b299, b300, b301, b302, b303, b304, b305, b306, b307, b308, b309, b310, b311, b312, b313, b314, b315, b316, b317, b318, b319, b320, b321, b322, b323) = ((if b282 { v43 } else { v1 }), (if b282 { v73 } else { v7 }), (if b282 { v111 } else { v8 }), (if b282 { v112 } else { v9 }), (if b282 { v277 } else { v10 }), (if b282 { v272 } else { v14 }), (if b282 { v273 } else { v15 }), (if b282 { v278 } else { v13 }), (if b281 { v241 } else { v16 }), (if b281 { v242 } else { v22 }), (if b281 { b243 } else { b49 }), (if b281 { b244 } else { b52 }), (if b281 { b245 } else { b53 }), (if b281 { b246 } else { b54 }), (if b281 { b247 } else { b55 }), (if b281 { b248 } else { b56 }), (b281 && b276), (b58 && b281), (b281 && b64), (b281 && b82), (b281 && b156), (b281 && b170), (b281 && b206), (b281 && b230), (b281 && b207), (b281 && b275), (b281 && b249), (b281 && b250), (b281 && b251), (b281 && b261), (b281 && b262), (b281 && b263), (b281 && b264), (b281 && b256), (b283 || b2), (b282 && b276), (b282 && b64), (b282 && b82), (b282 && b156), (b282 && b170))
+    let (b324, b325, b326, b327) = ((b282 && b206), (b282 && b230), (b282 && b207), (b282 && b275))
+    let (v328, v329, v330, v331, v332, v333, v334, v335, v336, v337, b338, b339, b340, b341, b342, b343, b344, b345, b346, b347, b348, b349, b350, b351, b352, b353, b354, b355, b356, b357, b358, b359, b360, b361, b362, b363, b364, b365, b366, b367) = ((if b281 { v43 } else { v284 }), (if b281 { v73 } else { v285 }), (if b281 { v111 } else { v286 }), (if b281 { v112 } else { v287 }), (if b281 { v277 } else { v288 }), (if b281 { v272 } else { v289 }), (if b281 { v273 } else { v290 }), (if b281 { v278 } else { v291 }), (if b58 { v292 } else { v16 }), (if b58 { v293 } else { v22 }), (if b58 { b294 } else { b49 }), (if b58 { b295 } else { b52 }), (if b58 { b296 } else { b53 }), (if b58 { b297 } else { b54 }), (if b58 { b298 } else { b55 }), (if b58 { b299 } else { b56 }), (b58 && b300), (b31 && b301), (b58 && b302), (b58 && b303), (b58 && b304), (b58 && b305), (b58 && b306), (b58 && b307), (b58 && b308), (b58 && b309), (b58 && b310), (b58 && b311), (b58 && b312), (b58 && b313), (b58 && b314), (b58 && b315), (b58 && b316), (b58 && b317), (b318 && b319), (b318 && b282), (b318 && b320), (b318 && b321), (b318 && b322), (b318 && b323))
+    let (b368, b369, b370, b371) = ((b318 && b324), (b318 && b325), (b318 && b326), (b318 && b327))
+    let (v372, v373, v374, v375, v376, v377, v378, v379, v380, v381, b382, b383, b384, b385, b386, b387, b388, b389, b390, b391, b392, b393, b394, b395, b396, b397, b398, b399, b400, b401, b402, b403, b404, b405, b406, b407, b408, b409, b410, b411) = ((if b58 { v328 } else { v1 }), (if b58 { v329 } else { v7 }), (if b58 { v330 } else { v8 }), (if b58 { v331 } else { v9 }), (if b58 { v332 } else { v10 }), (if b58 { v333 } else { v14 }), (if b58 { v334 } else { v15 }), (if b58 { v335 } else { v13 }), (if ((this.object_flags & 0x4000u32) != 0u32) { v16 } else { v336 }), (if ((this.object_flags & 0x4000u32) != 0u32) { v22 } else { v337 }), (if ((this.object_flags & 0x4000u32) != 0u32) { b49 } else { b338 }), (if ((this.object_flags & 0x4000u32) != 0u32) { b52 } else { b339 }), (if ((this.object_flags & 0x4000u32) != 0u32) { b53 } else { b340 }), (if ((this.object_flags & 0x4000u32) != 0u32) { b54 } else { b341 }), (if ((this.object_flags & 0x4000u32) != 0u32) { b55 } else { b342 }), (if ((this.object_flags & 0x4000u32) != 0u32) { b56 } else { b343 }), (b31 && b344), (b31 && b346), (b31 && b347), (b31 && b348), (b31 && b349), (b31 && b350), (b31 && b351), (b31 && b352), (b31 && b353), (b31 && b354), (b31 && b355), (b31 && b356), (b31 && b357), (b31 && b358), (b31 && b359), (b31 && b360), (b31 && b361), (b58 && b362), (b58 && b363), (b58 && b364), (b58 && b365), (b58 && b366), (b58 && b367), (b58 && b368))
+    let (b412, b413, b414) = ((b58 && b369), (b58 && b370), (b58 && b371))
+    let (v415, v416, v417, v418, v419, v420, v421, v422, b423, b424, b425, b426, b427, b428, b429, b430, b431, b432) = ((if ((this.object_flags & 0x4000u32) != 0u32) { v1 } else { v372 }), (if ((this.object_flags & 0x4000u32) != 0u32) { v7 } else { v373 }), (if ((this.object_flags & 0x4000u32) != 0u32) { v8 } else { v374 }), (if ((this.object_flags & 0x4000u32) != 0u32) { v9 } else { v375 }), (if ((this.object_flags & 0x4000u32) != 0u32) { v10 } else { v376 }), (if ((this.object_flags & 0x4000u32) != 0u32) { v14 } else { v377 }), (if ((this.object_flags & 0x4000u32) != 0u32) { v15 } else { v378 }), (if ((this.object_flags & 0x4000u32) != 0u32) { v13 } else { v379 }), (b31 && b405), (b31 && b406), (b31 && b407), (b31 && b408), (b31 && b409), (b31 && b410), (b31 && b411), (b31 && b412), (b31 && b413), (b31 && b414))
+    let v433 = (v420.to_u32() | (v421 << 8u32))
+    if heard.on {
+        heard.call(">UPrimalShipAbilityComponent::Mutlicast_SetDefaultAbility(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${(arg1).to_i32()},(TSubclassOf<UPrimalShipAbility> Class=${heard.thing(arg2)}))")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(v30)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(blood_ark_server_core.ark_place(5, 46))},${heard.name(v30)},~)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalShipAbilityComponent;,@stack65688;,nMutlicast_SetDefaultAbility;)")
+        heard.call(">folded-low32(nMutlicast_SetDefaultAbility;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalShipAbilityComponent+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalShipAbilityComponent;,31)")
+        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UPrimalShipAbilityComponent::Mutlicast_SetDefaultAbility;,@stack65608;{SlotIndex=${(arg1.to_u32()).to_i32()},NewClass=(TSubclassOf<UPrimalShipAbility> Class=${heard.thing(arg2)})})")
+    }
+    if heard.on && (b31) {
+        heard.call(">UActorComponent::GetFunctionCallspace(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UPrimalShipAbilityComponent::Mutlicast_SetDefaultAbility;,@stack65608;{SlotIndex=${(arg1.to_u32()).to_i32()},NewClass=(TSubclassOf<UPrimalShipAbility> Class=${heard.thing(arg2)})},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b69) {
+        heard.call(">AActor::GetFunctionCallspace(${heard.thing(this.cached_owner)},${heard.thing(blood_ark_server_core.ark_place(3, 305))},${heard.thing(blood_ark_server_core.ark_place(4, -72))},${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(this.cached_owner.wrapping_add(304u64))})")
+    }
+    if heard.on && ((b31 && (b40 && b17))) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(this.cached_owner.wrapping_add(149u64))})")
+    }
+    if heard.on && (b80) {
+        heard.call(">UActorComponent::CallRemoteFunction(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UPrimalShipAbilityComponent::Mutlicast_SetDefaultAbility;,@stack65608;{SlotIndex=${(arg1.to_u32()).to_i32()},NewClass=(TSubclassOf<UPrimalShipAbility> Class=${heard.thing(arg2)})},${heard.thing(0u64)},${heard.thing(0u64)})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b81) {
+        heard.call(">__chkstk(32)")
+        heard.call(">FFrame::FFrame(@stack65864;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UPrimalShipAbilityComponent::Mutlicast_SetDefaultAbility;,@stack65904;,${heard.thing(0u64)},@property UPrimalShipAbilityComponent::Mutlicast_SetDefaultAbility.SlotIndex;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65768;)")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65768;)")
+        heard.call(">MSVCR120%21memcpy(@stack65904;,@stack65608;,16)")
+        heard.call(">MSVCR120%21memset(@stack65888;,0,0)")
+        heard.call(">UFunction::Invoke(@function UPrimalShipAbilityComponent::Mutlicast_SetDefaultAbility;,${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack65864;,@no result;)")
+        heard.call(">UPrimalShipAbilityComponent::execMutlicast_SetDefaultAbility(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@stack65864;,@no result;)")
+        heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(@property UPrimalShipAbilityComponent::Mutlicast_SetDefaultAbility.SlotIndex;,@stack69352;,@stack65904;)")
+        heard.call(">MSVCR120%21memcpy(@stack69352;,@stack65904;,${4u64})")
+        heard.call(">UObjectPropertyBase::CopyCompleteValueToScriptVM(@property UPrimalShipAbilityComponent::Mutlicast_SetDefaultAbility.NewClass;,@stack69344;,@stack65896;)")
+        heard.call(">UObjectProperty::GetObjectPropertyValue(@property UPrimalShipAbilityComponent::Mutlicast_SetDefaultAbility.NewClass;,@stack65896;)")
+        heard.call(">UPrimalShipAbilityComponent::Mutlicast_SetDefaultAbility_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${(arg1).to_i32()},(TSubclassOf<UPrimalShipAbility> Class=${heard.thing(arg2)}))")
+    }
+    if heard.on && (b388) {
+        heard.call(">UPrimalShipAbilityComponent::ForceEarlyExit(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(v279)})")
+    }
+    if heard.on && (b345) {
+        heard.call(">UPrimalShipAbilityComponent::CacheAbilityData(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">TArray<FAbilityData%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(blood_ark_server_core.ark_place(1, 624))})")
+    }
+    if heard.on && (b389) {
+        heard.call(">FAbilityData::FAbilityData(${heard.thing(blood_ark_server_core.ark_place(4, -4256))},${heard.name(v33)},${heard.thing(blood_ark_server_core.ark_place(4, -4272))},${heard.thing(v34)},${heard.thing(v35)},${heard.thing(v36)},${heard.f32(std.f32.from_bits(v37))},${heard.f32(std.f32.from_bits(v38))},${(0u32).to_i32()})")
+        heard.call(">TArray<FAbilityData%2cTSizedDefaultAllocator<32%3e %3e::Emplace<FAbilityData%3e(${heard.thing(blood_ark_server_core.ark_place(1, 624))},${heard.thing(blood_ark_server_core.ark_place(4, -4256))})")
+        heard.call(">TArray<FAbilityData%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_server_core.ark_place(1, 624))},${(1u64).to_i32()})")
+    }
+    if heard.on && (b390) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_server_core.ark_place(1, 624))},${(0u32).to_i32()},${(blood_ark_server_core.ark_place(1, 624).to_u32()).to_i32()},${64u64})")
+    }
+    if heard.on && (b389) {
+        heard.call(">operator new(${64u64})")
+        heard.call(">FAbilityData::FAbilityData(${heard.thing(blood_ark_server_core.ark_place(6, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -4256))})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -4248))},${heard.thing(blood_ark_server_core.ark_place(4, -4248))})")
+    }
+    if heard.on && (b391) {
+        heard.call(">FAbilityData::FAbilityData(${heard.thing(blood_ark_server_core.ark_place(4, -4128))},${heard.name(v33)},${heard.thing(blood_ark_server_core.ark_place(4, -4288))},${heard.thing(v34)},${heard.thing(v35)},${heard.thing(v36)},${heard.f32(std.f32.from_bits(v37))},${heard.f32(std.f32.from_bits(v38))},${(0u32).to_i32()})")
+        heard.call(">TArray<FAbilityData%2cTSizedDefaultAllocator<32%3e %3e::Emplace<FAbilityData%3e(${heard.thing(blood_ark_server_core.ark_place(1, 624))},${heard.thing(blood_ark_server_core.ark_place(4, -4128))})")
+        heard.call(">TArray<FAbilityData%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_server_core.ark_place(1, 624))},${(1u64).to_i32()})")
+    }
+    if heard.on && (b392) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_server_core.ark_place(1, 624))},${(v89).to_i32()},${(blood_ark_server_core.ark_place(1, 624).to_u32()).to_i32()},${64u64})")
+    }
+    if heard.on && (b391) {
+        heard.call(">operator new(${64u64})")
+        heard.call(">FAbilityData::FAbilityData(${heard.thing(blood_ark_server_core.ark_place(6, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -4128))})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -4120))},${heard.thing(blood_ark_server_core.ark_place(4, -4120))})")
+    }
+    if heard.on && (b393) {
+        heard.call(">FAbilityData::FAbilityData(${heard.thing(blood_ark_server_core.ark_place(4, -4192))},${heard.name(v33)},${heard.thing(blood_ark_server_core.ark_place(4, -4304))},${heard.thing(v34)},${heard.thing(v35)},${heard.thing(v36)},${heard.f32(std.f32.from_bits(v37))},${heard.f32(std.f32.from_bits(v38))},${(0u32).to_i32()})")
+        heard.call(">TArray<FAbilityData%2cTSizedDefaultAllocator<32%3e %3e::Emplace<FAbilityData%3e(${heard.thing(blood_ark_server_core.ark_place(1, 624))},${heard.thing(blood_ark_server_core.ark_place(4, -4192))})")
+        heard.call(">TArray<FAbilityData%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_server_core.ark_place(1, 624))},${(1u64).to_i32()})")
+    }
+    if heard.on && (b394) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_server_core.ark_place(1, 624))},${(v161).to_i32()},${(blood_ark_server_core.ark_place(1, 624).to_u32()).to_i32()},${64u64})")
+    }
+    if heard.on && (b393) {
+        heard.call(">operator new(${64u64})")
+        heard.call(">FAbilityData::FAbilityData(${heard.thing(blood_ark_server_core.ark_place(6, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -4192))})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -4184))},${heard.thing(blood_ark_server_core.ark_place(4, -4184))})")
+    }
+    if heard.on && (b395) {
+        heard.call(">FAbilityData::FAbilityData(${heard.thing(blood_ark_server_core.ark_place(4, -4064))},${heard.name(v33)},${heard.thing(blood_ark_server_core.ark_place(4, -4320))},${heard.thing(v34)},${heard.thing(v35)},${heard.thing(v36)},${heard.f32(std.f32.from_bits(v37))},${heard.f32(std.f32.from_bits(v38))},${(0u32).to_i32()})")
+        heard.call(">TArray<FAbilityData%2cTSizedDefaultAllocator<32%3e %3e::Emplace<FAbilityData%3e(${heard.thing(blood_ark_server_core.ark_place(1, 624))},${heard.thing(blood_ark_server_core.ark_place(4, -4064))})")
+        heard.call(">TArray<FAbilityData%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_server_core.ark_place(1, 624))},${(1u64).to_i32()})")
+    }
+    if heard.on && (b396) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_server_core.ark_place(1, 624))},${(v239).to_i32()},${(blood_ark_server_core.ark_place(1, 624).to_u32()).to_i32()},${64u64})")
+    }
+    if heard.on && (b395) {
+        heard.call(">operator new(${64u64})")
+        heard.call(">FAbilityData::FAbilityData(${heard.thing(blood_ark_server_core.ark_place(6, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -4064))})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -4056))},${heard.thing(blood_ark_server_core.ark_place(4, -4056))})")
+    }
+    if heard.on && (b345) {
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">AActor::ForceNetUpdate(${heard.thing(this.cached_owner)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b397) {
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetDormancy%3e::operator enum ENetDormancy(${heard.thing(v39)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b398) {
+        heard.call(">UNetConnection::GetUChildConnection(${heard.thing(n39_101.value)})")
+        heard.call(">TSet<TPair<UObjectBase const * __ptr64%2cFUniqueObjectGuid%3e%2cTDefaultMapKeyFuncs<UObjectBase const * __ptr64%2cFUniqueObjectGuid%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${n39_101.value.wrapping_add(0x34050u64)},${heard.thing(blood_ark_server_core.ark_place(4, -3976))})")
+    }
+    if heard.on && (b399) {
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetDormancy%3e::operator enum ENetDormancy(${heard.thing(v39)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b400) {
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetDormancy%3e::operator enum ENetDormancy(${heard.thing(v39)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b401) {
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetDormancy%3e::operator enum ENetDormancy(${heard.thing(v39)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b402) {
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetDormancy%3e::operator enum ENetDormancy(${heard.thing(v39)})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b403) {
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b404) {
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+        heard.call(">TEnumAsByte<enum ENetDormancy%3e::operator enum ENetDormancy(${heard.thing(v39)})")
+        heard.call(">AActor::ForceReplicateNow(${heard.thing(this.cached_owner)},${if n1_2.b_net_multicasting { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+        heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on && (b423) {
+        heard.call(">UPrimalShipAbilityComponent::ForceEarlyExit(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(v279)})")
+    }
+    if heard.on && (b424) {
+        heard.call(">UPrimalShipAbilityComponent::CacheAbilityData(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">TArray<FAbilityData%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(blood_ark_server_core.ark_place(1, 624))})")
+    }
+    if heard.on && (b425) {
+        heard.call(">FAbilityData::FAbilityData(${heard.thing(blood_ark_server_core.ark_place(4, -4256))},${heard.name(v33)},${heard.thing(blood_ark_server_core.ark_place(4, -4272))},${heard.thing(v34)},${heard.thing(v35)},${heard.thing(v36)},${heard.f32(std.f32.from_bits(v37))},${heard.f32(std.f32.from_bits(v38))},${(0u32).to_i32()})")
+        heard.call(">TArray<FAbilityData%2cTSizedDefaultAllocator<32%3e %3e::Emplace<FAbilityData%3e(${heard.thing(blood_ark_server_core.ark_place(1, 624))},${heard.thing(blood_ark_server_core.ark_place(4, -4256))})")
+        heard.call(">TArray<FAbilityData%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_server_core.ark_place(1, 624))},${(1u64).to_i32()})")
+    }
+    if heard.on && (b426) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_server_core.ark_place(1, 624))},${(0u32).to_i32()},${(blood_ark_server_core.ark_place(1, 624).to_u32()).to_i32()},${64u64})")
+    }
+    if heard.on && (b425) {
+        heard.call(">operator new(${64u64})")
+        heard.call(">FAbilityData::FAbilityData(${heard.thing(blood_ark_server_core.ark_place(6, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -4256))})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -4248))},${heard.thing(blood_ark_server_core.ark_place(4, -4248))})")
+    }
+    if heard.on && (b427) {
+        heard.call(">FAbilityData::FAbilityData(${heard.thing(blood_ark_server_core.ark_place(4, -4128))},${heard.name(v33)},${heard.thing(blood_ark_server_core.ark_place(4, -4288))},${heard.thing(v34)},${heard.thing(v35)},${heard.thing(v36)},${heard.f32(std.f32.from_bits(v37))},${heard.f32(std.f32.from_bits(v38))},${(0u32).to_i32()})")
+        heard.call(">TArray<FAbilityData%2cTSizedDefaultAllocator<32%3e %3e::Emplace<FAbilityData%3e(${heard.thing(blood_ark_server_core.ark_place(1, 624))},${heard.thing(blood_ark_server_core.ark_place(4, -4128))})")
+        heard.call(">TArray<FAbilityData%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_server_core.ark_place(1, 624))},${(1u64).to_i32()})")
+    }
+    if heard.on && (b428) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_server_core.ark_place(1, 624))},${(v89).to_i32()},${(blood_ark_server_core.ark_place(1, 624).to_u32()).to_i32()},${64u64})")
+    }
+    if heard.on && (b427) {
+        heard.call(">operator new(${64u64})")
+        heard.call(">FAbilityData::FAbilityData(${heard.thing(blood_ark_server_core.ark_place(6, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -4128))})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -4120))},${heard.thing(blood_ark_server_core.ark_place(4, -4120))})")
+    }
+    if heard.on && (b429) {
+        heard.call(">FAbilityData::FAbilityData(${heard.thing(blood_ark_server_core.ark_place(4, -4192))},${heard.name(v33)},${heard.thing(blood_ark_server_core.ark_place(4, -4304))},${heard.thing(v34)},${heard.thing(v35)},${heard.thing(v36)},${heard.f32(std.f32.from_bits(v37))},${heard.f32(std.f32.from_bits(v38))},${(0u32).to_i32()})")
+        heard.call(">TArray<FAbilityData%2cTSizedDefaultAllocator<32%3e %3e::Emplace<FAbilityData%3e(${heard.thing(blood_ark_server_core.ark_place(1, 624))},${heard.thing(blood_ark_server_core.ark_place(4, -4192))})")
+        heard.call(">TArray<FAbilityData%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_server_core.ark_place(1, 624))},${(1u64).to_i32()})")
+    }
+    if heard.on && (b430) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_server_core.ark_place(1, 624))},${(v161).to_i32()},${(blood_ark_server_core.ark_place(1, 624).to_u32()).to_i32()},${64u64})")
+    }
+    if heard.on && (b429) {
+        heard.call(">operator new(${64u64})")
+        heard.call(">FAbilityData::FAbilityData(${heard.thing(blood_ark_server_core.ark_place(6, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -4192))})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -4184))},${heard.thing(blood_ark_server_core.ark_place(4, -4184))})")
+    }
+    if heard.on && (b431) {
+        heard.call(">FAbilityData::FAbilityData(${heard.thing(blood_ark_server_core.ark_place(4, -4064))},${heard.name(v33)},${heard.thing(blood_ark_server_core.ark_place(4, -4320))},${heard.thing(v34)},${heard.thing(v35)},${heard.thing(v36)},${heard.f32(std.f32.from_bits(v37))},${heard.f32(std.f32.from_bits(v38))},${(0u32).to_i32()})")
+        heard.call(">TArray<FAbilityData%2cTSizedDefaultAllocator<32%3e %3e::Emplace<FAbilityData%3e(${heard.thing(blood_ark_server_core.ark_place(1, 624))},${heard.thing(blood_ark_server_core.ark_place(4, -4064))})")
+        heard.call(">TArray<FAbilityData%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_server_core.ark_place(1, 624))},${(1u64).to_i32()})")
+    }
+    if heard.on && (b432) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_server_core.ark_place(1, 624))},${(v239).to_i32()},${(blood_ark_server_core.ark_place(1, 624).to_u32()).to_i32()},${64u64})")
+    }
+    if heard.on && (b431) {
+        heard.call(">operator new(${64u64})")
+        heard.call(">FAbilityData::FAbilityData(${heard.thing(blood_ark_server_core.ark_place(6, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -4064))})")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_server_core.ark_place(4, -4056))},${heard.thing(blood_ark_server_core.ark_place(4, -4056))})")
+    }
+    if heard.on && (b424) {
+        heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b81) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+        heard.call(">FFrame::~FFrame(@stack65864;)")
+        heard.call(">KERNEL32%21GetCurrentThreadId()")
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65768;)")
+    }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+    this.default_ability_a_class_class = v415
+    this.default_ability_b_class_class = v416
+    this.default_ability_c_class_class = v417
+    this.default_ability_d_class_class = v418
+    this.cached_ability_info_data = v419
+    this.cached_ability_info_count = v433.to_i32()
+    this.cached_ability_info_room = v422.to_i32()
+    n1_2.last_frame_force_net_update = v380.to_i32()
+    n1_2.net_update_time = std.f64.from_bits(v381)
+    e_42_104.spawn_acked = b382
+    e_42_104.b_actor_must_stay_dirty = b383
+    e_42_104.b_actor_still_initial = b384
+    e_42_104.b_is_replicating_actor = b385
+    e_42_104.b_force_net_update = b386
+    e_42_104.b_clear_recent_actor_refs = b387
 }

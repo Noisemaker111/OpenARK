@@ -1172,32 +1172,62 @@ pub fn a_primal_structure_elevator_track_tick(this: blood_ark_server_core.APrima
 }
 
 /// @derived pure-blood APrimalStructureExplosive::ApplyPlacementPreview
-pub fn a_primal_structure_explosive_apply_placement_preview(mut this: blood_ark_server_core.APrimalStructureExplosive, mut heard: blood_ark_server_core.Heard) {
-    let (v1, v2, v3, v4, v5, v6, v7, b8) = (((if this.b_hidden { 1u8 } else { 0u8 }) | ((if this.b_net_temporary { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_is_map_actor { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_has_high_volume_rp_cs { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_net_startup { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_prevent_character_basing { 1u8 } else { 0u8 }) << 5u8) | ((if this.b_prevent_character_basing_allow_stepping_up { 1u8 } else { 0u8 }) << 6u8) | ((if this.b_only_relevant_to_owner { 1u8 } else { 0u8 }) << 7u8)), ((if this.b_always_relevant { 1u8 } else { 0u8 }) | ((if this.b_force_hidden_replication { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_use_bp_changed_actor_team { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_has_executed_actor_construction { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_ever_set_timer { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_ignored_by_character_encroachment { 1u8 } else { 0u8 }) << 5u8) | ((if this.b_climbable { 1u8 } else { 0u8 }) << 6u8) | ((if this.b_attachment_replication_use_network_parent { 1u8 } else { 0u8 }) << 7u8)), ((if this.b_unstream_components_use_end_overlap { 1u8 } else { 0u8 }) | ((if this.b_use_bp_override_ui_location { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_force_based_actors_out_of_fast_tick { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_use_bp_get_show_debug_animation_components { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_wants_server_throttled_tick { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_added_server_throttled_tick { 1u8 } else { 0u8 }) << 5u8)), ((if this.b_replicate_instigator { 1u8 } else { 0u8 }) | ((if this.b_suppress_destroyed_event { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_use_only_point_for_level_bounds { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_replicate_movement { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_tear_off { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_exchanged_roles { 1u8 } else { 0u8 }) << 5u8) | ((if this.b_stasised { 1u8 } else { 0u8 }) << 6u8) | ((if this.b_pending_unstasis { 1u8 } else { 0u8 }) << 7u8)), ((if this.b_pending_net_update { 1u8 } else { 0u8 }) | ((if this.b_net_load_on_client { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_net_use_owner_relevancy { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_net_use_client_relevancy { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_do_not_cook { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_hibernate_change { 1u8 } else { 0u8 }) << 5u8) | ((if this.b_block_input { 1u8 } else { 0u8 }) << 6u8) | ((if this.b_auto_stasis { 1u8 } else { 0u8 }) << 7u8)), ((if this.b_blueprint_multi_use_entries { 1u8 } else { 0u8 }) | ((if this.b_enable_multi_use { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_use_bp_get_multi_use_center_text { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_prevent_saving { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_multi_use_center_hud { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_only_initial_replication { 1u8 } else { 0u8 }) << 5u8) | ((if this.b_use_attachment_replication { 1u8 } else { 0u8 }) << 6u8) | ((if this.b_use_network_spatialization { 1u8 } else { 0u8 }) << 7u8)), ((if this.b_network_spatialization_force_relevancy_check { 1u8 } else { 0u8 }) | ((if this.b_replicates { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_running_user_construction_script { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_has_finished_spawning { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_deferred_begin_play { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_has_replicated_properties { 1u8 } else { 0u8 }) << 5u8) | ((if this.b_actor_enable_collision { 1u8 } else { 0u8 }) << 6u8)), (this.preview_material != 0u64))
+pub fn a_primal_structure_explosive_apply_placement_preview(mut this: blood_ark_server_core.APrimalStructureExplosive, n1_66: blood_ark_server_core.ULevel, n19_68: blood_ark_server_core.UWorld, n20_69: blood_ark_server_core.ULevel, mut heard: blood_ark_server_core.Heard) {
+    let (v1, v2, v3, v4, v5, v6, v7, b8, v9, b10, b11, b12) = (((if this.b_hidden { 1u8 } else { 0u8 }) | ((if this.b_net_temporary { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_is_map_actor { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_has_high_volume_rp_cs { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_net_startup { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_prevent_character_basing { 1u8 } else { 0u8 }) << 5u8) | ((if this.b_prevent_character_basing_allow_stepping_up { 1u8 } else { 0u8 }) << 6u8) | ((if this.b_only_relevant_to_owner { 1u8 } else { 0u8 }) << 7u8)), ((if this.b_always_relevant { 1u8 } else { 0u8 }) | ((if this.b_force_hidden_replication { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_use_bp_changed_actor_team { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_has_executed_actor_construction { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_ever_set_timer { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_ignored_by_character_encroachment { 1u8 } else { 0u8 }) << 5u8) | ((if this.b_climbable { 1u8 } else { 0u8 }) << 6u8) | ((if this.b_attachment_replication_use_network_parent { 1u8 } else { 0u8 }) << 7u8)), ((if this.b_unstream_components_use_end_overlap { 1u8 } else { 0u8 }) | ((if this.b_use_bp_override_ui_location { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_force_based_actors_out_of_fast_tick { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_use_bp_get_show_debug_animation_components { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_wants_server_throttled_tick { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_added_server_throttled_tick { 1u8 } else { 0u8 }) << 5u8)), ((if this.b_replicate_instigator { 1u8 } else { 0u8 }) | ((if this.b_suppress_destroyed_event { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_use_only_point_for_level_bounds { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_replicate_movement { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_tear_off { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_exchanged_roles { 1u8 } else { 0u8 }) << 5u8) | ((if this.b_stasised { 1u8 } else { 0u8 }) << 6u8) | ((if this.b_pending_unstasis { 1u8 } else { 0u8 }) << 7u8)), ((if this.b_pending_net_update { 1u8 } else { 0u8 }) | ((if this.b_net_load_on_client { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_net_use_owner_relevancy { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_net_use_client_relevancy { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_do_not_cook { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_hibernate_change { 1u8 } else { 0u8 }) << 5u8) | ((if this.b_block_input { 1u8 } else { 0u8 }) << 6u8) | ((if this.b_auto_stasis { 1u8 } else { 0u8 }) << 7u8)), ((if this.b_blueprint_multi_use_entries { 1u8 } else { 0u8 }) | ((if this.b_enable_multi_use { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_use_bp_get_multi_use_center_text { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_prevent_saving { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_multi_use_center_hud { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_only_initial_replication { 1u8 } else { 0u8 }) << 5u8) | ((if this.b_use_attachment_replication { 1u8 } else { 0u8 }) << 6u8) | ((if this.b_use_network_spatialization { 1u8 } else { 0u8 }) << 7u8)), ((if this.b_network_spatialization_force_relevancy_check { 1u8 } else { 0u8 }) | ((if this.b_replicates { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_running_user_construction_script { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_has_finished_spawning { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_deferred_begin_play { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_has_replicated_properties { 1u8 } else { 0u8 }) << 5u8) | ((if this.b_actor_enable_collision { 1u8 } else { 0u8 }) << 6u8)), (this.preview_material == 0u64), 0x80000397u64, ((((this.object_flags & 0x10u32) != 0u32) || (((n1_66.object_flags & 0x100u32) != 0u32) || ((n1_66.object_flags & 0x8000u32) != 0u32))) || (n1_66.owning_world == 0u64)), (n19_68.persistent_level == 0u64), (n20_69.actors_items_data_count == 0i32))
+    let (b13, b14) = ((this.preview_material != 0u64), !b10)
+    let (b15, b16) = ((b14 && (n19_68.persistent_level != 0u64)), (b14 && b11))
+    let (b17, b18) = ((b15 && (n20_69.actors_items_data_count != 0i32)), (b15 && b12))
+    let (b19, b20, b21) = ((b17 && n19_68.b_actors_initialized), (b16 || b18), (b17 && !n19_68.b_actors_initialized))
+    let b22 = (b20 || b21)
+    let b23 = (b10 || b22)
+    let b24 = (b23 && ((this.object_flags & 0x10u32) != 0u32))
+    let (b25, b26, b27) = ((b19 || b24), (b24 && b22), !b24)
+    let (b28, b29, b30) = ((b25 && b26), (b25 && b27), !b25)
+    let b31 = (b30 && b22)
     if heard.on { heard.call(">AActor::SetActorHiddenInGame(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if false { "T" } else { "F" }})") }
     if heard.on && (this.b_hidden) {
         heard.call(">AActor::MarkComponentsRenderStateDirty(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
-    }
-    if heard.on && (this.b_hidden) {
         heard.call(">AActor::GetComponents(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -88))})")
     }
-    if heard.on { heard.call(">APrimalStructure::PrepareAsPlacementPreview(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
-    if heard.on { heard.call(">AActor::SetActorEnableCollision(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if false { "T" } else { "F" }})") }
+    if heard.on {
+        heard.call(">APrimalStructure::PrepareAsPlacementPreview(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">AActor::SetActorEnableCollision(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if false { "T" } else { "F" }})")
+    }
     if heard.on && (this.b_actor_enable_collision) {
         heard.call(">AActor::GetComponents(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -288))})")
     }
-    if heard.on && (b8) {
+    if heard.on && (b13) {
         heard.call(">AActor::GetComponentsByClass(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(4, -96))},(TSubclassOf<UActorComponent> Class=${heard.thing(blood_ark_server_core.ark_place(5, 159))}))")
-    }
-    if heard.on && (b8) {
+        heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::TIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e/+30%5d()")
         heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::TIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e/+30%5d()")
     }
-    if heard.on && (b8) {
-        heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::TIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e/+30%5d()")
+    if heard.on {
+        heard.call(">APrimalStructure::BPBeginPreview(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(v9)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(blood_ark_server_core.ark_place(5, 112))},${heard.name(v9)},~)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructureExplosive;,@stack65880;,nBPBeginPreview;)")
+        heard.call(">folded-low32(nBPBeginPreview;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructureExplosive+56;)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructure;,@stack65880;,nBPBeginPreview;)")
+        heard.call(">folded-low32(nBPBeginPreview;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructure+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map APrimalStructure;,136)")
+        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function APrimalStructure::BPBeginPreview;,${heard.thing(0u64)})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on { heard.call(">APrimalStructure::BPBeginPreview(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
-    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000397u64)})") }
-    if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(0u64)})") }
+    if heard.on && (b28) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b29) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b31) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b25) {
+        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function APrimalStructure::BPBeginPreview;,${heard.thing(0u64)})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
     this.b_hidden = (!this.b_hidden && ((v1 & 0x1u8) != 0u8))
     this.b_net_temporary = (if this.b_hidden { this.b_net_temporary } else { ((v1 & 0x2u8) != 0u8) })
     this.b_is_map_actor = (if this.b_hidden { this.b_is_map_actor } else { ((v1 & 0x4u8) != 0u8) })
@@ -1215,7 +1245,7 @@ pub fn a_primal_structure_explosive_apply_placement_preview(mut this: blood_ark_
     this.b_climbable = (if this.b_hidden { this.b_climbable } else { ((v2 & 0x40u8) != 0u8) })
     this.b_attachment_replication_use_network_parent = (if this.b_hidden { this.b_attachment_replication_use_network_parent } else { ((v2 & 0x80u8) != 0u8) })
     this.b_unstream_components_use_end_overlap = (if this.b_hidden { this.b_unstream_components_use_end_overlap } else { ((v3 & 0x1u8) != 0u8) })
-    // blood_ark_server_core.APrimalStructureExplosive::ApplyPlacementPreview
+    // APrimalStructureExplosive::ApplyPlacementPreview
     this.b_use_bp_override_ui_location = (if this.b_hidden { this.b_use_bp_override_ui_location } else { ((v3 & 0x2u8) != 0u8) })
     this.b_force_based_actors_out_of_fast_tick = (if this.b_hidden { this.b_force_based_actors_out_of_fast_tick } else { ((v3 & 0x4u8) != 0u8) })
     this.b_use_bp_get_show_debug_animation_components = (if this.b_hidden { this.b_use_bp_get_show_debug_animation_components } else { ((v3 & 0x8u8) != 0u8) })
@@ -3136,221 +3166,150 @@ pub fn a_primal_structure_item_container_check_fuel_set_active(this: blood_ark_s
 }
 
 /// @derived pure-blood APrimalStructureItemContainer::DeferredNotifyItemAdded
-pub fn a_primal_structure_item_container_deferred_notify_item_added(mut this: blood_ark_server_core.APrimalStructureItemContainer, n1_7: blood_ark_server_core.UPrimalInventoryComponent, world: blood_ark_server_core.UWorld, mut heard: blood_ark_server_core.Heard) {
-    let b1 = !this.b_use_alternate_fuel_when_underwater
-    let b2 = !this.b_is_underwater
-    let b3 = (b1 || b2)
-    let b4 = (this.active_requires_fuel_items_count == 0i32)
-    let b5 = ((this.b_use_alternate_fuel_when_underwater && this.b_is_underwater) || (b3 && b4))
-    let b6 = (b5 && this.b_use_alternate_fuel_when_underwater)
-    let b7 = (b6 && this.b_is_underwater)
-    let b8 = (this.alternate_active_requires_fuel_items_count == 0i32)
-    let b9 = ((b3 && (this.active_requires_fuel_items_count != 0i32)) || (b7 && (this.alternate_active_requires_fuel_items_count != 0i32)))
-    let b10 = ((((b5 && b1) || (b6 && b2)) || (b7 && b8)) || b9)
-    let b11 = (b10 && (this.role == 3u8))
-    let b12 = (b11 && this.b_active_requires_power)
-    let b13 = (b12 && this.b_powered_allow_battery)
-    let b14 = (this.my_inventory_component == 0u64)
-    let b15 = (this.my_inventory_component != 0u64)
-    let b16 = (b13 && b15)
-    let b17 = !this.b_powered_has_battery
-    let b18 = (b16 && b17)
-    let b19 = (((((b11 && !this.b_active_requires_power) || (b12 && !this.b_powered_allow_battery)) || (b13 && b14)) || (b16 && this.b_powered_has_battery)) || b18)
-    let b20 = ((((b10 && this.b_active_requires_power) && this.b_powered_allow_battery) && b15) && b17)
-    let b21 = (if b20 { this.b_auto_activate_when_fueled } else { ((this.f_0xb20 & 0x10u8) != 0u8) })
-    let b22 = (b19 && b21)
-    let b23 = (this.role.to_u32().to_i32() < 3i32)
-    let b24 = (b15 && !b23)
-    let b25 = (b24 && this.b_use_alternate_fuel_when_underwater)
-    let b26 = (((b25 && this.b_is_underwater) || ((b24 && b1) || (b25 && b2))) && this.b_has_fuel)
-    let b27 = (this.fuel_item_true_class_class == 0u64)
-    let b28 = (this.fuel_item_true_class_class != 0u64)
-    let b29 = (b26 && b28)
-    let b30 = (b29 && this.b_use_alternate_fuel_when_underwater)
-    let b31 = (b30 && this.b_is_underwater)
-    let b32 = (((b29 && b1) || (b30 && b2)) || b31)
-    let b33 = (b32 && this.b_use_alternate_fuel_when_underwater)
-    let b34 = (((b32 && b1) || (b33 && b2)) || (b33 && this.b_is_underwater))
-    let b35 = ((b26 && b27) || b34)
-    let b36 = (if b9 { !(if b14 { ((this.f_0xb88 & 0x4u8) != 0u8) } else { (!b35 && ((this.f_0xb88 & 0x4u8) != 0u8)) }) } else { !((this.f_0xb88 & 0x4u8) != 0u8) })
-    let b37 = (b22 && !b36)
-    let b38 = (if b20 { this.b_container_activated } else { ((this.f_0xb20 & 0x40u8) != 0u8) })
-    let b39 = (b37 && !b38)
-    let b40 = ((((b19 && !b21) || (b22 && b36)) || (b37 && b38)) || b39)
-    let b41 = (if b20 { this.b_server_bp_notify_inventory_item_changes } else { ((this.f_0xb21 & 0x4u8) != 0u8) })
-    let b42 = (b40 && b41)
-    let b43 = (if b18 { this.b_adjust_damage_as_player_with_equipmenet } else { ((this.f_0xb20 & 0x1u8) != 0u8) })
-    let b44 = (b40 && !b41)
-    let b45 = (if b18 { this.b_only_consume_durability_on_equipment_for_enemies } else { ((this.f_0xb20 & 0x2u8) != 0u8) })
-    let b46 = (if b18 { this.b_auto_activate_container } else { ((this.f_0xb20 & 0x4u8) != 0u8) })
-    let b47 = (if b18 { this.b_can_toggle_activation } else { ((this.f_0xb20 & 0x8u8) != 0u8) })
-    let b48 = (if b18 { this.b_auto_activate_when_fueled } else { ((this.f_0xb20 & 0x10u8) != 0u8) })
-    let b49 = (if b18 { this.b_allow_custom_name } else { ((this.f_0xb20 & 0x20u8) != 0u8) })
-    let b50 = (if b18 { this.b_container_activated } else { ((this.f_0xb20 & 0x40u8) != 0u8) })
-    let b51 = (if b18 { this.b_only_use_spoiling_multipliers_if_activated } else { ((this.f_0xb20 & 0x80u8) != 0u8) })
-    let b52 = (if b18 { this.b_crafting_substract_connected_water } else { ((this.f_0xb21 & 0x1u8) != 0u8) })
-    let b53 = (if b18 { this.b_force_no_pin_locking } else { ((this.f_0xb21 & 0x2u8) != 0u8) })
-    let b54 = !(b14 || b23)
-    let v55 = blood_ark_server_core.ark_place(5, 29)
-    let b56 = (this.battery_class_override_class == 0u64)
-    let b57 = (b18 && (this.battery_class_override_class != 0u64))
-    let b58 = ((((((n1_7.inventory_items_count.to_u8().to_i8() == 0i8) && (world.timer_manager.to_u8() == 0u8)) && (this.internal_index.to_u8().to_i8() == 0i8)) && (this.f_0x33 == 0u8)) && (this.f_0x34 == 0u8)) && ((if this.primary_actor_tick_b_tick_enabled { 1u8 } else { 0u8 }) == 0u8))
-    let b59 = ((b58 && (this.f_0x36 == 0u8)) && (this.f_0x37 == 0u8))
-    let v60 = (if b59 { this.f_0x1f48 } else { this.f_0x1f48 })
-    let v61 = (if b59 { this.f_0x1f49 } else { this.f_0x1f49 })
-    let v62 = (if b59 { this.f_0x1f4a } else { this.f_0x1f4a })
-    let v63 = (if b59 { this.f_0x1f4b } else { this.f_0x1f4b })
-    let v64 = (if b59 { this.f_0x1f4c } else { this.f_0x1f4c })
-    let v65 = (if b59 { this.f_0x1f4d } else { this.f_0x1f4d })
-    let v66 = (if b59 { this.f_0x1f4e } else { this.f_0x1f4e })
-    let v67 = (if b59 { this.f_0x1f4f } else { this.f_0x1f4f })
-    let v68 = ((if b56 { v60 } else { this.battery_class_override_class.to_u8() }).to_u64() | ((if b56 { v61 } else { (this.battery_class_override_class >> 8u64).to_u8() }).to_u64() << 8u64) | ((if b56 { v62 } else { (this.battery_class_override_class >> 16u64).to_u8() }).to_u64() << 16u64) | ((if b56 { v63 } else { (this.battery_class_override_class >> 24u64).to_u8() }).to_u64() << 24u64) | ((if b56 { v64 } else { (this.battery_class_override_class >> 32u64).to_u8() }).to_u64() << 32u64) | ((if b56 { v65 } else { (this.battery_class_override_class >> 40u64).to_u8() }).to_u64() << 40u64) | ((if b56 { v66 } else { (this.battery_class_override_class >> 48u64).to_u8() }).to_u64() << 48u64) | ((if b56 { v67 } else { (this.battery_class_override_class >> 56u64).to_u8() }).to_u64() << 56u64))
-    let b69 = ((((((v60 == 0u8) && (v61 == 0u8)) && (v62 == 0u8)) && (v63 == 0u8)) && (v64 == 0u8)) && (v65 == 0u8))
-    let b70 = (((((this.battery_class_override_class.to_u8() == 0u8) && ((this.battery_class_override_class >> 8u64).to_u8() == 0u8)) && ((this.battery_class_override_class >> 16u64).to_u8() == 0u8)) && ((this.battery_class_override_class >> 24u64).to_u8() == 0u8)) && ((this.battery_class_override_class >> 32u64).to_u8() == 0u8))
-    let b71 = (if b56 { ((b69 && (v66 == 0u8)) && (v67 == 0u8)) } else { (((b70 && ((this.battery_class_override_class >> 40u64).to_u8() == 0u8)) && ((this.battery_class_override_class >> 48u64).to_u8() == 0u8)) && ((this.battery_class_override_class >> 56u64).to_u8() == 0u8)) })
-    let b72 = (b18 && !b71)
-    let b73 = (b42 && b39)
-    let v74 = this.internal_index.to_u32().to_u64()
-    let b75 = !b42
-    let b76 = (b75 && (b44 && b39))
+pub fn a_primal_structure_item_container_deferred_notify_item_added(mut this: blood_ark_server_core.APrimalStructureItemContainer, n17_45: blood_ark_server_core.UObject, world: blood_ark_server_core.UWorld, n1_50: blood_ark_server_core.ULevel, n28_52: blood_ark_server_core.UWorld, n29_53: blood_ark_server_core.ULevel, mut heard: blood_ark_server_core.Heard) {
+    let (b1, b2, b3, b4, b5, b6, b7, b8, v9, v10, b11, b12, b13, v14, v15, v16, v17, v18, b19, b20, b21) = ((this.b_use_alternate_fuel_when_underwater && this.b_is_underwater), !this.b_use_alternate_fuel_when_underwater, !this.b_is_underwater, (this.active_requires_fuel_items_count == 0i32), (this.alternate_active_requires_fuel_items_count == 0i32), (this.my_inventory_component == 0u64), (this.battery_class_override_class == 0u64), heard.is_a(this.battery_class_override_class, "UPrimalItem"), ((if this.b_adjust_damage_as_player_with_equipmenet { 1u8 } else { 0u8 }) | ((if this.b_only_consume_durability_on_equipment_for_enemies { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_auto_activate_container { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_can_toggle_activation { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_auto_activate_when_fueled { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_allow_custom_name { 1u8 } else { 0u8 }) << 5u8) | ((if this.b_container_activated { 1u8 } else { 0u8 }) << 6u8) | ((if this.b_only_use_spoiling_multipliers_if_activated { 1u8 } else { 0u8 }) << 7u8)), ((if this.b_is_locked { 1u8 } else { 0u8 }) | ((if this.b_is_pin_locked { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_has_fuel { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_is_underwater { 1u8 } else { 0u8 }) << 3u8)), (this.role.to_u32().to_i32() < 3i32), (this.fuel_item_true_class_class == 0u64), heard.is_a(this.fuel_item_true_class_class, "UPrimalItem"), ((if this.b_crafting_substract_connected_water { 1u8 } else { 0u8 }) | ((if this.b_force_no_pin_locking { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_server_bp_notify_inventory_item_changes { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_client_bp_notify_inventory_item_changes { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_display_activation_on_inventory_ui { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_use_bp_get_fuel_consumption_multiplier { 1u8 } else { 0u8 }) << 5u8) | ((if this.b_prevent_toggle_activation { 1u8 } else { 0u8 }) << 6u8) | ((if this.b_server_bp_notify_inventory_item_changes_use_quantity { 1u8 } else { 0u8 }) << 7u8)), ((if this.b_started_underwater { 1u8 } else { 0u8 }) | ((if this.b_check_started_underwater { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_display_activation_on_inventory_ui_secondary { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_display_activation_on_inventory_ui_tertiary { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_fuel_allow_activation_when_no_power { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_powered_allow_battery { 1u8 } else { 0u8 }) << 5u8) | ((if this.b_powered_using_battery { 1u8 } else { 0u8 }) << 6u8) | ((if this.b_powered_has_battery { 1u8 } else { 0u8 }) << 7u8)), ((if this.b_powered_allow_solar { 1u8 } else { 0u8 }) | ((if this.b_powered_using_solar { 1u8 } else { 0u8 }) << 1u8)), this.fuel_item_true_class_class, 0x80000398u64, ((((this.object_flags & 0x10u32) != 0u32) || (((n1_50.object_flags & 0x100u32) != 0u32) || ((n1_50.object_flags & 0x8000u32) != 0u32))) || (n1_50.owning_world == 0u64)), (n28_52.persistent_level == 0u64), (n29_53.actors_items_data_count == 0i32))
+    let (b22, b23, b24, b25, b26, b27, b28, b29, b30, b31, b32, b33, b34, b35, b36, b37, b38, b39, b40, b41, b42, b43, b44, b45, b46, b47, b48, b49, b50, b51, b52, b53, b54, b55, b56, b57, b58, b59) = ((b2 || b3), (this.my_inventory_component != 0u64), (this.battery_class_override_class != 0u64), !b8, ((v9 & 0x10u8) != 0u8), ((v10 & 0x4u8) != 0u8), (this.fuel_item_true_class_class != 0u64), !b13, ((v9 & 0x40u8) != 0u8), ((v14 & 0x4u8) != 0u8), ((v9 & 0x1u8) != 0u8), ((v9 & 0x2u8) != 0u8), ((v9 & 0x4u8) != 0u8), ((v9 & 0x8u8) != 0u8), ((v9 & 0x20u8) != 0u8), ((v9 & 0x80u8) != 0u8), ((v14 & 0x1u8) != 0u8), ((v14 & 0x2u8) != 0u8), ((v14 & 0x8u8) != 0u8), ((v14 & 0x10u8) != 0u8), ((v14 & 0x20u8) != 0u8), ((v14 & 0x40u8) != 0u8), ((v14 & 0x80u8) != 0u8), ((v15 & 0x1u8) != 0u8), ((v15 & 0x2u8) != 0u8), ((v15 & 0x4u8) != 0u8), ((v15 & 0x8u8) != 0u8), ((v15 & 0x10u8) != 0u8), ((v15 & 0x20u8) != 0u8), ((v15 & 0x40u8) != 0u8), ((v15 & 0x80u8) != 0u8), ((v16 & 0x1u8) != 0u8), ((v16 & 0x2u8) != 0u8), (b6 || b11), ((v10 & 0x1u8) != 0u8), ((v10 & 0x2u8) != 0u8), ((v10 & 0x8u8) != 0u8), !b19)
+    let (b60, b61, b62, b63, b64) = ((b1 || (b22 && b4)), (b23 && !b11), !b55, (b59 && (n28_52.persistent_level != 0u64)), (b59 && b20))
+    let (b65, b66, b67, b68, b69) = ((b60 && this.b_use_alternate_fuel_when_underwater), (b61 && this.b_use_alternate_fuel_when_underwater), (b2 || (b61 && b3)), (b63 && (n29_53.actors_items_data_count != 0i32)), (b63 && b21))
+    let (b70, b71, b72, b73, b74, b75, b76, b77) = ((b65 && b3), (b65 && this.b_is_underwater), (b66 && this.b_is_underwater), (b66 && b3), (b1 || b67), (b68 && n28_52.b_actors_initialized), (b64 || b69), (b68 && !n28_52.b_actors_initialized))
+    let (b78, b79, b80, b81, b82, b83) = (((b60 && b2) || b70), (b71 && b5), (b71 && (this.alternate_active_requires_fuel_items_count != 0i32)), ((b61 && b2) || b73), (b74 && b12), (b76 || b77))
+    let (b84, b85, b86, b87) = ((b78 || b79), ((b22 && (this.active_requires_fuel_items_count != 0i32)) || b80), (b72 || b81), (b19 || b83))
+    let (b88, b89, b90, b91) = ((b84 || b85), (b86 && this.b_has_fuel), (b86 && b28), (b87 && ((this.object_flags & 0x10u32) != 0u32)))
+    let (b92, b93, b94, b95, b96, b97, b98, b99) = ((b88 && (this.role == 3u8)), (b89 && b28), (b89 && b12), (b90 && b29), (b88 && b7), (b75 || b91), (b91 && b83), !b91)
+    let (b100, b101, b102, b103, b104, b105, b106, b107, b108) = ((b92 && !this.b_active_requires_power), (b92 && this.b_active_requires_power), (b93 && b13), (b93 && b29), (b82 || b95), (b92 && b24), (b97 && b98), (b97 && b99), !b97)
+    let (b109, b110, b111, b112, b113, b114) = ((b101 && !this.b_powered_allow_battery), (b101 && this.b_powered_allow_battery), (b94 || b103), (b104 || b12), (b105 && b25), (b108 && b83))
+    let (b115, b116, b117, b118, b119, b120) = ((b100 || b109), (b110 && b6), (b110 && b23), (b102 || b111), !b112, (b96 || b113))
+    let (b121, b122, b123, b124, b125, b126) = ((b115 || b116), (b117 && this.b_powered_has_battery), (b117 && !this.b_powered_has_battery), (b118 && b112), (b118 && b119), (b120 || b7))
+    let (b127, b128, b129, b130, b131, v132) = ((b121 || b122), (b123 && b24), (b123 && b7), (b125 && b2), (b125 && this.b_use_alternate_fuel_when_underwater), (if b126 { (if (0u64 == 0u64) { 0u64 } else { 0u64 }) } else { this.battery_class_override_class }))
+    let (b133, b134, b135, b136) = ((b128 && b8), (b128 && b25), (b131 && b3), (b131 && this.b_is_underwater))
+    let (b137, b138) = ((b129 || b134), (b130 || b135))
+    let (b139, b140) = ((b133 || b137), (b138 || b136))
+    let (b141, b142, b143, b144, b145, b146, b147, b148, b149, b150, b151, b152, b153, b154, b155, b156, b157, b158, b159, b160, b161, b162, b163, b164, b165, b166, b167, b168, b169) = ((b127 || b139), (if b139 { this.b_auto_activate_when_fueled } else { b26 }), (b140 && b2), (b140 && this.b_use_alternate_fuel_when_underwater), (if b139 { this.b_container_activated } else { b30 }), (if b139 { this.b_server_bp_notify_inventory_item_changes } else { b31 }), (if b139 { this.b_adjust_damage_as_player_with_equipmenet } else { b32 }), (if b139 { this.b_only_consume_durability_on_equipment_for_enemies } else { b33 }), (if b139 { this.b_auto_activate_container } else { b34 }), (if b139 { this.b_can_toggle_activation } else { b35 }), (if b139 { this.b_allow_custom_name } else { b36 }), (if b139 { this.b_only_use_spoiling_multipliers_if_activated } else { b37 }), (if b139 { this.b_crafting_substract_connected_water } else { b38 }), (if b139 { this.b_force_no_pin_locking } else { b39 }), (if b139 { this.b_client_bp_notify_inventory_item_changes } else { b40 }), (if b139 { this.b_display_activation_on_inventory_ui } else { b41 }), (if b139 { this.b_use_bp_get_fuel_consumption_multiplier } else { b42 }), (if b139 { this.b_prevent_toggle_activation } else { b43 }), (if b139 { this.b_server_bp_notify_inventory_item_changes_use_quantity } else { b44 }), (if b139 { this.b_started_underwater } else { b45 }), (if b139 { this.b_check_started_underwater } else { b46 }), (if b139 { this.b_display_activation_on_inventory_ui_secondary } else { b47 }), (if b139 { this.b_display_activation_on_inventory_ui_tertiary } else { b48 }), (if b139 { this.b_fuel_allow_activation_when_no_power } else { b49 }), (if b139 { this.b_powered_allow_battery } else { b50 }), (if b139 { this.b_powered_using_battery } else { b51 }), !b139, (if b139 { this.b_powered_allow_solar } else { b53 }), (if b139 { this.b_powered_using_solar } else { b54 }))
+    let (b170, b171, b172, b173, b174, b175, b176) = (!b142, (b141 && b142), (b144 && b3), (b144 && this.b_is_underwater), !b145, !b146, (b167 && b52))
+    let (b177, b178) = ((b141 && b170), (b143 || b172))
+    let b179 = (b178 || b173)
+    let (b180, b181) = ((b124 || b179), (b179 && b136))
+    let (b182, b183, b184, b185, v186, b187, b188, b189) = (!b180, (if b180 { this.b_is_locked } else { b56 }), (if b180 { this.b_is_pin_locked } else { b57 }), (if b180 { this.b_is_underwater } else { b58 }), (if b180 { 0u64 } else { v17 }), (b180 && b181), (b180 && b179), (b62 && b180))
+    let (b190, b191, b192, b193, v194, b195, b196, b197) = ((b182 && b27), (if b55 { b56 } else { b183 }), (if b55 { b57 } else { b184 }), (if b55 { b58 } else { b185 }), (if b55 { v17 } else { v186 }), (b62 && b187), (b62 && b188), (b85 && b189))
+    let (b198, b199, b200, b201, b202, v203, b204, b205) = ((if b6 { b27 } else { b190 }), (if b85 { b191 } else { b56 }), (if b85 { b192 } else { b57 }), (if b55 { b27 } else { b190 }), (if b85 { b193 } else { b58 }), (if b85 { v194 } else { v17 }), (b85 && b195), (b85 && b196))
+    let (b206, b207) = (!b198, (if b85 { b201 } else { b27 }))
+    let b208 = (if b85 { b206 } else { !b27 })
+    let (b209, b210) = ((b171 && b208), !b208)
+    let (b211, b212) = ((b177 || b209), (b171 && b210))
+    let (b213, b214) = ((b212 && b145), (b212 && b174))
+    let b215 = (b211 || b213)
+    let b216 = (b215 || b214)
+    let (b217, b218) = ((b216 && b146), (b216 && b175))
+    let (b219, b220, b221, b222, b223, b224, b225, b226, b227, b228, b229, b230, b231, b232, b233, b234, b235, b236, b237, b238, b239, b240, b241, b242, b243, b244, b245, b246, b247, b248, b249, b250, b251, b252, b253) = ((if b218 { b147 } else { b32 }), (if b218 { b148 } else { b33 }), (if b218 { b149 } else { b34 }), (if b218 { b150 } else { b35 }), (if b218 { b142 } else { b26 }), (if b218 { b151 } else { b36 }), (if b218 { b145 } else { b30 }), (if b218 { b152 } else { b37 }), (if b218 { b153 } else { b38 }), (if b218 { b154 } else { b39 }), (if b218 { b146 } else { b31 }), (if b218 { b155 } else { b40 }), (if b218 { b156 } else { b41 }), (if b218 { b157 } else { b42 }), (if b218 { b158 } else { b43 }), (if b218 { b159 } else { b44 }), (if b218 { b160 } else { b45 }), (if b218 { b161 } else { b46 }), (if b218 { b162 } else { b47 }), (if b218 { b163 } else { b48 }), (if b218 { b164 } else { b49 }), (if b218 { b165 } else { b50 }), (if b218 { b166 } else { b51 }), (if b218 { b176 } else { b52 }), (if b218 { b168 } else { b53 }), (if b218 { b169 } else { b54 }), (b217 && b139), (b217 && b214), (b217 && b106), (b217 && b107), (b217 && b114), (b217 && b97), !b217, (b218 && b139), (b218 && b214))
+    let (b254, b255, b256, b257, b258, b259, b260, b261, b262, b263, b264, b265, b266, b267, b268, b269, b270, b271, b272, b273, b274, b275, b276, b277, b278, b279, b280, b281) = ((if b217 { b147 } else { b219 }), (if b217 { b148 } else { b220 }), (if b217 { b149 } else { b221 }), (if b217 { b150 } else { b222 }), (if b217 { b142 } else { b223 }), (if b217 { b151 } else { b224 }), (if b217 { b145 } else { b225 }), (if b217 { b152 } else { b226 }), (if b217 { b153 } else { b227 }), (if b217 { b154 } else { b228 }), (if b217 { b146 } else { b229 }), (if b217 { b155 } else { b230 }), (if b217 { b156 } else { b231 }), (if b217 { b157 } else { b232 }), (if b217 { b158 } else { b233 }), (if b217 { b159 } else { b234 }), (if b217 { b160 } else { b235 }), (if b217 { b161 } else { b236 }), (if b217 { b162 } else { b237 }), (if b217 { b163 } else { b238 }), (if b217 { b164 } else { b239 }), (if b217 { b165 } else { b240 }), (if b217 { b166 } else { b241 }), (if b217 { b176 } else { b242 }), (if b217 { b168 } else { b243 }), (if b217 { b169 } else { b244 }), (b251 && b252), (b251 && b253))
     if heard.on { heard.call(">APrimalStructureItemContainer::NotifyItemAdded(${heard.thing(blood_ark_server_core.ark_place(1, 1152))},${heard.thing(0u64)},${if false { "T" } else { "F" }})") }
-    if heard.on { heard.call(">folded%5bCheckVA/+3290%5d()") }
-    if heard.on && (b9) {
+    if heard.on && (b85) {
         heard.call(">APrimalStructureItemContainer::RefreshFuelState(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && ((b9 && (b54 && (b35 && b28)))) {
-        heard.call(">UStruct::IsChildOf(${heard.thing(this.fuel_item_true_class_class)},${heard.thing(v55)})")
-    }
-    if heard.on && ((b9 && (b54 && (b35 && (b34 && b31))))) {
+    if heard.on && (b204) {
         heard.call(">TArray<TSubclassOf<UPrimalItem%3e%2cTSizedDefaultAllocator<32%3e %3e::Find(${heard.thing(blood_ark_server_core.ark_place(1, 3104))},${heard.thing(blood_ark_server_core.ark_place(1, 3480))})")
     }
-    if heard.on && ((b9 && (b54 && (b35 && b34)))) {
+    if heard.on && (b205) {
         heard.call(">TArray<TSubclassOf<UPrimalItem%3e%2cTSizedDefaultAllocator<32%3e %3e::Find(${heard.thing(blood_ark_server_core.ark_place(1, 3048))},${heard.thing(blood_ark_server_core.ark_place(1, 3480))})")
     }
-    if heard.on && ((b9 && (b54 && b35))) {
+    if heard.on && (b197) {
         heard.call(">AActor::MulticastProperty(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${0x100000000u64})")
     }
-    if heard.on && ((b42 && b57)) {
-        heard.call(">UStruct::IsChildOf(${heard.thing(this.battery_class_override_class)},${heard.thing(v55)})")
+    if heard.on && (b245) {
+        heard.call(">UPrimalInventoryComponent::GetItemTemplateQuantity(${heard.thing(this.my_inventory_component)},(TSubclassOf<UPrimalItem> Class=${heard.thing(v132)}),${heard.thing(0u64)},${if true { "T" } else { "F" }},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
     }
-    if heard.on && ((b42 && b18)) {
-        heard.call(">UPrimalInventoryComponent::GetItemTemplateQuantity(${heard.thing(this.my_inventory_component)},${v68})")
-    }
-    if heard.on && ((b42 && b72)) {
-        heard.call(">UStruct::IsChildOf(${heard.thing(v68)},${heard.thing(v55)})")
-    }
-    if heard.on && (b73) {
+    if heard.on && (b246) {
         heard.call(">AActor::GetWorldTimerManager(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
-    }
-    if heard.on && (b73) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
         heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::CreateUObject<APrimalShip%3e/+40%5d()")
-    }
-    if heard.on && (b73) {
         heard.call(">operator new(${40u64})")
-    }
-    if heard.on && (b73) {
         heard.call(">IBaseDelegateInstance_NoParams<void%3e::IBaseDelegateInstance_NoParams<void%3e(${heard.thing(blood_ark_server_core.ark_place(6, 0))})")
-    }
-    if heard.on && (b73) {
+        heard.call(">FDelegateHandle::FDelegateHandle(${heard.thing(blood_ark_server_core.ark_place(6, 8))},${(0u64).to_i32()})")
         heard.call(">FWeakObjectPtr::operator%3d(${heard.thing(blood_ark_server_core.ark_place(6, 16))},${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
-    }
-    if heard.on && (b73) {
-        heard.call(">FUObjectArray::AllocateSerialNumber(${heard.thing(blood_ark_server_core.ark_place(6, 16))},${v74})")
-    }
-    if heard.on && (b73) {
         heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d()")
-    }
-    if heard.on && (b73) {
         heard.call(">FTimerUnifiedDelegate::FTimerUnifiedDelegate(${heard.thing(blood_ark_server_core.ark_place(4, -128))},${heard.thing(blood_ark_server_core.ark_place(4, -248))})")
-    }
-    if heard.on && (b73) {
         heard.call(">TBaseDelegate_NoParams<void%3e::TBaseDelegate_NoParams<void%3e(${heard.thing(blood_ark_server_core.ark_place(4, -128))},${heard.thing(blood_ark_server_core.ark_place(4, -248))})")
-    }
-    if heard.on && (b73) {
         heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d()")
-    }
-    if heard.on && (b73) {
-        heard.call(">folded%5bTScriptDelegate<FWeakObjectPtr%3e::TScriptDelegate<FWeakObjectPtr%3e/+63%5d()")
-    }
-    if heard.on && (b73) {
-        heard.call(">FWeakObjectPtr::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -120))},${heard.thing(0u64)})")
-    }
-    if heard.on && (b73) {
-        heard.call(">FDelegateBase<FWeakObjectPtr>::GetUObject(${heard.thing(blood_ark_server_core.ark_place(4, -248))},${0u64})")
-    }
-    if heard.on && (b73) {
+        heard.call(">folded%5bTScriptDelegate<FWeakObjectPtr%3e::TScriptDelegate<FWeakObjectPtr%3e/+63%5d(${heard.thing(blood_ark_server_core.ark_place(4, -120))})")
+        heard.call(">FWeakObjectPtr::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -120))},${0u64})")
+        heard.call(">FDelegateBase<FWeakObjectPtr%3e::GetUObject(${heard.thing(blood_ark_server_core.ark_place(4, -248))},${0u64})")
         heard.call(">FTimerManager::InternalSetTimerForNextTick(${heard.thing(world.timer_manager)},${heard.thing(blood_ark_server_core.ark_place(4, -128))})")
     }
-    if heard.on && (b42) {
-        heard.call(">folded%5bAPrimalCharacter::BPNotifyInventoryItemChange/APrimalStructureItemContainer::BPNotifyInventoryItemChange%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if true { "T" } else { "F" }},${heard.thing(0u64)},${if false { "T" } else { "F" }})")
+    if heard.on && (b217) {
+        heard.call(">APrimalStructureItemContainer::BPNotifyInventoryItemChange(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${if true { "T" } else { "F" }},${heard.thing(0u64)},${if false { "T" } else { "F" }})")
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(v18)})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(blood_ark_server_core.ark_place(5, 21))},${heard.name(v18)},${0u64})")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map APrimalStructureItemContainer;,@stack66040;,nBPNotifyInventoryItemChange;)")
+        heard.call(">folded-low32(nBPNotifyInventoryItemChange;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map APrimalStructureItemContainer+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map APrimalStructureItemContainer;,30)")
+        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function APrimalStructureItemContainer::BPNotifyInventoryItemChange;,@stack65960;{bIsItemAdd=${if true { "T" } else { "F" }},theItem=${heard.thing(0u64)},bEquipItem=${if false { "T" } else { "F" }}})")
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b42) {
-        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(this.f_0x4933ad8)})")
+    if heard.on && (b247) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && (b42) {
-        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -424))})")
+    if heard.on && (b248) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && ((b75 && (b44 && b57))) {
-        heard.call(">UStruct::IsChildOf(${heard.thing(this.battery_class_override_class)},${heard.thing(v55)})")
+    if heard.on && (b249) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
     }
-    if heard.on && ((b75 && (b44 && b18))) {
-        heard.call(">UPrimalInventoryComponent::GetItemTemplateQuantity(${heard.thing(this.my_inventory_component)},${v68})")
+    if heard.on && (b250) {
+        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function APrimalStructureItemContainer::BPNotifyInventoryItemChange;,@stack65960;{bIsItemAdd=${if true { "T" } else { "F" }},theItem=${heard.thing(0u64)},bEquipItem=${if false { "T" } else { "F" }}})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     }
-    if heard.on && ((b75 && (b44 && b72))) {
-        heard.call(">UStruct::IsChildOf(${heard.thing(v68)},${heard.thing(v55)})")
+    if heard.on && (b280) {
+        heard.call(">UPrimalInventoryComponent::GetItemTemplateQuantity(${heard.thing(this.my_inventory_component)},(TSubclassOf<UPrimalItem> Class=${heard.thing(v132)}),${heard.thing(0u64)},${if true { "T" } else { "F" }},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
     }
-    if heard.on && (b76) {
+    if heard.on && (b281) {
         heard.call(">AActor::GetWorldTimerManager(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
-    }
-    if heard.on && (b76) {
+        heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
         heard.call(">folded%5bTBaseDelegate_NoParams<void%3e::CreateUObject<APrimalShip%3e/+40%5d()")
-    }
-    if heard.on && (b76) {
         heard.call(">operator new(${40u64})")
-    }
-    if heard.on && (b76) {
         heard.call(">IBaseDelegateInstance_NoParams<void%3e::IBaseDelegateInstance_NoParams<void%3e(${heard.thing(blood_ark_server_core.ark_place(6, 0))})")
-    }
-    if heard.on && (b76) {
+        heard.call(">FDelegateHandle::FDelegateHandle(${heard.thing(blood_ark_server_core.ark_place(6, 8))},${(0u64).to_i32()})")
         heard.call(">FWeakObjectPtr::operator%3d(${heard.thing(blood_ark_server_core.ark_place(6, 16))},${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
-    }
-    if heard.on && (b76) {
-        heard.call(">FUObjectArray::AllocateSerialNumber(${heard.thing(blood_ark_server_core.ark_place(6, 16))},${v74})")
-    }
-    if heard.on && (b76) {
         heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d()")
-    }
-    if heard.on && (b76) {
         heard.call(">FTimerUnifiedDelegate::FTimerUnifiedDelegate(${heard.thing(blood_ark_server_core.ark_place(4, -128))},${heard.thing(blood_ark_server_core.ark_place(4, -248))})")
-    }
-    if heard.on && (b76) {
         heard.call(">TBaseDelegate_NoParams<void%3e::TBaseDelegate_NoParams<void%3e(${heard.thing(blood_ark_server_core.ark_place(4, -128))},${heard.thing(blood_ark_server_core.ark_place(4, -248))})")
-    }
-    if heard.on && (b76) {
         heard.call(">folded%5bFSubobjectPtr::FSubobjectPtr/+4%5d()")
-    }
-    if heard.on && (b76) {
-        heard.call(">folded%5bTScriptDelegate<FWeakObjectPtr%3e::TScriptDelegate<FWeakObjectPtr%3e/+63%5d()")
-    }
-    if heard.on && (b76) {
-        heard.call(">FWeakObjectPtr::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -120))},${heard.thing(0u64)})")
-    }
-    if heard.on && (b76) {
-        heard.call(">FDelegateBase<FWeakObjectPtr>::GetUObject(${heard.thing(blood_ark_server_core.ark_place(4, -248))},${0u64})")
-    }
-    if heard.on && (b76) {
+        heard.call(">folded%5bTScriptDelegate<FWeakObjectPtr%3e::TScriptDelegate<FWeakObjectPtr%3e/+63%5d(${heard.thing(blood_ark_server_core.ark_place(4, -120))})")
+        heard.call(">FWeakObjectPtr::operator%3d(${heard.thing(blood_ark_server_core.ark_place(4, -120))},${0u64})")
+        heard.call(">FDelegateBase<FWeakObjectPtr%3e::GetUObject(${heard.thing(blood_ark_server_core.ark_place(4, -248))},${0u64})")
         heard.call(">FTimerManager::InternalSetTimerForNextTick(${heard.thing(world.timer_manager)},${heard.thing(blood_ark_server_core.ark_place(4, -128))})")
     }
-    this.b_adjust_damage_as_player_with_equipmenet = (if b42 { b43 } else { (if b44 { b43 } else { ((this.f_0xb20 & 0x1u8) != 0u8) }) })
-    this.b_only_consume_durability_on_equipment_for_enemies = (if b42 { b45 } else { (if b44 { b45 } else { ((this.f_0xb20 & 0x2u8) != 0u8) }) })
-    this.b_auto_activate_container = (if b42 { b46 } else { (if b44 { b46 } else { ((this.f_0xb20 & 0x4u8) != 0u8) }) })
-    this.b_can_toggle_activation = (if b42 { b47 } else { (if b44 { b47 } else { ((this.f_0xb20 & 0x8u8) != 0u8) }) })
-    this.b_auto_activate_when_fueled = (if b42 { b48 } else { (if b44 { b48 } else { ((this.f_0xb20 & 0x10u8) != 0u8) }) })
-    this.b_allow_custom_name = (if b42 { b49 } else { (if b44 { b49 } else { ((this.f_0xb20 & 0x20u8) != 0u8) }) })
-    this.b_container_activated = (if b42 { b50 } else { (if b44 { b50 } else { ((this.f_0xb20 & 0x40u8) != 0u8) }) })
-    this.b_only_use_spoiling_multipliers_if_activated = (if b42 { b51 } else { (if b44 { b51 } else { ((this.f_0xb20 & 0x80u8) != 0u8) }) })
-    this.b_crafting_substract_connected_water = (if b42 { b52 } else { (if b44 { b52 } else { ((this.f_0xb21 & 0x1u8) != 0u8) }) })
-    this.b_force_no_pin_locking = (if b42 { b53 } else { (if b44 { b53 } else { ((this.f_0xb21 & 0x2u8) != 0u8) }) })
+    this.b_adjust_damage_as_player_with_equipmenet = b254
+    this.b_only_consume_durability_on_equipment_for_enemies = b255
+    this.b_auto_activate_container = b256
+    this.b_can_toggle_activation = b257
+    this.b_auto_activate_when_fueled = b258
+    this.b_allow_custom_name = b259
+    this.b_container_activated = b260
+    this.b_only_use_spoiling_multipliers_if_activated = b261
+    this.b_crafting_substract_connected_water = b262
+    this.b_force_no_pin_locking = b263
+    this.b_server_bp_notify_inventory_item_changes = b264
+    this.b_client_bp_notify_inventory_item_changes = b265
+    this.b_display_activation_on_inventory_ui = b266
+    this.b_use_bp_get_fuel_consumption_multiplier = b267
+    this.b_prevent_toggle_activation = b268
+    this.b_server_bp_notify_inventory_item_changes_use_quantity = b269
+    this.b_started_underwater = b270
+    this.b_check_started_underwater = b271
+    this.b_display_activation_on_inventory_ui_secondary = b272
+    this.b_display_activation_on_inventory_ui_tertiary = b273
+    this.b_fuel_allow_activation_when_no_power = b274
+    this.b_powered_allow_battery = b275
+    this.b_powered_using_battery = b276
+    this.b_powered_has_battery = b277
+    this.b_powered_allow_solar = b278
+    this.b_powered_using_solar = b279
+    this.b_is_locked = b199
+    this.b_is_pin_locked = b200
+    this.b_has_fuel = b207
+    this.b_is_underwater = b202
+    this.fuel_item_true_class_class = v203
 }
 
 /// @derived pure-blood APrimalStructureItemContainer::EnableActive

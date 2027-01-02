@@ -368,8 +368,8 @@ pub fn ExprWriter.u(mut ew: ExprWriter, arena: ExprArena, n: u32) -> str fails {
         }
         .Ite { cond, t: tv, f: fv } => {
             let cs = ew.b(arena, cond)?
-            let ts = ew.u(arena, tv)?
-            let fs = ew.u(arena, fv)?
+            let ts = turned(ew.u(arena, tv)?, "u${wide(arena.width(tv))}", t.clone())
+            let fs = turned(ew.u(arena, fv)?, "u${wide(arena.width(fv))}", t.clone())
             "(if ${cs} { ${ts} } else { ${fs} })"
         }
         .Cat { parts } => {
@@ -517,8 +517,8 @@ pub fn ExprWriter.s(mut ew: ExprWriter, arena: ExprArena, n: u32) -> str fails {
         }
         .Ite { cond, t: tv, f: fv } => {
             let cs = ew.b(arena, cond)?
-            let ts = ew.s(arena, tv)?
-            let fs = ew.s(arena, fv)?
+            let ts = turned(ew.s(arena, tv)?, "i${wide(arena.width(tv))}", t.clone())
+            let fs = turned(ew.s(arena, fv)?, "i${wide(arena.width(fv))}", t.clone())
             "(if ${cs} { ${ts} } else { ${fs} })"
         }
         .Binary { op: bop, a, b } => {

@@ -320,21 +320,106 @@ fn frame_write_stmt(kind: str, path: str, expr: str) -> str {
 }
 
 fn is_thing_node(arena: ExprArena, id: u32, depth: u32) -> bool {
+    is_thing_node_with(arena, id, Set.new<u32>(), depth)
+}
+
+fn is_thing_node_with(arena: ExprArena, id: u32, ptr_arg_syms: Set<u32>, depth: u32) -> bool {
     if depth > 6u32 { return false }
     match arena.nodes[id.to_u64()].op.clone() {
         .Ptr { .. } => true
         .Registered { kind, .. } => kind != REG_NAME
         .Leaf { is_ptr_kind, .. } => is_ptr_kind
         .Elem { is_ptr_kind, .. } => is_ptr_kind
-        .Named { sym, .. } => arena.sym_str(sym) == "arg0"
-        .Ext { src, lo: 0u32 } => is_thing_node(arena, src, depth + 1u32)
+        .Named { sym, .. } => arena.sym_str(sym) == "arg0" || ptr_arg_syms.contains(sym)
+        .Ext { src, lo: 0u32 } => is_thing_node_with(arena, src, ptr_arg_syms, depth + 1u32)
         _ => false
     }
 }
 
+fn escape_blood_lit(s: str) -> str {
+    s.replace("\\", "\\\\").replace("\"", "\\\"").replace("$$", "$$$$")
+}
+
+fn format_event_block(mut w: ExprWriter, arena: ExprArena, spec: EventBlockSpec) -> str fails { EmitError } {
+    let buf = std.bytes.Bytes.with_capacity(256u64)
+    let i = 0u64
+    while i < spec.pieces.len() {
+        let pc = spec.pieces[i].clone()
+        i += 1u64
+        buf.push_str(escape_blood_lit(pc.prefix))
+        let nid = pc.node_id
+        let pk = pc.kind
+        let s = if pk == "thing" {
+            let u = w.u(arena, nid)?
+            "$${heard.thing(${u})}"
+        } else if pk == "name" {
+            let u = w.u(arena, nid)?
+            "$${heard.name(${u})}"
+        } else if pk == "f32" {
+            let f = w.f(arena, nid)?
+            "$${heard.f32(${f})}"
+        } else if pk == "f64" {
+            let f = w.f(arena, nid)?
+            "$${heard.f64(${f})}"
+        } else if pk == "bool" {
+            let b = w.b(arena, nid)?
+            "$${if ${b} { \"T\" } else { \"F\" }}"
+        } else if pk == "text" {
+            let u = w.u(arena, nid)?
+            "$${heard.text(${u})}"
+        } else if pk == "list" {
+            let u = w.u(arena, nid)?
+            "$${heard.list(${u})}"
+        } else if pk.starts_with("weak_ptr:") {
+            let wt = pk[9u64..pk.len()].clone()
+            let oi = w.u(arena, nid)?
+            let sn = w.u(arena, pc.extra_id)?
+            "$${heard.weak_ptr(\"${wt}\", (${oi}).to_i32(), (${sn}).to_i32())}"
+        } else if pk == "i8" || pk == "i16" || pk == "i32" || pk == "i64" {
+            let u = w.u(arena, nid)?
+            if u.ends_with(".to_${pk}()") { "$${${u}}" } else { "$${(${u}).to_${pk}()}" }
+        } else {
+            let u = w.u(arena, nid)?
+            "$${${u}}"
+        }
+        buf.push_str(s)
+    }
+    buf.push_str(escape_blood_lit(spec.suffix))
+    buf.to_str() catch { _ => "" }
+}
+
 fn emit_call_stmts(mut w: ExprWriter, arena: ExprArena, calls: Vec<CallRecord>) -> Vec<str> fails { EmitError } {
+    emit_call_stmts_full(mut w, arena, calls, Vec.new<EventBlockSpec>(), Set.new<u32>())?
+}
+
+fn flush_call_group(kind: u32, cs: str, lines: Vec<str>, mut out_stmts: Vec<str>) {
+    if kind == 0u32 || lines.is_empty() { return }
+    if kind == 1u32 {
+        if lines.len() == 1u64 {
+            out_stmts.push("    if heard.on { ${lines[0u64]} }\n")
+        } else {
+            let buf = "    if heard.on {\n"
+            for li in 0..lines.len() {
+                buf.push("        ${lines[li]}\n")
+            }
+            buf.push("    }\n")
+            out_stmts.push(buf)
+        }
+    } else {
+        let buf = "    if heard.on && (${cs}) {\n"
+        for li in 0..lines.len() {
+            buf.push("        ${lines[li]}\n")
+        }
+        buf.push("    }\n")
+        out_stmts.push(buf)
+    }
+}
+
+fn emit_call_stmts_full(mut w: ExprWriter, arena: ExprArena, calls: Vec<CallRecord>, event_blocks: Vec<EventBlockSpec>, ptr_arg_syms: Set<u32>) -> Vec<str> fails { EmitError } {
     let stmts = Vec.new<str>()
-    let cond_var_n = 0u32
+    let cur_cond_kind = 0u32
+    let cur_cond_str = ""
+    let cur_lines = Vec.new<str>()
     let ci = 0u64
     while ci < calls.len() {
         let rec = calls[ci].clone()
@@ -347,13 +432,19 @@ fn emit_call_stmts(mut w: ExprWriter, arena: ExprArena, calls: Vec<CallRecord>) 
             let explicit_k = if ai < rec.arg_kinds.len() { rec.arg_kinds[ai].clone() } else { "" }
             let ak = if !explicit_k.is_empty() {
                 explicit_k
-            } else if is_thing_node(arena, aid, 0u32) {
+            } else if is_thing_node_with(arena, aid, ptr_arg_syms, 0u32) {
                 "thing"
             } else {
                 "u64"
             }
             let a_opt: Option<str> = try {
-                let s = if ak == "thing" {
+                let s = if ak.starts_with("lit:") {
+                    escape_blood_lit(ak[4u64..ak.len()].clone())
+                } else if ak.starts_with("block:") {
+                    let bidx = std.num.parse_u64(ak[6u64..ak.len()].clone()) catch { _ => 999999u64 }
+                    if bidx >= event_blocks.len() { fail EmitError.NotPlain { reason: "bad event block idx" } }
+                    format_event_block(mut w, arena, event_blocks[bidx].clone())?
+                } else if ak == "thing" {
                     let u = w.u(arena, aid)?
                     if arena.is_const_any(aid) && arena.const_val(aid) >= 0x80000000u64 {
                         "$${${u}}"
@@ -411,7 +502,7 @@ fn emit_call_stmts(mut w: ExprWriter, arena: ExprArena, calls: Vec<CallRecord>) 
         }
         let arg_str = if args_ok {
             let joined = std.text.join(fargs, ",")
-            if joined.len() <= 2048u64 { joined } else { "" }
+            if joined.len() <= 8192u64 { joined } else { "" }
         } else { "" }
         let body_name = if rec.name.starts_with(">") {
             ">${escape_call_name(rec.name[1u64..rec.name.len()].clone())}"
@@ -420,22 +511,28 @@ fn emit_call_stmts(mut w: ExprWriter, arena: ExprArena, calls: Vec<CallRecord>) 
         }
         let safe_name = body_name.replace("\\", "\\\\").replace("\"", "\\\"").replace("$$", "$$$$")
         let call_line = "heard.call(\"${safe_name}(${arg_str})\")"
-        if rec.cond == NODE_ONE {
-            stmts.push("    if heard.on { ${call_line} }\n")
-        } else {
+        let next_kind = 1u32
+        let next_cs = ""
+        if rec.cond != NODE_ONE {
             let saved_sz = w.size
             let c_opt: Option<str> = try { .Some(w.b(arena, rec.cond)?) } catch { _ => .None }
             if w.size - saved_sz > 8192u64 { w.size = saved_sz + 8192u64 }
-            match c_opt {
-                .Some(cs) => {
-                    stmts.push("    if heard.on && (${cs}) {\n        ${call_line}\n    }\n")
-                }
-                .None => {
-                    stmts.push("    if heard.on { ${call_line} }\n")
-                }
+            if c_opt is .Some(cs) {
+                next_kind = 2u32
+                next_cs = cs
             }
         }
+        if cur_cond_kind == next_kind && cur_cond_str == next_cs && cur_lines.len() < 64u64 {
+            cur_lines.push(call_line)
+        } else {
+            flush_call_group(cur_cond_kind, cur_cond_str.clone(), cur_lines.clone(), mut stmts)
+            cur_cond_kind = next_kind
+            cur_cond_str = next_cs
+            cur_lines = Vec.new<str>()
+            cur_lines.push(call_line)
+        }
     }
+    flush_call_group(cur_cond_kind, cur_cond_str, cur_lines, mut stmts)
     stmts
 }
 
@@ -563,6 +660,20 @@ pub fn emit_typed_fn(
             pcai += 1u64
         }
     }
+    let pebi = 0u64
+    while pebi < lifted.event_blocks.len() {
+        let pblk = lifted.event_blocks[pebi].clone()
+        pebi += 1u64
+        let ppi = 0u64
+        while ppi < pblk.pieces.len() {
+            let ppc = pblk.pieces[ppi].clone()
+            ppi += 1u64
+            count_refs(arena, ppc.node_id, mut pre_counts, mut pre_order)
+            if ppc.extra_id != 0u32 {
+                count_refs(arena, ppc.extra_id, mut pre_counts, mut pre_order)
+            }
+        }
+    }
 
     let pi = 0u64
     while pi < pre_order.len() {
@@ -680,7 +791,9 @@ pub fn emit_typed_fn(
                         extra_roots.insert(rprefix.clone(), rroot.clone())
                     }
                     let bit_lo = (raw_off * 8i64).to_u32()
-                    let pieces = pl.pieces(rclass.clone(), bit_lo, 8u32) catch { _ => Vec.new<LeafDef>() }
+                    let raw_w = arena.nodes[i].w
+                    let rw = wide(raw_w)
+                    let pieces = pl.pieces(rclass.clone(), bit_lo, raw_w) catch { _ => Vec.new<LeafDef>() }
                     let expr_terms = Vec.new<str>()
                     if true {
                         let rpi = 0u64
@@ -731,7 +844,7 @@ pub fn emit_typed_fn(
                                 }
                             }
                             let lo = if bit_lo > lf.at { bit_lo } else { lf.at }
-                            let hi = if bit_lo + 8u32 < lf.at + lf.width { bit_lo + 8u32 } else { lf.at + lf.width }
+                            let hi = if bit_lo + raw_w < lf.at + lf.width { bit_lo + raw_w } else { lf.at + lf.width }
                             let nbits = if hi > lo { hi - lo } else { 0u32 }
                             if nbits == 0u32 { continue }
                             let out_shift = lo - bit_lo
@@ -739,7 +852,7 @@ pub fn emit_typed_fn(
                             let field_kind = existing_kinds.lookup(fname.clone()) ?? fkind.clone()
                             let wbits = wide(lf.width)
                             let bits_s = if field_kind == "bool" {
-                                "(if ${field_ref} { 1u8 } else { 0u8 })"
+                                "(if ${field_ref} { 1u${rw} } else { 0u${rw} })"
                             } else if field_kind == "f32" {
                                 "std.f32.to_bits(${field_ref})"
                             } else if field_kind == "f64" {
@@ -749,17 +862,17 @@ pub fn emit_typed_fn(
                             } else {
                                 field_ref.clone()
                             };
-                            let mut_bits = if field_kind == "bool" { bits_s } else { "((${bits_s} >> ${in_shift}u${wbits}) & ${if nbits >= 8u32 { 0xffu64 } else { (1u64 << nbits.to_u64()) - 1u64 }}u${wbits})" };
-                            let as_u8 = if field_kind == "bool" { mut_bits } else if wbits == 8u32 { mut_bits } else { "${mut_bits}.to_u8()" };
-                            let masked = if field_kind == "bool" || nbits == 8u32 || wbits == 8u32 { as_u8 } else { "(${as_u8} & ${if nbits >= 8u32 { 255u64 } else { (1u64 << nbits.to_u64()) - 1u64 }}u8)" };
-                            let placed = if out_shift > 0u32 { "(${masked} << ${out_shift}u8)" } else { masked };
+                            let shifted = if field_kind == "bool" || in_shift == 0u32 { bits_s } else { "(${bits_s} >> ${in_shift}u${wbits})" }
+                            let as_rw = if field_kind == "bool" || wbits == rw { shifted } else { "${shifted}.to_u${rw}()" }
+                            let masked = if field_kind == "bool" || nbits >= rw { as_rw } else { "(${as_rw} & ${(1u64 << nbits.to_u64()) - 1u64}u${rw})" }
+                            let placed = if out_shift > 0u32 { "(${masked} << ${out_shift}u${rw})" } else { masked }
                             expr_terms.push(placed)
                         }
                     }
-                    let raw_expr = if expr_terms.is_empty() { "0u8" } else if expr_terms.len() == 1u64 { expr_terms[0u64].clone() } else { "(${std.text.join(expr_terms, " | ")})" }
+                    let raw_expr = if expr_terms.is_empty() { "0u${rw}" } else if expr_terms.len() == 1u64 { expr_terms[0u64].clone() } else { "(${std.text.join(expr_terms, " | ")})" }
                     w.raw_leaf_names.insert(i.to_u32(), raw_expr)
                 } else {
-                    w.raw_leaf_names.insert(i.to_u32(), "0u8")
+                    w.raw_leaf_names.insert(i.to_u32(), "0u${wide(arena.nodes[i].w)}")
                 }
             } else if !w.leaf_names.contains(leaf_id) {
                 let resolved = false
@@ -781,8 +894,25 @@ pub fn emit_typed_fn(
                     }
                     if obj_name == "program" {
                         let gname = if lm.obj_class == "FUObjectArray" { "gu_object_array_${fname}" } else { fname.clone() }
+                        let prog_bclass = mp.register_type("ArkProgram")
+                        let prog_fields = mp.fields.lookup(prog_bclass.clone()) ?? Vec.new<FieldSpec>()
+                        let canon_k = fkind.clone()
+                        let has_pf = false
+                        let pfi = 0u64
+                        while pfi < prog_fields.len() {
+                            if prog_fields[pfi].name == gname {
+                                canon_k = prog_fields[pfi].kind.clone()
+                                has_pf = true
+                                break
+                            }
+                            pfi += 1u64
+                        }
+                        if !has_pf {
+                            prog_fields.push(FieldSpec { off: (lf.at / 8u32).to_i64(), width: lf.width, name: gname.clone(), kind: canon_k.clone() })
+                            mp.fields.insert(prog_bclass, prog_fields)
+                        }
                         w.leaf_names.insert(leaf_id, "program.${gname}")
-                        w.leaf_kinds.insert(leaf_id, fkind.clone())
+                        w.leaf_kinds.insert(leaf_id, canon_k)
                     } else if obj_name == "arg0" {
                         let canon_k = existing_kinds.lookup(fname.clone()) ?? fkind.clone()
                         let canon_frk = if frkind == "thing" && canon_k == "u64" { "thing" } else { canon_k.clone() }
@@ -867,8 +997,25 @@ pub fn emit_typed_fn(
                     let fname = "f_${format_hex_u64(leaf_id.to_u64())}"
                     let fkind = "u${wide(arena.nodes[i].w)}"
                     if obj_name_fb == "program" {
+                        let prog_bclass = mp.register_type("ArkProgram")
+                        let prog_fields = mp.fields.lookup(prog_bclass.clone()) ?? Vec.new<FieldSpec>()
+                        let canon_k = fkind.clone()
+                        let has_pf = false
+                        let pfi = 0u64
+                        while pfi < prog_fields.len() {
+                            if prog_fields[pfi].name == fname {
+                                canon_k = prog_fields[pfi].kind.clone()
+                                has_pf = true
+                                break
+                            }
+                            pfi += 1u64
+                        }
+                        if !has_pf {
+                            prog_fields.push(FieldSpec { off: leaf_id.to_i64(), width: arena.nodes[i].w, name: fname.clone(), kind: canon_k.clone() })
+                            mp.fields.insert(prog_bclass, prog_fields)
+                        }
                         w.leaf_names.insert(leaf_id, "program.${fname}")
-                        w.leaf_kinds.insert(leaf_id, fkind)
+                        w.leaf_kinds.insert(leaf_id, canon_k)
                     } else {
                         let canon_k = existing_kinds.lookup(fname.clone()) ?? fkind.clone()
                         w.leaf_names.insert(leaf_id, "this.${fname}")
@@ -1048,7 +1195,7 @@ pub fn emit_typed_fn(
         }
     }
     if !bclass.is_empty() {
-        mp.fields.insert(bclass.clone(), existing)
+        mp.fields.insert(bclass.clone(), existing.clone())
     }
 
     let this_mut = !write_specs.is_empty()
@@ -1077,11 +1224,117 @@ pub fn emit_typed_fn(
             cai += 1u64
         }
     }
+    let cebi = 0u64
+    while cebi < lifted.event_blocks.len() {
+        let cblk = lifted.event_blocks[cebi].clone()
+        cebi += 1u64
+        let cpi = 0u64
+        while cpi < cblk.pieces.len() {
+            let cpc = cblk.pieces[cpi].clone()
+            cpi += 1u64
+            count_refs(arena, cpc.node_id, mut counts, mut order)
+            if cpc.extra_id != 0u32 {
+                count_refs(arena, cpc.extra_id, mut counts, mut order)
+            }
+        }
+    }
     let ovi = 0u64
     while ovi < order.len() {
         let nid = order[ovi]
         ovi += 1u64
         match arena.nodes[nid.to_u64()].op.clone() {
+            .Leaf { obj, leaf_id, .. } => {
+                if leaf_id >= 0x80000000u32 && !w.raw_leaf_names.contains(nid) {
+                    let raw_off = (leaf_id & 0x7fffffffu32).to_i64()
+                    let symname = arena.sym_str(obj)
+                    let rprefix = if symname == "arg0" { "this" } else if symname == "arg1" || symname == "arg2" || symname == "arg3" || symname == "arg4" || symname == "arg5" || symname == "arg6" || symname == "arg7" { "${symname}_obj" } else { snake(symname) }
+                    let rclass = if symname == "arg0" { this_kind.clone() } else { extra_classes.lookup(rprefix.clone()) ?? "" }
+                    let raw_w = arena.nodes[nid.to_u64()].w
+                    let rw = wide(raw_w)
+                    if !rclass.is_empty() {
+                        let bit_lo = (raw_off * 8i64).to_u32()
+                        let pieces = pl.pieces(rclass.clone(), bit_lo, raw_w) catch { _ => Vec.new<LeafDef>() }
+                        let expr_terms = Vec.new<str>()
+                        let rpi = 0u64
+                        while rpi < pieces.len() {
+                            let lf = pieces[rpi].clone()
+                            rpi += 1u64
+                            let raw_p = if !lf.paths.is_empty() { lf.paths[0u64].clone() } else { "f_${format_hex_u64(raw_off.to_u64())}" }
+                            let fname = snake(raw_p.replace("#num", " count").replace("#max", " room").replace("#data", " data"))
+                            let fkind = blood_kind_of(lf.clone())
+                            let frkind = frame_kind_of(lf.clone())
+                            let field_ref = if rprefix == "this" { "this.${fname}" } else { "${rprefix}.${fname}" }
+                            if rprefix == "this" {
+                                let canon_k = existing_kinds.lookup(fname.clone()) ?? fkind.clone()
+                                if !existing_kinds.contains(fname.clone()) {
+                                    existing_kinds.insert(fname.clone(), canon_k.clone())
+                                    if !seen_names.contains(fname.clone()) {
+                                        let _ = seen_names.insert(fname.clone())
+                                        existing.push(FieldSpec { off: (lf.at / 8u32).to_i64(), width: lf.width, name: fname.clone(), kind: canon_k.clone() })
+                                        if !bclass.is_empty() { mp.fields.insert(bclass.clone(), existing.clone()) }
+                                    }
+                                }
+                                if !read_seen.contains(fname.clone()) {
+                                    let _ = read_seen.insert(fname.clone())
+                                    read_fields.push((fname.clone(), if frkind == "thing" && canon_k == "u64" { "thing" } else { canon_k.clone() }, "this${raw_p}"))
+                                }
+                            } else if extra_types.lookup(rprefix.clone()) is .Some(sub_bclass) {
+                                let sub_fields = mp.fields.lookup(sub_bclass.clone()) ?? Vec.new<FieldSpec>()
+                                let has_sf = false
+                                let sfi = 0u64
+                                while sfi < sub_fields.len() {
+                                    if sub_fields[sfi].name == fname { has_sf = true; break }
+                                    sfi += 1u64
+                                }
+                                if !has_sf {
+                                    sub_fields.push(FieldSpec { off: (lf.at / 8u32).to_i64(), width: lf.width, name: fname.clone(), kind: fkind.clone() })
+                                    mp.fields.insert(sub_bclass.clone(), sub_fields)
+                                }
+                                let rroot = extra_roots.lookup(rprefix.clone()) ?? symname.clone()
+                                let er = extra_reads.lookup(rprefix.clone()) ?? Vec.new<(str, str, str)>()
+                                let has_er = false
+                                let eri = 0u64
+                                while eri < er.len() {
+                                    if er[eri].0 == fname { has_er = true; break }
+                                    eri += 1u64
+                                }
+                                if !has_er {
+                                    er.push((fname.clone(), frkind.clone(), "${rroot}${raw_p}"))
+                                    extra_reads.insert(rprefix.clone(), er)
+                                }
+                            }
+                            let lo = if bit_lo > lf.at { bit_lo } else { lf.at }
+                            let hi = if bit_lo + raw_w < lf.at + lf.width { bit_lo + raw_w } else { lf.at + lf.width }
+                            let nbits = if hi > lo { hi - lo } else { 0u32 }
+                            if nbits == 0u32 { continue }
+                            let out_shift = lo - bit_lo
+                            let in_shift = if bit_lo > lf.at { bit_lo - lf.at } else { 0u32 }
+                            let field_kind = existing_kinds.lookup(fname.clone()) ?? fkind.clone()
+                            let wbits = wide(lf.width)
+                            let bits_s = if field_kind == "bool" {
+                                "(if ${field_ref} { 1u${rw} } else { 0u${rw} })"
+                            } else if field_kind == "f32" {
+                                "std.f32.to_bits(${field_ref})"
+                            } else if field_kind == "f64" {
+                                "std.f64.to_bits(${field_ref})"
+                            } else if field_kind.starts_with("i") {
+                                if wbits == 8u32 { "${field_ref}.to_u8()" } else { "${field_ref}.to_u${wbits}()" }
+                            } else {
+                                field_ref.clone()
+                            }
+                            let shifted = if field_kind == "bool" || in_shift == 0u32 { bits_s } else { "(${bits_s} >> ${in_shift}u${wbits})" }
+                            let as_rw = if field_kind == "bool" || wbits == rw { shifted } else { "${shifted}.to_u${rw}()" }
+                            let masked = if field_kind == "bool" || nbits >= rw { as_rw } else { "(${as_rw} & ${(1u64 << nbits.to_u64()) - 1u64}u${rw})" }
+                            let placed = if out_shift > 0u32 { "(${masked} << ${out_shift}u${rw})" } else { masked }
+                            expr_terms.push(placed)
+                        }
+                        let raw_expr = if expr_terms.is_empty() { "0u${rw}" } else if expr_terms.len() == 1u64 { expr_terms[0u64].clone() } else { "(${std.text.join(expr_terms, " | ")})" }
+                        w.raw_leaf_names.insert(nid, raw_expr)
+                    } else {
+                        w.raw_leaf_names.insert(nid, "0u${rw}")
+                    }
+                }
+            }
             .Var { loop_id, slot } => {
                 let lv = "round${loop_id}_${slot}"
                 if !loop_var_seen.contains(lv.clone()) {
@@ -1380,7 +1633,7 @@ pub fn emit_typed_fn(
             }
         }
         w.size = 0u64
-        let cstmts = emit_call_stmts(mut w, arena, lifted.calls.clone())?
+        let cstmts = emit_call_stmts_full(mut w, arena, lifted.calls.clone(), lifted.event_blocks.clone(), lifted.ptr_arg_syms.clone())?
         let ci = 0u64
         while ci < cstmts.len() {
             out.push_str(cstmts[ci])
@@ -1448,7 +1701,7 @@ pub fn emit_typed_fn(
 
         // 2. Emit calls, writes, and return expression with plain local names, then compute exact promoted set.
         w.size = 0u64
-        let cstmts_raw = emit_call_stmts(mut w, arena, lifted.calls.clone())?
+        let cstmts_raw = emit_call_stmts_full(mut w, arena, lifted.calls.clone(), lifted.event_blocks.clone(), lifted.ptr_arg_syms.clone())?
         let write_stmts_raw = Vec.new<str>()
         let wsi_p = 0u64
         while wsi_p < write_specs.len() {

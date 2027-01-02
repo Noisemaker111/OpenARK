@@ -799,17 +799,25 @@ pub fn u_primal_inventory_component_tick_component(mut this: blood_ark_server_co
 pub fn u_primal_ship_ability_component_tick_component(this: blood_ark_server_core.UPrimalShipAbilityComponent, arg2: u64, arg3: u64, xmm1: u64, world_ptr: u64, mut heard: blood_ark_server_core.Heard) {
     if heard.on { heard.call(">UActorComponent::TickComponent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.f32(std.f32.from_bits(xmm1.to_u32()))},${(arg2).to_i32()},${heard.thing(arg3)})") }
     if heard.on && (this.b_use_bp_on_component_tick) {
-        heard.call(">UClass::FindFunctionByName(${heard.thing(this.class)},${heard.name(0x800003a1u64)},~)")
-    }
-    if heard.on && (this.b_use_bp_on_component_tick) {
-        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.thing(blood_ark_server_core.ark_place(3, 27))},${heard.thing(blood_ark_server_core.ark_place(4, -40))})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(blood_ark_server_core.ark_place(5, 46))},${heard.name(0x800003a1u64)},~)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalShipAbilityComponent;,@stack65608;,nBPOnComponentTick;)")
+        heard.call(">folded-low32(nBPOnComponentTick;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalShipAbilityComponent+56;)")
+        heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UActorComponent;,@stack65608;,nBPOnComponentTick;)")
+        heard.call(">folded-low32(nBPOnComponentTick;)")
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UActorComponent+56;)")
+        heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UActorComponent;,15)")
+        heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},@function UActorComponent::BPOnComponentTick;,@stack65576;{DeltaTime=${heard.f32(std.f32.from_bits(xmm1.to_u32()))}})")
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
     }
     if heard.on && (!this.b_is_active) {
         heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${0u64})")
     }
-    if heard.on { heard.call(">UPrimalShipAbilityComponent::UpdateCooldowns(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
-    if heard.on { heard.call(">UActorComponent::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
-    if heard.on { heard.call(">UWorld::GetTimeSeconds(${heard.thing(world_ptr)})") }
+    if heard.on {
+        heard.call(">UPrimalShipAbilityComponent::UpdateCooldowns(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">UActorComponent::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+        heard.call(">UWorld::GetTimeSeconds(${heard.thing(world_ptr)})")
+    }
 }
 
 /// @derived pure-blood UPrimalUI::DisableClipChildren

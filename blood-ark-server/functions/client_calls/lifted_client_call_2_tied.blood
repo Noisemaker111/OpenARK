@@ -26,9 +26,15 @@ pub fn lifted_client_call_2_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "APrimalWeaponBow::ServerSetPullString_Implementation" => {
-            let this = blood_ark_server_core.APrimalWeaponBow { b_pending_pull_string: f.bool(["this.bPendingPullString"]), b_new_pull_string_event: f.bool(["this.bNewPullStringEvent"]), b_is_playing_pull_string_anim: f.bool(["this.bIsPlayingPullStringAnim"]), b_did_fire_weapon: f.bool(["this.bDidFireWeapon"]), b_is_last_arrow: f.bool(["this.bIsLastArrow"]), b_dont_require_idle_for_reload: f.bool(["this.bDontRequireIdleForReload"]), b_use_bp_can_start_fire: f.bool(["this.bUseBPCanStartFire"]) }
+            let this = blood_ark_server_core.APrimalWeaponBow { b_pending_pull_string: f.bool(["this.bPendingPullString"]), b_new_pull_string_event: f.bool(["this.bNewPullStringEvent"]), b_is_playing_pull_string_anim: f.bool(["this.bIsPlayingPullStringAnim"]), b_did_fire_weapon: f.bool(["this.bDidFireWeapon"]), b_is_last_arrow: f.bool(["this.bIsLastArrow"]), b_dont_require_idle_for_reload: f.bool(["this.bDontRequireIdleForReload"]), b_use_bp_can_start_fire: f.bool(["this.bUseBPCanStartFire"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_prevent_regular_force_net_update: f.bool(["this.bPreventRegularForceNetUpdate"]), net_dormancy: f.number(["this.NetDormancy"]).to_u8(), last_frame_force_net_update: f.number(["this.LastFrameForceNetUpdate"]).to_i32(), b_net_use_client_relevancy: f.bool(["this.bNetUseClientRelevancy"]), b_use_network_spatialization: f.bool(["this.bUseNetworkSpatialization"]), b_only_relevant_to_owner: f.bool(["this.bOnlyRelevantToOwner"]), net_update_time: f.f64(["this.NetUpdateTime"]), b_net_multicasting: f.bool(["this.bNetMulticasting"]) }
             let arg1 = (if f.bool(["arg0"]) { 1u64 } else { 0u64 })
-            a_primal_weapon_bow_server_set_pull_string_implementation(mut this, arg1, mut f.heard)
+            let world = blood_ark_server_core.UWorld { frame_counter: f.number(["world.FrameCounter"]).to_i32(), net_driver: f.thing(["world.NetDriver"]), time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n14_93 = blood_ark_server_core.UNetDriver { client_connections_count: f.number(["world.NetDriver.ClientConnections#num"]).to_i32() }
+            let n15_95 = blood_ark_server_core.UNetConnection { value: f.thing(["world.NetDriver.ClientConnections#data"]) }
+            let e_18_98 = blood_ark_server_core.UActorChannel { spawn_acked: f.bool(["*e_18_98.SpawnAcked"]), b_actor_must_stay_dirty: f.bool(["*e_18_98.bActorMustStayDirty"]), b_actor_still_initial: f.bool(["*e_18_98.bActorStillInitial"]), b_is_replicating_actor: f.bool(["*e_18_98.bIsReplicatingActor"]), b_force_net_update: f.bool(["*e_18_98.bForceNetUpdate"]), b_clear_recent_actor_refs: f.bool(["*e_18_98.bClearRecentActorRefs"]) }
+            a_primal_weapon_bow_server_set_pull_string_implementation(mut this, arg1, world, n14_93, n15_95, e_18_98, mut f.heard)
+            f.put(["this.LastFrameForceNetUpdate"], "${this.last_frame_force_net_update}")
+            f.put(["this.NetUpdateTime"], f.heard.f64(this.net_update_time))
             f.put(["this.bIsPullingString"], if this.b_is_pulling_string { "T" } else { "F" })
             f.give("-")
         }
@@ -48,13 +54,36 @@ pub fn lifted_client_call_2_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "APrimalWeaponGPS::ServerShowBoth_Implementation" => {
-            let this = blood_ark_server_core.APrimalWeaponGPS { b_use_compass_instead_of_gps: f.bool(["this.bUseCompassInsteadOfGPS"]), b_zoom_in_map: f.bool(["this.bZoomInMap"]), b_zoom_in_gps: f.bool(["this.bZoomInGPS"]), b_was_first_person: f.bool(["this.bWasFirstPerson"]), role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]), tpv_map_and_gps_idle: f.thing(["this.TPV_MapAndGPSIdle"]) }
-            let n1_1 = blood_ark_server_core.AShooterCharacter { role: f.number(["this.MyPawn.Role"]).to_u8(), synced_montage: f.thing(["this.MyPawn.SyncedMontage"]), b_is_female: f.bool(["this.MyPawn.bIsFemale"]), mesh_object: f.thing(["this.MyPawn.Mesh.Object"]), b_pending_kill_pending: f.bool(["this.MyPawn.bPendingKillPending"]), object_flags: f.number(["this.MyPawn.ObjectFlags"]).to_u32(), death_anim: f.thing(["this.MyPawn.DeathAnim"]), b_is_dead: f.bool(["this.MyPawn.bIsDead"]), b_use_bp_on_anim_played_notify: f.bool(["this.MyPawn.bUseBPOnAnimPlayedNotify"]), b_use_bp_allow_play_montage: f.bool(["this.MyPawn.bUseBPAllowPlayMontage"]), b_sleeping_use_ragdoll: f.bool(["this.MyPawn.bSleepingUseRagdoll"]), b_is_sleeping: f.bool(["this.MyPawn.bIsSleeping"]), b_stasised: f.bool(["this.MyPawn.bStasised"]) }
-            let n15_5 = blood_ark_server_core.USkeletalMeshComponent { anim_script_instance: f.thing(["this.MyPawn.Mesh.Object.AnimScriptInstance"]), b_recently_rendered: f.bool(["this.MyPawn.Mesh.Object.bRecentlyRendered"]), global_anim_rate_scale: f.f32(["this.MyPawn.Mesh.Object.GlobalAnimRateScale"]), b_never_tick_on_dedi_server: f.bool(["this.MyPawn.Mesh.Object.bNeverTickOnDediServer"]) }
-            let n1_2 = blood_ark_server_core.UAnimMontage { b_client_play_when_not_rendered: f.bool(["this.TPV_MapAndGPSIdle.bClientPlayWhenNotRendered"]), b_force_tick_pose_and_server_update_mesh: f.bool(["this.TPV_MapAndGPSIdle.bForceTickPoseAndServerUpdateMesh"]) }
-            a_primal_weapon_gps_server_show_both_implementation(mut this, n1_1, n15_5, n1_2, mut f.heard)
+            let this = blood_ark_server_core.APrimalWeaponGPS { my_pawn: f.thing(["this.MyPawn"]), tpv_map_and_gps_idle: f.thing(["this.TPV_MapAndGPSIdle"]), b_use_compass_instead_of_gps: f.bool(["this.bUseCompassInsteadOfGPS"]), b_zoom_in_map: f.bool(["this.bZoomInMap"]), b_zoom_in_gps: f.bool(["this.bZoomInGPS"]), b_was_first_person: f.bool(["this.bWasFirstPerson"]), role: f.number(["this.Role"]).to_u8(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg2 = f.number(["arg1"])
+            let n1_16 = blood_ark_server_core.AShooterCharacter { synced_montage: f.thing(["this.MyPawn.SyncedMontage"]), role: f.number(["this.MyPawn.Role"]).to_u8(), last_montage_sync_time: f.f64(["this.MyPawn.LastMontageSyncTime"]), synced_montage_duration: f.f32(["this.MyPawn.SyncedMontageDuration"]), b_pending_kill_pending: f.bool(["this.MyPawn.bPendingKillPending"]), object_flags: f.number(["this.MyPawn.ObjectFlags"]).to_u32(), mesh_object: f.thing(["this.MyPawn.Mesh.Object"]), death_anim: f.thing(["this.MyPawn.DeathAnim"]), b_is_dead: f.bool(["this.MyPawn.bIsDead"]), b_use_bp_allow_play_montage: f.bool(["this.MyPawn.bUseBPAllowPlayMontage"]), b_sleeping_use_ragdoll: f.bool(["this.MyPawn.bSleepingUseRagdoll"]), b_is_sleeping: f.bool(["this.MyPawn.bIsSleeping"]), b_stasised: f.bool(["this.MyPawn.bStasised"]), last_ik_update_time: f.f64(["this.MyPawn.LastIkUpdateTime"]), mesh_stop_force_updating_at_time: f.f64(["this.MyPawn.MeshStopForceUpdatingAtTime"]), remote_role: f.number(["this.MyPawn.RemoteRole"]).to_u8(), b_force_allow_net_multicast: f.bool(["this.MyPawn.bForceAllowNetMulticast"]), b_use_bp_on_anim_played_notify: f.bool(["this.MyPawn.bUseBPOnAnimPlayedNotify"]) }
+            let n20_38 = blood_ark_server_core.USkeletalMeshComponent { last_ik_update_time: f.f64(["this.MyPawn.Mesh.Object.LastIkUpdateTime"]), anim_script_instance: f.thing(["this.MyPawn.Mesh.Object.AnimScriptInstance"]), b_recently_rendered: f.bool(["this.MyPawn.Mesh.Object.bRecentlyRendered"]), global_anim_rate_scale: f.f32(["this.MyPawn.Mesh.Object.GlobalAnimRateScale"]), b_never_tick_on_dedi_server: f.bool(["this.MyPawn.Mesh.Object.bNeverTickOnDediServer"]), b_force_tick_pose: f.bool(["this.MyPawn.Mesh.Object.bForceTickPose"]), b_force_mesh_object_update: f.bool(["this.MyPawn.Mesh.Object.bForceMeshObjectUpdate"]), b_force_update_mesh: f.bool(["this.MyPawn.Mesh.Object.bForceUpdateMesh"]), b_force_update_kinematic: f.bool(["this.MyPawn.Mesh.Object.bForceUpdateKinematic"]), b_chart_distance_factor: f.bool(["this.MyPawn.Mesh.Object.bChartDistanceFactor"]), b_can_highlight_selected_sections: f.bool(["this.MyPawn.Mesh.Object.bCanHighlightSelectedSections"]) }
+            let n20_22 = blood_ark_server_core.ULevel { object_flags: f.number(["this.MyPawn.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.MyPawn.Outer.OwningWorld"]) }
+            let n26_24 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.MyPawn.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.MyPawn.Outer.OwningWorld.bActorsInitialized"]) }
+            let n27_25 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.MyPawn.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n1_17 = blood_ark_server_core.UAnimMontage { b_client_play_when_not_rendered: f.bool(["this.TPV_MapAndGPSIdle.bClientPlayWhenNotRendered"]), b_force_tick_pose_and_server_update_mesh: f.bool(["this.TPV_MapAndGPSIdle.bForceTickPoseAndServerUpdateMesh"]) }
+            let world = blood_ark_server_core.UWorld { time_seconds: f.f64(["world.TimeSeconds"]), persistent_level: f.thing(["world.PersistentLevel"]) }
+            let n1_3 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_5 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_6 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n37_60 = blood_ark_server_core.AActor { value: f.thing(["world.PersistentLevel.Actors.Items.Data#data"]) }
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_primal_weapon_gps_server_show_both_implementation(mut this, arg2, mut n1_16, mut n20_38, n20_22, n26_24, n27_25, n1_17, world, n1_3, n17_5, n18_6, n37_60, world_ptr, mut f.heard)
             f.put(["this.bShowMap"], if this.b_show_map { "T" } else { "F" })
             f.put(["this.bShowGPS"], if this.b_show_gps { "T" } else { "F" })
+            f.put(["this.MyPawn.LastIkUpdateTime"], f.heard.f64(n1_16.last_ik_update_time))
+            f.put(["this.MyPawn.SyncedMontage"], f.heard.thing(n1_16.synced_montage))
+            f.put(["this.MyPawn.LastMontageSyncTime"], f.heard.f64(n1_16.last_montage_sync_time))
+            f.put(["this.MyPawn.SyncedMontageDuration"], f.heard.f32(n1_16.synced_montage_duration))
+            f.put(["this.MyPawn.MeshStopForceUpdatingAtTime"], f.heard.f64(n1_16.mesh_stop_force_updating_at_time))
+            f.put(["this.MyPawn.Mesh.Object.bForceMeshObjectUpdate"], if n20_38.b_force_mesh_object_update { "T" } else { "F" })
+            f.put(["this.MyPawn.Mesh.Object.bForceUpdateMesh"], if n20_38.b_force_update_mesh { "T" } else { "F" })
+            f.put(["this.MyPawn.Mesh.Object.bForceUpdateKinematic"], if n20_38.b_force_update_kinematic { "T" } else { "F" })
+            f.put(["this.MyPawn.Mesh.Object.bForceTickPose"], if n20_38.b_force_tick_pose { "T" } else { "F" })
+            f.put(["this.MyPawn.Mesh.Object.bChartDistanceFactor"], if n20_38.b_chart_distance_factor { "T" } else { "F" })
+            f.put(["this.MyPawn.Mesh.Object.bCanHighlightSelectedSections"], if n20_38.b_can_highlight_selected_sections { "T" } else { "F" })
+            f.put(["this.MyPawn.Mesh.Object.bRecentlyRendered"], if n20_38.b_recently_rendered { "T" } else { "F" })
+            f.put(["this.MyPawn.Mesh.Object.LastIkUpdateTime"], f.heard.f64(n20_38.last_ik_update_time))
             f.give("-")
         }
         "APrimalWeaponGPS::ServerShowGPSOnly" => {
@@ -63,13 +92,36 @@ pub fn lifted_client_call_2_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "APrimalWeaponGPS::ServerShowGPSOnly_Implementation" => {
-            let this = blood_ark_server_core.APrimalWeaponGPS { b_use_compass_instead_of_gps: f.bool(["this.bUseCompassInsteadOfGPS"]), b_zoom_in_map: f.bool(["this.bZoomInMap"]), b_zoom_in_gps: f.bool(["this.bZoomInGPS"]), b_was_first_person: f.bool(["this.bWasFirstPerson"]), role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]), tpv_gps_only_idle: f.thing(["this.TPV_GPSOnlyIdle"]) }
-            let n1_1 = blood_ark_server_core.AShooterCharacter { role: f.number(["this.MyPawn.Role"]).to_u8(), synced_montage: f.thing(["this.MyPawn.SyncedMontage"]), b_is_female: f.bool(["this.MyPawn.bIsFemale"]), mesh_object: f.thing(["this.MyPawn.Mesh.Object"]), b_pending_kill_pending: f.bool(["this.MyPawn.bPendingKillPending"]), object_flags: f.number(["this.MyPawn.ObjectFlags"]).to_u32(), death_anim: f.thing(["this.MyPawn.DeathAnim"]), b_is_dead: f.bool(["this.MyPawn.bIsDead"]), b_use_bp_on_anim_played_notify: f.bool(["this.MyPawn.bUseBPOnAnimPlayedNotify"]), b_use_bp_allow_play_montage: f.bool(["this.MyPawn.bUseBPAllowPlayMontage"]), b_sleeping_use_ragdoll: f.bool(["this.MyPawn.bSleepingUseRagdoll"]), b_is_sleeping: f.bool(["this.MyPawn.bIsSleeping"]), b_stasised: f.bool(["this.MyPawn.bStasised"]) }
-            let n15_5 = blood_ark_server_core.USkeletalMeshComponent { anim_script_instance: f.thing(["this.MyPawn.Mesh.Object.AnimScriptInstance"]), b_recently_rendered: f.bool(["this.MyPawn.Mesh.Object.bRecentlyRendered"]), global_anim_rate_scale: f.f32(["this.MyPawn.Mesh.Object.GlobalAnimRateScale"]), b_never_tick_on_dedi_server: f.bool(["this.MyPawn.Mesh.Object.bNeverTickOnDediServer"]) }
-            let n1_2 = blood_ark_server_core.UAnimMontage { b_client_play_when_not_rendered: f.bool(["this.TPV_GPSOnlyIdle.bClientPlayWhenNotRendered"]), b_force_tick_pose_and_server_update_mesh: f.bool(["this.TPV_GPSOnlyIdle.bForceTickPoseAndServerUpdateMesh"]) }
-            a_primal_weapon_gps_server_show_gps_only_implementation(mut this, n1_1, n15_5, n1_2, mut f.heard)
+            let this = blood_ark_server_core.APrimalWeaponGPS { my_pawn: f.thing(["this.MyPawn"]), tpv_gps_only_idle: f.thing(["this.TPV_GPSOnlyIdle"]), b_use_compass_instead_of_gps: f.bool(["this.bUseCompassInsteadOfGPS"]), b_zoom_in_map: f.bool(["this.bZoomInMap"]), b_zoom_in_gps: f.bool(["this.bZoomInGPS"]), b_was_first_person: f.bool(["this.bWasFirstPerson"]), role: f.number(["this.Role"]).to_u8(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg2 = f.number(["arg1"])
+            let n1_16 = blood_ark_server_core.AShooterCharacter { synced_montage: f.thing(["this.MyPawn.SyncedMontage"]), role: f.number(["this.MyPawn.Role"]).to_u8(), last_montage_sync_time: f.f64(["this.MyPawn.LastMontageSyncTime"]), synced_montage_duration: f.f32(["this.MyPawn.SyncedMontageDuration"]), b_pending_kill_pending: f.bool(["this.MyPawn.bPendingKillPending"]), object_flags: f.number(["this.MyPawn.ObjectFlags"]).to_u32(), mesh_object: f.thing(["this.MyPawn.Mesh.Object"]), death_anim: f.thing(["this.MyPawn.DeathAnim"]), b_is_dead: f.bool(["this.MyPawn.bIsDead"]), b_use_bp_allow_play_montage: f.bool(["this.MyPawn.bUseBPAllowPlayMontage"]), b_sleeping_use_ragdoll: f.bool(["this.MyPawn.bSleepingUseRagdoll"]), b_is_sleeping: f.bool(["this.MyPawn.bIsSleeping"]), b_stasised: f.bool(["this.MyPawn.bStasised"]), last_ik_update_time: f.f64(["this.MyPawn.LastIkUpdateTime"]), mesh_stop_force_updating_at_time: f.f64(["this.MyPawn.MeshStopForceUpdatingAtTime"]), remote_role: f.number(["this.MyPawn.RemoteRole"]).to_u8(), b_force_allow_net_multicast: f.bool(["this.MyPawn.bForceAllowNetMulticast"]), b_use_bp_on_anim_played_notify: f.bool(["this.MyPawn.bUseBPOnAnimPlayedNotify"]) }
+            let n20_38 = blood_ark_server_core.USkeletalMeshComponent { last_ik_update_time: f.f64(["this.MyPawn.Mesh.Object.LastIkUpdateTime"]), anim_script_instance: f.thing(["this.MyPawn.Mesh.Object.AnimScriptInstance"]), b_recently_rendered: f.bool(["this.MyPawn.Mesh.Object.bRecentlyRendered"]), global_anim_rate_scale: f.f32(["this.MyPawn.Mesh.Object.GlobalAnimRateScale"]), b_never_tick_on_dedi_server: f.bool(["this.MyPawn.Mesh.Object.bNeverTickOnDediServer"]), b_force_tick_pose: f.bool(["this.MyPawn.Mesh.Object.bForceTickPose"]), b_force_mesh_object_update: f.bool(["this.MyPawn.Mesh.Object.bForceMeshObjectUpdate"]), b_force_update_mesh: f.bool(["this.MyPawn.Mesh.Object.bForceUpdateMesh"]), b_force_update_kinematic: f.bool(["this.MyPawn.Mesh.Object.bForceUpdateKinematic"]), b_chart_distance_factor: f.bool(["this.MyPawn.Mesh.Object.bChartDistanceFactor"]), b_can_highlight_selected_sections: f.bool(["this.MyPawn.Mesh.Object.bCanHighlightSelectedSections"]) }
+            let n20_22 = blood_ark_server_core.ULevel { object_flags: f.number(["this.MyPawn.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.MyPawn.Outer.OwningWorld"]) }
+            let n26_24 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.MyPawn.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.MyPawn.Outer.OwningWorld.bActorsInitialized"]) }
+            let n27_25 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.MyPawn.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n1_17 = blood_ark_server_core.UAnimMontage { b_client_play_when_not_rendered: f.bool(["this.TPV_GPSOnlyIdle.bClientPlayWhenNotRendered"]), b_force_tick_pose_and_server_update_mesh: f.bool(["this.TPV_GPSOnlyIdle.bForceTickPoseAndServerUpdateMesh"]) }
+            let world = blood_ark_server_core.UWorld { time_seconds: f.f64(["world.TimeSeconds"]), persistent_level: f.thing(["world.PersistentLevel"]) }
+            let n1_3 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_5 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_6 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n37_60 = blood_ark_server_core.AActor { value: f.thing(["world.PersistentLevel.Actors.Items.Data#data"]) }
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_primal_weapon_gps_server_show_gps_only_implementation(mut this, arg2, mut n1_16, mut n20_38, n20_22, n26_24, n27_25, n1_17, world, n1_3, n17_5, n18_6, n37_60, world_ptr, mut f.heard)
             f.put(["this.bShowMap"], if this.b_show_map { "T" } else { "F" })
             f.put(["this.bShowGPS"], if this.b_show_gps { "T" } else { "F" })
+            f.put(["this.MyPawn.LastIkUpdateTime"], f.heard.f64(n1_16.last_ik_update_time))
+            f.put(["this.MyPawn.SyncedMontage"], f.heard.thing(n1_16.synced_montage))
+            f.put(["this.MyPawn.LastMontageSyncTime"], f.heard.f64(n1_16.last_montage_sync_time))
+            f.put(["this.MyPawn.SyncedMontageDuration"], f.heard.f32(n1_16.synced_montage_duration))
+            f.put(["this.MyPawn.MeshStopForceUpdatingAtTime"], f.heard.f64(n1_16.mesh_stop_force_updating_at_time))
+            f.put(["this.MyPawn.Mesh.Object.bForceMeshObjectUpdate"], if n20_38.b_force_mesh_object_update { "T" } else { "F" })
+            f.put(["this.MyPawn.Mesh.Object.bForceUpdateMesh"], if n20_38.b_force_update_mesh { "T" } else { "F" })
+            f.put(["this.MyPawn.Mesh.Object.bForceUpdateKinematic"], if n20_38.b_force_update_kinematic { "T" } else { "F" })
+            f.put(["this.MyPawn.Mesh.Object.bForceTickPose"], if n20_38.b_force_tick_pose { "T" } else { "F" })
+            f.put(["this.MyPawn.Mesh.Object.bChartDistanceFactor"], if n20_38.b_chart_distance_factor { "T" } else { "F" })
+            f.put(["this.MyPawn.Mesh.Object.bCanHighlightSelectedSections"], if n20_38.b_can_highlight_selected_sections { "T" } else { "F" })
+            f.put(["this.MyPawn.Mesh.Object.bRecentlyRendered"], if n20_38.b_recently_rendered { "T" } else { "F" })
+            f.put(["this.MyPawn.Mesh.Object.LastIkUpdateTime"], f.heard.f64(n20_38.last_ik_update_time))
             f.give("-")
         }
         "APrimalWeaponGPS::ServerShowMapOnly" => {
@@ -78,13 +130,36 @@ pub fn lifted_client_call_2_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "APrimalWeaponGPS::ServerShowMapOnly_Implementation" => {
-            let this = blood_ark_server_core.APrimalWeaponGPS { b_use_compass_instead_of_gps: f.bool(["this.bUseCompassInsteadOfGPS"]), b_zoom_in_map: f.bool(["this.bZoomInMap"]), b_zoom_in_gps: f.bool(["this.bZoomInGPS"]), b_was_first_person: f.bool(["this.bWasFirstPerson"]), role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]), tpv_map_only_idle: f.thing(["this.TPV_MapOnlyIdle"]) }
-            let n1_1 = blood_ark_server_core.AShooterCharacter { role: f.number(["this.MyPawn.Role"]).to_u8(), synced_montage: f.thing(["this.MyPawn.SyncedMontage"]), b_is_female: f.bool(["this.MyPawn.bIsFemale"]), mesh_object: f.thing(["this.MyPawn.Mesh.Object"]), b_pending_kill_pending: f.bool(["this.MyPawn.bPendingKillPending"]), object_flags: f.number(["this.MyPawn.ObjectFlags"]).to_u32(), death_anim: f.thing(["this.MyPawn.DeathAnim"]), b_is_dead: f.bool(["this.MyPawn.bIsDead"]), b_use_bp_on_anim_played_notify: f.bool(["this.MyPawn.bUseBPOnAnimPlayedNotify"]), b_use_bp_allow_play_montage: f.bool(["this.MyPawn.bUseBPAllowPlayMontage"]), b_sleeping_use_ragdoll: f.bool(["this.MyPawn.bSleepingUseRagdoll"]), b_is_sleeping: f.bool(["this.MyPawn.bIsSleeping"]), b_stasised: f.bool(["this.MyPawn.bStasised"]) }
-            let n15_5 = blood_ark_server_core.USkeletalMeshComponent { anim_script_instance: f.thing(["this.MyPawn.Mesh.Object.AnimScriptInstance"]), b_recently_rendered: f.bool(["this.MyPawn.Mesh.Object.bRecentlyRendered"]), global_anim_rate_scale: f.f32(["this.MyPawn.Mesh.Object.GlobalAnimRateScale"]), b_never_tick_on_dedi_server: f.bool(["this.MyPawn.Mesh.Object.bNeverTickOnDediServer"]) }
-            let n1_2 = blood_ark_server_core.UAnimMontage { b_client_play_when_not_rendered: f.bool(["this.TPV_MapOnlyIdle.bClientPlayWhenNotRendered"]), b_force_tick_pose_and_server_update_mesh: f.bool(["this.TPV_MapOnlyIdle.bForceTickPoseAndServerUpdateMesh"]) }
-            a_primal_weapon_gps_server_show_map_only_implementation(mut this, n1_1, n15_5, n1_2, mut f.heard)
+            let this = blood_ark_server_core.APrimalWeaponGPS { my_pawn: f.thing(["this.MyPawn"]), tpv_map_only_idle: f.thing(["this.TPV_MapOnlyIdle"]), b_use_compass_instead_of_gps: f.bool(["this.bUseCompassInsteadOfGPS"]), b_zoom_in_map: f.bool(["this.bZoomInMap"]), b_zoom_in_gps: f.bool(["this.bZoomInGPS"]), b_was_first_person: f.bool(["this.bWasFirstPerson"]), role: f.number(["this.Role"]).to_u8(), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg2 = f.number(["arg1"])
+            let n1_16 = blood_ark_server_core.AShooterCharacter { synced_montage: f.thing(["this.MyPawn.SyncedMontage"]), role: f.number(["this.MyPawn.Role"]).to_u8(), last_montage_sync_time: f.f64(["this.MyPawn.LastMontageSyncTime"]), synced_montage_duration: f.f32(["this.MyPawn.SyncedMontageDuration"]), b_pending_kill_pending: f.bool(["this.MyPawn.bPendingKillPending"]), object_flags: f.number(["this.MyPawn.ObjectFlags"]).to_u32(), mesh_object: f.thing(["this.MyPawn.Mesh.Object"]), death_anim: f.thing(["this.MyPawn.DeathAnim"]), b_is_dead: f.bool(["this.MyPawn.bIsDead"]), b_use_bp_allow_play_montage: f.bool(["this.MyPawn.bUseBPAllowPlayMontage"]), b_sleeping_use_ragdoll: f.bool(["this.MyPawn.bSleepingUseRagdoll"]), b_is_sleeping: f.bool(["this.MyPawn.bIsSleeping"]), b_stasised: f.bool(["this.MyPawn.bStasised"]), last_ik_update_time: f.f64(["this.MyPawn.LastIkUpdateTime"]), mesh_stop_force_updating_at_time: f.f64(["this.MyPawn.MeshStopForceUpdatingAtTime"]), remote_role: f.number(["this.MyPawn.RemoteRole"]).to_u8(), b_force_allow_net_multicast: f.bool(["this.MyPawn.bForceAllowNetMulticast"]), b_use_bp_on_anim_played_notify: f.bool(["this.MyPawn.bUseBPOnAnimPlayedNotify"]) }
+            let n20_38 = blood_ark_server_core.USkeletalMeshComponent { last_ik_update_time: f.f64(["this.MyPawn.Mesh.Object.LastIkUpdateTime"]), anim_script_instance: f.thing(["this.MyPawn.Mesh.Object.AnimScriptInstance"]), b_recently_rendered: f.bool(["this.MyPawn.Mesh.Object.bRecentlyRendered"]), global_anim_rate_scale: f.f32(["this.MyPawn.Mesh.Object.GlobalAnimRateScale"]), b_never_tick_on_dedi_server: f.bool(["this.MyPawn.Mesh.Object.bNeverTickOnDediServer"]), b_force_tick_pose: f.bool(["this.MyPawn.Mesh.Object.bForceTickPose"]), b_force_mesh_object_update: f.bool(["this.MyPawn.Mesh.Object.bForceMeshObjectUpdate"]), b_force_update_mesh: f.bool(["this.MyPawn.Mesh.Object.bForceUpdateMesh"]), b_force_update_kinematic: f.bool(["this.MyPawn.Mesh.Object.bForceUpdateKinematic"]), b_chart_distance_factor: f.bool(["this.MyPawn.Mesh.Object.bChartDistanceFactor"]), b_can_highlight_selected_sections: f.bool(["this.MyPawn.Mesh.Object.bCanHighlightSelectedSections"]) }
+            let n20_22 = blood_ark_server_core.ULevel { object_flags: f.number(["this.MyPawn.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.MyPawn.Outer.OwningWorld"]) }
+            let n26_24 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.MyPawn.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.MyPawn.Outer.OwningWorld.bActorsInitialized"]) }
+            let n27_25 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.MyPawn.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n1_17 = blood_ark_server_core.UAnimMontage { b_client_play_when_not_rendered: f.bool(["this.TPV_MapOnlyIdle.bClientPlayWhenNotRendered"]), b_force_tick_pose_and_server_update_mesh: f.bool(["this.TPV_MapOnlyIdle.bForceTickPoseAndServerUpdateMesh"]) }
+            let world = blood_ark_server_core.UWorld { time_seconds: f.f64(["world.TimeSeconds"]), persistent_level: f.thing(["world.PersistentLevel"]) }
+            let n1_3 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_5 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_6 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n37_60 = blood_ark_server_core.AActor { value: f.thing(["world.PersistentLevel.Actors.Items.Data#data"]) }
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_primal_weapon_gps_server_show_map_only_implementation(mut this, arg2, mut n1_16, mut n20_38, n20_22, n26_24, n27_25, n1_17, world, n1_3, n17_5, n18_6, n37_60, world_ptr, mut f.heard)
             f.put(["this.bShowMap"], if this.b_show_map { "T" } else { "F" })
             f.put(["this.bShowGPS"], if this.b_show_gps { "T" } else { "F" })
+            f.put(["this.MyPawn.LastIkUpdateTime"], f.heard.f64(n1_16.last_ik_update_time))
+            f.put(["this.MyPawn.SyncedMontage"], f.heard.thing(n1_16.synced_montage))
+            f.put(["this.MyPawn.LastMontageSyncTime"], f.heard.f64(n1_16.last_montage_sync_time))
+            f.put(["this.MyPawn.SyncedMontageDuration"], f.heard.f32(n1_16.synced_montage_duration))
+            f.put(["this.MyPawn.MeshStopForceUpdatingAtTime"], f.heard.f64(n1_16.mesh_stop_force_updating_at_time))
+            f.put(["this.MyPawn.Mesh.Object.bForceMeshObjectUpdate"], if n20_38.b_force_mesh_object_update { "T" } else { "F" })
+            f.put(["this.MyPawn.Mesh.Object.bForceUpdateMesh"], if n20_38.b_force_update_mesh { "T" } else { "F" })
+            f.put(["this.MyPawn.Mesh.Object.bForceUpdateKinematic"], if n20_38.b_force_update_kinematic { "T" } else { "F" })
+            f.put(["this.MyPawn.Mesh.Object.bForceTickPose"], if n20_38.b_force_tick_pose { "T" } else { "F" })
+            f.put(["this.MyPawn.Mesh.Object.bChartDistanceFactor"], if n20_38.b_chart_distance_factor { "T" } else { "F" })
+            f.put(["this.MyPawn.Mesh.Object.bCanHighlightSelectedSections"], if n20_38.b_can_highlight_selected_sections { "T" } else { "F" })
+            f.put(["this.MyPawn.Mesh.Object.bRecentlyRendered"], if n20_38.b_recently_rendered { "T" } else { "F" })
+            f.put(["this.MyPawn.Mesh.Object.LastIkUpdateTime"], f.heard.f64(n20_38.last_ik_update_time))
             f.give("-")
         }
         "APrimalWeaponGPS::ServerShowNone" => {
@@ -93,12 +168,23 @@ pub fn lifted_client_call_2_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "APrimalWeaponGPS::ServerShowNone_Implementation" => {
-            let this = blood_ark_server_core.APrimalWeaponGPS { b_use_compass_instead_of_gps: f.bool(["this.bUseCompassInsteadOfGPS"]), b_zoom_in_map: f.bool(["this.bZoomInMap"]), b_zoom_in_gps: f.bool(["this.bZoomInGPS"]), b_was_first_person: f.bool(["this.bWasFirstPerson"]), role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]), b_show_map: f.bool(["this.bShowMap"]), b_show_gps: f.bool(["this.bShowGPS"]), tpv_map_only_idle: f.thing(["this.TPV_MapOnlyIdle"]), tpv_gps_only_idle: f.thing(["this.TPV_GPSOnlyIdle"]), tpv_map_and_gps_idle: f.thing(["this.TPV_MapAndGPSIdle"]) }
-            let n1_1 = blood_ark_server_core.AShooterCharacter { synced_montage: f.thing(["this.MyPawn.SyncedMontage"]), role: f.number(["this.MyPawn.Role"]).to_u8(), b_is_female: f.bool(["this.MyPawn.bIsFemale"]), mesh_object: f.thing(["this.MyPawn.Mesh.Object"]) }
-            let n15_11 = blood_ark_server_core.USkeletalMeshComponent { anim_script_instance: f.thing(["this.MyPawn.Mesh.Object.AnimScriptInstance"]) }
-            a_primal_weapon_gps_server_show_none_implementation(mut this, n1_1, n15_11, mut f.heard)
+            let this = blood_ark_server_core.APrimalWeaponGPS { my_pawn: f.thing(["this.MyPawn"]), b_show_map: f.bool(["this.bShowMap"]), b_show_gps: f.bool(["this.bShowGPS"]), b_use_compass_instead_of_gps: f.bool(["this.bUseCompassInsteadOfGPS"]), b_zoom_in_map: f.bool(["this.bZoomInMap"]), b_zoom_in_gps: f.bool(["this.bZoomInGPS"]), b_was_first_person: f.bool(["this.bWasFirstPerson"]), role: f.number(["this.Role"]).to_u8(), object_flags: f.number(["this.ObjectFlags"]).to_u32(), tpv_map_only_idle: f.thing(["this.TPV_MapOnlyIdle"]), tpv_gps_only_idle: f.thing(["this.TPV_GPSOnlyIdle"]), tpv_map_and_gps_idle: f.thing(["this.TPV_MapAndGPSIdle"]) }
+            let arg2 = f.number(["arg1"])
+            let n1_16 = blood_ark_server_core.AShooterCharacter { synced_montage: f.thing(["this.MyPawn.SyncedMontage"]), role: f.number(["this.MyPawn.Role"]).to_u8(), last_montage_sync_time: f.f64(["this.MyPawn.LastMontageSyncTime"]), synced_montage_duration: f.f32(["this.MyPawn.SyncedMontageDuration"]), object_flags: f.number(["this.MyPawn.ObjectFlags"]).to_u32(), remote_role: f.number(["this.MyPawn.RemoteRole"]).to_u8(), b_force_allow_net_multicast: f.bool(["this.MyPawn.bForceAllowNetMulticast"]) }
+            let n1_3 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_5 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_6 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let n20_28 = blood_ark_server_core.ULevel { object_flags: f.number(["this.MyPawn.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.MyPawn.Outer.OwningWorld"]) }
+            let n25_30 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.MyPawn.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.MyPawn.Outer.OwningWorld.bActorsInitialized"]) }
+            let n26_31 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.MyPawn.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let world = blood_ark_server_core.UWorld { persistent_level: f.thing(["world.PersistentLevel"]) }
+            let n36_66 = blood_ark_server_core.AActor { value: f.thing(["world.PersistentLevel.Actors.Items.Data#data"]) }
+            a_primal_weapon_gps_server_show_none_implementation(mut this, arg2, mut n1_16, n1_3, n17_5, n18_6, n20_28, n25_30, n26_31, world, n36_66, mut f.heard)
             f.put(["this.bShowMap"], if this.b_show_map { "T" } else { "F" })
             f.put(["this.bShowGPS"], if this.b_show_gps { "T" } else { "F" })
+            f.put(["this.MyPawn.SyncedMontage"], f.heard.thing(n1_16.synced_montage))
+            f.put(["this.MyPawn.LastMontageSyncTime"], f.heard.f64(n1_16.last_montage_sync_time))
+            f.put(["this.MyPawn.SyncedMontageDuration"], f.heard.f32(n1_16.synced_montage_duration))
             f.give("-")
         }
         "APrimalWheeledVehicleCharacter::ServerHonk" => {

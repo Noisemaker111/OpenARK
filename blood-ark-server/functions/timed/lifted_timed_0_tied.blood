@@ -19,7 +19,7 @@ pub fn lifted_timed_0_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
             f.give("-")
         }
         "AActor::DoDestroy" => {
-            let this = blood_ark_server_core.AActor { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this = blood_ark_server_core.AActor {  }
             a_actor_do_destroy(this, mut f.heard)
             f.give("-")
         }
@@ -119,11 +119,14 @@ pub fn lifted_timed_0_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
             f.give("-")
         }
         "ADamageVolumeBase::Tick" => {
-            let this = blood_ark_server_core.ADamageVolumeBase { b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), class: f.thing(["this.Class"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]) }
+            let this = blood_ark_server_core.ADamageVolumeBase { b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]) }
             let arg2 = f.number(["arg1"])
             let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_34 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_36 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_37 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
             let world_ptr = f.thing(["program.GWorld.World"])
-            a_damage_volume_base_tick(this, arg2, xmm1, world_ptr, mut f.heard)
+            a_damage_volume_base_tick(this, arg2, xmm1, n1_34, n17_36, n18_37, world_ptr, mut f.heard)
             f.give("-")
         }
         "ADamageVolumeSwamp::Tick" => {
@@ -169,7 +172,7 @@ pub fn lifted_timed_0_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
             f.give("-")
         }
         "ADroppedItemTorch::Suicide" => {
-            let this = blood_ark_server_core.ADroppedItemTorch { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this = blood_ark_server_core.ADroppedItemTorch {  }
             a_dropped_item_torch_suicide(this, mut f.heard)
             f.give("-")
         }
@@ -179,11 +182,14 @@ pub fn lifted_timed_0_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
             f.give("-")
         }
         "ADynamicCaptureManager::Tick" => {
-            let this = blood_ark_server_core.ADynamicCaptureManager { b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), class: f.thing(["this.Class"]), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]) }
+            let this = blood_ark_server_core.ADynamicCaptureManager { b_allow_receive_tick_event_on_dedicated_server: f.bool(["this.bAllowReceiveTickEventOnDedicatedServer"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_auto_destroy_when_finished: f.bool(["this.bAutoDestroyWhenFinished"]) }
             let arg2 = f.number(["arg1"])
             let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let n1_34 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_36 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_37 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
             let world_ptr = f.thing(["program.GWorld.World"])
-            a_dynamic_capture_manager_tick(this, arg2, xmm1, world_ptr, mut f.heard)
+            a_dynamic_capture_manager_tick(this, arg2, xmm1, n1_34, n17_36, n18_37, world_ptr, mut f.heard)
             f.give("-")
         }
         "AFadingDestructibleActor::Tick" => {
@@ -301,8 +307,46 @@ pub fn lifted_timed_0_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
             f.give("-")
         }
         "AMissionType_ModularMissionBase::ExecuteNextMissionModule" => {
-            let this = blood_ark_server_core.AMissionType_ModularMissionBase {  }
-            a_mission_type_modular_mission_base_execute_next_mission_module(this, mut f.heard)
+            let this = blood_ark_server_core.AMissionType_ModularMissionBase { object_flags: f.number(["this.ObjectFlags"]).to_u32(), curr_module: f.number(["this.CurrModule"]).to_i32(), role: f.number(["this.Role"]).to_u8(), modules_count: f.number(["this.Modules#num"]).to_i32(), mission_completed: f.bool(["this.MissionCompleted"]), current_module_completed: f.bool(["this.CurrentModuleCompleted"]), b_deactivated_modules: f.bool(["this.bDeactivatedModules"]), class: f.thing(["this.Class"]), detach_fence_completion_event_reference: f.thing(["this.DetachFence.CompletionEvent.Reference"]), primary_actor_tick_b_registered: f.bool(["this.PrimaryActorTick.bRegistered"]), primary_actor_tick_b_tick_enabled: f.bool(["this.PrimaryActorTick.bTickEnabled"]), primary_actor_tick_b_use_fast_path: f.bool(["this.PrimaryActorTick.bUseFastPath"]), primary_actor_tick_b_use_fast_path_tick_after: f.bool(["this.PrimaryActorTick.bUseFastPathTickAfter"]), primary_actor_tick_b_tick_even_when_paused: f.bool(["this.PrimaryActorTick.bTickEvenWhenPaused"]), primary_actor_tick_b_can_ever_tick: f.bool(["this.PrimaryActorTick.bCanEverTick"]), primary_actor_tick_b_start_with_tick_enabled: f.bool(["this.PrimaryActorTick.bStartWithTickEnabled"]), primary_actor_tick_b_allow_tick_on_dedicated_server: f.bool(["this.PrimaryActorTick.bAllowTickOnDedicatedServer"]), primary_actor_tick_b_run_on_any_thread: f.bool(["this.PrimaryActorTick.bRunOnAnyThread"]), primary_actor_tick_completion_handle_reference: f.thing(["this.PrimaryActorTick.CompletionHandle.Reference"]), server_cached_phase_requirements_count: f.number(["this.ServerCachedPhaseRequirements#num"]).to_i32(), mission_phase_index: f.number(["this.MissionPhaseIndex"]).to_i32(), phases_count: f.number(["this.Phases#num"]).to_i32(), server_cached_phase_requirements_data: f.thing(["this.ServerCachedPhaseRequirements#data"]), server_cached_phase_requirements_room: f.number(["this.ServerCachedPhaseRequirements#max"]).to_i32(), primary_actor_tick_tick_task_level: f.thing(["this.PrimaryActorTick.TickTaskLevel"]), primary_actor_tick_prerequisites_data: f.thing(["this.PrimaryActorTick.Prerequisites#data"]), current_module: f.thing(["this.CurrentModule"]), curr_requirements_title: f.number(["this.CurrRequirementsTitle"]), b_use_mission_tag_as_string_if_lookup_fails: f.bool(["this.bUseMissionTagAsStringIfLookupFails"]) }
+            let arg2 = f.number(["arg1"])
+            let n1_2 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_4 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_5 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let u_mission_module_interface = blood_ark_server_core.UClass {}
+            let n1_23 = blood_ark_server_core.FGraphEvent { reference_count_counter: f.number(["this.DetachFence.CompletionEvent.Reference.ReferenceCount.Counter"]).to_i32(), subsequent_list_head: f.thing(["this.DetachFence.CompletionEvent.Reference.SubsequentList.Head"]) }
+            let n1_34 = blood_ark_server_core.FTickTaskLevel { fast_path_tick_after_functions_hash_size: f.number(["this.PrimaryActorTick.TickTaskLevel.FastPathTickAfterFunctions.HashSize"]).to_i32(), fast_path_tick_functions_hash_size: f.number(["this.PrimaryActorTick.TickTaskLevel.FastPathTickFunctions.HashSize"]).to_i32(), all_enabled_tick_functions_hash_size: f.number(["this.PrimaryActorTick.TickTaskLevel.AllEnabledTickFunctions.HashSize"]).to_i32(), all_disabled_tick_functions_hash_size: f.number(["this.PrimaryActorTick.TickTaskLevel.AllDisabledTickFunctions.HashSize"]).to_i32(), fast_path_tick_after_functions_hash_secondary_data_data: f.thing(["this.PrimaryActorTick.TickTaskLevel.FastPathTickAfterFunctions.Hash.SecondaryData.Data"]), fast_path_tick_functions_hash_secondary_data_data: f.thing(["this.PrimaryActorTick.TickTaskLevel.FastPathTickFunctions.Hash.SecondaryData.Data"]), all_enabled_tick_functions_hash_secondary_data_data: f.thing(["this.PrimaryActorTick.TickTaskLevel.AllEnabledTickFunctions.Hash.SecondaryData.Data"]), all_disabled_tick_functions_hash_secondary_data_data: f.thing(["this.PrimaryActorTick.TickTaskLevel.AllDisabledTickFunctions.Hash.SecondaryData.Data"]), b_tick_newly_spawned: f.bool(["this.PrimaryActorTick.TickTaskLevel.bTickNewlySpawned"]), newly_spawned_tick_functions_hash_size: f.number(["this.PrimaryActorTick.TickTaskLevel.NewlySpawnedTickFunctions.HashSize"]).to_i32(), newly_spawned_tick_functions_hash_secondary_data_data: f.thing(["this.PrimaryActorTick.TickTaskLevel.NewlySpawnedTickFunctions.Hash.SecondaryData.Data"]) }
+            let n1_73 = blood_ark_server_core.FGraphEvent { reference_count_counter: f.number(["this.PrimaryActorTick.CompletionHandle.Reference.ReferenceCount.Counter"]).to_i32(), subsequent_list_head: f.thing(["this.PrimaryActorTick.CompletionHandle.Reference.SubsequentList.Head"]) }
+            let n1_84 = blood_ark_server_core.UNewMissionModuleBase { object_flags: f.number(["this.CurrentModule.ObjectFlags"]).to_u32() }
+            let arr_7426_u32: Vec<u32> = []
+            let arr_534_u64: Vec<u64> = []
+            let arr_1621_u32: Vec<u32> = []
+            let arr_1700_u32: Vec<u32> = []
+            let arr_1701_u32: Vec<u32> = []
+            let arr_1703_u32: Vec<u32> = []
+            let arr_1705_u32: Vec<u32> = []
+            let arr_3117_u32: Vec<u32> = []
+            let arr_7426_u64: Vec<u64> = []
+            a_mission_type_modular_mission_base_execute_next_mission_module(mut this, arg2, n1_2, n17_4, n18_5, u_mission_module_interface, mut n1_23, n1_34, mut n1_73, n1_84, arr_7426_u32, arr_534_u64, arr_1621_u32, arr_1700_u32, arr_1701_u32, arr_1703_u32, arr_1705_u32, arr_3117_u32, arr_7426_u64, mut f.heard)
+            f.put(["this.PrimaryActorTick.bTickEvenWhenPaused"], if this.primary_actor_tick_b_tick_even_when_paused { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bCanEverTick"], if this.primary_actor_tick_b_can_ever_tick { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bStartWithTickEnabled"], if this.primary_actor_tick_b_start_with_tick_enabled { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bAllowTickOnDedicatedServer"], if this.primary_actor_tick_b_allow_tick_on_dedicated_server { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bRunOnAnyThread"], if this.primary_actor_tick_b_run_on_any_thread { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bUseFastPath"], if this.primary_actor_tick_b_use_fast_path { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bUseFastPathTickAfter"], if this.primary_actor_tick_b_use_fast_path_tick_after { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bRegistered"], if this.primary_actor_tick_b_registered { "T" } else { "F" })
+            f.put(["this.PrimaryActorTick.bTickEnabled"], if this.primary_actor_tick_b_tick_enabled { "T" } else { "F" })
+            f.put(["this.ServerCachedPhaseRequirements#data"], f.heard.thing(this.server_cached_phase_requirements_data))
+            f.put(["this.ServerCachedPhaseRequirements#num"], "${this.server_cached_phase_requirements_count}")
+            f.put(["this.ServerCachedPhaseRequirements#max"], "${this.server_cached_phase_requirements_room}")
+            f.put(["this.MissionCompleted"], if this.mission_completed { "T" } else { "F" })
+            f.put(["this.CurrentModuleCompleted"], if this.current_module_completed { "T" } else { "F" })
+            f.put(["this.bDeactivatedModules"], if this.b_deactivated_modules { "T" } else { "F" })
+            f.put(["this.CurrModule"], "${this.curr_module}")
+            f.put(["this.DetachFence.CompletionEvent.Reference.SubsequentList.Head"], f.heard.thing(n1_23.subsequent_list_head))
+            f.put(["this.DetachFence.CompletionEvent.Reference.ReferenceCount.Counter"], "${n1_23.reference_count_counter}")
+            f.put(["this.PrimaryActorTick.CompletionHandle.Reference.SubsequentList.Head"], f.heard.thing(n1_73.subsequent_list_head))
+            f.put(["this.PrimaryActorTick.CompletionHandle.Reference.ReferenceCount.Counter"], "${n1_73.reference_count_counter}")
             f.give("-")
         }
         "AOceanDinoManager::Tick" => {
@@ -320,7 +364,7 @@ pub fn lifted_timed_0_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
             f.give("-")
         }
         "APlayerController::DelayedNetCleanup" => {
-            let this = blood_ark_server_core.APlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this = blood_ark_server_core.APlayerController {  }
             a_player_controller_delayed_net_cleanup(mut this, mut f.heard)
             f.put(["this.bIsDelayedNetCleanup"], if this.b_is_delayed_net_cleanup { "T" } else { "F" })
             f.give("-")

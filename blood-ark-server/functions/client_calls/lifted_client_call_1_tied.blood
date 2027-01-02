@@ -5,14 +5,22 @@ namespace blood_ark_server_client_calls
 pub fn lifted_client_call_1_tied_1(function: str, mut f: blood_ark_server_core.Frame) -> bool {
     match function {
         "APrimalShip::Server_HandleShipPitch_Implementation" => {
-            let this = blood_ark_server_core.APrimalShip { role: f.number(["this.Role"]).to_u8(), pitch_max: f.f32(["this.PitchMax"]), pitch_min: f.f32(["this.PitchMin"]), b_debug_sailing: f.bool(["this.bDebugSailing"]), replicated_pitch: f.f32(["this.ReplicatedPitch"]), root_component: f.thing(["this.RootComponent"]) }
+            let this = blood_ark_server_core.APrimalShip { role: f.number(["this.Role"]).to_u8(), pitch_max: f.f32(["this.PitchMax"]), pitch_min: f.f32(["this.PitchMin"]), b_debug_sailing: f.bool(["this.bDebugSailing"]), replicated_pitch: f.f32(["this.ReplicatedPitch"]), root_component: f.thing(["this.RootComponent"]), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
             let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
             let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
-            let n1_3 = blood_ark_server_core.USceneComponent { component_to_world_rotation_y: f.f32(["this.RootComponent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_x: f.f32(["this.RootComponent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_w: f.f32(["this.RootComponent.ComponentToWorld.Rotation.W"]), component_to_world_rotation_z: f.f32(["this.RootComponent.ComponentToWorld.Rotation.Z"]), b_world_to_component_updated: f.bool(["this.RootComponent.bWorldToComponentUpdated"]), b_allow_actor_update_callback: f.bool(["this.RootComponent.bAllowActorUpdateCallback"]), cached_owner: f.thing(["this.RootComponent.CachedOwner"]), attach_parent: f.thing(["this.RootComponent.AttachParent"]), b_requires_custom_location: f.bool(["this.RootComponent.bRequiresCustomLocation"]), b_absolute_rotation: f.bool(["this.RootComponent.bAbsoluteRotation"]), attach_socket_name: f.name(["this.RootComponent.AttachSocketName"]), b_absolute_location: f.bool(["this.RootComponent.bAbsoluteLocation"]), component_to_world_translation_x: f.f32(["this.RootComponent.ComponentToWorld.Translation.X"]), relative_location_x: f.f32(["this.RootComponent.RelativeLocation.X"]), component_to_world_translation_y: f.f32(["this.RootComponent.ComponentToWorld.Translation.Y"]), relative_location_y: f.f32(["this.RootComponent.RelativeLocation.Y"]), component_to_world_translation_z: f.f32(["this.RootComponent.ComponentToWorld.Translation.Z"]), relative_location_z: f.f32(["this.RootComponent.RelativeLocation.Z"]), relative_rotation_pitch: f.f32(["this.RootComponent.RelativeRotation.Pitch"]), relative_rotation_yaw: f.f32(["this.RootComponent.RelativeRotation.Yaw"]), relative_rotation_roll: f.f32(["this.RootComponent.RelativeRotation.Roll"]) }
-            let n15_28 = blood_ark_server_core.USceneComponent { component_to_world_rotation_x: f.f32(["this.RootComponent.AttachParent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_w: f.f32(["this.RootComponent.AttachParent.ComponentToWorld.Rotation.W"]), component_to_world_rotation_y: f.f32(["this.RootComponent.AttachParent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["this.RootComponent.AttachParent.ComponentToWorld.Rotation.Z"]) }
-            let engine_ptr = f.thing(["program.GEngine"])
-            a_primal_ship_server_handle_ship_pitch_implementation(mut this, arg2, xmm1, n1_3, n15_28, engine_ptr, mut f.heard)
+            let n1_18 = blood_ark_server_core.USceneComponent { relative_location_x: f.f32(["this.RootComponent.RelativeLocation.X"]), component_to_world_rotation_y: f.f32(["this.RootComponent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_x: f.f32(["this.RootComponent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_w: f.f32(["this.RootComponent.ComponentToWorld.Rotation.W"]), component_to_world_rotation_z: f.f32(["this.RootComponent.ComponentToWorld.Rotation.Z"]), attach_parent: f.thing(["this.RootComponent.AttachParent"]), b_absolute_rotation: f.bool(["this.RootComponent.bAbsoluteRotation"]), b_absolute_location: f.bool(["this.RootComponent.bAbsoluteLocation"]), component_to_world_translation_x: f.f32(["this.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.RootComponent.ComponentToWorld.Translation.Y"]), relative_location_y: f.f32(["this.RootComponent.RelativeLocation.Y"]), component_to_world_translation_z: f.f32(["this.RootComponent.ComponentToWorld.Translation.Z"]), relative_location_z: f.f32(["this.RootComponent.RelativeLocation.Z"]), relative_rotation_pitch: f.f32(["this.RootComponent.RelativeRotation.Pitch"]), relative_rotation_yaw: f.f32(["this.RootComponent.RelativeRotation.Yaw"]), relative_rotation_roll: f.f32(["this.RootComponent.RelativeRotation.Roll"]), b_world_to_component_updated: f.bool(["this.RootComponent.bWorldToComponentUpdated"]), b_allow_actor_update_callback: f.bool(["this.RootComponent.bAllowActorUpdateCallback"]), cached_owner: f.thing(["this.RootComponent.CachedOwner"]), b_requires_custom_location: f.bool(["this.RootComponent.bRequiresCustomLocation"]), attach_socket_name: f.name(["this.RootComponent.AttachSocketName"]) }
+            let n24_43 = blood_ark_server_core.USceneComponent { component_to_world_rotation_w: f.f32(["this.RootComponent.AttachParent.ComponentToWorld.Rotation.W"]), component_to_world_rotation_x: f.f32(["this.RootComponent.AttachParent.ComponentToWorld.Rotation.X"]), component_to_world_rotation_y: f.f32(["this.RootComponent.AttachParent.ComponentToWorld.Rotation.Y"]), component_to_world_rotation_z: f.f32(["this.RootComponent.AttachParent.ComponentToWorld.Rotation.Z"]) }
+            let n1_3 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_5 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_6 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            a_primal_ship_server_handle_ship_pitch_implementation(mut this, arg2, xmm1, mut n1_18, n24_43, n1_3, n17_5, n18_6, mut f.heard)
             f.put(["this.ReplicatedPitch"], f.heard.f32(this.replicated_pitch))
+            f.put(["this.RootComponent.RelativeLocation.X"], f.heard.f32(n1_18.relative_location_x))
+            f.put(["this.RootComponent.RelativeLocation.Y"], f.heard.f32(n1_18.relative_location_y))
+            f.put(["this.RootComponent.RelativeLocation.Z"], f.heard.f32(n1_18.relative_location_z))
+            f.put(["this.RootComponent.RelativeRotation.Pitch"], f.heard.f32(n1_18.relative_rotation_pitch))
+            f.put(["this.RootComponent.RelativeRotation.Yaw"], f.heard.f32(n1_18.relative_rotation_yaw))
+            f.put(["this.RootComponent.RelativeRotation.Roll"], f.heard.f32(n1_18.relative_rotation_roll))
             f.give("-")
         }
         "APrimalShip::Server_RequestCreateSteeringWheel" => {
@@ -21,18 +29,45 @@ pub fn lifted_client_call_1_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "APrimalShip::Server_RequestCreateSteeringWheel_Implementation" => {
-            let this = blood_ark_server_core.APrimalShip { role: f.number(["this.Role"]).to_u8(), ship_wheel_class_class: f.thing(["this.ShipWheelClass.Class"]), attached_driver_seat_instance: f.thing(["this.AttachedDriverSeatInstance"]), attached_driver_seat: f.thing(["this.AttachedDriverSeat"]), critical_ship_structures_count: f.number(["this.CriticalShipStructures#num"]).to_i32(), critical_ship_structures_room: f.number(["this.CriticalShipStructures#max"]).to_i32(), critical_ship_structures_data: f.thing(["this.CriticalShipStructures#data"]), steering_visuals_object: f.thing(["this.SteeringVisuals.Object"]), internal_index: f.number(["this.InternalIndex"]).to_i32(), ai_controller_class_class: f.thing(["this.AIControllerClass.Class"]), player_state: f.thing(["this.PlayerState"]), network_spatialization_parent: f.thing(["this.NetworkSpatializationParent"]) }
-            let n1_4 = blood_ark_server_core.USkeletalMeshComponent { b_requires_custom_location: f.bool(["this.SteeringVisuals.Object.bRequiresCustomLocation"]), cached_owner: f.thing(["this.SteeringVisuals.Object.CachedOwner"]) }
-            let actor_0 = blood_ark_server_core.AActor {}
-            let n17_89 = blood_ark_server_core.AActor { b_replicates: f.bool(["this.SteeringVisuals.Object.CachedOwner.bReplicates"]), b_use_network_spatialization: f.bool(["this.SteeringVisuals.Object.CachedOwner.bUseNetworkSpatialization"]), net_dormancy: f.number(["this.SteeringVisuals.Object.CachedOwner.NetDormancy"]).to_u8(), network_spatialization_parent: f.thing(["this.SteeringVisuals.Object.CachedOwner.NetworkSpatializationParent"]), network_spatialization_children_room: f.number(["this.SteeringVisuals.Object.CachedOwner.NetworkSpatializationChildren#max"]).to_i32(), network_spatialization_children_count: f.number(["this.SteeringVisuals.Object.CachedOwner.NetworkSpatializationChildren#num"]).to_i32(), network_spatialization_children_data: f.thing(["this.SteeringVisuals.Object.CachedOwner.NetworkSpatializationChildren#data"]) }
-            let n19_87 = blood_ark_server_core.USceneComponent {}
-            let actor_0_a_primal_structure_seating_driver_seat = blood_ark_server_core.APrimalStructureSeating_DriverSeat {}
-            a_primal_ship_server_request_create_steering_wheel_implementation(mut this, n1_4, actor_0, n17_89, n19_87, actor_0_a_primal_structure_seating_driver_seat, mut f.heard)
+            let this = blood_ark_server_core.APrimalShip { role: f.number(["this.Role"]).to_u8(), ship_wheel_class_class: f.thing(["this.ShipWheelClass.Class"]), attached_driver_seat_instance: f.thing(["this.AttachedDriverSeatInstance"]), attached_driver_seat: f.thing(["this.AttachedDriverSeat"]), owning_player_id: f.number(["this.OwningPlayerID"]).to_i32(), targeting_team: f.number(["this.TargetingTeam"]).to_i32(), steering_visuals_object: f.thing(["this.SteeringVisuals.Object"]), steering_wheel_rotation_offset_pitch: f.f32(["this.SteeringWheelRotationOffset.Pitch"]), steering_wheel_rotation_offset_yaw: f.f32(["this.SteeringWheelRotationOffset.Yaw"]), steering_wheel_rotation_offset_roll: f.f32(["this.SteeringWheelRotationOffset.Roll"]), critical_ship_structures_count: f.number(["this.CriticalShipStructures#num"]).to_i32(), critical_ship_structures_room: f.number(["this.CriticalShipStructures#max"]).to_i32(), critical_ship_structures_data: f.thing(["this.CriticalShipStructures#data"]), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg2 = f.number(["arg1"])
+            let n1_19 = blood_ark_server_core.USkeletalMeshComponent { b_requires_custom_location: f.bool(["this.SteeringVisuals.Object.bRequiresCustomLocation"]), b_absolute_location: f.bool(["this.SteeringVisuals.Object.bAbsoluteLocation"]), b_allow_actor_update_callback: f.bool(["this.SteeringVisuals.Object.bAllowActorUpdateCallback"]), b_absolute_translation_deprecated: f.bool(["this.SteeringVisuals.Object.bAbsoluteTranslation_DEPRECATED"]), b_absolute_rotation: f.bool(["this.SteeringVisuals.Object.bAbsoluteRotation"]), b_absolute_scale: f.bool(["this.SteeringVisuals.Object.bAbsoluteScale"]), b_visible: f.bool(["this.SteeringVisuals.Object.bVisible"]), b_hidden_in_game: f.bool(["this.SteeringVisuals.Object.bHiddenInGame"]), b_attached_sounds_force_high_priority: f.bool(["this.SteeringVisuals.Object.bAttachedSoundsForceHighPriority"]), b_should_update_physics_volume: f.bool(["this.SteeringVisuals.Object.bShouldUpdatePhysicsVolume"]), b_update_child_overlaps: f.bool(["this.SteeringVisuals.Object.bUpdateChildOverlaps"]), b_bounds_change_triggers_streaming_data_rebuild: f.bool(["this.SteeringVisuals.Object.bBoundsChangeTriggersStreamingDataRebuild"]), b_use_attach_parent_bound: f.bool(["this.SteeringVisuals.Object.bUseAttachParentBound"]), b_world_to_component_updated: f.bool(["this.SteeringVisuals.Object.bWorldToComponentUpdated"]), b_client_sync_always_update_physics_collision: f.bool(["this.SteeringVisuals.Object.bClientSyncAlwaysUpdatePhysicsCollision"]), b_ignore_parent_transform_update: f.bool(["this.SteeringVisuals.Object.bIgnoreParentTransformUpdate"]), cached_owner: f.thing(["this.SteeringVisuals.Object.CachedOwner"]) }
+            let actor_0 = blood_ark_server_core.AActor { b_replicate_instigator: f.bool(["actor_0.bReplicateInstigator"]), b_suppress_destroyed_event: f.bool(["actor_0.bSuppressDestroyedEvent"]), b_use_only_point_for_level_bounds: f.bool(["actor_0.bUseOnlyPointForLevelBounds"]), b_replicate_movement: f.bool(["actor_0.bReplicateMovement"]), b_tear_off: f.bool(["actor_0.bTearOff"]), b_exchanged_roles: f.bool(["actor_0.bExchangedRoles"]), b_stasised: f.bool(["actor_0.bStasised"]), b_pending_unstasis: f.bool(["actor_0.bPendingUnstasis"]), b_pending_net_update: f.bool(["actor_0.bPendingNetUpdate"]), b_net_load_on_client: f.bool(["actor_0.bNetLoadOnClient"]), b_net_use_owner_relevancy: f.bool(["actor_0.bNetUseOwnerRelevancy"]), b_net_use_client_relevancy: f.bool(["actor_0.bNetUseClientRelevancy"]), b_do_not_cook: f.bool(["actor_0.bDoNotCook"]), b_hibernate_change: f.bool(["actor_0.bHibernateChange"]), b_block_input: f.bool(["actor_0.bBlockInput"]), b_auto_stasis: f.bool(["actor_0.bAutoStasis"]), b_blueprint_multi_use_entries: f.bool(["actor_0.bBlueprintMultiUseEntries"]), b_enable_multi_use: f.bool(["actor_0.bEnableMultiUse"]), b_use_bp_get_multi_use_center_text: f.bool(["actor_0.bUseBPGetMultiUseCenterText"]), b_prevent_saving: f.bool(["actor_0.bPreventSaving"]), b_multi_use_center_hud: f.bool(["actor_0.bMultiUseCenterHUD"]), b_only_initial_replication: f.bool(["actor_0.bOnlyInitialReplication"]), b_use_attachment_replication: f.bool(["actor_0.bUseAttachmentReplication"]), b_use_network_spatialization: f.bool(["actor_0.bUseNetworkSpatialization"]), b_network_spatialization_force_relevancy_check: f.bool(["actor_0.bNetworkSpatializationForceRelevancyCheck"]), b_replicates: f.bool(["actor_0.bReplicates"]), b_running_user_construction_script: f.bool(["actor_0.bRunningUserConstructionScript"]), b_has_finished_spawning: f.bool(["actor_0.bHasFinishedSpawning"]), b_deferred_begin_play: f.bool(["actor_0.bDeferredBeginPlay"]), b_has_replicated_properties: f.bool(["actor_0.bHasReplicatedProperties"]), b_actor_enable_collision: f.bool(["actor_0.bActorEnableCollision"]), b_hidden: f.bool(["actor_0.bHidden"]), b_net_temporary: f.bool(["actor_0.bNetTemporary"]), b_is_map_actor: f.bool(["actor_0.bIsMapActor"]), b_has_high_volume_rp_cs: f.bool(["actor_0.bHasHighVolumeRPCs"]), b_net_startup: f.bool(["actor_0.bNetStartup"]), b_prevent_character_basing: f.bool(["actor_0.bPreventCharacterBasing"]), b_prevent_character_basing_allow_stepping_up: f.bool(["actor_0.bPreventCharacterBasingAllowSteppingUp"]), b_only_relevant_to_owner: f.bool(["actor_0.bOnlyRelevantToOwner"]), b_always_relevant: f.bool(["actor_0.bAlwaysRelevant"]), b_force_hidden_replication: f.bool(["actor_0.bForceHiddenReplication"]), b_use_bp_changed_actor_team: f.bool(["actor_0.bUseBPChangedActorTeam"]), b_has_executed_actor_construction: f.bool(["actor_0.bHasExecutedActorConstruction"]), b_ever_set_timer: f.bool(["actor_0.bEverSetTimer"]), b_ignored_by_character_encroachment: f.bool(["actor_0.bIgnoredByCharacterEncroachment"]), b_climbable: f.bool(["actor_0.bClimbable"]), b_attachment_replication_use_network_parent: f.bool(["actor_0.bAttachmentReplicationUseNetworkParent"]), b_unstream_components_use_end_overlap: f.bool(["actor_0.bUnstreamComponentsUseEndOverlap"]), b_use_bp_override_ui_location: f.bool(["actor_0.bUseBPOverrideUILocation"]), b_force_based_actors_out_of_fast_tick: f.bool(["actor_0.bForceBasedActorsOutOfFastTick"]), b_use_bp_get_show_debug_animation_components: f.bool(["actor_0.bUseBPGetShowDebugAnimationComponents"]), b_wants_server_throttled_tick: f.bool(["actor_0.bWantsServerThrottledTick"]), b_added_server_throttled_tick: f.bool(["actor_0.bAddedServerThrottledTick"]), targeting_team: f.number(["actor_0.TargetingTeam"]).to_i32(), attachment_replication_attach_parent: f.thing(["actor_0.AttachmentReplication.AttachParent"]), attachment_replication_location_offset_x: f.f32(["actor_0.AttachmentReplication.LocationOffset.X"]), attachment_replication_location_offset_y: f.f32(["actor_0.AttachmentReplication.LocationOffset.Y"]), attachment_replication_location_offset_z: f.f32(["actor_0.AttachmentReplication.LocationOffset.Z"]), attachment_replication_rotation_offset_pitch: f.f32(["actor_0.AttachmentReplication.RotationOffset.Pitch"]), attachment_replication_rotation_offset_yaw: f.f32(["actor_0.AttachmentReplication.RotationOffset.Yaw"]), attachment_replication_rotation_offset_roll: f.f32(["actor_0.AttachmentReplication.RotationOffset.Roll"]), attachment_replication_attach_component: f.thing(["actor_0.AttachmentReplication.AttachComponent"]), attachment_replication_relative_scale3_d_x: f.f32(["actor_0.AttachmentReplication.RelativeScale3D.X"]), attachment_replication_relative_scale3_d_y: f.f32(["actor_0.AttachmentReplication.RelativeScale3D.Y"]), attachment_replication_relative_scale3_d_z: f.f32(["actor_0.AttachmentReplication.RelativeScale3D.Z"]), attachment_replication_attach_socket: f.name(["actor_0.AttachmentReplication.AttachSocket"]), network_spatialization_parent: f.thing(["actor_0.NetworkSpatializationParent"]), net_dormancy: f.number(["actor_0.NetDormancy"]).to_u8() }
+            let n22_103 = blood_ark_server_core.AActor { b_replicates: f.bool(["this.SteeringVisuals.Object.CachedOwner.bReplicates"]), b_use_network_spatialization: f.bool(["this.SteeringVisuals.Object.CachedOwner.bUseNetworkSpatialization"]), net_dormancy: f.number(["this.SteeringVisuals.Object.CachedOwner.NetDormancy"]).to_u8(), network_spatialization_parent: f.thing(["this.SteeringVisuals.Object.CachedOwner.NetworkSpatializationParent"]), network_spatialization_children_count: f.number(["this.SteeringVisuals.Object.CachedOwner.NetworkSpatializationChildren#num"]).to_i32(), network_spatialization_children_room: f.number(["this.SteeringVisuals.Object.CachedOwner.NetworkSpatializationChildren#max"]).to_i32(), network_spatialization_children_data: f.thing(["this.SteeringVisuals.Object.CachedOwner.NetworkSpatializationChildren#data"]) }
+            let n24_101 = blood_ark_server_core.USceneComponent { relative_location_x: f.f32(["*24_101.RelativeLocation.X"]), relative_location_y: f.f32(["*24_101.RelativeLocation.Y"]), relative_location_z: f.f32(["*24_101.RelativeLocation.Z"]), relative_rotation_pitch: f.f32(["*24_101.RelativeRotation.Pitch"]), relative_rotation_yaw: f.f32(["*24_101.RelativeRotation.Yaw"]), relative_rotation_roll: f.f32(["*24_101.RelativeRotation.Roll"]) }
+            let n26_171 = blood_ark_server_core.USceneComponent {}
+            let n26_170 = blood_ark_server_core.AActor {}
+            let world = blood_ark_server_core.UWorld { physics_scene: f.thing(["world.PhysicsScene"]), default_physics_volume: f.thing(["world.DefaultPhysicsVolume"]) }
+            let n1_3 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_5 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_6 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let actor_0_ptr = f.thing(["actor_0"])
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_primal_ship_server_request_create_steering_wheel_implementation(mut this, arg2, mut n1_19, mut actor_0, mut n22_103, mut n24_101, n26_171, n26_170, world, n1_3, n17_5, n18_6, actor_0_ptr, world_ptr, mut f.heard)
             f.put(["this.AttachedDriverSeatInstance"], f.heard.thing(this.attached_driver_seat_instance))
             f.put(["this.AttachedDriverSeat"], f.heard.thing(this.attached_driver_seat))
             f.put(["this.CriticalShipStructures#data"], f.heard.thing(this.critical_ship_structures_data))
             f.put(["this.CriticalShipStructures#num"], "${this.critical_ship_structures_count}")
             f.put(["this.CriticalShipStructures#max"], "${this.critical_ship_structures_room}")
+            f.put(["this.SteeringVisuals.Object.bRequiresCustomLocation"], if n1_19.b_requires_custom_location { "T" } else { "F" })
+            f.put(["this.SteeringVisuals.Object.bAbsoluteLocation"], if n1_19.b_absolute_location { "T" } else { "F" })
+            f.put(["this.SteeringVisuals.Object.bAllowActorUpdateCallback"], if n1_19.b_allow_actor_update_callback { "T" } else { "F" })
+            f.put(["this.SteeringVisuals.Object.bAbsoluteTranslation_DEPRECATED"], if n1_19.b_absolute_translation_deprecated { "T" } else { "F" })
+            f.put(["this.SteeringVisuals.Object.bAbsoluteRotation"], if n1_19.b_absolute_rotation { "T" } else { "F" })
+            f.put(["this.SteeringVisuals.Object.bAbsoluteScale"], if n1_19.b_absolute_scale { "T" } else { "F" })
+            f.put(["this.SteeringVisuals.Object.bVisible"], if n1_19.b_visible { "T" } else { "F" })
+            f.put(["this.SteeringVisuals.Object.bHiddenInGame"], if n1_19.b_hidden_in_game { "T" } else { "F" })
+            f.put(["this.SteeringVisuals.Object.bAttachedSoundsForceHighPriority"], if n1_19.b_attached_sounds_force_high_priority { "T" } else { "F" })
+            f.put(["this.SteeringVisuals.Object.bShouldUpdatePhysicsVolume"], if n1_19.b_should_update_physics_volume { "T" } else { "F" })
+            f.put(["this.SteeringVisuals.Object.bUpdateChildOverlaps"], if n1_19.b_update_child_overlaps { "T" } else { "F" })
+            f.put(["this.SteeringVisuals.Object.bBoundsChangeTriggersStreamingDataRebuild"], if n1_19.b_bounds_change_triggers_streaming_data_rebuild { "T" } else { "F" })
+            f.put(["this.SteeringVisuals.Object.bUseAttachParentBound"], if n1_19.b_use_attach_parent_bound { "T" } else { "F" })
+            f.put(["this.SteeringVisuals.Object.bWorldToComponentUpdated"], if n1_19.b_world_to_component_updated { "T" } else { "F" })
+            f.put(["this.SteeringVisuals.Object.bClientSyncAlwaysUpdatePhysicsCollision"], if n1_19.b_client_sync_always_update_physics_collision { "T" } else { "F" })
+            f.put(["this.SteeringVisuals.Object.bIgnoreParentTransformUpdate"], if n1_19.b_ignore_parent_transform_update { "T" } else { "F" })
+            f.put(["this.SteeringVisuals.Object.CachedOwner.NetworkSpatializationChildren#data"], f.heard.thing(n22_103.network_spatialization_children_data))
+            f.put(["this.SteeringVisuals.Object.CachedOwner.NetworkSpatializationChildren#num"], "${n22_103.network_spatialization_children_count}")
+            f.put(["this.SteeringVisuals.Object.CachedOwner.NetworkSpatializationChildren#max"], "${n22_103.network_spatialization_children_room}")
             f.give("-")
         }
         "APrimalShip::Server_ResetPitch" => {
@@ -41,8 +76,18 @@ pub fn lifted_client_call_1_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "APrimalShip::Server_ResetPitch_Implementation" => {
-            let this = blood_ark_server_core.APrimalShip { b_is_vulnerable: f.bool(["this.bIsVulnerable"]), role: f.number(["this.Role"]).to_u8() }
-            a_primal_ship_server_reset_pitch_implementation(mut this, mut f.heard)
+            let this = blood_ark_server_core.APrimalShip { b_is_vulnerable: f.bool(["this.bIsVulnerable"]), role: f.number(["this.Role"]).to_u8(), object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_prevent_regular_force_net_update: f.bool(["this.bPreventRegularForceNetUpdate"]), net_dormancy: f.number(["this.NetDormancy"]).to_u8(), last_frame_force_net_update: f.number(["this.LastFrameForceNetUpdate"]).to_i32(), b_net_use_client_relevancy: f.bool(["this.bNetUseClientRelevancy"]), b_use_network_spatialization: f.bool(["this.bUseNetworkSpatialization"]), b_only_relevant_to_owner: f.bool(["this.bOnlyRelevantToOwner"]), net_update_time: f.f64(["this.NetUpdateTime"]), b_net_multicasting: f.bool(["this.bNetMulticasting"]) }
+            let arg2 = f.number(["arg1"])
+            let world = blood_ark_server_core.UWorld { frame_counter: f.number(["world.FrameCounter"]).to_i32(), net_driver: f.thing(["world.NetDriver"]), time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n20_102 = blood_ark_server_core.UNetDriver { client_connections_count: f.number(["world.NetDriver.ClientConnections#num"]).to_i32() }
+            let n21_104 = blood_ark_server_core.UNetConnection { value: f.thing(["world.NetDriver.ClientConnections#data"]) }
+            let e_24_107 = blood_ark_server_core.UActorChannel { spawn_acked: f.bool(["*e_24_107.SpawnAcked"]), b_actor_must_stay_dirty: f.bool(["*e_24_107.bActorMustStayDirty"]), b_actor_still_initial: f.bool(["*e_24_107.bActorStillInitial"]), b_is_replicating_actor: f.bool(["*e_24_107.bIsReplicatingActor"]), b_force_net_update: f.bool(["*e_24_107.bForceNetUpdate"]), b_clear_recent_actor_refs: f.bool(["*e_24_107.bClearRecentActorRefs"]) }
+            let n1_5 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_7 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_8 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            a_primal_ship_server_reset_pitch_implementation(mut this, arg2, world, n20_102, n21_104, e_24_107, n1_5, n17_7, n18_8, mut f.heard)
+            f.put(["this.LastFrameForceNetUpdate"], "${this.last_frame_force_net_update}")
+            f.put(["this.NetUpdateTime"], f.heard.f64(this.net_update_time))
             f.put(["this.VerticalDirection"], f.heard.f32(this.vertical_direction))
             f.put(["this.bIsMovingVertically"], if this.b_is_moving_vertically { "T" } else { "F" })
             f.put(["this.ReplicatedPitch"], f.heard.f32(this.replicated_pitch))
@@ -119,8 +164,10 @@ pub fn lifted_client_call_1_tied_1(function: str, mut f: blood_ark_server_core.F
             let n1_6 = blood_ark_server_core.FStingerFuel { fuel_item_class_class: f.thing(["this.PrimaryFuels#data.FuelItemClass.Class"]), fuel_consumption_amount: f.number(["this.PrimaryFuels#data.FuelConsumptionAmount"]).to_i32(), consumption_interval: f.f32(["this.PrimaryFuels#data.ConsumptionInterval"]) }
             let n14_97 = blood_ark_server_core.UNetDriver { client_connections_count: f.number(["world.NetDriver.ClientConnections#num"]).to_i32() }
             let n19_99 = blood_ark_server_core.UNetConnection { value: f.thing(["world.NetDriver.ClientConnections#data"]) }
+            let e_22_102 = blood_ark_server_core.UActorChannel { spawn_acked: f.bool(["*e_22_102.SpawnAcked"]), b_actor_must_stay_dirty: f.bool(["*e_22_102.bActorMustStayDirty"]), b_actor_still_initial: f.bool(["*e_22_102.bActorStillInitial"]), b_is_replicating_actor: f.bool(["*e_22_102.bIsReplicatingActor"]), b_force_net_update: f.bool(["*e_22_102.bForceNetUpdate"]), b_clear_recent_actor_refs: f.bool(["*e_22_102.bClearRecentActorRefs"]) }
+            let n20_100 = blood_ark_server_core.UNetConnection { actor_channels_pairs_elements_data_data: f.thing(["world.NetDriver.ClientConnections#data.ActorChannels.Pairs.Elements.Data#data"]) }
             let world_ptr = f.thing(["program.GWorld.World"])
-            a_primal_stinger_ship_server_request_consume_fuel_implementation(mut this, arg1, world, n1_6, n14_97, n19_99, world_ptr, mut f.heard)
+            a_primal_stinger_ship_server_request_consume_fuel_implementation(mut this, arg1, world, n1_6, n14_97, n19_99, e_22_102, n20_100, world_ptr, mut f.heard)
             f.put(["this.bHidden"], if this.b_hidden { "T" } else { "F" })
             f.put(["this.bNetTemporary"], if this.b_net_temporary { "T" } else { "F" })
             f.put(["this.bIsMapActor"], if this.b_is_map_actor { "T" } else { "F" })
@@ -217,19 +264,30 @@ pub fn lifted_client_call_1_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "APrimalStingerShip::Server_FireAbilityB_Implementation" => {
-            let this = blood_ark_server_core.APrimalStingerShip { b_overrides_fire_ability_b: f.bool(["this.bOverridesFireAbilityB"]), role: f.number(["this.Role"]).to_u8(), ability_comp_object: f.thing(["this.AbilityComp.Object"]) }
-            let n1_2 = blood_ark_server_core.UPrimalShipAbilityComponent { default_ability_b_class_class: f.thing(["this.AbilityComp.Object.DefaultAbilityBClass.Class"]), cached_owner: f.thing(["this.AbilityComp.Object.CachedOwner"]), b_ability_b_active: f.bool(["this.AbilityComp.Object.bAbilityBActive"]), b_ability_b_on_cooldown: f.bool(["this.AbilityComp.Object.bAbilityBOnCooldown"]), internal_index: f.number(["this.AbilityComp.Object.InternalIndex"]).to_i32(), active_abilities_room: f.number(["this.AbilityComp.Object.ActiveAbilities#max"]).to_i32(), active_abilities_count: f.number(["this.AbilityComp.Object.ActiveAbilities#num"]).to_i32(), active_abilities_data: f.thing(["this.AbilityComp.Object.ActiveAbilities#data"]), on_ability_b_activated_invocation_list_count: f.number(["this.AbilityComp.Object.OnAbilityBActivated.InvocationList#num"]).to_i32() }
-            let n15_4 = blood_ark_server_core.AActor { role: f.number(["this.AbilityComp.Object.CachedOwner.Role"]).to_u8(), owned_components_count: f.number(["this.AbilityComp.Object.CachedOwner.OwnedComponents#num"]).to_i32(), class: f.thing(["this.AbilityComp.Object.CachedOwner.Class"]) }
+            let this = blood_ark_server_core.APrimalStingerShip { b_overrides_fire_ability_b: f.bool(["this.bOverridesFireAbilityB"]), role: f.number(["this.Role"]).to_u8(), ability_comp_object: f.thing(["this.AbilityComp.Object"]), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg2 = f.number(["arg1"])
+            let n1_17 = blood_ark_server_core.UPrimalShipAbilityComponent { default_ability_b_class_class: f.thing(["this.AbilityComp.Object.DefaultAbilityBClass.Class"]), b_ability_b_active: f.bool(["this.AbilityComp.Object.bAbilityBActive"]), b_ability_b_on_cooldown: f.bool(["this.AbilityComp.Object.bAbilityBOnCooldown"]), cached_owner: f.thing(["this.AbilityComp.Object.CachedOwner"]), active_abilities_count: f.number(["this.AbilityComp.Object.ActiveAbilities#num"]).to_i32(), active_abilities_room: f.number(["this.AbilityComp.Object.ActiveAbilities#max"]).to_i32(), active_abilities_data: f.thing(["this.AbilityComp.Object.ActiveAbilities#data"]), object_flags: f.number(["this.AbilityComp.Object.ObjectFlags"]).to_u32(), on_ability_b_activated_invocation_list_count: f.number(["this.AbilityComp.Object.OnAbilityBActivated.InvocationList#num"]).to_i32() }
+            let n22_19 = blood_ark_server_core.AActor { role: f.number(["this.AbilityComp.Object.CachedOwner.Role"]).to_u8(), class: f.thing(["this.AbilityComp.Object.CachedOwner.Class"]) }
             let cdo_u_object = blood_ark_server_core.UPrimalAbility {}
-            let n19_15 = blood_ark_server_core.FAbilityFuel {}
-            let n19_16 = blood_ark_server_core.FAbilityFuel {}
-            let obj_2 = blood_ark_server_core.UPrimalShipAbility {}
-            let n15_4_a_player_controller = blood_ark_server_core.APlayerController { owner: f.thing(["this.AbilityComp.Object.CachedOwner.Owner"]) }
-            let arr_4555_u32: Vec<u32> = []
-            let arr_4547_u64: Vec<u64> = []
-            let arr_5085_u32: Vec<u32> = []
-            let arr_5085_u64: Vec<u64> = []
-            a_primal_stinger_ship_server_fire_ability_b_implementation(this, n1_2, n15_4, cdo_u_object, n19_15, n19_16, obj_2, n15_4_a_player_controller, arr_4555_u32, arr_4547_u64, arr_5085_u32, arr_5085_u64, mut f.heard)
+            let obj_0 = blood_ark_server_core.UPrimalShipAbility { owner_actor: f.thing(["obj_0.OwnerActor"]), owning_ability_comp: f.thing(["obj_0.OwningAbilityComp"]), on_ability_deactivated_invocation_list_count: f.number(["obj_0.OnAbilityDeactivated.InvocationList#num"]).to_i32(), on_ability_deactivated_invocation_list_room: f.number(["obj_0.OnAbilityDeactivated.InvocationList#max"]).to_i32(), on_ability_deactivated_invocation_list_data: f.thing(["obj_0.OnAbilityDeactivated.InvocationList#data"]), inventory_component: f.thing(["obj_0.InventoryComponent"]), b_is_ability_active: f.bool(["obj_0.bIsAbilityActive"]), fuel_consumption_accumulator: f.f32(["obj_0.FuelConsumptionAccumulator"]) }
+            let n22_68 = blood_ark_server_core.FAbilityData {}
+            let n26_30 = blood_ark_server_core.FAbilityFuel {}
+            let n26_31 = blood_ark_server_core.FAbilityFuel {}
+            let n38_52 = blood_ark_server_core.FAbilityFuel {}
+            let n38_53 = blood_ark_server_core.FAbilityFuel {}
+            let world = blood_ark_server_core.UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            let n22_19_a_player_controller = blood_ark_server_core.APlayerController { object_flags: f.number(["this.AbilityComp.Object.CachedOwner.ObjectFlags"]).to_u32(), remote_role: f.number(["this.AbilityComp.Object.CachedOwner.RemoteRole"]).to_u8(), b_force_allow_net_multicast: f.bool(["this.AbilityComp.Object.CachedOwner.bForceAllowNetMulticast"]), owner: f.thing(["this.AbilityComp.Object.CachedOwner.Owner"]) }
+            let n1_3 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_5 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_6 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let obj_0_ptr = f.thing(["obj_0"])
+            let cdo_u_object_ptr = f.thing(["cdo_UObject"])
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_primal_stinger_ship_server_fire_ability_b_implementation(this, arg2, mut n1_17, n22_19, cdo_u_object, mut obj_0, n22_68, n26_30, n26_31, n38_52, n38_53, world, n22_19_a_player_controller, n1_3, n17_5, n18_6, obj_0_ptr, cdo_u_object_ptr, world_ptr, mut f.heard)
+            f.put(["this.AbilityComp.Object.ActiveAbilities#data"], f.heard.thing(n1_17.active_abilities_data))
+            f.put(["this.AbilityComp.Object.ActiveAbilities#num"], "${n1_17.active_abilities_count}")
+            f.put(["this.AbilityComp.Object.ActiveAbilities#max"], "${n1_17.active_abilities_room}")
+            f.put(["this.AbilityComp.Object.bAbilityBActive"], if n1_17.b_ability_b_active { "T" } else { "F" })
             f.give("-")
         }
         "APrimalStingerShip::Server_FireAbilityC" => {
@@ -238,19 +296,30 @@ pub fn lifted_client_call_1_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "APrimalStingerShip::Server_FireAbilityC_Implementation" => {
-            let this = blood_ark_server_core.APrimalStingerShip { b_overrides_fire_ability_c: f.bool(["this.bOverridesFireAbilityC"]), role: f.number(["this.Role"]).to_u8(), ability_comp_object: f.thing(["this.AbilityComp.Object"]) }
-            let n1_2 = blood_ark_server_core.UPrimalShipAbilityComponent { default_ability_c_class_class: f.thing(["this.AbilityComp.Object.DefaultAbilityCClass.Class"]), cached_owner: f.thing(["this.AbilityComp.Object.CachedOwner"]), b_ability_c_active: f.bool(["this.AbilityComp.Object.bAbilityCActive"]), b_ability_c_on_cooldown: f.bool(["this.AbilityComp.Object.bAbilityCOnCooldown"]), internal_index: f.number(["this.AbilityComp.Object.InternalIndex"]).to_i32(), active_abilities_room: f.number(["this.AbilityComp.Object.ActiveAbilities#max"]).to_i32(), active_abilities_count: f.number(["this.AbilityComp.Object.ActiveAbilities#num"]).to_i32(), active_abilities_data: f.thing(["this.AbilityComp.Object.ActiveAbilities#data"]), on_ability_c_activated_invocation_list_count: f.number(["this.AbilityComp.Object.OnAbilityCActivated.InvocationList#num"]).to_i32() }
-            let n15_4 = blood_ark_server_core.AActor { role: f.number(["this.AbilityComp.Object.CachedOwner.Role"]).to_u8(), owned_components_count: f.number(["this.AbilityComp.Object.CachedOwner.OwnedComponents#num"]).to_i32(), class: f.thing(["this.AbilityComp.Object.CachedOwner.Class"]) }
+            let this = blood_ark_server_core.APrimalStingerShip { b_overrides_fire_ability_c: f.bool(["this.bOverridesFireAbilityC"]), role: f.number(["this.Role"]).to_u8(), ability_comp_object: f.thing(["this.AbilityComp.Object"]), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg2 = f.number(["arg1"])
+            let n1_17 = blood_ark_server_core.UPrimalShipAbilityComponent { default_ability_c_class_class: f.thing(["this.AbilityComp.Object.DefaultAbilityCClass.Class"]), b_ability_c_active: f.bool(["this.AbilityComp.Object.bAbilityCActive"]), b_ability_c_on_cooldown: f.bool(["this.AbilityComp.Object.bAbilityCOnCooldown"]), cached_owner: f.thing(["this.AbilityComp.Object.CachedOwner"]), active_abilities_count: f.number(["this.AbilityComp.Object.ActiveAbilities#num"]).to_i32(), active_abilities_room: f.number(["this.AbilityComp.Object.ActiveAbilities#max"]).to_i32(), active_abilities_data: f.thing(["this.AbilityComp.Object.ActiveAbilities#data"]), object_flags: f.number(["this.AbilityComp.Object.ObjectFlags"]).to_u32(), on_ability_c_activated_invocation_list_count: f.number(["this.AbilityComp.Object.OnAbilityCActivated.InvocationList#num"]).to_i32() }
+            let n22_19 = blood_ark_server_core.AActor { role: f.number(["this.AbilityComp.Object.CachedOwner.Role"]).to_u8(), class: f.thing(["this.AbilityComp.Object.CachedOwner.Class"]) }
             let cdo_u_object = blood_ark_server_core.UPrimalAbility {}
-            let n19_15 = blood_ark_server_core.FAbilityFuel {}
-            let n19_16 = blood_ark_server_core.FAbilityFuel {}
-            let obj_2 = blood_ark_server_core.UPrimalShipAbility {}
-            let n15_4_a_player_controller = blood_ark_server_core.APlayerController { owner: f.thing(["this.AbilityComp.Object.CachedOwner.Owner"]) }
-            let arr_4555_u32: Vec<u32> = []
-            let arr_4547_u64: Vec<u64> = []
-            let arr_5085_u32: Vec<u32> = []
-            let arr_5085_u64: Vec<u64> = []
-            a_primal_stinger_ship_server_fire_ability_c_implementation(this, n1_2, n15_4, cdo_u_object, n19_15, n19_16, obj_2, n15_4_a_player_controller, arr_4555_u32, arr_4547_u64, arr_5085_u32, arr_5085_u64, mut f.heard)
+            let obj_0 = blood_ark_server_core.UPrimalShipAbility { owner_actor: f.thing(["obj_0.OwnerActor"]), owning_ability_comp: f.thing(["obj_0.OwningAbilityComp"]), on_ability_deactivated_invocation_list_count: f.number(["obj_0.OnAbilityDeactivated.InvocationList#num"]).to_i32(), on_ability_deactivated_invocation_list_room: f.number(["obj_0.OnAbilityDeactivated.InvocationList#max"]).to_i32(), on_ability_deactivated_invocation_list_data: f.thing(["obj_0.OnAbilityDeactivated.InvocationList#data"]), inventory_component: f.thing(["obj_0.InventoryComponent"]), b_is_ability_active: f.bool(["obj_0.bIsAbilityActive"]), fuel_consumption_accumulator: f.f32(["obj_0.FuelConsumptionAccumulator"]) }
+            let n22_68 = blood_ark_server_core.FAbilityData {}
+            let n26_30 = blood_ark_server_core.FAbilityFuel {}
+            let n26_31 = blood_ark_server_core.FAbilityFuel {}
+            let n38_52 = blood_ark_server_core.FAbilityFuel {}
+            let n38_53 = blood_ark_server_core.FAbilityFuel {}
+            let world = blood_ark_server_core.UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            let n22_19_a_player_controller = blood_ark_server_core.APlayerController { object_flags: f.number(["this.AbilityComp.Object.CachedOwner.ObjectFlags"]).to_u32(), remote_role: f.number(["this.AbilityComp.Object.CachedOwner.RemoteRole"]).to_u8(), b_force_allow_net_multicast: f.bool(["this.AbilityComp.Object.CachedOwner.bForceAllowNetMulticast"]), owner: f.thing(["this.AbilityComp.Object.CachedOwner.Owner"]) }
+            let n1_3 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_5 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_6 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let obj_0_ptr = f.thing(["obj_0"])
+            let cdo_u_object_ptr = f.thing(["cdo_UObject"])
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_primal_stinger_ship_server_fire_ability_c_implementation(this, arg2, mut n1_17, n22_19, cdo_u_object, mut obj_0, n22_68, n26_30, n26_31, n38_52, n38_53, world, n22_19_a_player_controller, n1_3, n17_5, n18_6, obj_0_ptr, cdo_u_object_ptr, world_ptr, mut f.heard)
+            f.put(["this.AbilityComp.Object.ActiveAbilities#data"], f.heard.thing(n1_17.active_abilities_data))
+            f.put(["this.AbilityComp.Object.ActiveAbilities#num"], "${n1_17.active_abilities_count}")
+            f.put(["this.AbilityComp.Object.ActiveAbilities#max"], "${n1_17.active_abilities_room}")
+            f.put(["this.AbilityComp.Object.bAbilityCActive"], if n1_17.b_ability_c_active { "T" } else { "F" })
             f.give("-")
         }
         "APrimalStingerShip::Server_FireAbilityD" => {
@@ -259,20 +328,31 @@ pub fn lifted_client_call_1_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "APrimalStingerShip::Server_FireAbilityD_Implementation" => {
-            let this = blood_ark_server_core.APrimalStingerShip { b_overrides_fire_ability_d: f.bool(["this.bOverridesFireAbilityD"]), role: f.number(["this.Role"]).to_u8(), ability_comp_object: f.thing(["this.AbilityComp.Object"]) }
-            let n1_2 = blood_ark_server_core.UPrimalShipAbilityComponent { default_ability_d_class_class: f.thing(["this.AbilityComp.Object.DefaultAbilityDClass.Class"]), cached_owner: f.thing(["this.AbilityComp.Object.CachedOwner"]), b_ability_d_active: f.bool(["this.AbilityComp.Object.bAbilityDActive"]), b_ability_d_on_cooldown: f.bool(["this.AbilityComp.Object.bAbilityDOnCooldown"]), internal_index: f.number(["this.AbilityComp.Object.InternalIndex"]).to_i32(), active_abilities_room: f.number(["this.AbilityComp.Object.ActiveAbilities#max"]).to_i32(), active_abilities_count: f.number(["this.AbilityComp.Object.ActiveAbilities#num"]).to_i32(), active_abilities_data: f.thing(["this.AbilityComp.Object.ActiveAbilities#data"]), on_ability_d_activated_invocation_list_count: f.number(["this.AbilityComp.Object.OnAbilityDActivated.InvocationList#num"]).to_i32() }
-            let n15_4 = blood_ark_server_core.AActor { role: f.number(["this.AbilityComp.Object.CachedOwner.Role"]).to_u8(), owned_components_count: f.number(["this.AbilityComp.Object.CachedOwner.OwnedComponents#num"]).to_i32(), class: f.thing(["this.AbilityComp.Object.CachedOwner.Class"]) }
+            let this = blood_ark_server_core.APrimalStingerShip { b_overrides_fire_ability_d: f.bool(["this.bOverridesFireAbilityD"]), role: f.number(["this.Role"]).to_u8(), ability_comp_object: f.thing(["this.AbilityComp.Object"]), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg2 = f.number(["arg1"])
+            let n1_17 = blood_ark_server_core.UPrimalShipAbilityComponent { default_ability_d_class_class: f.thing(["this.AbilityComp.Object.DefaultAbilityDClass.Class"]), b_ability_d_active: f.bool(["this.AbilityComp.Object.bAbilityDActive"]), b_ability_d_on_cooldown: f.bool(["this.AbilityComp.Object.bAbilityDOnCooldown"]), cached_owner: f.thing(["this.AbilityComp.Object.CachedOwner"]), active_abilities_count: f.number(["this.AbilityComp.Object.ActiveAbilities#num"]).to_i32(), active_abilities_room: f.number(["this.AbilityComp.Object.ActiveAbilities#max"]).to_i32(), active_abilities_data: f.thing(["this.AbilityComp.Object.ActiveAbilities#data"]), object_flags: f.number(["this.AbilityComp.Object.ObjectFlags"]).to_u32(), on_ability_d_activated_invocation_list_count: f.number(["this.AbilityComp.Object.OnAbilityDActivated.InvocationList#num"]).to_i32() }
+            let n22_19 = blood_ark_server_core.AActor { role: f.number(["this.AbilityComp.Object.CachedOwner.Role"]).to_u8(), class: f.thing(["this.AbilityComp.Object.CachedOwner.Class"]) }
             let cdo_u_object = blood_ark_server_core.UPrimalAbility {}
-            let n19_15 = blood_ark_server_core.FAbilityFuel {}
-            let n19_16 = blood_ark_server_core.FAbilityFuel {}
-            let obj_2 = blood_ark_server_core.UPrimalShipAbility {}
-            let n15_4_a_player_controller = blood_ark_server_core.APlayerController { owner: f.thing(["this.AbilityComp.Object.CachedOwner.Owner"]) }
-            let arr_4559_u32: Vec<u32> = []
-            let arr_4551_u64: Vec<u64> = []
-            let arr_5089_u32: Vec<u32> = []
-            let arr_5089_u64: Vec<u64> = []
-            a_primal_stinger_ship_server_fire_ability_d_implementation(mut this, n1_2, n15_4, cdo_u_object, n19_15, n19_16, obj_2, n15_4_a_player_controller, arr_4559_u32, arr_4551_u64, arr_5089_u32, arr_5089_u64, mut f.heard)
+            let obj_0 = blood_ark_server_core.UPrimalShipAbility { owner_actor: f.thing(["obj_0.OwnerActor"]), owning_ability_comp: f.thing(["obj_0.OwningAbilityComp"]), on_ability_deactivated_invocation_list_count: f.number(["obj_0.OnAbilityDeactivated.InvocationList#num"]).to_i32(), on_ability_deactivated_invocation_list_room: f.number(["obj_0.OnAbilityDeactivated.InvocationList#max"]).to_i32(), on_ability_deactivated_invocation_list_data: f.thing(["obj_0.OnAbilityDeactivated.InvocationList#data"]), inventory_component: f.thing(["obj_0.InventoryComponent"]), b_is_ability_active: f.bool(["obj_0.bIsAbilityActive"]), fuel_consumption_accumulator: f.f32(["obj_0.FuelConsumptionAccumulator"]) }
+            let n22_68 = blood_ark_server_core.FAbilityData {}
+            let n26_30 = blood_ark_server_core.FAbilityFuel {}
+            let n26_31 = blood_ark_server_core.FAbilityFuel {}
+            let n38_52 = blood_ark_server_core.FAbilityFuel {}
+            let n38_53 = blood_ark_server_core.FAbilityFuel {}
+            let world = blood_ark_server_core.UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            let n22_19_a_player_controller = blood_ark_server_core.APlayerController { object_flags: f.number(["this.AbilityComp.Object.CachedOwner.ObjectFlags"]).to_u32(), remote_role: f.number(["this.AbilityComp.Object.CachedOwner.RemoteRole"]).to_u8(), b_force_allow_net_multicast: f.bool(["this.AbilityComp.Object.CachedOwner.bForceAllowNetMulticast"]), owner: f.thing(["this.AbilityComp.Object.CachedOwner.Owner"]) }
+            let n1_3 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_5 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_6 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let obj_0_ptr = f.thing(["obj_0"])
+            let cdo_u_object_ptr = f.thing(["cdo_UObject"])
+            let world_ptr = f.thing(["program.GWorld.World"])
+            a_primal_stinger_ship_server_fire_ability_d_implementation(mut this, arg2, mut n1_17, n22_19, cdo_u_object, mut obj_0, n22_68, n26_30, n26_31, n38_52, n38_53, world, n22_19_a_player_controller, n1_3, n17_5, n18_6, obj_0_ptr, cdo_u_object_ptr, world_ptr, mut f.heard)
             f.put(["this.bIsFiring"], if this.b_is_firing { "T" } else { "F" })
+            f.put(["this.AbilityComp.Object.ActiveAbilities#data"], f.heard.thing(n1_17.active_abilities_data))
+            f.put(["this.AbilityComp.Object.ActiveAbilities#num"], "${n1_17.active_abilities_count}")
+            f.put(["this.AbilityComp.Object.ActiveAbilities#max"], "${n1_17.active_abilities_room}")
+            f.put(["this.AbilityComp.Object.bAbilityDActive"], if n1_17.b_ability_d_active { "T" } else { "F" })
             f.give("-")
         }
         "APrimalStingerShip::Server_SetForwardInputMagnitude" => {
@@ -281,9 +361,15 @@ pub fn lifted_client_call_1_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "APrimalStingerShip::Server_SetForwardInputMagnitude_Implementation" => {
-            let this = blood_ark_server_core.APrimalStingerShip {  }
+            let this = blood_ark_server_core.APrimalStingerShip { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_prevent_regular_force_net_update: f.bool(["this.bPreventRegularForceNetUpdate"]), net_dormancy: f.number(["this.NetDormancy"]).to_u8(), last_frame_force_net_update: f.number(["this.LastFrameForceNetUpdate"]).to_i32(), b_net_use_client_relevancy: f.bool(["this.bNetUseClientRelevancy"]), b_use_network_spatialization: f.bool(["this.bUseNetworkSpatialization"]), b_only_relevant_to_owner: f.bool(["this.bOnlyRelevantToOwner"]), net_update_time: f.f64(["this.NetUpdateTime"]), b_net_multicasting: f.bool(["this.bNetMulticasting"]) }
             let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
-            a_primal_stinger_ship_server_set_forward_input_magnitude_implementation(mut this, xmm1, mut f.heard)
+            let world = blood_ark_server_core.UWorld { frame_counter: f.number(["world.FrameCounter"]).to_i32(), net_driver: f.thing(["world.NetDriver"]), time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n14_85 = blood_ark_server_core.UNetDriver { client_connections_count: f.number(["world.NetDriver.ClientConnections#num"]).to_i32() }
+            let n15_87 = blood_ark_server_core.UNetConnection { value: f.thing(["world.NetDriver.ClientConnections#data"]) }
+            let e_18_90 = blood_ark_server_core.UActorChannel { spawn_acked: f.bool(["*e_18_90.SpawnAcked"]), b_actor_must_stay_dirty: f.bool(["*e_18_90.bActorMustStayDirty"]), b_actor_still_initial: f.bool(["*e_18_90.bActorStillInitial"]), b_is_replicating_actor: f.bool(["*e_18_90.bIsReplicatingActor"]), b_force_net_update: f.bool(["*e_18_90.bForceNetUpdate"]), b_clear_recent_actor_refs: f.bool(["*e_18_90.bClearRecentActorRefs"]) }
+            a_primal_stinger_ship_server_set_forward_input_magnitude_implementation(mut this, xmm1, world, n14_85, n15_87, e_18_90, mut f.heard)
+            f.put(["this.LastFrameForceNetUpdate"], "${this.last_frame_force_net_update}")
+            f.put(["this.NetUpdateTime"], f.heard.f64(this.net_update_time))
             f.put(["this.ForwardInputMagnitude"], f.heard.f32(this.forward_input_magnitude))
             f.give("-")
         }
@@ -293,9 +379,15 @@ pub fn lifted_client_call_1_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "APrimalStingerShip::Server_SetStrafeInputMagnitude_Implementation" => {
-            let this = blood_ark_server_core.APrimalStingerShip {  }
+            let this = blood_ark_server_core.APrimalStingerShip { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_prevent_regular_force_net_update: f.bool(["this.bPreventRegularForceNetUpdate"]), net_dormancy: f.number(["this.NetDormancy"]).to_u8(), last_frame_force_net_update: f.number(["this.LastFrameForceNetUpdate"]).to_i32(), b_net_use_client_relevancy: f.bool(["this.bNetUseClientRelevancy"]), b_use_network_spatialization: f.bool(["this.bUseNetworkSpatialization"]), b_only_relevant_to_owner: f.bool(["this.bOnlyRelevantToOwner"]), net_update_time: f.f64(["this.NetUpdateTime"]), b_net_multicasting: f.bool(["this.bNetMulticasting"]) }
             let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
-            a_primal_stinger_ship_server_set_strafe_input_magnitude_implementation(mut this, xmm1, mut f.heard)
+            let world = blood_ark_server_core.UWorld { frame_counter: f.number(["world.FrameCounter"]).to_i32(), net_driver: f.thing(["world.NetDriver"]), time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n14_85 = blood_ark_server_core.UNetDriver { client_connections_count: f.number(["world.NetDriver.ClientConnections#num"]).to_i32() }
+            let n15_87 = blood_ark_server_core.UNetConnection { value: f.thing(["world.NetDriver.ClientConnections#data"]) }
+            let e_18_90 = blood_ark_server_core.UActorChannel { spawn_acked: f.bool(["*e_18_90.SpawnAcked"]), b_actor_must_stay_dirty: f.bool(["*e_18_90.bActorMustStayDirty"]), b_actor_still_initial: f.bool(["*e_18_90.bActorStillInitial"]), b_is_replicating_actor: f.bool(["*e_18_90.bIsReplicatingActor"]), b_force_net_update: f.bool(["*e_18_90.bForceNetUpdate"]), b_clear_recent_actor_refs: f.bool(["*e_18_90.bClearRecentActorRefs"]) }
+            a_primal_stinger_ship_server_set_strafe_input_magnitude_implementation(mut this, xmm1, world, n14_85, n15_87, e_18_90, mut f.heard)
+            f.put(["this.LastFrameForceNetUpdate"], "${this.last_frame_force_net_update}")
+            f.put(["this.NetUpdateTime"], f.heard.f64(this.net_update_time))
             f.put(["this.StrafeInputMagnitude"], f.heard.f32(this.strafe_input_magnitude))
             f.give("-")
         }
@@ -305,9 +397,13 @@ pub fn lifted_client_call_1_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "APrimalStingerShip::Server_StopAbilityA_Implementation" => {
-            let this = blood_ark_server_core.APrimalStingerShip { b_overrides_stop_ability_a: f.bool(["this.bOverridesStopAbilityA"]), role: f.number(["this.Role"]).to_u8(), ability_comp_object: f.thing(["this.AbilityComp.Object"]) }
-            let n1_2 = blood_ark_server_core.UPrimalShipAbilityComponent { default_ability_a_class_class: f.thing(["this.AbilityComp.Object.DefaultAbilityAClass.Class"]) }
-            a_primal_stinger_ship_server_stop_ability_a_implementation(this, n1_2, mut f.heard)
+            let this = blood_ark_server_core.APrimalStingerShip { b_overrides_stop_ability_a: f.bool(["this.bOverridesStopAbilityA"]), role: f.number(["this.Role"]).to_u8(), ability_comp_object: f.thing(["this.AbilityComp.Object"]), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg2 = f.number(["arg1"])
+            let n1_17 = blood_ark_server_core.UPrimalShipAbilityComponent { default_ability_a_class_class: f.thing(["this.AbilityComp.Object.DefaultAbilityAClass.Class"]) }
+            let n1_3 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_5 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_6 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            a_primal_stinger_ship_server_stop_ability_a_implementation(this, arg2, n1_17, n1_3, n17_5, n18_6, mut f.heard)
             f.give("-")
         }
         "APrimalStingerShip::Server_StopAbilityB" => {
@@ -316,9 +412,13 @@ pub fn lifted_client_call_1_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "APrimalStingerShip::Server_StopAbilityB_Implementation" => {
-            let this = blood_ark_server_core.APrimalStingerShip { b_overrides_stop_ability_b: f.bool(["this.bOverridesStopAbilityB"]), role: f.number(["this.Role"]).to_u8(), ability_comp_object: f.thing(["this.AbilityComp.Object"]) }
-            let n1_2 = blood_ark_server_core.UPrimalShipAbilityComponent { default_ability_b_class_class: f.thing(["this.AbilityComp.Object.DefaultAbilityBClass.Class"]) }
-            a_primal_stinger_ship_server_stop_ability_b_implementation(this, n1_2, mut f.heard)
+            let this = blood_ark_server_core.APrimalStingerShip { b_overrides_stop_ability_b: f.bool(["this.bOverridesStopAbilityB"]), role: f.number(["this.Role"]).to_u8(), ability_comp_object: f.thing(["this.AbilityComp.Object"]), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg2 = f.number(["arg1"])
+            let n1_17 = blood_ark_server_core.UPrimalShipAbilityComponent { default_ability_b_class_class: f.thing(["this.AbilityComp.Object.DefaultAbilityBClass.Class"]) }
+            let n1_3 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_5 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_6 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            a_primal_stinger_ship_server_stop_ability_b_implementation(this, arg2, n1_17, n1_3, n17_5, n18_6, mut f.heard)
             f.give("-")
         }
         "APrimalStingerShip::Server_StopAbilityC" => {
@@ -327,9 +427,13 @@ pub fn lifted_client_call_1_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "APrimalStingerShip::Server_StopAbilityC_Implementation" => {
-            let this = blood_ark_server_core.APrimalStingerShip { b_overrides_stop_ability_c: f.bool(["this.bOverridesStopAbilityC"]), role: f.number(["this.Role"]).to_u8(), ability_comp_object: f.thing(["this.AbilityComp.Object"]) }
-            let n1_2 = blood_ark_server_core.UPrimalShipAbilityComponent { default_ability_c_class_class: f.thing(["this.AbilityComp.Object.DefaultAbilityCClass.Class"]) }
-            a_primal_stinger_ship_server_stop_ability_c_implementation(this, n1_2, mut f.heard)
+            let this = blood_ark_server_core.APrimalStingerShip { b_overrides_stop_ability_c: f.bool(["this.bOverridesStopAbilityC"]), role: f.number(["this.Role"]).to_u8(), ability_comp_object: f.thing(["this.AbilityComp.Object"]), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg2 = f.number(["arg1"])
+            let n1_17 = blood_ark_server_core.UPrimalShipAbilityComponent { default_ability_c_class_class: f.thing(["this.AbilityComp.Object.DefaultAbilityCClass.Class"]) }
+            let n1_3 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_5 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_6 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            a_primal_stinger_ship_server_stop_ability_c_implementation(this, arg2, n1_17, n1_3, n17_5, n18_6, mut f.heard)
             f.give("-")
         }
         "APrimalStingerShip::Server_StopAbilityD" => {
@@ -338,9 +442,13 @@ pub fn lifted_client_call_1_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "APrimalStingerShip::Server_StopAbilityD_Implementation" => {
-            let this = blood_ark_server_core.APrimalStingerShip { b_overrides_stop_ability_d: f.bool(["this.bOverridesStopAbilityD"]), role: f.number(["this.Role"]).to_u8(), ability_comp_object: f.thing(["this.AbilityComp.Object"]) }
-            let n1_2 = blood_ark_server_core.UPrimalShipAbilityComponent { default_ability_d_class_class: f.thing(["this.AbilityComp.Object.DefaultAbilityDClass.Class"]) }
-            a_primal_stinger_ship_server_stop_ability_d_implementation(mut this, n1_2, mut f.heard)
+            let this = blood_ark_server_core.APrimalStingerShip { b_overrides_stop_ability_d: f.bool(["this.bOverridesStopAbilityD"]), role: f.number(["this.Role"]).to_u8(), ability_comp_object: f.thing(["this.AbilityComp.Object"]), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg2 = f.number(["arg1"])
+            let n1_17 = blood_ark_server_core.UPrimalShipAbilityComponent { default_ability_d_class_class: f.thing(["this.AbilityComp.Object.DefaultAbilityDClass.Class"]) }
+            let n1_3 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_5 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_6 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            a_primal_stinger_ship_server_stop_ability_d_implementation(mut this, arg2, n1_17, n1_3, n17_5, n18_6, mut f.heard)
             f.put(["this.bIsFiring"], if this.b_is_firing { "T" } else { "F" })
             f.give("-")
         }
@@ -350,43 +458,47 @@ pub fn lifted_client_call_1_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "APrimalStingerShip::Server_ToggleHeadlights_Implementation" => {
-            let this = blood_ark_server_core.APrimalStingerShip { role: f.number(["this.Role"]).to_u8(), ship_head_light_01_object: f.thing(["this.ShipHeadLight_01.Object"]), ship_head_light_02_object: f.thing(["this.ShipHeadLight_02.Object"]), b_cur_light_state: f.bool(["this.bCurLightState"]) }
-            let n1_2 = blood_ark_server_core.USpotLightComponent { b_requires_custom_location: f.bool(["this.ShipHeadLight_01.Object.bRequiresCustomLocation"]), b_absolute_location: f.bool(["this.ShipHeadLight_01.Object.bAbsoluteLocation"]), b_allow_actor_update_callback: f.bool(["this.ShipHeadLight_01.Object.bAllowActorUpdateCallback"]), b_absolute_translation_deprecated: f.bool(["this.ShipHeadLight_01.Object.bAbsoluteTranslation_DEPRECATED"]), b_absolute_rotation: f.bool(["this.ShipHeadLight_01.Object.bAbsoluteRotation"]), b_absolute_scale: f.bool(["this.ShipHeadLight_01.Object.bAbsoluteScale"]), b_visible: f.bool(["this.ShipHeadLight_01.Object.bVisible"]), b_hidden_in_game: f.bool(["this.ShipHeadLight_01.Object.bHiddenInGame"]), b_attached_sounds_force_high_priority: f.bool(["this.ShipHeadLight_01.Object.bAttachedSoundsForceHighPriority"]), b_should_update_physics_volume: f.bool(["this.ShipHeadLight_01.Object.bShouldUpdatePhysicsVolume"]), b_update_child_overlaps: f.bool(["this.ShipHeadLight_01.Object.bUpdateChildOverlaps"]), b_bounds_change_triggers_streaming_data_rebuild: f.bool(["this.ShipHeadLight_01.Object.bBoundsChangeTriggersStreamingDataRebuild"]), b_use_attach_parent_bound: f.bool(["this.ShipHeadLight_01.Object.bUseAttachParentBound"]), b_world_to_component_updated: f.bool(["this.ShipHeadLight_01.Object.bWorldToComponentUpdated"]), b_client_sync_always_update_physics_collision: f.bool(["this.ShipHeadLight_01.Object.bClientSyncAlwaysUpdatePhysicsCollision"]), b_ignore_parent_transform_update: f.bool(["this.ShipHeadLight_01.Object.bIgnoreParentTransformUpdate"]) }
-            let n1_19 = blood_ark_server_core.USpotLightComponent { b_requires_custom_location: f.bool(["this.ShipHeadLight_02.Object.bRequiresCustomLocation"]), b_absolute_location: f.bool(["this.ShipHeadLight_02.Object.bAbsoluteLocation"]), b_allow_actor_update_callback: f.bool(["this.ShipHeadLight_02.Object.bAllowActorUpdateCallback"]), b_absolute_translation_deprecated: f.bool(["this.ShipHeadLight_02.Object.bAbsoluteTranslation_DEPRECATED"]), b_absolute_rotation: f.bool(["this.ShipHeadLight_02.Object.bAbsoluteRotation"]), b_absolute_scale: f.bool(["this.ShipHeadLight_02.Object.bAbsoluteScale"]), b_visible: f.bool(["this.ShipHeadLight_02.Object.bVisible"]), b_hidden_in_game: f.bool(["this.ShipHeadLight_02.Object.bHiddenInGame"]), b_attached_sounds_force_high_priority: f.bool(["this.ShipHeadLight_02.Object.bAttachedSoundsForceHighPriority"]), b_should_update_physics_volume: f.bool(["this.ShipHeadLight_02.Object.bShouldUpdatePhysicsVolume"]), b_update_child_overlaps: f.bool(["this.ShipHeadLight_02.Object.bUpdateChildOverlaps"]), b_bounds_change_triggers_streaming_data_rebuild: f.bool(["this.ShipHeadLight_02.Object.bBoundsChangeTriggersStreamingDataRebuild"]), b_use_attach_parent_bound: f.bool(["this.ShipHeadLight_02.Object.bUseAttachParentBound"]), b_world_to_component_updated: f.bool(["this.ShipHeadLight_02.Object.bWorldToComponentUpdated"]), b_client_sync_always_update_physics_collision: f.bool(["this.ShipHeadLight_02.Object.bClientSyncAlwaysUpdatePhysicsCollision"]), b_ignore_parent_transform_update: f.bool(["this.ShipHeadLight_02.Object.bIgnoreParentTransformUpdate"]) }
-            a_primal_stinger_ship_server_toggle_headlights_implementation(mut this, mut n1_2, mut n1_19, mut f.heard)
+            let this = blood_ark_server_core.APrimalStingerShip { role: f.number(["this.Role"]).to_u8(), ship_head_light_01_object: f.thing(["this.ShipHeadLight_01.Object"]), ship_head_light_02_object: f.thing(["this.ShipHeadLight_02.Object"]), b_cur_light_state: f.bool(["this.bCurLightState"]), object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg2 = f.number(["arg1"])
+            let n1_17 = blood_ark_server_core.USpotLightComponent { b_requires_custom_location: f.bool(["this.ShipHeadLight_01.Object.bRequiresCustomLocation"]), b_absolute_location: f.bool(["this.ShipHeadLight_01.Object.bAbsoluteLocation"]), b_allow_actor_update_callback: f.bool(["this.ShipHeadLight_01.Object.bAllowActorUpdateCallback"]), b_absolute_translation_deprecated: f.bool(["this.ShipHeadLight_01.Object.bAbsoluteTranslation_DEPRECATED"]), b_absolute_rotation: f.bool(["this.ShipHeadLight_01.Object.bAbsoluteRotation"]), b_absolute_scale: f.bool(["this.ShipHeadLight_01.Object.bAbsoluteScale"]), b_visible: f.bool(["this.ShipHeadLight_01.Object.bVisible"]), b_hidden_in_game: f.bool(["this.ShipHeadLight_01.Object.bHiddenInGame"]), b_attached_sounds_force_high_priority: f.bool(["this.ShipHeadLight_01.Object.bAttachedSoundsForceHighPriority"]), b_should_update_physics_volume: f.bool(["this.ShipHeadLight_01.Object.bShouldUpdatePhysicsVolume"]), b_update_child_overlaps: f.bool(["this.ShipHeadLight_01.Object.bUpdateChildOverlaps"]), b_bounds_change_triggers_streaming_data_rebuild: f.bool(["this.ShipHeadLight_01.Object.bBoundsChangeTriggersStreamingDataRebuild"]), b_use_attach_parent_bound: f.bool(["this.ShipHeadLight_01.Object.bUseAttachParentBound"]), b_world_to_component_updated: f.bool(["this.ShipHeadLight_01.Object.bWorldToComponentUpdated"]), b_client_sync_always_update_physics_collision: f.bool(["this.ShipHeadLight_01.Object.bClientSyncAlwaysUpdatePhysicsCollision"]), b_ignore_parent_transform_update: f.bool(["this.ShipHeadLight_01.Object.bIgnoreParentTransformUpdate"]) }
+            let n1_34 = blood_ark_server_core.USpotLightComponent { b_requires_custom_location: f.bool(["this.ShipHeadLight_02.Object.bRequiresCustomLocation"]), b_absolute_location: f.bool(["this.ShipHeadLight_02.Object.bAbsoluteLocation"]), b_allow_actor_update_callback: f.bool(["this.ShipHeadLight_02.Object.bAllowActorUpdateCallback"]), b_absolute_translation_deprecated: f.bool(["this.ShipHeadLight_02.Object.bAbsoluteTranslation_DEPRECATED"]), b_absolute_rotation: f.bool(["this.ShipHeadLight_02.Object.bAbsoluteRotation"]), b_absolute_scale: f.bool(["this.ShipHeadLight_02.Object.bAbsoluteScale"]), b_visible: f.bool(["this.ShipHeadLight_02.Object.bVisible"]), b_hidden_in_game: f.bool(["this.ShipHeadLight_02.Object.bHiddenInGame"]), b_attached_sounds_force_high_priority: f.bool(["this.ShipHeadLight_02.Object.bAttachedSoundsForceHighPriority"]), b_should_update_physics_volume: f.bool(["this.ShipHeadLight_02.Object.bShouldUpdatePhysicsVolume"]), b_update_child_overlaps: f.bool(["this.ShipHeadLight_02.Object.bUpdateChildOverlaps"]), b_bounds_change_triggers_streaming_data_rebuild: f.bool(["this.ShipHeadLight_02.Object.bBoundsChangeTriggersStreamingDataRebuild"]), b_use_attach_parent_bound: f.bool(["this.ShipHeadLight_02.Object.bUseAttachParentBound"]), b_world_to_component_updated: f.bool(["this.ShipHeadLight_02.Object.bWorldToComponentUpdated"]), b_client_sync_always_update_physics_collision: f.bool(["this.ShipHeadLight_02.Object.bClientSyncAlwaysUpdatePhysicsCollision"]), b_ignore_parent_transform_update: f.bool(["this.ShipHeadLight_02.Object.bIgnoreParentTransformUpdate"]) }
+            let n1_3 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_5 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_6 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            a_primal_stinger_ship_server_toggle_headlights_implementation(mut this, arg2, mut n1_17, mut n1_34, n1_3, n17_5, n18_6, mut f.heard)
             f.put(["this.bCurLightState"], if this.b_cur_light_state { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_01.Object.bRequiresCustomLocation"], if n1_2.b_requires_custom_location { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_01.Object.bAbsoluteLocation"], if n1_2.b_absolute_location { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_01.Object.bAllowActorUpdateCallback"], if n1_2.b_allow_actor_update_callback { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_01.Object.bAbsoluteTranslation_DEPRECATED"], if n1_2.b_absolute_translation_deprecated { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_01.Object.bAbsoluteRotation"], if n1_2.b_absolute_rotation { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_01.Object.bAbsoluteScale"], if n1_2.b_absolute_scale { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_01.Object.bVisible"], if n1_2.b_visible { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_01.Object.bHiddenInGame"], if n1_2.b_hidden_in_game { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_01.Object.bAttachedSoundsForceHighPriority"], if n1_2.b_attached_sounds_force_high_priority { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_01.Object.bShouldUpdatePhysicsVolume"], if n1_2.b_should_update_physics_volume { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_01.Object.bUpdateChildOverlaps"], if n1_2.b_update_child_overlaps { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_01.Object.bBoundsChangeTriggersStreamingDataRebuild"], if n1_2.b_bounds_change_triggers_streaming_data_rebuild { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_01.Object.bUseAttachParentBound"], if n1_2.b_use_attach_parent_bound { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_01.Object.bWorldToComponentUpdated"], if n1_2.b_world_to_component_updated { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_01.Object.bClientSyncAlwaysUpdatePhysicsCollision"], if n1_2.b_client_sync_always_update_physics_collision { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_01.Object.bIgnoreParentTransformUpdate"], if n1_2.b_ignore_parent_transform_update { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_02.Object.bRequiresCustomLocation"], if n1_19.b_requires_custom_location { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_02.Object.bAbsoluteLocation"], if n1_19.b_absolute_location { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_02.Object.bAllowActorUpdateCallback"], if n1_19.b_allow_actor_update_callback { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_02.Object.bAbsoluteTranslation_DEPRECATED"], if n1_19.b_absolute_translation_deprecated { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_02.Object.bAbsoluteRotation"], if n1_19.b_absolute_rotation { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_02.Object.bAbsoluteScale"], if n1_19.b_absolute_scale { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_02.Object.bVisible"], if n1_19.b_visible { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_02.Object.bHiddenInGame"], if n1_19.b_hidden_in_game { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_02.Object.bAttachedSoundsForceHighPriority"], if n1_19.b_attached_sounds_force_high_priority { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_02.Object.bShouldUpdatePhysicsVolume"], if n1_19.b_should_update_physics_volume { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_02.Object.bUpdateChildOverlaps"], if n1_19.b_update_child_overlaps { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_02.Object.bBoundsChangeTriggersStreamingDataRebuild"], if n1_19.b_bounds_change_triggers_streaming_data_rebuild { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_02.Object.bUseAttachParentBound"], if n1_19.b_use_attach_parent_bound { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_02.Object.bWorldToComponentUpdated"], if n1_19.b_world_to_component_updated { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_02.Object.bClientSyncAlwaysUpdatePhysicsCollision"], if n1_19.b_client_sync_always_update_physics_collision { "T" } else { "F" })
-            f.put(["this.ShipHeadLight_02.Object.bIgnoreParentTransformUpdate"], if n1_19.b_ignore_parent_transform_update { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_01.Object.bRequiresCustomLocation"], if n1_17.b_requires_custom_location { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_01.Object.bAbsoluteLocation"], if n1_17.b_absolute_location { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_01.Object.bAllowActorUpdateCallback"], if n1_17.b_allow_actor_update_callback { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_01.Object.bAbsoluteTranslation_DEPRECATED"], if n1_17.b_absolute_translation_deprecated { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_01.Object.bAbsoluteRotation"], if n1_17.b_absolute_rotation { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_01.Object.bAbsoluteScale"], if n1_17.b_absolute_scale { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_01.Object.bVisible"], if n1_17.b_visible { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_01.Object.bHiddenInGame"], if n1_17.b_hidden_in_game { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_01.Object.bAttachedSoundsForceHighPriority"], if n1_17.b_attached_sounds_force_high_priority { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_01.Object.bShouldUpdatePhysicsVolume"], if n1_17.b_should_update_physics_volume { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_01.Object.bUpdateChildOverlaps"], if n1_17.b_update_child_overlaps { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_01.Object.bBoundsChangeTriggersStreamingDataRebuild"], if n1_17.b_bounds_change_triggers_streaming_data_rebuild { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_01.Object.bUseAttachParentBound"], if n1_17.b_use_attach_parent_bound { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_01.Object.bWorldToComponentUpdated"], if n1_17.b_world_to_component_updated { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_01.Object.bClientSyncAlwaysUpdatePhysicsCollision"], if n1_17.b_client_sync_always_update_physics_collision { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_01.Object.bIgnoreParentTransformUpdate"], if n1_17.b_ignore_parent_transform_update { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_02.Object.bRequiresCustomLocation"], if n1_34.b_requires_custom_location { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_02.Object.bAbsoluteLocation"], if n1_34.b_absolute_location { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_02.Object.bAllowActorUpdateCallback"], if n1_34.b_allow_actor_update_callback { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_02.Object.bAbsoluteTranslation_DEPRECATED"], if n1_34.b_absolute_translation_deprecated { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_02.Object.bAbsoluteRotation"], if n1_34.b_absolute_rotation { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_02.Object.bAbsoluteScale"], if n1_34.b_absolute_scale { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_02.Object.bVisible"], if n1_34.b_visible { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_02.Object.bHiddenInGame"], if n1_34.b_hidden_in_game { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_02.Object.bAttachedSoundsForceHighPriority"], if n1_34.b_attached_sounds_force_high_priority { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_02.Object.bShouldUpdatePhysicsVolume"], if n1_34.b_should_update_physics_volume { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_02.Object.bUpdateChildOverlaps"], if n1_34.b_update_child_overlaps { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_02.Object.bBoundsChangeTriggersStreamingDataRebuild"], if n1_34.b_bounds_change_triggers_streaming_data_rebuild { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_02.Object.bUseAttachParentBound"], if n1_34.b_use_attach_parent_bound { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_02.Object.bWorldToComponentUpdated"], if n1_34.b_world_to_component_updated { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_02.Object.bClientSyncAlwaysUpdatePhysicsCollision"], if n1_34.b_client_sync_always_update_physics_collision { "T" } else { "F" })
+            f.put(["this.ShipHeadLight_02.Object.bIgnoreParentTransformUpdate"], if n1_34.b_ignore_parent_transform_update { "T" } else { "F" })
             f.give("-")
         }
         "APrimalStructureElevatorPlatform::ServerActivate" => {
@@ -395,12 +507,23 @@ pub fn lifted_client_call_1_tied_1(function: str, mut f: blood_ark_server_core.F
             f.give("-")
         }
         "APrimalStructureElevatorPlatform::ServerActivate_Implementation" => {
-            let this = blood_ark_server_core.APrimalStructureElevatorPlatform { current_lifted_weight: f.f32(["this.CurrentLiftedWeight"]), max_carry_weight: f.f32(["this.MaxCarryWeight"]), b_is_activated: f.bool(["this.bIsActivated"]), b_was_activated: f.bool(["this.bWasActivated"]), b_update_location: f.bool(["this.bUpdateLocation"]), current_state: f.number(["this.CurrentState"]).to_u8(), start_location_x: f.f32(["this.StartLocation.X"]), root_component: f.thing(["this.RootComponent"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]), start_location_y: f.f32(["this.StartLocation.Y"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), start_location_z: f.f32(["this.StartLocation.Z"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]), traveled_distance: f.f32(["this.TraveledDistance"]), max_distance_to_travel: f.f32(["this.MaxDistanceToTravel"]), max_height: f.f32(["this.MaxHeight"]), height: f.f32(["this.Height"]), min_height: f.f32(["this.MinHeight"]), distance_to_travel: f.f32(["this.DistanceToTravel"]), b_use_bp_elevator_stopped: f.bool(["this.bUseBPElevatorStopped"]) }
+            let this = blood_ark_server_core.APrimalStructureElevatorPlatform { current_lifted_weight: f.f32(["this.CurrentLiftedWeight"]), max_carry_weight: f.f32(["this.MaxCarryWeight"]), b_is_activated: f.bool(["this.bIsActivated"]), b_was_activated: f.bool(["this.bWasActivated"]), b_update_location: f.bool(["this.bUpdateLocation"]), current_state: f.number(["this.CurrentState"]).to_u8(), object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_prevent_regular_force_net_update: f.bool(["this.bPreventRegularForceNetUpdate"]), net_dormancy: f.number(["this.NetDormancy"]).to_u8(), last_frame_force_net_update: f.number(["this.LastFrameForceNetUpdate"]).to_i32(), b_net_use_client_relevancy: f.bool(["this.bNetUseClientRelevancy"]), b_use_network_spatialization: f.bool(["this.bUseNetworkSpatialization"]), b_only_relevant_to_owner: f.bool(["this.bOnlyRelevantToOwner"]), net_update_time: f.f64(["this.NetUpdateTime"]), b_use_bp_elevator_stopped: f.bool(["this.bUseBPElevatorStopped"]), start_location_x: f.f32(["this.StartLocation.X"]), root_component: f.thing(["this.RootComponent"]), default_actor_location_x: f.f32(["this.DefaultActorLocation.X"]), start_location_y: f.f32(["this.StartLocation.Y"]), default_actor_location_y: f.f32(["this.DefaultActorLocation.Y"]), start_location_z: f.f32(["this.StartLocation.Z"]), default_actor_location_z: f.f32(["this.DefaultActorLocation.Z"]), traveled_distance: f.f32(["this.TraveledDistance"]), max_distance_to_travel: f.f32(["this.MaxDistanceToTravel"]), max_height: f.f32(["this.MaxHeight"]), height: f.f32(["this.Height"]), min_height: f.f32(["this.MinHeight"]), distance_to_travel: f.f32(["this.DistanceToTravel"]), b_net_multicasting: f.bool(["this.bNetMulticasting"]) }
             let arg1 = f.thing(["arg0"])
             let arg2 = (if f.bool(["arg1"]) { 1u64 } else { 0u64 })
             let arg3 = f.number(["arg2"])
-            let n1_7 = blood_ark_server_core.USceneComponent { component_to_world_translation_x: f.f32(["this.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.RootComponent.ComponentToWorld.Translation.Z"]), b_requires_custom_location: f.bool(["this.RootComponent.bRequiresCustomLocation"]) }
-            a_primal_structure_elevator_platform_server_activate_implementation(mut this, arg1, arg2, arg3, n1_7, mut f.heard)
+            let world = blood_ark_server_core.UWorld { frame_counter: f.number(["world.FrameCounter"]).to_i32(), net_driver: f.thing(["world.NetDriver"]), time_seconds: f.f64(["world.TimeSeconds"]) }
+            let n20_106 = blood_ark_server_core.UNetDriver { client_connections_count: f.number(["world.NetDriver.ClientConnections#num"]).to_i32() }
+            let n21_108 = blood_ark_server_core.UNetConnection { value: f.thing(["world.NetDriver.ClientConnections#data"]) }
+            let e_24_111 = blood_ark_server_core.UActorChannel { spawn_acked: f.bool(["*e_24_111.SpawnAcked"]), b_actor_must_stay_dirty: f.bool(["*e_24_111.bActorMustStayDirty"]), b_actor_still_initial: f.bool(["*e_24_111.bActorStillInitial"]), b_is_replicating_actor: f.bool(["*e_24_111.bIsReplicatingActor"]), b_force_net_update: f.bool(["*e_24_111.bForceNetUpdate"]), b_clear_recent_actor_refs: f.bool(["*e_24_111.bClearRecentActorRefs"]) }
+            let n22_109 = blood_ark_server_core.UNetConnection { actor_channels_pairs_elements_data_data: f.thing(["world.NetDriver.ClientConnections#data.ActorChannels.Pairs.Elements.Data#data"]) }
+            let n1_118 = blood_ark_server_core.USceneComponent { b_requires_custom_location: f.bool(["this.RootComponent.bRequiresCustomLocation"]), component_to_world_translation_x: f.f32(["this.RootComponent.ComponentToWorld.Translation.X"]), component_to_world_translation_y: f.f32(["this.RootComponent.ComponentToWorld.Translation.Y"]), component_to_world_translation_z: f.f32(["this.RootComponent.ComponentToWorld.Translation.Z"]) }
+            let n1_118_u_brush_component = blood_ark_server_core.UBrushComponent { component_to_world_rotation_x: f.f32(["this.RootComponent.ComponentToWorld.Rotation.X"]), component_to_world_scale3_d_w: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.W"]), component_to_world_rotation_w: f.f32(["this.RootComponent.ComponentToWorld.Rotation.W"]), component_to_world_scale3_d_x: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.X"]), component_to_world_rotation_y: f.f32(["this.RootComponent.ComponentToWorld.Rotation.Y"]), component_to_world_scale3_d_z: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.Z"]), component_to_world_rotation_z: f.f32(["this.RootComponent.ComponentToWorld.Rotation.Z"]), component_to_world_scale3_d_y: f.f32(["this.RootComponent.ComponentToWorld.Scale3D.Y"]) }
+            let n1_9 = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let n17_11 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let n18_12 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            a_primal_structure_elevator_platform_server_activate_implementation(mut this, arg1, arg2, arg3, world, n20_106, n21_108, e_24_111, n22_109, n1_118, n1_118_u_brush_component, n1_9, n17_11, n18_12, mut f.heard)
+            f.put(["this.LastFrameForceNetUpdate"], "${this.last_frame_force_net_update}")
+            f.put(["this.NetUpdateTime"], f.heard.f64(this.net_update_time))
             f.put(["this.DistanceToTravel"], f.heard.f32(this.distance_to_travel))
             f.put(["this.MaxDistanceToTravel"], f.heard.f32(this.max_distance_to_travel))
             f.put(["this.StartLocation.X"], f.heard.f32(this.start_location_x))

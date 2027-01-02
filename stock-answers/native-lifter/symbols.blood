@@ -25,6 +25,7 @@ pub struct SymbolTable {
     pub gworld_rva: u64
     pub guobject_array_rva: u64
     pub guobject_array_size: u64
+    pub events: EventRegistry
 }
 
 pub fn SymbolTable.empty() -> SymbolTable {
@@ -45,6 +46,20 @@ pub fn SymbolTable.empty() -> SymbolTable {
         gworld_rva: 0u64
         guobject_array_rva: 0u64
         guobject_array_size: 0u64
+        events: EventRegistry.empty()
+    }
+}
+
+pub fn SymbolTable.load_events_near(mut st: SymbolTable, syms_path: str, pe: PeImage, mut pl: Places) needs { std.sys.Fs } {
+    let dir = try {
+        let pos = syms_path.rfind("/")?
+        syms_path[0u64..pos].clone()
+    } catch { _ => "." }
+    let ev_path = "${dir}/lifter-events.tsv"
+    let er = EventRegistry.load_file(ev_path)
+    if er.loaded {
+        er.populate_layout(pe, st, mut pl)
+        st.events = er
     }
 }
 

@@ -239,8 +239,18 @@ pub fn lifted_timed_6_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
             f.give("-")
         }
         "UNewMissionModuleBase::TriggerHandleMissionModuleBegin" => {
-            let this = blood_ark_server_core.UNewMissionModuleBase {  }
-            u_new_mission_module_base_trigger_handle_mission_module_begin(this, mut f.heard)
+            let this = blood_ark_server_core.UNewMissionModuleBase { object_flags: f.number(["this.ObjectFlags"]).to_u32(), module_ended_before: f.bool(["this.ModuleEndedBefore"]), currently_delayed: f.bool(["this.CurrentlyDelayed"]), travel_struct_delay_before_module: f.f32(["this.TravelStruct.DelayBeforeModule"]), is_sub_module: f.bool(["this.IsSubModule"]), my_outer: f.thing(["this.MyOuter"]) }
+            let arg2 = f.number(["arg1"])
+            let n1_10 = blood_ark_server_core.AMissionType_ModularMissionBase { server_cached_world_indicators_count: f.number(["this.MyOuter.ServerCachedWorldIndicators#num"]).to_i32(), role: f.number(["this.MyOuter.Role"]).to_u8(), object_flags: f.number(["this.MyOuter.ObjectFlags"]).to_u32() }
+            let n25_15 = blood_ark_server_core.ULevel { object_flags: f.number(["this.MyOuter.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.MyOuter.Outer.OwningWorld"]) }
+            let n29_17 = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.MyOuter.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.MyOuter.Outer.OwningWorld.bActorsInitialized"]) }
+            let n30_18 = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.MyOuter.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let world = blood_ark_server_core.UWorld { timer_manager: f.thing(["world.TimerManager"]) }
+            let world_ptr = f.thing(["program.GWorld.World"])
+            u_new_mission_module_base_trigger_handle_mission_module_begin(mut this, arg2, mut n1_10, n25_15, n29_17, n30_18, world, world_ptr, mut f.heard)
+            f.put(["this.ModuleEndedBefore"], if this.module_ended_before { "T" } else { "F" })
+            f.put(["this.CurrentlyDelayed"], if this.currently_delayed { "T" } else { "F" })
+            f.put(["this.MyOuter.ServerCachedWorldIndicators#num"], "${n1_10.server_cached_world_indicators_count}")
             f.give("-")
         }
         "UPaintingCache::Tick" => {
@@ -324,8 +334,22 @@ pub fn lifted_timed_6_tied_1(function: str, mut f: blood_ark_server_core.Frame) 
             f.give("-")
         }
         "UPrimalAbility::Deactivate" => {
-            let this = blood_ark_server_core.UPrimalAbility {  }
-            u_primal_ability_deactivate(this, mut f.heard)
+            let this = blood_ark_server_core.UPrimalAbility { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_is_ability_active: f.bool(["this.bIsAbilityActive"]), fuel_consumption_accumulator: f.f32(["this.FuelConsumptionAccumulator"]), owning_ability_comp: f.thing(["this.OwningAbilityComp"]), b_enable_ability_logging: f.bool(["this.bEnableAbilityLogging"]), on_ability_deactivated_invocation_list_count: f.number(["this.OnAbilityDeactivated.InvocationList#num"]).to_i32() }
+            let arg2 = f.number(["arg1"])
+            let n1_5 = blood_ark_server_core.UPrimalShipAbilityComponent { active_abilities_count: f.number(["this.OwningAbilityComp.ActiveAbilities#num"]).to_i32(), b_ability_a_active: f.bool(["this.OwningAbilityComp.bAbilityAActive"]), default_ability_b_class_class: f.thing(["this.OwningAbilityComp.DefaultAbilityBClass.Class"]), default_ability_c_class_class: f.thing(["this.OwningAbilityComp.DefaultAbilityCClass.Class"]), default_ability_d_class_class: f.thing(["this.OwningAbilityComp.DefaultAbilityDClass.Class"]), b_ability_a_force_exited: f.bool(["this.OwningAbilityComp.bAbilityAForceExited"]), b_ability_a_on_cooldown: f.bool(["this.OwningAbilityComp.bAbilityAOnCooldown"]), object_flags: f.number(["this.OwningAbilityComp.ObjectFlags"]).to_u32(), cached_owner: f.thing(["this.OwningAbilityComp.CachedOwner"]), cooldown_entries_count: f.number(["this.OwningAbilityComp.CooldownEntries#num"]).to_i32(), cooldown_entries_room: f.number(["this.OwningAbilityComp.CooldownEntries#max"]).to_i32(), cooldown_entries_data: f.thing(["this.OwningAbilityComp.CooldownEntries#data"]), on_ability_a_deactivated_invocation_list_count: f.number(["this.OwningAbilityComp.OnAbilityADeactivated.InvocationList#num"]).to_i32(), on_cooldown_a_started_invocation_list_count: f.number(["this.OwningAbilityComp.OnCooldownAStarted.InvocationList#num"]).to_i32() }
+            let n19_29 = blood_ark_server_core.FAbilityData { ability_state: f.number(["this.OwningAbilityComp.CachedAbilityInfo#data.AbilityState"]).to_u8() }
+            let n19_21 = blood_ark_server_core.AActor { role: f.number(["this.OwningAbilityComp.CachedOwner.Role"]).to_u8(), object_flags: f.number(["this.OwningAbilityComp.CachedOwner.ObjectFlags"]).to_u32(), remote_role: f.number(["this.OwningAbilityComp.CachedOwner.RemoteRole"]).to_u8(), b_force_allow_net_multicast: f.bool(["this.OwningAbilityComp.CachedOwner.bForceAllowNetMulticast"]) }
+            let world_ptr = f.thing(["program.GWorld.World"])
+            u_primal_ability_deactivate(mut this, arg2, mut n1_5, n19_29, n19_21, world_ptr, mut f.heard)
+            f.put(["this.FuelConsumptionAccumulator"], f.heard.f32(this.fuel_consumption_accumulator))
+            f.put(["this.bIsAbilityActive"], if this.b_is_ability_active { "T" } else { "F" })
+            f.put(["this.OwningAbilityComp.ActiveAbilities#num"], "${n1_5.active_abilities_count}")
+            f.put(["this.OwningAbilityComp.bAbilityAActive"], if n1_5.b_ability_a_active { "T" } else { "F" })
+            f.put(["this.OwningAbilityComp.bAbilityAOnCooldown"], if n1_5.b_ability_a_on_cooldown { "T" } else { "F" })
+            f.put(["this.OwningAbilityComp.bAbilityAForceExited"], if n1_5.b_ability_a_force_exited { "T" } else { "F" })
+            f.put(["this.OwningAbilityComp.CooldownEntries#data"], f.heard.thing(n1_5.cooldown_entries_data))
+            f.put(["this.OwningAbilityComp.CooldownEntries#num"], "${n1_5.cooldown_entries_count}")
+            f.put(["this.OwningAbilityComp.CooldownEntries#max"], "${n1_5.cooldown_entries_room}")
             f.give("-")
         }
         "UPrimalCableComponent::TickComponent" => {

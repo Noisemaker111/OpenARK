@@ -83,9 +83,9 @@ test "emit_call_stmts formats tilde arg and escapes call names idempotently" {
     })
     calls.push(CallRecord.simple(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation", []))
     let stmts = emit_call_stmts(mut w, arena, calls)?
-    assert(stmts.len() == 2u64)
+    assert(stmts.len() == 1u64)
     assert(stmts[0u64].contains(">UClass::FindFunctionByName($${heard.thing(arg0)},$${heard.name(arg1)},~)"))
-    assert(stmts[1u64].contains(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()"))
+    assert(stmts[0u64].contains(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()"))
 }
 
 test "emit_call_stmts formats numeric argument kinds as numbers" {
@@ -281,4 +281,66 @@ test "emit_typed_fn emits resolved REG_NAME globals via ark_names instead of f_0
     assert(mp.names[0u64] == "DinoFireProjectileEx")
     assert(src.contains("heard.name(0x80000000u64)"))
     assert(!src.contains("f_0x"))
+}
+
+test "is_thing_node_with recognizes arg1+ pointer params and ignores scalars" {
+    let arena = ExprArena.new()
+    let a1 = arena.named(64u32, "arg1")
+    let a2 = arena.named(64u32, "arg2")
+    let ptrs = Set.new<u32>()
+    let _ = ptrs.insert(arena.intern_sym("arg1"))
+    assert(is_thing_node_with(arena, a1, ptrs, 0u32))
+    assert(!is_thing_node_with(arena, a2, ptrs, 0u32))
+}
+
+test "emit_call_stmts_full formats lit and block event arguments" {
+    let arena = ExprArena.new()
+    let w = ExprWriter.new()
+    let z0 = arena.const_u64(0u64, 64u32)
+    let a1 = arena.named(64u32, "arg1")
+    let blocks = Vec.new<EventBlockSpec>()
+    blocks.push(EventBlockSpec {
+        pieces: [EventBlockPiece { prefix: "@stack65584;{Val=", node_id: a1, kind: "thing", extra_id: 0u32 }].to_vec()
+        suffix: "}"
+    })
+    let calls = Vec.new<CallRecord>()
+    calls.push(CallRecord {
+        cond: NODE_ONE
+        name: ">AActor::ProcessEvent"
+        args: [z0, z0, z0].to_vec()
+        arg_kinds: ["lit:@this;", "lit:@function AActor::Foo;", "block:0"].to_vec()
+    })
+    let stmts = emit_call_stmts_full(mut w, arena, calls, blocks, Set.new<u32>())?
+    assert(stmts.len() == 1u64)
+    assert(stmts[0u64].contains(">AActor::ProcessEvent(@this;,@function AActor::Foo;,@stack65584;{Val=$${heard.thing(arg1)}})"))
+}
+
+test "EventRegistry parses interfaces and finds functions across parent chain" {
+    let dump = "class UObject  // size 0x28 (40)\nclass AActor  // size 0x40 (64)\n  // AActor : base UObject, at 0x000, size 0x28\n"
+    let pl = Places.new(PdbTypeIndex.from_bytes(std.bytes.of_str(dump)))
+    let tsv = "I\tAActor\t\nI\tUObject\t\nF\tAActor\t0\tFooEvent\t1024\t0\t0\t65535\t0\t0x140001000\t0\t0\n"
+    let er = EventRegistry.parse_text(tsv)
+    assert(er.loaded)
+    let res = er.find(mut pl, "AActor", "fooevent")
+    assert(res is .Some(_))
+    if res is .Some((looked, found)) {
+        assert(looked.len() == 1u64)
+        assert(found is .Some(_))
+        if found is .Some((of, slot)) {
+            assert(of == "AActor")
+            assert(slot == 0u32)
+        }
+    }
+}
+
+test "ExprWriter.u normalizes mismatched Ite branch widths" {
+    let arena = ExprArena.new()
+    let cond = arena.named(1u32, "b1")
+    let tv = arena.const_u64(1u64, 8u32)
+    let fv = arena.named(64u32, "arg1")
+    let ite_n = arena.ite(cond, tv, fv)
+    let w = ExprWriter.new()
+    let s = w.u(arena, ite_n)?
+    assert(s.contains("1u8"))
+    assert(s.contains("arg1.to_u8()"))
 }
