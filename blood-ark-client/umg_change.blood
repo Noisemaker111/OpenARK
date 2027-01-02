@@ -190,13 +190,28 @@ pub enum UmgSizeKind {
 /// @derived USizeBox::SetWidthOverride, USizeBox::SetHeightOverride, USizeBox::SetMinDesiredWidth, USizeBox::SetMinDesiredHeight, USizeBox::SetMaxDesiredWidth, USizeBox::SetMaxDesiredHeight (ShooterGame.pdb)
 /// @derived USizeBox::ClearWidthOverride, USizeBox::ClearHeightOverride, USizeBox::ClearMinDesiredWidth, USizeBox::ClearMinDesiredHeight, USizeBox::ClearMaxDesiredWidth, USizeBox::ClearMaxDesiredHeight (ShooterGame.pdb)
 pub fn UmgDocument.hold_size(mut doc: UmgDocument, id: u64, kind: UmgSizeKind, size: Option<f32>) {
+    let box = blood_ark_functions.USizeBox {}
+    let sbox = blood_ark_functions.SBox {}
+    let heard = blood_ark_functions.Heard {}
     match kind {
         .Width => doc.nodes[id].width_override = size
         .Height => doc.nodes[id].height_override = size
-        .MinWidth => doc.nodes[id].min_desired_w = size
-        .MinHeight => doc.nodes[id].min_desired_h = size
-        .MaxWidth => doc.nodes[id].max_desired_w = size
-        .MaxHeight => doc.nodes[id].max_desired_h = size
+        .MinWidth => {
+            if size is .Some(v) { box.set_min_desired_width(v, mut sbox, mut heard) } else { box.clear_min_desired_width(mut sbox, mut heard) }
+            doc.nodes[id].min_desired_w = if box.b_override_min_desired_width { .Some(box.min_desired_width) } else { .None }
+        }
+        .MinHeight => {
+            if size is .Some(v) { box.set_min_desired_height(v, mut sbox, mut heard) } else { box.clear_min_desired_height(mut sbox, mut heard) }
+            doc.nodes[id].min_desired_h = if box.b_override_min_desired_height { .Some(box.min_desired_height) } else { .None }
+        }
+        .MaxWidth => {
+            if size is .Some(v) { box.set_max_desired_width(v, mut sbox, mut heard) } else { box.clear_max_desired_width(mut sbox, mut heard) }
+            doc.nodes[id].max_desired_w = if box.b_override_max_desired_width { .Some(box.max_desired_width) } else { .None }
+        }
+        .MaxHeight => {
+            if size is .Some(v) { box.set_max_desired_height(v, mut sbox, mut heard) } else { box.clear_max_desired_height(mut sbox, mut heard) }
+            doc.nodes[id].max_desired_h = if box.b_override_max_desired_height { .Some(box.max_desired_height) } else { .None }
+        }
     }
 }
 
@@ -462,7 +477,13 @@ pub fn UmgDocument.scroll_to(mut doc: UmgDocument, id: u64, y: f32) {
 pub fn UmgDocument.scroll_by(mut doc: UmgDocument, id: u64, y: f32) { doc.scroll_to(id, std.f32.max(doc.nodes[id].live.scrolled + y, 0.0f32)) }
 
 /// @derived USlider::SetValue (ShooterGame.pdb)
-pub fn UmgDocument.set_slider(mut doc: UmgDocument, id: u64, v: f32) { doc.nodes[id].percent = v }
+pub fn UmgDocument.set_slider(mut doc: UmgDocument, id: u64, v: f32) {
+    let slider = blood_ark_functions.USlider {}
+    let sslider = blood_ark_functions.SSlider {}
+    let heard = blood_ark_functions.Heard {}
+    slider.set_value(v, mut sslider, mut heard)
+    doc.nodes[id].percent = slider.value
+}
 
 /// @derived UCheckBox::SetCheckedState, UCheckBox::SetIsChecked (ShooterGame.pdb)
 pub fn UmgDocument.set_checked(mut doc: UmgDocument, id: u64, state: u32) {

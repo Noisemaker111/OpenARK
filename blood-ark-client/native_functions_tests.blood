@@ -140,4 +140,16 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
     let later = AnimLater.over(1.0f32, AnimSmooth.Average)
     assert std.f32.abs(later.follow(10.0f32, 0.5f32) - 10.0f32) < 0.001f32
     assert std.f32.abs(later.follow(20.0f32, 1.5f32) - 20.0f32) < 0.001f32
+
+    let sbox = blood_ark_functions.USizeBox {}
+    let sb_obj = blood_ark_functions.SBox {}
+    let heard = blood_ark_functions.Heard {}
+    sbox.set_min_desired_width(64.0f32, mut sb_obj, mut heard)
+    assert sbox.b_override_min_desired_width && sbox.min_desired_width == 64.0f32
+    sbox.clear_min_desired_width(mut sb_obj, mut heard)
+    assert !sbox.b_override_min_desired_width
+    let sl = blood_ark_functions.USlider {}
+    let ssl = blood_ark_functions.SSlider {}
+    sl.set_value(0.75f32, mut ssl, mut heard)
+    assert sl.value == 0.75f32
 }
