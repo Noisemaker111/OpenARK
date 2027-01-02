@@ -393,6 +393,51 @@ pub fn grow_frame_list(mut parts: Vec<Part>, mut values: Map<str, str>, named: [
     }
 }
 
+/// Copies a parsed `(Container Data=[...],Capacity=N,Storage=@...;)` part from `src` into an empty list slot `dst`.
+pub fn copy_frame_container(mut parts: Vec<Part>, mut values: Map<str, str>, named: [str], dst: str, src: str) -> bool {
+    let dst_key = resolve_hops(values, named, dst, 8u64) ?? dst.replace("*", "")
+    let src_key = resolve_hops(values, named, src, 8u64) ?? src.replace("*", "")
+    let src_label = if src_key.starts_with("this.") { "${src_key[4u64..src_key.len()]}=" } else { "$src_key=" }
+    let src_part = parts.len()
+    for p in 0..parts.len() {
+        if parts[p].label == src_label { src_part = p; break }
+    }
+    if src_part >= parts.len() || parts[src_part].pieces.is_empty() { return false }
+    let open = "$dst_key["
+    let close = "$dst_key]"
+    for p in 0..parts.len() {
+        let open_at = parts[p].pieces.len()
+        let close_at = parts[p].pieces.len()
+        for i in 0..parts[p].pieces.len() {
+            if parts[p].pieces[i].path == open { open_at = i }
+            if parts[p].pieces[i].path == close { close_at = i; break }
+        }
+        if open_at < close_at && close_at < parts[p].pieces.len() {
+            let out: Vec<Piece> = Vec.with_capacity(parts[p].pieces.len() + parts[src_part].pieces.len())
+            for i in 0..open_at { out.push(parts[p].pieces[i].clone()) }
+            for i in 0..parts[src_part].pieces.len() {
+                let piece = parts[src_part].pieces[i].clone()
+                let new_path = if piece.path.starts_with(src_key) {
+                    "$dst_key${piece.path[src_key.len()..piece.path.len()]}"
+                } else {
+                    piece.path.clone()
+                }
+                if !new_path.is_empty() {
+                    values.insert(new_path.clone(), piece.text.clone())
+                }
+                out.push(Piece { path: new_path, text: piece.text })
+            }
+            for i in (close_at + 1u64)..parts[p].pieces.len() { out.push(parts[p].pieces[i].clone()) }
+            parts[p].pieces = move out
+            if values.lookup("$src_key#num") is .Some(n) { values.insert("$dst_key#num", n) }
+            if values.lookup("$src_key#max") is .Some(m) { values.insert("$dst_key#max", m) }
+            if values.lookup("$src_key#data") is .Some(d) { values.insert("$dst_key#data", d) }
+            return true
+        }
+    }
+    false
+}
+
 /// Puts a value back. One the frame never named may only be what it was: nothing.
 pub fn put_frame_value(
     mut parts: Vec<Part>,

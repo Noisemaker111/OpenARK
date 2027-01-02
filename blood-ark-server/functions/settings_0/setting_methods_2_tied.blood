@@ -434,6 +434,7 @@ pub fn setting_methods_2_tied_1(function: str, mut f: blood_ark_server_core.Fram
             }
             let arg0_at = blood_ark_server_core.ASupplyCrateSpawningVolume { linked_supply_crate_entries: row2, linked_supply_crate_entries_data: f.thing(["arg0*.LinkedSupplyCrateEntries#data"]), linked_supply_crate_entries_count: f.number(["arg0*.LinkedSupplyCrateEntries#num"]).to_i32(), linked_supply_crate_entries_room: f.number(["arg0*.LinkedSupplyCrateEntries#max"]).to_i32(), b_use_spawn_point_weights: f.bool(["arg0*.bUseSpawnPointWeights"]), max_num_crates: f.number(["arg0*.MaxNumCrates"]).to_i32(), delay_before_first_crate: f.f32(["arg0*.DelayBeforeFirstCrate"]), max_delay_before_first_crate: f.f32(["arg0*.MaxDelayBeforeFirstCrate"]), zone_volume_max_number_of_npc_buffer: f.number(["arg0*.ZoneVolumeMaxNumberOfNPCBuffer"]).to_i32(), interval_between_crate_spawns: f.f32(["arg0*.IntervalBetweenCrateSpawns"]), max_interval_between_crate_spawns: f.f32(["arg0*.MaxIntervalBetweenCrateSpawns"]), interval_between_maxed_crate_spawns: f.f32(["arg0*.IntervalBetweenMaxedCrateSpawns"]), max_interval_between_maxed_crate_spawns: f.f32(["arg0*.MaxIntervalBetweenMaxedCrateSpawns"]), min_crate_distance_from_player: f.f32(["arg0*.MinCrateDistanceFromPlayer"]), min_crate_distance_from_structure: f.f32(["arg0*.MinCrateDistanceFromStructure"]), no_valid_spawn_re_check_interval: f.f32(["arg0*.NoValidSpawnReCheckInterval"]), min_time_between_crate_spawns_at_same_point: f.f32(["arg0*.MinTimeBetweenCrateSpawnsAtSamePoint"]) }
             blood_ark_server_core.ASupplyCrateSpawningSettings.apply_to_volume(this, arg0, mut arg0_at, mut f.heard)
+            let copied_linked = f.count("arg0*.LinkedSupplyCrateEntries") == 0u64 && arg0_at.linked_supply_crate_entries_count > 0i32 && f.count("this.LinkedSupplyCrateEntries") == arg0_at.linked_supply_crate_entries_count.to_u64() && f.copy_container("arg0*.LinkedSupplyCrateEntries", "this.LinkedSupplyCrateEntries")
             for i in 0..arg0_at.linked_supply_crate_entries.len() {
                 f.put(["arg0*.LinkedSupplyCrateEntries.$i.EntryWeight"], f.heard.f32(arg0_at.linked_supply_crate_entries[i].entry_weight))
             }
@@ -443,7 +444,9 @@ pub fn setting_methods_2_tied_1(function: str, mut f: blood_ark_server_core.Fram
             for i in 0..arg0_at.linked_supply_crate_entries.len() {
                 f.put(["arg0*.LinkedSupplyCrateEntries.$i.CrateEnemySpawnEntries.Class"], f.heard.thing(arg0_at.linked_supply_crate_entries[i].crate_enemy_spawn_entries_class))
             }
-            f.put(["arg0*.LinkedSupplyCrateEntries#data"], f.heard.thing(arg0_at.linked_supply_crate_entries_data))
+            if !copied_linked || arg0_at.linked_supply_crate_entries_data != 0u64 {
+                f.put(["arg0*.LinkedSupplyCrateEntries#data"], f.heard.thing(arg0_at.linked_supply_crate_entries_data))
+            }
             f.put(["arg0*.LinkedSupplyCrateEntries#num"], "${arg0_at.linked_supply_crate_entries_count}")
             f.put(["arg0*.LinkedSupplyCrateEntries#max"], "${arg0_at.linked_supply_crate_entries_room}")
             f.put(["arg0*.bUseSpawnPointWeights"], if arg0_at.b_use_spawn_point_weights { "T" } else { "F" })

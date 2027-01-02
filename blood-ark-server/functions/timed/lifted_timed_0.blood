@@ -786,7 +786,7 @@ pub fn a_character_on_rep_replicated_based_movement(this: blood_ark_server_core.
     let v214 = (v209 ^ ((v210 >> 10u32).to_u8() & 0x7fu8))
     let v215 = ((((v210 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64() & 0x7fffffffffffu64)
     let v216 = (((v211 & (v212.to_u8() & 0x7u8)).to_u64() << 2u64) | ((v213 & ((v212 >> 3u32).to_u8() & 0x7fu8)).to_u64() << 5u64) | ((v214 & ((v212 >> 10u32).to_u8() & 0x7fu8)).to_u64() << 12u64) | (((v215 & ((((v212 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64() & 0x7fffffffffffu64)) & 0x1fffffffffffu64) << 19u64))
-    let v217 = (if (n26_31.all_disabled_tick_functions_hash_secondary_data_data == 0u64) { (arr_1194_u32.get_cloned(v216.wrapping_add(304u64)) ?? 0u32) } else { (arr_1228_u32.get_cloned(v216) ?? 0u32) })
+    let v217 = (if (n26_31.all_disabled_tick_functions_hash_secondary_data_data == 0u64) { (arr_1194_u32.get_cloned(v216.wrapping_add(304u64)) ?? 0xffffffffu32) } else { (arr_1228_u32.get_cloned(v216) ?? 0xffffffffu32) })
     let b218 = (b178 || (v217 == 0xffffffffu32))
     let b219 = !b218
     let b220 = (b20 && (b170 && (b169 && (b171 && (b103 && (b176 && b219))))))
@@ -796,7 +796,7 @@ pub fn a_character_on_rep_replicated_based_movement(this: blood_ark_server_core.
     let b224 = (n26_31.newly_spawned_tick_functions_hash_size == 0i32)
     let v225 = n26_31.newly_spawned_tick_functions_hash_size.to_u32().wrapping_add(0xffffffffu32)
     let v226 = (((v211 & (v225.to_u8() & 0x7u8)).to_u64() << 2u64) | ((v213 & ((v225 >> 3u32).to_u8() & 0x7fu8)).to_u64() << 5u64) | ((v214 & ((v225 >> 10u32).to_u8() & 0x7fu8)).to_u64() << 12u64) | (((v215 & ((((v225 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64() & 0x7fffffffffffu64)) & 0x1fffffffffffu64) << 19u64))
-    let v227 = (if (n26_31.newly_spawned_tick_functions_hash_secondary_data_data == 0u64) { (arr_1194_u32.get_cloned(v226.wrapping_add(384u64)) ?? 0u32) } else { (arr_1899_u32.get_cloned(v226) ?? 0u32) })
+    let v227 = (if (n26_31.newly_spawned_tick_functions_hash_secondary_data_data == 0u64) { (arr_1194_u32.get_cloned(v226.wrapping_add(384u64)) ?? 0xffffffffu32) } else { (arr_1899_u32.get_cloned(v226) ?? 0xffffffffu32) })
     let b228 = (b224 || (v227 == 0xffffffffu32))
     let b229 = !b228
     let b230 = (b170 && (b169 && (b171 && (b103 && (b176 && (n26_31.b_tick_newly_spawned && b229))))))

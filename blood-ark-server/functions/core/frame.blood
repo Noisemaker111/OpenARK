@@ -97,6 +97,7 @@ pub fn Frame.name(mut f: Frame, paths: Vec<str>) -> u64 {
 
 pub fn Frame.resolve(f: Frame, p: str) -> Option<str> { blood_ark_frame.resolve_hops(f.values, f.named, p, 8u64) }
 pub fn Frame.grow_list(mut f: Frame, list: str, want: u64) { blood_ark_frame.grow_frame_list(mut f.parts, mut f.values, f.named, list, want) }
+pub fn Frame.copy_container(mut f: Frame, dst: str, src: str) -> bool { blood_ark_frame.copy_frame_container(mut f.parts, mut f.values, f.named, dst, src) }
 
 pub fn Frame.put(mut f: Frame, paths: Vec<str>, text: str) {
     blood_ark_frame.put_frame_value(mut f.parts, mut f.values, f.named, mut f.odd, paths, text, f.live)

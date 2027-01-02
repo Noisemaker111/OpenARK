@@ -4531,7 +4531,7 @@ pub fn a_primal_structure_door_delayed_goto_door_state_timer(mut this: blood_ark
     let v46 = (v41 ^ ((v42 >> 10u32).to_u8() & 0x7fu8))
     let v47 = ((((v42 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64() & 0x7fffffffffffu64)
     let v48 = (((v43 & (v44.to_u8() & 0x7u8)).to_u64() << 2u64) | ((v45 & ((v44 >> 3u32).to_u8() & 0x7fu8)).to_u64() << 5u64) | ((v46 & ((v44 >> 10u32).to_u8() & 0x7fu8)).to_u64() << 12u64) | (((v47 & ((((v44 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64() & 0x7fffffffffffu64)) & 0x1fffffffffffu64) << 19u64))
-    let v49 = (if (n1_23.all_disabled_tick_functions_hash_secondary_data_data == 0u64) { (arr_332_u32.get_cloned(v48.wrapping_add(304u64)) ?? 0u32) } else { (arr_367_u32.get_cloned(v48) ?? 0u32) })
+    let v49 = (if (n1_23.all_disabled_tick_functions_hash_secondary_data_data == 0u64) { (arr_332_u32.get_cloned(v48.wrapping_add(304u64)) ?? 0xffffffffu32) } else { (arr_367_u32.get_cloned(v48) ?? 0xffffffffu32) })
     let b50 = (b11 || (v49 == 0xffffffffu32))
     let b51 = !b50
     let b52 = (b7 && (b3 && (b9 && b51)))
@@ -4539,7 +4539,7 @@ pub fn a_primal_structure_door_delayed_goto_door_state_timer(mut this: blood_ark
     let b54 = (n1_23.newly_spawned_tick_functions_hash_size == 0i32)
     let v55 = n1_23.newly_spawned_tick_functions_hash_size.to_u32().wrapping_add(0xffffffffu32)
     let v56 = (((v43 & (v55.to_u8() & 0x7u8)).to_u64() << 2u64) | ((v45 & ((v55 >> 3u32).to_u8() & 0x7fu8)).to_u64() << 5u64) | ((v46 & ((v55 >> 10u32).to_u8() & 0x7fu8)).to_u64() << 12u64) | (((v47 & ((((v55 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64() & 0x7fffffffffffu64)) & 0x1fffffffffffu64) << 19u64))
-    let v57 = (if (n1_23.newly_spawned_tick_functions_hash_secondary_data_data == 0u64) { (arr_332_u32.get_cloned(v56.wrapping_add(384u64)) ?? 0u32) } else { (arr_1027_u32.get_cloned(v56) ?? 0u32) })
+    let v57 = (if (n1_23.newly_spawned_tick_functions_hash_secondary_data_data == 0u64) { (arr_332_u32.get_cloned(v56.wrapping_add(384u64)) ?? 0xffffffffu32) } else { (arr_1027_u32.get_cloned(v56) ?? 0xffffffffu32) })
     let b58 = (b54 || (v57 == 0xffffffffu32))
     let b59 = !b58
     let b60 = (b7 && (b3 && (b9 && (n1_23.b_tick_newly_spawned && b59))))
@@ -4805,7 +4805,7 @@ pub fn a_primal_structure_door_delayed_goto_door_state_timer(mut this: blood_ark
     let v320 = (if this.primary_actor_tick_b_use_fast_path { v318 } else { n1_23.all_enabled_tick_functions_hash_size.to_u32() })
     let v321 = v320.wrapping_add(0xffffffffu32)
     let v322 = (((v43 & (v321.to_u8() & 0x7u8)).to_u64() << 2u64) | ((v45 & ((v321 >> 3u32).to_u8() & 0x7fu8)).to_u64() << 5u64) | ((v46 & ((v321 >> 10u32).to_u8() & 0x7fu8)).to_u64() << 12u64) | (((v47 & ((((v321 >> 17u32).to_u16() << 1u16).to_i16() >> 1i16).to_i64().to_u64() & 0x7fffffffffffu64)) & 0x1fffffffffffu64) << 19u64))
-    let b323 = (if (if this.primary_actor_tick_b_use_fast_path { ((if this.primary_actor_tick_b_use_fast_path_tick_after { n1_23.fast_path_tick_after_functions_hash_secondary_data_data } else { n1_23.fast_path_tick_functions_hash_secondary_data_data }) == 0u64) } else { (n1_23.all_enabled_tick_functions_hash_secondary_data_data == 0u64) }) { (if this.primary_actor_tick_b_use_fast_path { ((if this.primary_actor_tick_b_use_fast_path_tick_after { (arr_332_u32.get_cloned(v322.wrapping_add(224u64)) ?? 0u32) } else { (arr_332_u32.get_cloned(v322.wrapping_add(144u64)) ?? 0u32) }) == 0xffffffffu32) } else { ((arr_332_u32.get_cloned(v322.wrapping_add(64u64)) ?? 0u32) == 0xffffffffu32) }) } else { (if this.primary_actor_tick_b_use_fast_path { ((if this.primary_actor_tick_b_use_fast_path_tick_after { (arr_7162_u32.get_cloned(v322) ?? 0u32) } else { (arr_7163_u32.get_cloned(v322) ?? 0u32) }) == 0xffffffffu32) } else { ((arr_7165_u32.get_cloned(v322) ?? 0u32) == 0xffffffffu32) }) })
+    let b323 = (if (if this.primary_actor_tick_b_use_fast_path { ((if this.primary_actor_tick_b_use_fast_path_tick_after { n1_23.fast_path_tick_after_functions_hash_secondary_data_data } else { n1_23.fast_path_tick_functions_hash_secondary_data_data }) == 0u64) } else { (n1_23.all_enabled_tick_functions_hash_secondary_data_data == 0u64) }) { (if this.primary_actor_tick_b_use_fast_path { ((if this.primary_actor_tick_b_use_fast_path_tick_after { (arr_332_u32.get_cloned(v322.wrapping_add(224u64)) ?? 0xffffffffu32) } else { (arr_332_u32.get_cloned(v322.wrapping_add(144u64)) ?? 0xffffffffu32) }) == 0xffffffffu32) } else { ((arr_332_u32.get_cloned(v322.wrapping_add(64u64)) ?? 0xffffffffu32) == 0xffffffffu32) }) } else { (if this.primary_actor_tick_b_use_fast_path { ((if this.primary_actor_tick_b_use_fast_path_tick_after { (arr_7162_u32.get_cloned(v322) ?? 0xffffffffu32) } else { (arr_7163_u32.get_cloned(v322) ?? 0xffffffffu32) }) == 0xffffffffu32) } else { ((arr_7165_u32.get_cloned(v322) ?? 0xffffffffu32) == 0xffffffffu32) }) })
     let b324 = (b319 || b323)
     let v325 = v140.wrapping_add(1u32)
     let v326 = v325.to_u8()
