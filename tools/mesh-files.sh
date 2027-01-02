@@ -5,8 +5,32 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 to=${HOME:?}/.cache/openark/meshes
+shared=${OPENARK_CLIENT_ASSETS:-/insta_volume/box-cache/openark-client-assets}/meshes
+if [ ! -e "$to" ] && [ -s "$shared.tar.zst" ] && command -v zstd >/dev/null 2>&1; then
+  stage=${OPENARK_LOCAL_ASSETS:-/var/tmp/openark-client-assets}/meshes
+  if [ ! -d "$stage" ]; then
+    part=$stage.part.$$
+    rm -rf "$part"
+    mkdir -p "$part"
+    tar --zstd -xf "$shared.tar.zst" -C "$part"
+    mv "$part" "$stage"
+  fi
+  mkdir -p "$(dirname "$to")"
+  ln -sfn "$stage" "$to"
+  exit 0
+fi
+if [ ! -e "$to" ] && [ -d "$shared" ] && [ -n "$(ls -A "$shared" 2>/dev/null)" ]; then
+  mkdir -p "$(dirname "$to")"
+  ln -sfn "$shared" "$to"
+  exit 0
+fi
 [ ! -e "$to" ] || exit 0
-[ -w /opt/depotdownloader ] || { sudo mkdir -p /opt/depotdownloader && sudo chown "$(id -un)" /opt/depotdownloader; }
+if [ -z "${ARK_DOWNLOADER:-}" ] && [ -x /insta_volume/stock-answers/steam/DepotDownloader ]; then
+  export ARK_DOWNLOADER=/insta_volume/stock-answers/steam
+fi
+if [ -z "${ARK_DOWNLOADER:-}" ] && [ ! -w /opt/depotdownloader ]; then
+  sudo mkdir -p /opt/depotdownloader && sudo chown "$(id -un)" /opt/depotdownloader
+fi
 work=$to.work
 mkdir -p "$work"
 grep -P '^mesh\t/' ark-client-list/stock.tsv | cut -f2 | sed 's/ (.*//' | tr A-Z a-z | sed -e 's#^/game/#shootergame/content/#' -e 's#^/engine/#engine/content/#' -e 's#$#.uasset#' | sort -u >"$work/want"

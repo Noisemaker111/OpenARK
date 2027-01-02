@@ -6,7 +6,27 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 to=/var/tmp/openark-poses
-[ -w /opt/depotdownloader ] || { sudo mkdir -p /opt/depotdownloader && sudo chown "$(id -un)" /opt/depotdownloader; }
+shared=${OPENARK_CLIENT_ASSETS:-/insta_volume/box-cache/openark-client-assets}/openark-poses
+if [ ! -e "$to" ] && [ -s "$shared.tar.zst" ] && command -v zstd >/dev/null 2>&1; then
+  stage=${OPENARK_LOCAL_ASSETS:-/var/tmp/openark-client-assets}/openark-poses
+  if [ ! -d "$stage" ]; then
+    part=$stage.part.$$
+    rm -rf "$part"
+    mkdir -p "$part"
+    tar --zstd -xf "$shared.tar.zst" -C "$part"
+    mv "$part" "$stage"
+  fi
+  ln -sfn "$stage" "$to"
+fi
+if [ ! -e "$to" ] && [ -d "$shared" ] && [ -n "$(ls -A "$shared" 2>/dev/null)" ]; then
+  ln -sfn "$shared" "$to"
+fi
+if [ -z "${ARK_DOWNLOADER:-}" ] && [ -x /insta_volume/stock-answers/steam/DepotDownloader ]; then
+  export ARK_DOWNLOADER=/insta_volume/stock-answers/steam
+fi
+if [ -z "${ARK_DOWNLOADER:-}" ] && [ ! -w /opt/depotdownloader ]; then
+  sudo mkdir -p /opt/depotdownloader && sudo chown "$(id -un)" /opt/depotdownloader
+fi
 want=$(mktemp)
 trap 'rm -f "$want"' EXIT
 {

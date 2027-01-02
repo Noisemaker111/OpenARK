@@ -87,10 +87,12 @@ ark_client_roots() {
 
 # Prints an existing GlobalShaderCache-PCD3D_SM5.bin, preferring persistent/local/shared over anything remote.
 ark_find_shader() {
-  local cand root rel
+  local cand root rel shared=${OPENARK_CLIENT_ASSETS:-/insta_volume/box-cache/openark-client-assets}
   for cand in \
     "${HOME:?}/.cache/openark/globalshadercache-pcd3d_sm5.bin" \
-    "${HOME:?}/.cache/openark/Engine/GlobalShaderCache-PCD3D_SM5.bin"; do
+    "${HOME:?}/.cache/openark/Engine/GlobalShaderCache-PCD3D_SM5.bin" \
+    "$shared/globalshadercache-pcd3d_sm5.bin" \
+    "$shared/GlobalShaderCache-PCD3D_SM5.bin"; do
     if [ -f "$cand" ] && [ -s "$cand" ]; then printf '%s\n' "$cand"; return 0; fi
   done
   while IFS= read -r root; do
