@@ -577,3 +577,49 @@ pub fn UmgDocument.scrolled_children(doc: UmgDocument, id: u64) -> u64 {
 pub fn UmgDocument.scroll_content(doc: UmgDocument, id: u64, p: SlatePaint) -> (f32, f32) {
     umg_scroll_inside(doc, doc.nodes[id], p.sizes(doc.nodes[id]), 1.0f32)
 }
+
+/// Configures a drag-and-drop decorator widget via lifted `ShooterGame.exe` `UDraggedDecoratorWidget`.
+@budget(max_heap_allocs: 0)
+pub fn umg_drag_decorator_config(mat: u64, tex: u64, use_mat: bool, use_tex: bool) -> (u64, u64, bool, bool) {
+    let d = blood_ark_functions.UDraggedDecoratorWidget {}
+    d.set_dragged_material(mat)
+    d.set_dragged_texture(tex)
+    d.set_use_material(use_mat)
+    d.set_use_texture(use_tex)
+    (d.dragged_material, d.dragged_texture, d.b_use_material, d.b_use_texture)
+}
+
+/// Normalizes a float or byte spinbox value into `[0, 1]` via lifted `ShooterGame.exe` `SSpinBox`.
+@budget(max_heap_allocs: 0)
+pub fn umg_spinbox_fraction(val: f64, lo: f32, hi: f32) -> f32 {
+    blood_ark_functions.SSpinBox_float.fraction(val, lo, hi)
+}
+
+/// Normalizes a byte spinbox value into `[0, 1]` via lifted `ShooterGame.exe` `SSpinBox<unsigned char>`.
+@budget(max_heap_allocs: 0)
+pub fn umg_spinbox_fraction_u8(val: f64, lo: u8, hi: u8) -> f32 {
+    blood_ark_functions.SSpinBox_unsigned_char.fraction(val, lo, hi)
+}
+
+/// Updates layout block offsets and reads sizes via lifted `ShooterGame.exe` layout blocks.
+@budget(max_heap_allocs: 0)
+pub fn umg_layout_block_offsets(ox: f32, oy: f32, sx: f32, sy: f32) -> (f32, f32, f32, f32) {
+    let wb = blood_ark_functions.FWidgetLayoutBlock {}
+    wb.set_location_offset(blood_ark_functions.FVector2D { x: ox, y: oy })
+    let db = blood_ark_functions.FDefaultLayoutBlock { size_x: sx, size_y: sy }
+    db.set_location_offset(wb.get_location_offset())
+    let lo = db.get_location_offset()
+    let sz = db.get_size()
+    (lo.x, lo.y, sz.x, sz.y)
+}
+
+/// Appends a layout transform onto `FGeometry` and `FPaintGeometry` via lifted `ShooterGame.exe`.
+@budget(max_heap_allocs: 0)
+pub fn umg_append_layout_transform(scale: f32, tx: f32, ty: f32) -> (f32, f32, f32) {
+    let tr = blood_ark_functions.FSlateLayoutTransform { scale, translation_x: tx, translation_y: ty }
+    let geo = blood_ark_functions.FGeometry { scale: 1.0f32 }
+    geo.append_transform(tr)
+    let pgeo = blood_ark_functions.FPaintGeometry {}
+    pgeo.append_transform(tr)
+    (geo.scale, geo.absolute_position_x, pgeo.draw_position_y)
+}

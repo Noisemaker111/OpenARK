@@ -54,13 +54,18 @@ pub fn umg_grid_share(needs: [f32], shares: [f32], room: f32) -> Vec<f32> {
 /// Where a child over `span` cells from `at` starts, and how far it reaches.
 /// @derived SGridPanel::OnArrangeChildren (ShooterGame.pdb)
 pub fn umg_grid_reach(cells: [f32], at: i32, span: i32) -> (f32, f32) {
-    let from = 0.0f32
-    let long = 0.0f32
+    let items: Vec<f32> = []
+    let total = 0.0f32
     for i in 0..cells.len() {
-        let c = i.to_i32()
-        if c < at { from += cells[i] } else if c < at + span { long += cells[i] }
+        items.push(cells[i])
+        total += cells[i]
     }
-    (from, long)
+    let arr = blood_ark_functions.TArray_float_TSizedDefaultAllocator_32 { count: items.len().to_i32(), items__: items }
+    blood_ark_functions.SGridPanel.compute_partial_sums(mut arr)
+    let from = if at <= 0i32 { 0.0f32 } else if at.to_u64() < arr.items__.len() { arr.items__[at.to_u64()] } else { total }
+    let end_i = at + span
+    let end = if end_i <= 0i32 { 0.0f32 } else if end_i.to_u64() < arr.items__.len() { arr.items__[end_i.to_u64()] } else { total }
+    (from, end - from)
 }
 
 /// What an even grid asks for: every cell as large as the largest child with the grid's padding.

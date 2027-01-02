@@ -57,10 +57,13 @@ pub fn UmgLiveScreen.mount(
     mut bank: UmgAssetBank,
 ) -> UmgLiveScreen needs { std.sys.Fs } {
     let root = doc.root_id ?? 0u64
-    let ui_scale = umg_dpi_scale_for_viewport(width, height)
+    let uw = blood_ark_functions.UUserWidget { dpi_scaler: umg_dpi_scale_for_viewport(width, height) }
+    uw.set_z_order_in_viewport(base_z)
+    let ui_scale = uw.get_dpi_scale()
+    let z = uw.get_full_screen_z_order()
     let viewport = UmgRect.new(0.0f32, 0.0f32, width.to_f32(), height.to_f32())
     let painted = umg_layout_paint(doc, root, viewport, UmgColor.white(), ui_scale, content_root, mut bank)
-    UmgLiveScreen { doc, painted, pointer: UmgPointer.new(), width, height, base_z, ui_scale }
+    UmgLiveScreen { doc, painted, pointer: UmgPointer.new(), width, height, base_z: z, ui_scale }
 }
 
 /// Keep what the player changed on the mounted elements while their live data is bound again.
@@ -201,6 +204,52 @@ pub fn UmgLiveScreen.owning_handles(_s: UmgLiveScreen, local_player_ptr: u64, vi
 /// @derived ShooterGame.exe UUserWidget::GetWorld
 pub fn UmgLiveScreen.world_handle(_s: UmgLiveScreen, local_player_ptr: u64, viewport_ptr: u64, world_ptr: u64, pc_ptr: u64) -> u64 {
     client_widget_world(local_player_ptr, viewport_ptr, world_ptr, pc_ptr, false)
+}
+
+/// Returns this mounted screen's DPI scale, viewport Z-order, full-screen alignment, and anchors
+/// via lifted `ShooterGame.exe` `UUserWidget`.
+/// @derived ShooterGame.exe UUserWidget::GetViewportAnchors
+@budget(max_heap_allocs: 0)
+pub fn UmgLiveScreen.viewport_layout(s: UmgLiveScreen) -> (f32, i32, f32, f32, f32, f32) {
+    let uw = blood_ark_functions.UUserWidget {
+        dpi_scaler: s.ui_scale,
+        viewport_z_order: s.base_z,
+        viewport_anchors_maximum_x: 1.0f32,
+        viewport_anchors_maximum_y: 1.0f32,
+    }
+    let align = uw.get_full_screen_alignment()
+    let anc = uw.get_viewport_anchors()
+    (uw.get_dpi_scale(), uw.get_full_screen_z_order(), align.x, align.y, anc.maximum_x, anc.maximum_y)
+}
+
+/// Queries design-time and custom-tooltip flags via lifted `ShooterGame.exe` `UWidget`.
+/// @derived ShooterGame.exe UWidget::IsDesignTime
+@budget(max_heap_allocs: 0)
+pub fn umg_widget_design_and_tooltip(design_time: bool, custom_tooltip: bool) -> (bool, bool) {
+    let w = blood_ark_functions.UWidget { b_use_custom_tooltip: custom_tooltip }
+    w.set_is_design_time(design_time)
+    (w.is_design_time(), w.use_custom_tool_tip(false))
+}
+
+/// Classifies whether a Windows message ID is an input event via lifted `ShooterGame.exe`
+/// `FWindowsApplication::IsInputMessage`.
+/// @derived ShooterGame.exe FWindowsApplication::IsInputMessage
+@budget(max_heap_allocs: 0)
+pub fn umg_is_windows_input_message(msg: u32) -> bool {
+    blood_ark_functions.FWindowsApplication.is_input_message(msg)
+}
+
+/// Reads Slate application timing, scale, external-UI, and controller-mouse flags via lifted
+/// `ShooterGame.exe` `FSlateApplication`.
+/// @derived ShooterGame.exe FSlateApplication::GetDeltaTime
+@budget(max_heap_allocs: 0)
+pub fn umg_slate_app_flags(scale: f32, now: f64, last: f64, ext_ui: bool, redir_mouse: bool, virt_kbd: bool) -> (f32, f32, f64, bool, bool, bool) {
+    let app = blood_ark_functions.FSlateApplication {
+        scale, current_time: now, last_tick_time: last,
+        b_is_external_ui_opened: ext_ui, b_redirected_controller_mouse: redir_mouse,
+    }
+    let kbd = app.set_forced_virtualized_show_keyboard(virt_kbd)
+    (app.get_application_scale(), app.get_delta_time(), app.get_tick_count(), app.is_external_ui_opened(), app.is_redirected_controller_mouse(), kbd)
 }
 
 /// Drop capture and keyboard focus from the screen, returning the commit its focused box hears.

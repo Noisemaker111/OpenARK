@@ -130,7 +130,61 @@ priv fn umg_compute_desired_size(
     if cls == "UniformGridPanel" { return umg_even_grid_size(doc, n, umg_child_sizes(doc, n, bank, ui_scale, depth), ui_scale) }
     if cls == "GridPanel" {
         let cells = umg_grid_cells(doc, n, umg_child_sizes(doc, n, bank, ui_scale, depth), ui_scale)
-        return (umg_grid_reach(cells.cols, 0i32, cells.cols.len().to_i32()).1, umg_grid_reach(cells.rows, 0i32, cells.rows.len().to_i32()).1)
+        let gp = blood_ark_functions.SGridPanel {
+            total_desired_sizes_x: umg_grid_reach(cells.cols, 0i32, cells.cols.len().to_i32()).1,
+            total_desired_sizes_y: umg_grid_reach(cells.rows, 0i32, cells.rows.len().to_i32()).1,
+        }
+        let gsz = gp.compute_desired_size()
+        return (gsz.x, gsz.y)
+    }
+    if cls == "CircularThrobber" {
+        let r = if umg_size_used(n.width_override) is .Some(v) { v * 0.5f32 } else { 16.0f32 }
+        let sz = (blood_ark_functions.SCircularThrobber { radius: r }).compute_desired_size()
+        return (sz.x * ui_scale, sz.y * ui_scale)
+    }
+    if cls == "CustomPaintWidget" {
+        let sz = (blood_ark_functions.SCustomPaintWidget {}).compute_desired_size()
+        return (sz.x * ui_scale, sz.y * ui_scale)
+    }
+    if cls == "DockingCross" {
+        let sz = (blood_ark_functions.SDockingCross {}).compute_desired_size()
+        return (sz.x * ui_scale, sz.y * ui_scale)
+    }
+    if cls == "PopupLayer" {
+        let sz = (blood_ark_functions.SPopupLayer {}).compute_desired_size()
+        return (sz.x * ui_scale, sz.y * ui_scale)
+    }
+    if cls == "Separator" {
+        let thick = if n.spacer_h > 0.0f32 { n.spacer_h } else { 1.0f32 }
+        let sz = (blood_ark_functions.SSeparator { orientation: 0u32, thickness: thick }).compute_desired_size()
+        return (sz.x * ui_scale, sz.y * ui_scale)
+    }
+    if cls == "ThemeColorBlocksBar" {
+        let sz = (blood_ark_functions.SThemeColorBlocksBar {}).compute_desired_size()
+        return (sz.x * ui_scale, sz.y * ui_scale)
+    }
+    if cls == "Slider" {
+        let st = blood_ark_functions.FSliderStyle { normal_thumb_image_image_size_y: n.fill_brush.image_h }
+        let orient = if n.live.slider_vertical { 1u32 } else { 0u32 }
+        let sz = (blood_ark_functions.SSlider { style: 1u64, orientation: orient }).compute_desired_size(st)
+        return (sz.x * ui_scale, sz.y * ui_scale)
+    }
+    if cls == "FxWidget" {
+        let (cw, ch) = if !n.children.is_empty() { umg_compute_desired_size(doc, n.children[0], bank, ui_scale, depth + 1u32) } else { (0.0f32, 0.0f32) }
+        let sz = (blood_ark_functions.SFxWidget { layout_scale_value: 1.0f32 }).compute_desired_size(blood_ark_functions.SWidget { desired_size_x: cw, desired_size_y: ch })
+        return (sz.x, sz.y)
+    }
+    if cls == "ScissorRectBox" {
+        let (cw, ch, col) = if !n.children.is_empty() {
+            let c0 = doc.nodes[n.children[0]]
+            let is_col = !c0.visibility.takes_layout_space()
+            let (dw, dh) = if is_col { (0.0f32, 0.0f32) } else { umg_compute_desired_size(doc, n.children[0], bank, ui_scale, depth + 1u32) }
+            (dw, dh, is_col)
+        } else {
+            (0.0f32, 0.0f32, false)
+        }
+        let sz = (blood_ark_functions.SScissorRectBox {}).compute_desired_size(blood_ark_functions.SWidget { visibility_value_value: if col { 2u32 } else { 0u32 }, desired_size_x: cw, desired_size_y: ch })
+        return (sz.x, sz.y)
     }
     if n.own_size is .Some((w, h)) { return (w * ui_scale, h * ui_scale) }
     if cls == "VerticalBox" {

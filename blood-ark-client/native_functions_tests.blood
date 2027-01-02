@@ -250,4 +250,25 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
 
     assert (blood_ark_functions.SWidget { enabled_state_value: true }).is_enabled(mut heard)
     assert !(blood_ark_functions.SWidget { enabled_state_value: false }).is_enabled(mut heard)
+
+    let (gf, gl) = umg_grid_reach([10.0f32, 20.0f32, 30.0f32], 1i32, 2i32)
+    assert std.f32.abs(gf - 10.0f32) < 0.001f32 && std.f32.abs(gl - 50.0f32) < 0.001f32
+    assert (blood_ark_functions.SCircularThrobber { radius: 8.0f32 }).compute_desired_size().x == 16.0f32
+    assert (blood_ark_functions.SCustomPaintWidget {}).compute_desired_size().x == 128.0f32
+    assert (blood_ark_functions.SDockingCross {}).compute_desired_size().x == 16.0f32
+    assert (blood_ark_functions.SPopupLayer {}).compute_desired_size().x == 100.0f32
+    assert (blood_ark_functions.SThemeColorBlocksBar {}).compute_desired_size().x == 64.0f32
+
+    let (dt, tt) = umg_widget_design_and_tooltip(true, true)
+    assert dt && tt
+    assert umg_is_windows_input_message(256u32)
+    let (ascl, adt, atick, aext, ared, akbd) = umg_slate_app_flags(1.25f32, 10.5, 10.0, false, true, true)
+    assert std.f32.abs(ascl - 1.25f32) < 0.001f32 && std.f32.abs(adt - 0.5f32) < 0.001f32 && atick == 10.5 && !aext && ared && akbd
+    assert umg_drag_decorator_config(11u64, 22u64, true, false) == (11u64, 22u64, true, false)
+    assert std.f32.abs(umg_spinbox_fraction(5.0, 0.0f32, 10.0f32) - 0.5f32) < 0.001f32
+    assert std.f32.abs(umg_spinbox_fraction_u8(50.0, 0u8, 100u8) - 0.5f32) < 0.001f32
+    let (lox, loy, lsx, lsy) = umg_layout_block_offsets(4.0f32, 8.0f32, 64.0f32, 32.0f32)
+    assert lox == 4.0f32 && loy == 8.0f32 && lsx == 64.0f32 && lsy == 32.0f32
+    let (gs, gx, py) = umg_append_layout_transform(2.0f32, 5.0f32, 7.0f32)
+    assert gs == 2.0f32 && gx == 5.0f32 && py == 7.0f32
 }
