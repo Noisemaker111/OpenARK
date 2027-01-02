@@ -868,7 +868,7 @@ pub fn f_uniform_expression_set_create_buffer_struct(mut this: blood_ark_client_
         heard.call(">FUniformBufferStruct::~FUniformBufferStruct(${heard.thing(this.uniform_buffer_struct_reference)})")
     }
     if heard.on && (b25) {
-        heard.call(">FUniformBufferStruct::GetNameStructMap(${blood_ark_client_core.ark_place(4, -232)},${n1_11.struct_type_name},${0u64},${0u64})")
+        heard.call(">FUniformBufferStruct::GetNameStructMap(${heard.thing(blood_ark_client_core.ark_place(4, -232))},${n1_11.struct_type_name},${0u64},${0u64})")
     }
     if heard.on && (b25) {
         heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
@@ -1120,7 +1120,7 @@ pub fn t_slate_material_shader_ps_1_1_serialize(mut this: blood_ark_client_core.
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${48u64})")
     }
     if heard.on && (b19) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${blood_ark_client_core.ark_place(6, 0)},${96u64})")
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${96u64})")
     }
     if heard.on && (b19) {
         heard.call(">operator new(${120u64})")
@@ -1138,7 +1138,7 @@ pub fn t_slate_material_shader_ps_1_1_serialize(mut this: blood_ark_client_core.
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heap5.members_data},${96u64})")
     }
     if heard.on && (b19) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b19) {
         heard.call(">DoStringArchive(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 648))},${arg1_obj.ar_max_serialize_size.to_u64()})")
@@ -1615,7 +1615,7 @@ pub fn u_capsule_component_serialize(mut this: blood_ark_client_core.Nl_UCapsule
     }
     if heard.on { heard.call(">Align<int%3e(${n1_1.properties_size.to_u32().to_u64()},${n1_1.min_alignment.to_u32().to_u64()})") }
     if heard.on { heard.call(">folded%5bAAIController::ActorsPerceptionUpdated/+2552%5d()") }
-    if heard.on { heard.call(">FBodyInstance::FixupData(${blood_ark_client_core.ark_place(1, 896)},${blood_ark_client_core.ark_place(1, 0)})") }
+    if heard.on { heard.call(">FBodyInstance::FixupData(${heard.thing(blood_ark_client_core.ark_place(1, 896))},${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
     this.object_flags = ((if b26 { this.object_flags.to_u8() } else { (if arg1_obj.ar_is_saving { 1u8 } else { 0u8 }) }).to_u32() | ((if b26 { (this.object_flags >> 8u32).to_u8() } else { (if arg1_obj.ar_is_object_reference_collector { 1u8 } else { 0u8 }) }).to_u32() << 8u32) | ((if b26 { (this.object_flags >> 16u32).to_u8() } else { (if arg1_obj.ar_ignore_outer_ref { 1u8 } else { 0u8 }) }).to_u32() << 16u32) | ((if b26 { ((this.object_flags >> 24u32).to_u8() & 0x3u8) } else { ((if arg1_obj.ar_ignore_class_ref { 1u8 } else { 0u8 }) & 0x3u8) }).to_u32() << 24u32) | ((if (b26 || (((if arg1_obj.ar_ignore_class_ref { 1u8 } else { 0u8 }) & 0x4u8) != 0u8)) { 1u8 } else { 0u8 }).to_u32() << 26u32) | ((if b26 { (this.object_flags >> 27u32).to_u8() } else { ((if arg1_obj.ar_ignore_class_ref { 1u8 } else { 0u8 }) >> 3u8) }).to_u32() << 27u32))
     this.b_requires_custom_location = (if b27 { this.b_requires_custom_location } else { ((this.f_0x110 & 0x1u8) != 0u8) })
     this.b_absolute_location = (if b27 { this.b_absolute_translation_deprecated } else { ((this.f_0x110 & 0x2u8) != 0u8) })

@@ -225,7 +225,7 @@ pub fn u_world_mark_actor_component_for_needed_end_of_frame_update(mut this: blo
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${v26},${v110})")
     }
     if heard.on && (b112) {
-        heard.call(">memmove(${blood_ark_client_core.ark_place(6, 0)},${v99},${v113})")
+        heard.call(">memmove(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v99},${v113})")
     }
     if heard.on && ((b5 && (b19 && (b111 && !b31)))) {
         heard.call(">memmove(${v99},${v26},${v113})")
@@ -234,7 +234,7 @@ pub fn u_world_mark_actor_component_for_needed_end_of_frame_update(mut this: blo
         heard.call(">memset(${v157.wrapping_add(((v158.to_u64() << 2u64) | ((((v159 << 5u8).to_i8() >> 5i8).to_i64().to_u64() & 0x3fffffffffu64) << 26u64)))},${0u8},${(((v114 | (v115.to_u32() << 24u32)).to_i32().wrapping_sub((v158 | (((v159 << 5u8).to_i8() >> 5i8).to_u8().to_u32() << 24u32)).to_i32()).to_i64().to_u64() & 0x3fffffffffffffffu64) << 2u64)})")
     }
     if heard.on { heard.call(">folded%5bTSparseArray<TSetElement<AActor const * __ptr64%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::AllocateIndex/+42%5d()") }
-    if heard.on { heard.call(">folded%5bTSet<TWeakObjectPtr<UActorComponent%2cFWeakObjectPtr%2cFIndexToObject%3e%2cDefaultKeyFuncs<TWeakObjectPtr<UActorComponent%2cFWeakObjectPtr%2cFIndexToObject%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId/TSet<TWeakObjectPtr<UTexture2D%2cFWeakObjectPtr%2cFIndexToObject%3e%2cDefaultKeyFuncs<TWeakObjectPtr<UTexture2D%2cFWeakObjectPtr%2cFIndexToObject%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId%5d(${heard.thing(v160)},${blood_ark_client_core.ark_place(4, -16)},${blood_ark_client_core.ark_place(4, -40)})") }
+    if heard.on { heard.call(">folded%5bTSet<TWeakObjectPtr<UActorComponent%2cFWeakObjectPtr%2cFIndexToObject%3e%2cDefaultKeyFuncs<TWeakObjectPtr<UActorComponent%2cFWeakObjectPtr%2cFIndexToObject%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId/TSet<TWeakObjectPtr<UTexture2D%2cFWeakObjectPtr%2cFIndexToObject%3e%2cDefaultKeyFuncs<TWeakObjectPtr<UTexture2D%2cFWeakObjectPtr%2cFIndexToObject%3e%2c0%3e%2cFDefaultSetAllocator%3e::FindId%5d(${heard.thing(v160)},${heard.thing(blood_ark_client_core.ark_place(4, -16))},${heard.thing(blood_ark_client_core.ark_place(4, -40))})") }
     if heard.on && (b161) {
         heard.call(">folded%5boperator%3d%3d<ACameraActor%2cACameraActor%2cFWeakObjectPtr%2cFIndexToObject%3e/+15%5d()")
     }
@@ -274,63 +274,63 @@ pub fn u_world_mark_actor_component_for_needed_end_of_frame_update(mut this: blo
 pub fn u_world_remove_from_internal_octree(this: blood_ark_client_core.Nl_UWorld, arg1_obj: blood_ark_client_core.Nl_UPrimitiveComponent, mut heard: blood_ark_client_core.Heard) {
     let b1 = (this.internal_primitive_octree != 0u64)
     if heard.on && ((b1 && (arg1_obj.internal_octree_id_node != 0u64))) {
-        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_primitive_octree},${blood_ark_client_core.ark_place(4, -40)})")
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_primitive_octree},${heard.thing(blood_ark_client_core.ark_place(4, -40))})")
     }
     if heard.on && ((b1 && (arg1_obj.specialized_internal_octree_id_0_node != 0u64))) {
-        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_0},${blood_ark_client_core.ark_place(4, -24)})")
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_0},${heard.thing(blood_ark_client_core.ark_place(4, -24))})")
     }
     if heard.on && ((b1 && (arg1_obj.specialized_internal_octree_id_1_node != 0u64))) {
-        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_1},${blood_ark_client_core.ark_place(4, -24)})")
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_1},${heard.thing(blood_ark_client_core.ark_place(4, -24))})")
     }
     if heard.on && ((b1 && (arg1_obj.specialized_internal_octree_id_2_node != 0u64))) {
-        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_2},${blood_ark_client_core.ark_place(4, -24)})")
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_2},${heard.thing(blood_ark_client_core.ark_place(4, -24))})")
     }
     if heard.on && ((b1 && (arg1_obj.specialized_internal_octree_id_3_node != 0u64))) {
-        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_3},${blood_ark_client_core.ark_place(4, -24)})")
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_3},${heard.thing(blood_ark_client_core.ark_place(4, -24))})")
     }
     if heard.on && ((b1 && (arg1_obj.specialized_internal_octree_id_4_node != 0u64))) {
-        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_4},${blood_ark_client_core.ark_place(4, -24)})")
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_4},${heard.thing(blood_ark_client_core.ark_place(4, -24))})")
     }
     if heard.on && ((b1 && (arg1_obj.specialized_internal_octree_id_5_node != 0u64))) {
-        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_5},${blood_ark_client_core.ark_place(4, -24)})")
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_5},${heard.thing(blood_ark_client_core.ark_place(4, -24))})")
     }
     if heard.on && ((b1 && (arg1_obj.specialized_internal_octree_id_6_node != 0u64))) {
-        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_6},${blood_ark_client_core.ark_place(4, -24)})")
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_6},${heard.thing(blood_ark_client_core.ark_place(4, -24))})")
     }
     if heard.on && ((b1 && (arg1_obj.specialized_internal_octree_id_7_node != 0u64))) {
-        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_7},${blood_ark_client_core.ark_place(4, -24)})")
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_7},${heard.thing(blood_ark_client_core.ark_place(4, -24))})")
     }
     if heard.on && ((b1 && (arg1_obj.specialized_internal_octree_id_8_node != 0u64))) {
-        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_8},${blood_ark_client_core.ark_place(4, -24)})")
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_8},${heard.thing(blood_ark_client_core.ark_place(4, -24))})")
     }
     if heard.on && ((b1 && (arg1_obj.specialized_internal_octree_id_9_node != 0u64))) {
-        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_9},${blood_ark_client_core.ark_place(4, -24)})")
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_9},${heard.thing(blood_ark_client_core.ark_place(4, -24))})")
     }
     if heard.on && ((b1 && (arg1_obj.specialized_internal_octree_id_10_node != 0u64))) {
-        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_10},${blood_ark_client_core.ark_place(4, -24)})")
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_10},${heard.thing(blood_ark_client_core.ark_place(4, -24))})")
     }
     if heard.on && ((b1 && (arg1_obj.specialized_internal_octree_id_11_node != 0u64))) {
-        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_11},${blood_ark_client_core.ark_place(4, -24)})")
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_11},${heard.thing(blood_ark_client_core.ark_place(4, -24))})")
     }
     if heard.on && ((b1 && (arg1_obj.specialized_internal_octree_id_12_node != 0u64))) {
-        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_12},${blood_ark_client_core.ark_place(4, -24)})")
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_12},${heard.thing(blood_ark_client_core.ark_place(4, -24))})")
     }
     if heard.on && ((b1 && (arg1_obj.specialized_internal_octree_id_13_node != 0u64))) {
-        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_13},${blood_ark_client_core.ark_place(4, -24)})")
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_13},${heard.thing(blood_ark_client_core.ark_place(4, -24))})")
     }
     if heard.on && ((b1 && (arg1_obj.specialized_internal_octree_id_14_node != 0u64))) {
-        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_14},${blood_ark_client_core.ark_place(4, -24)})")
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_14},${heard.thing(blood_ark_client_core.ark_place(4, -24))})")
     }
     if heard.on && ((b1 && (arg1_obj.specialized_internal_octree_id_15_node != 0u64))) {
-        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_15},${blood_ark_client_core.ark_place(4, -24)})")
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_15},${heard.thing(blood_ark_client_core.ark_place(4, -24))})")
     }
     if heard.on && ((b1 && (arg1_obj.specialized_internal_octree_id_16_node != 0u64))) {
-        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_16},${blood_ark_client_core.ark_place(4, -24)})")
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_16},${heard.thing(blood_ark_client_core.ark_place(4, -24))})")
     }
     if heard.on && ((b1 && (arg1_obj.specialized_internal_octree_id_17_node != 0u64))) {
-        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_17},${blood_ark_client_core.ark_place(4, -24)})")
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_17},${heard.thing(blood_ark_client_core.ark_place(4, -24))})")
     }
     if heard.on && ((b1 && (arg1_obj.specialized_internal_octree_id_18_node != 0u64))) {
-        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_18},${blood_ark_client_core.ark_place(4, -24)})")
+        heard.call(">TOctree<UPrimitiveComponent * __ptr64,FInternalPrimitiveOctreeSemantics>::RemoveElement(${this.internal_specialized_primitive_octree_18},${heard.thing(blood_ark_client_core.ark_place(4, -24))})")
     }
 }

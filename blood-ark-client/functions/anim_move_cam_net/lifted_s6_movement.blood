@@ -665,10 +665,10 @@ pub fn u_character_movement_component_client_update_position_after_server_update
 pub fn u_character_movement_component_do_jump(this: blood_ark_client_core.Nl_UCharacterMovementComponent, n1_0: blood_ark_client_core.Nl_ACharacter, mut heard: blood_ark_client_core.Heard) -> bool {
     let b1 = (this.character_owner != 0u64)
     if heard.on && (b1) {
-        heard.call(">UClass::FindFunctionByName(${n1_0.class},${this.f_0x4bc6648})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(n1_0.class)},${heard.name(this.f_0x4bc6648)},~)")
     }
     if heard.on && (b1) {
-        heard.call(">AActor::ProcessEvent(${this.character_owner},${blood_ark_client_core.ark_place(3, 0)},${blood_ark_client_core.ark_place(4, 8)})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(this.character_owner)},${heard.thing(blood_ark_client_core.ark_place(3, 0))},${heard.thing(blood_ark_client_core.ark_place(4, 8))})")
     }
     false
 }
@@ -1090,7 +1090,7 @@ pub fn u_character_movement_component_phys_walking(mut this: blood_ark_client_co
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::ForElementType<FSetElementId%3e(${heard.thing(blood_ark_client_core.ark_place(4, -296))})")
     }
     if heard.on && (b80) {
-        heard.call(">TSet<unsigned int%2cDefaultKeyFuncs<unsigned int%2c0%3e%2cFDefaultSetAllocator%3e::Emplace<unsigned int%3e(${heard.thing(blood_ark_client_core.ark_place(4, -352))},${blood_ark_client_core.ark_place(4, -1304)},${blood_ark_client_core.ark_place(4, -1288)},${heard.thing(v66)})")
+        heard.call(">TSet<unsigned int%2cDefaultKeyFuncs<unsigned int%2c0%3e%2cFDefaultSetAllocator%3e::Emplace<unsigned int%3e(${heard.thing(blood_ark_client_core.ark_place(4, -352))},${heard.thing(blood_ark_client_core.ark_place(4, -1304))},${heard.thing(blood_ark_client_core.ark_place(4, -1288))},${heard.thing(v66)})")
     }
     if heard.on && (b80) {
         heard.call(">folded%5bTSparseArray<TSetElement<EPrimalEquipmentType::Type%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::AddUninitialized/+4%5d()")
@@ -1129,7 +1129,7 @@ pub fn u_character_movement_component_phys_walking(mut this: blood_ark_client_co
         heard.call(">folded%5bTSet<EPrimalEquipmentType::Type%2cDefaultKeyFuncs<EPrimalEquipmentType::Type%2c0%3e%2cFDefaultSetAllocator%3e::ConditionalRehash/+3%5d()")
     }
     if heard.on && (b80) {
-        heard.call(">TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator>::Rehash(${blood_ark_client_core.ark_place(4, -352)},${1u64})")
+        heard.call(">TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator>::Rehash(${heard.thing(blood_ark_client_core.ark_place(4, -352))},${1u64})")
     }
     if heard.on && (b83) {
         heard.call(">FPhysXShapeAdaptor::FPhysXShapeAdaptor(${heard.thing(blood_ark_client_core.ark_place(4, -424))},${0x144b1f2f0u64},${heard.thing(blood_ark_client_core.ark_place(4, -1024))})")
@@ -1138,7 +1138,7 @@ pub fn u_character_movement_component_phys_walking(mut this: blood_ark_client_co
         heard.call(">FCollisionShape::GetCapsuleAxisHalfLength(${heard.thing(blood_ark_client_core.ark_place(4, -1024))})")
     }
     if heard.on && (b83) {
-        heard.call(">GeomOverlapMulti_PhysX<0>(${blood_ark_client_core.ark_place(16, 0)},${blood_ark_client_core.ark_place(4, -424)})")
+        heard.call(">GeomOverlapMulti_PhysX<0>(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -424))})")
     }
     if heard.on && (b76) {
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::~ForElementType<FSetElementId%3e(${heard.thing(blood_ark_client_core.ark_place(4, -296))})")
@@ -1299,7 +1299,7 @@ pub fn u_character_movement_component_server_jump_out_of_water_implementation(th
         heard.call(">FRotator::Vector(${heard.thing(blood_ark_client_core.ark_place(4, -136))})")
     }
     if heard.on && (b44) {
-        heard.call(">UCharacterMovementComponent::CheckWaterJump(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${blood_ark_client_core.ark_place(4, -40)},${heard.thing(arg1)})")
+        heard.call(">UCharacterMovementComponent::CheckWaterJump(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -40))},${heard.thing(arg1)})")
     }
     if heard.on && (b44) {
         heard.call(">UCharacterMovementComponent::HasValidData(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")

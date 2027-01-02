@@ -1489,8 +1489,8 @@ pub fn u_level_streaming_set_world_asset_by_package_name(mut this: blood_ark_cli
     if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${4u64})") }
     if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${4u64})") }
     if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.world_asset_object_id_asset_long_pathname_data},${4u64})") }
-    if heard.on { heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})") }
-    if heard.on { heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})") }
+    if heard.on { heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})") }
+    if heard.on { heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})") }
     this.world_asset_weak_ptr_object_index = (-1i32)
     this.world_asset_weak_ptr_object_serial_number = 0i32
     this.world_asset_tag_at_last_test = 0i32
@@ -1531,9 +1531,9 @@ pub fn u_linker_get_import_full_name(this: blood_ark_client_core.Nl_ULinker, arg
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${(v4.wrapping_add(6u32).to_u64() << 1u64)})")
     }
     if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${4u64})") }
-    if heard.on { heard.call(">ULinker::GetImportPathName(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${blood_ark_client_core.ark_place(4, -56)})") }
+    if heard.on { heard.call(">ULinker::GetImportPathName(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -56))})") }
     if heard.on && (b10) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${blood_ark_client_core.ark_place(6, 0)},${v11})")
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v11})")
     }
     if heard.on && ((b12 && b13)) {
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${(if b10 { blood_ark_client_core.ark_place(6, 0) } else { blood_ark_client_core.ark_place(6, 0) })},${v11})")
@@ -1714,7 +1714,7 @@ pub fn u_linker_load_verify_import_inner(this: blood_ark_client_core.Nl_ULinkerL
         heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::Find(${heard.thing(blood_ark_client_core.ark_place(4, -512))},${heard.thing(blood_ark_client_core.ark_place(4, -832))})")
     }
     if heard.on && (b87) {
-        heard.call(">FString::ReplaceInline(${blood_ark_client_core.ark_place(4, -512)},${0x144115414u64})")
+        heard.call(">FString::ReplaceInline(${heard.thing(blood_ark_client_core.ark_place(4, -512))},${0x144115414u64})")
     }
     if heard.on && (b87) {
         heard.call(">TCString<wchar_t>::Stristr(${0x14473fcc8u64},${0x1441153bcu64})")
@@ -1765,7 +1765,7 @@ pub fn u_linker_load_verify_import_inner(this: blood_ark_client_core.Nl_ULinkerL
         heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::Find(${heard.thing(blood_ark_client_core.ark_place(4, -256))},${heard.thing(blood_ark_client_core.ark_place(4, -576))})")
     }
     if heard.on && (b81) {
-        heard.call(">FString::ReplaceInline(${blood_ark_client_core.ark_place(4, -256)},${0x144115414u64})")
+        heard.call(">FString::ReplaceInline(${heard.thing(blood_ark_client_core.ark_place(4, -256))},${0x144115414u64})")
     }
     if heard.on && (b81) {
         heard.call(">TCString<wchar_t>::Stristr(${0x14473fcc8u64},${0x1441153bcu64})")
@@ -1825,7 +1825,7 @@ pub fn u_linker_load_verify_import_inner(this: blood_ark_client_core.Nl_ULinkerL
         heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::Find(${heard.thing(blood_ark_client_core.ark_place(4, -512))},${heard.thing(blood_ark_client_core.ark_place(4, -832))})")
     }
     if heard.on && (b107) {
-        heard.call(">FString::ReplaceInline(${blood_ark_client_core.ark_place(4, -512)},${0x144115414u64})")
+        heard.call(">FString::ReplaceInline(${heard.thing(blood_ark_client_core.ark_place(4, -512))},${0x144115414u64})")
     }
     if heard.on && (b107) {
         heard.call(">TCString<wchar_t>::Stristr(${0x14473fcc8u64},${0x1441153bcu64})")
@@ -1900,7 +1900,7 @@ pub fn u_linker_load_verify_import_inner(this: blood_ark_client_core.Nl_ULinkerL
         heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::Find(${heard.thing(blood_ark_client_core.ark_place(4, -512))},${heard.thing(blood_ark_client_core.ark_place(4, -832))})")
     }
     if heard.on && (b112) {
-        heard.call(">FString::ReplaceInline(${blood_ark_client_core.ark_place(4, -512)},${0x144115414u64})")
+        heard.call(">FString::ReplaceInline(${heard.thing(blood_ark_client_core.ark_place(4, -512))},${0x144115414u64})")
     }
     if heard.on && (b112) {
         heard.call(">TCString<wchar_t>::Stristr(${0x14473fcc8u64},${0x1441153bcu64})")
@@ -1975,7 +1975,7 @@ pub fn u_linker_load_verify_import_inner(this: blood_ark_client_core.Nl_ULinkerL
         heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::Find(${heard.thing(blood_ark_client_core.ark_place(4, -512))},${heard.thing(blood_ark_client_core.ark_place(4, -832))})")
     }
     if heard.on && (b118) {
-        heard.call(">FString::ReplaceInline(${blood_ark_client_core.ark_place(4, -512)},${0x144115414u64})")
+        heard.call(">FString::ReplaceInline(${heard.thing(blood_ark_client_core.ark_place(4, -512))},${0x144115414u64})")
     }
     if heard.on && (b118) {
         heard.call(">TCString<wchar_t>::Stristr(${0x14473fcc8u64},${0x1441153bcu64})")
@@ -2026,7 +2026,7 @@ pub fn u_linker_load_verify_import_inner(this: blood_ark_client_core.Nl_ULinkerL
         heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::Find(${heard.thing(blood_ark_client_core.ark_place(4, -256))},${heard.thing(blood_ark_client_core.ark_place(4, -576))})")
     }
     if heard.on && ((b79 && (b78 && b80))) {
-        heard.call(">FString::ReplaceInline(${blood_ark_client_core.ark_place(4, -256)},${0x144115414u64})")
+        heard.call(">FString::ReplaceInline(${heard.thing(blood_ark_client_core.ark_place(4, -256))},${0x144115414u64})")
     }
     if heard.on && ((b79 && (b78 && b80))) {
         heard.call(">TCString<wchar_t>::Stristr(${0x14473fcc8u64},${0x1441153bcu64})")
@@ -2571,7 +2571,7 @@ pub fn u_model_component_serialize(mut this: blood_ark_client_core.Nl_UModelComp
     }
     if heard.on { heard.call(">Align<int%3e(${n1_1.properties_size.to_u32().to_u64()},${n1_1.min_alignment.to_u32().to_u64()})") }
     if heard.on { heard.call(">folded%5bAAIController::ActorsPerceptionUpdated/+2552%5d()") }
-    if heard.on { heard.call(">FBodyInstance::FixupData(${blood_ark_client_core.ark_place(1, 896)},${blood_ark_client_core.ark_place(1, 0)})") }
+    if heard.on { heard.call(">FBodyInstance::FixupData(${heard.thing(blood_ark_client_core.ark_place(1, 896))},${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
     if heard.on { heard.call(">folded%5bALandscape::GetLandscapeActor/+78%5d()") }
     if heard.on && (b97) {
         heard.call(">folded%5bAAIController::ActorsPerceptionUpdated/+2552%5d()")
@@ -3561,7 +3561,7 @@ pub fn u_sound_class_serialize(mut this: blood_ark_client_core.Nl_USoundClass, a
         heard.call(">folded%5bAAIController::ActorsPerceptionUpdated/+2552%5d()")
     }
     if heard.on && ((b90 && b10)) {
-        heard.call(">TSparseArray<TSetElement<TPair<FName,TBaseDelegate_RetVal_NoParams<IModuleInterface * __ptr64> > >,TSparseArrayAllocator<TSizedDefaultAllocator<32>,FDefaultBitArrayAllocator> >::TConstIterator::TConstIterator(${blood_ark_client_core.ark_place(4, -264)},${blood_ark_client_core.ark_place(4, -104)})")
+        heard.call(">TSparseArray<TSetElement<TPair<FName,TBaseDelegate_RetVal_NoParams<IModuleInterface * __ptr64> > >,TSparseArrayAllocator<TSizedDefaultAllocator<32>,FDefaultBitArrayAllocator> >::TConstIterator::TConstIterator(${heard.thing(blood_ark_client_core.ark_place(4, -264))},${heard.thing(blood_ark_client_core.ark_place(4, -104))})")
     }
     if heard.on && (b91) {
         heard.call(">folded%5bTArray<FAggroEntry%2cTSizedDefaultAllocator<32%3e %3e::Empty/+7%5d()")

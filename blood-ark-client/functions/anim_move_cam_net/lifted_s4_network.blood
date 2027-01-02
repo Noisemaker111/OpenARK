@@ -1075,26 +1075,26 @@ pub fn f_net_guid_cache_register_net_guid_server(mut this: blood_ark_client_core
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.object_lookup_pairs_elements_allocation_flags_secondary_data_data},${v95})")
     }
     if heard.on && (b97) {
-        heard.call(">memmove(${blood_ark_client_core.ark_place(6, 0)},${blood_ark_client_core.ark_place(1, 16)},${v98})")
+        heard.call(">memmove(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${heard.thing(blood_ark_client_core.ark_place(1, 16))},${v98})")
     }
     if heard.on && ((b1 && (b10 && (b96 && b99)))) {
-        heard.call(">memmove(${blood_ark_client_core.ark_place(1, 16)},${this.object_lookup_pairs_elements_allocation_flags_secondary_data_data},${v98})")
+        heard.call(">memmove(${heard.thing(blood_ark_client_core.ark_place(1, 16))},${this.object_lookup_pairs_elements_allocation_flags_secondary_data_data},${v98})")
     }
     if heard.on && ((b1 && (b10 && !((v100 == 0u32) && (v101 == 0u8))))) {
         heard.call(">memset(${v105.wrapping_add(((v106.to_u64() << 2u64) | ((((v107 << 5u8).to_i8() >> 5i8).to_i64().to_u64() & 0x3fffffffffu64) << 26u64)))},${0u8},${(((v100 | (v101.to_u32() << 24u32)).to_i32().wrapping_sub((v106 | (((v107 << 5u8).to_i8() >> 5i8).to_u8().to_u32() << 24u32)).to_i32()).to_i64().to_u64() & 0x3fffffffffffffffu64) << 2u64)})")
     }
-    if heard.on { heard.call(">TSparseArray<TSetElement<TPair<FNetworkGUID%2cFNetGuidCacheObject%3e %3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::AllocateIndex(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${blood_ark_client_core.ark_place(4, -200)})") }
+    if heard.on { heard.call(">TSparseArray<TSetElement<TPair<FNetworkGUID%2cFNetGuidCacheObject%3e %3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::AllocateIndex(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -200))})") }
     if heard.on && (b67) {
         heard.call(">TSet<TPair<FNetworkGUID%2cFNetGuidCacheObject%3e%2cTDefaultMapKeyFuncs<FNetworkGUID%2cFNetGuidCacheObject%2c0%3e%2cFDefaultSetAllocator%3e::ConditionalRehash(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${v108},${if false { "T" } else { "F" }})")
     }
     if heard.on && ((b67 && b110)) {
-        heard.call(">TSet<TPair<FNetworkGUID,FNetGuidCacheObject>,TDefaultMapKeyFuncs<FNetworkGUID,FNetGuidCacheObject,0>,FDefaultSetAllocator>::Rehash(${blood_ark_client_core.ark_place(1, 0)},${v108})")
+        heard.call(">TSet<TPair<FNetworkGUID,FNetGuidCacheObject>,TDefaultMapKeyFuncs<FNetworkGUID,FNetGuidCacheObject,0>,FDefaultSetAllocator>::Rehash(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${v108})")
     }
     if heard.on && ((b111 && b70)) {
         heard.call(">TSet<TPair<FNetworkGUID%2cFNetGuidCacheObject%3e%2cTDefaultMapKeyFuncs<FNetworkGUID%2cFNetGuidCacheObject%2c0%3e%2cFDefaultSetAllocator%3e::ConditionalRehash(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${v108},${if false { "T" } else { "F" }})")
     }
     if heard.on && ((b111 && (b70 && b110))) {
-        heard.call(">TSet<TPair<FNetworkGUID,FNetGuidCacheObject>,TDefaultMapKeyFuncs<FNetworkGUID,FNetGuidCacheObject,0>,FDefaultSetAllocator>::Rehash(${blood_ark_client_core.ark_place(1, 0)},${v108})")
+        heard.call(">TSet<TPair<FNetworkGUID,FNetGuidCacheObject>,TDefaultMapKeyFuncs<FNetworkGUID,FNetGuidCacheObject,0>,FDefaultSetAllocator>::Rehash(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${v108})")
     }
     if heard.on && ((b111 && (!b47 || b66))) {
         heard.call(">folded%5bTSparseArray<TSetElement<TPair<FNetworkGUID%2cFNetGuidCacheObject%3e %3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::RemoveAt/TSparseArray<TSetElement<TPair<FNetworkGUID%2cFNetGuidCacheObject%3e %3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::RemoveAtUninitialized%5d(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${v41.to_u64()},${52u64})")
@@ -1367,7 +1367,7 @@ pub fn u_net_driver_finish_destroy(mut this: blood_ark_client_core.Nl_UNetDriver
         heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()")
     }
     if heard.on && (b16) {
-        heard.call(">TBaseMulticastDelegate_NoParams<void>::RemoveDelegateInstance(${v17},${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">TBaseMulticastDelegate_NoParams<void>::RemoveDelegateInstance(${v17},${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b16) {
         heard.call(">folded%5bTBaseMulticastDelegate_OneParam<void%2cfloat%3e::RemoveUObject<UNetDriver const %3e/TBaseMulticastDelegate_OneParam<void%2cfloat%3e::RemoveUObject<const UNetDriver%3e%5d(${heard.thing(v19)})")
@@ -1391,7 +1391,7 @@ pub fn u_net_driver_finish_destroy(mut this: blood_ark_client_core.Nl_UNetDriver
         heard.call(">folded%5bFDelegateBase<FWeakObjectPtr%3e::FDelegateBase<FWeakObjectPtr%3e/+6%5d()")
     }
     if heard.on && (b16) {
-        heard.call(">TBaseMulticastDelegate_NoParams<void>::RemoveDelegateInstance(${v19},${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">TBaseMulticastDelegate_NoParams<void>::RemoveDelegateInstance(${v19},${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b16) {
         heard.call(">operator new(${40u64})")
@@ -1400,13 +1400,13 @@ pub fn u_net_driver_finish_destroy(mut this: blood_ark_client_core.Nl_UNetDriver
         heard.call(">FUObjectArray::AllocateSerialNumber(${heard.thing(4u64)},${v18})")
     }
     if heard.on && (b16) {
-        heard.call(">TBaseMulticastDelegate_NoParams<void>::RemoveDelegateInstance(${this.world.wrapping_add(2224u64)},${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">TBaseMulticastDelegate_NoParams<void>::RemoveDelegateInstance(${this.world.wrapping_add(2224u64)},${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b16) {
         heard.call(">folded%5bIBaseDelegateInstance_NoParams<void%3e::`scalar deleting destructor'/+795%5d()")
     }
     if heard.on && (b16) {
-        heard.call(">operator delete(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">operator delete(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b20) {
         heard.call(">FReferenceControllerBase::DestroyObject(${n1_29.object})")
@@ -1827,7 +1827,7 @@ pub fn u_voice_channel_describe(this: blood_ark_client_core.Nl_UVoiceChannel, ar
     if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_client_core.ark_place(4, -184))},${7u64})") }
     if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${14u64})") }
     if heard.on && (b3) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${blood_ark_client_core.ark_place(6, 0)},${v4})")
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v4})")
     }
     if heard.on && ((b6 && b7)) {
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${v8},${v4})")
@@ -1836,7 +1836,7 @@ pub fn u_voice_channel_describe(this: blood_ark_client_core.Nl_UVoiceChannel, ar
         heard.call(">memcpy(${(if b7 { blood_ark_client_core.ark_place(6, 12) } else { (if b3 { blood_ark_client_core.ark_place(6, 12) } else { blood_ark_client_core.ark_place(6, 12) }) })},${(if this.closing { 0x14443fc78u64 } else { 0x1444403e0u64 })},${v9.wrapping_add(v9)})")
     }
     if heard.on && (b15) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${blood_ark_client_core.ark_place(6, 0)},${v16})")
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v16})")
     }
     if heard.on && ((b17 && b19)) {
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${(if b15 { blood_ark_client_core.ark_place(6, 0) } else { blood_ark_client_core.ark_place(6, 0) })},${v16})")

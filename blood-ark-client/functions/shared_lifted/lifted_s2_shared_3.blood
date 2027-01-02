@@ -94,13 +94,13 @@ pub fn u_world_get_primitive_octree_iterator(this: blood_ark_client_core.Nl_UWor
 
 /// @derived pure-blood UWorld::LineTraceMulti#1
 pub fn u_world_line_trace_multi_1(this: blood_ark_client_core.Nl_UWorld, arg1: u64, mut heard: blood_ark_client_core.Heard) -> bool {
-    if heard.on { heard.call(">RaycastMulti(${blood_ark_client_core.ark_place(1, 0)},${arg1})") }
+    if heard.on { heard.call(">RaycastMulti(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${arg1})") }
     false
 }
 
 /// @derived pure-blood UWorld::LineTraceMulti#2
 pub fn u_world_line_trace_multi_2(this: blood_ark_client_core.Nl_UWorld, arg1: u64, mut heard: blood_ark_client_core.Heard) -> bool {
-    if heard.on { heard.call(">RaycastMulti(${blood_ark_client_core.ark_place(1, 0)},${arg1})") }
+    if heard.on { heard.call(">RaycastMulti(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${arg1})") }
     (0i32 < (this.object_flags.to_u8().to_u32() | (this.object_flags.to_u8().to_u32() << 8u32) | (this.object_flags.to_u8().to_u32() << 16u32) | (this.object_flags.to_u8().to_u32() << 24u32)).to_i32())
 }
 
@@ -234,13 +234,13 @@ pub fn u_world_set_new_world_origin(mut this: blood_ark_client_core.Nl_UWorld, a
     let b8 = ((((b4 && b5) || (b6 && !b7)) || (b6 && b7)) && (this.ai_system == 0u64))
     let b9 = ((((b1 && b2) && b3) || b8) && b8)
     if heard.on && (b9) {
-        heard.call(">TBaseMulticastDelegate_ThreeParams<void,UWorld * __ptr64,FIntVector,FIntVector>::Broadcast(${0x144ba0b88u64},${blood_ark_client_core.ark_place(1, 0)})")
+        heard.call(">TBaseMulticastDelegate_ThreeParams<void,UWorld * __ptr64,FIntVector,FIntVector>::Broadcast(${0x144ba0b88u64},${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
     }
     if heard.on && (b9) {
         heard.call(">folded%5bAAIController::ActorsPerceptionUpdated/+2552%5d()")
     }
     if heard.on && (((((b1 && b2) && b3) || b8) && (b8 && (this.physics_scene != 0u64)))) {
-        heard.call(">FPhysScene::ApplyWorldOffset(${heard.thing(this.physics_scene)},${blood_ark_client_core.ark_place(4, -72)})")
+        heard.call(">FPhysScene::ApplyWorldOffset(${heard.thing(this.physics_scene)},${heard.thing(blood_ark_client_core.ark_place(4, -72))})")
     }
     if heard.on && (b9) {
         heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
@@ -264,7 +264,7 @@ pub fn u_world_set_new_world_origin(mut this: blood_ark_client_core.Nl_UWorld, a
         heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+345%5d()")
     }
     if heard.on && (b9) {
-        heard.call(">TBaseMulticastDelegate_ThreeParams<void,UWorld * __ptr64,FIntVector,FIntVector>::Broadcast(${0x144ba0ba8u64},${blood_ark_client_core.ark_place(1, 0)})")
+        heard.call(">TBaseMulticastDelegate_ThreeParams<void,UWorld * __ptr64,FIntVector,FIntVector>::Broadcast(${0x144ba0ba8u64},${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
     }
     this.origin_location_x = ((if (((b1 && b2) && b3) || b8) { (if b8 { arg1_obj.x.to_u32().to_u8() } else { this.origin_location_x.to_u8() }) } else { this.origin_location_x.to_u8() }).to_u32() | ((if (((b1 && b2) && b3) || b8) { (if b8 { (arg1_obj.x.to_u32() >> 8u32).to_u8() } else { this.origin_location_x.to_u8() }) } else { this.origin_location_x.to_u8() }).to_u32() << 8u32) | ((if (((b1 && b2) && b3) || b8) { (if b8 { (arg1_obj.x.to_u32() >> 16u32).to_u8() } else { this.origin_location_x.to_u8() }) } else { this.origin_location_x.to_u8() }).to_u32() << 16u32) | ((if (((b1 && b2) && b3) || b8) { (if b8 { (arg1_obj.x.to_u32() >> 24u32).to_u8() } else { this.origin_location_x.to_u8() }) } else { this.origin_location_x.to_u8() }).to_u32() << 24u32)).to_i32()
     this.origin_location_y = ((if (((b1 && b2) && b3) || b8) { (if b8 { arg1_obj.y.to_u32().to_u8() } else { this.origin_location_y.to_u8() }) } else { this.origin_location_y.to_u8() }).to_u32() | ((if (((b1 && b2) && b3) || b8) { (if b8 { (arg1_obj.y.to_u32() >> 8u32).to_u8() } else { this.origin_location_y.to_u8() }) } else { this.origin_location_y.to_u8() }).to_u32() << 8u32) | ((if (((b1 && b2) && b3) || b8) { (if b8 { (arg1_obj.y.to_u32() >> 16u32).to_u8() } else { this.origin_location_y.to_u8() }) } else { this.origin_location_y.to_u8() }).to_u32() << 16u32) | ((if (((b1 && b2) && b3) || b8) { (if b8 { (arg1_obj.y.to_u32() >> 24u32).to_u8() } else { this.origin_location_y.to_u8() }) } else { this.origin_location_y.to_u8() }).to_u32() << 24u32)).to_i32()

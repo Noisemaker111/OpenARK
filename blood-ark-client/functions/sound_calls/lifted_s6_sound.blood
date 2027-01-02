@@ -35,7 +35,7 @@ pub fn f_audio_device_parse_sound_classes(this: blood_ark_client_core.Nl_FAudioD
     let b4 = ((b2 || (v3.to_u32() == 0u32)) || (b1 && ((v3 & 0x80000000u64) != 0u64)))
     let v5 = round1_5
     let v6 = round1_15
-    if heard.on { heard.call(">TSparseArray<TSetElement<int>,TSparseArrayAllocator<TSizedDefaultAllocator<32>,FDefaultBitArrayAllocator> >::TConstIterator::TConstIterator(${blood_ark_client_core.ark_place(4, -104)},${blood_ark_client_core.ark_place(1, 288)})") }
+    if heard.on { heard.call(">TSparseArray<TSetElement<int>,TSparseArrayAllocator<TSizedDefaultAllocator<32>,FDefaultBitArrayAllocator> >::TConstIterator::TConstIterator(${heard.thing(blood_ark_client_core.ark_place(4, -104))},${heard.thing(blood_ark_client_core.ark_place(1, 288))})") }
     if heard.on && (!(if b4 { (b2 || (v5 == 0u64)) } else { (b2 || (v6 == 0u64)) })) {
         heard.call(">FMalloc::Free(${(if b4 { (if b1 { v5 } else { 0u64 }) } else { (if b1 { v6 } else { 0u64 }) })})")
     }
@@ -645,13 +645,13 @@ pub fn u_sound_node_distance_cross_fade_parse_nodes(this: blood_ark_client_core.
     if heard.on { heard.call(">FSoundParseParameters::FSoundParseParameters(${heard.thing(blood_ark_client_core.ark_place(4, -328))},${heard.thing(arg4)})") }
     if heard.on { heard.call(">folded%5bTArray<FCharacterAndControllerPair%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FCharacterAndControllerPair%2cTSizedDefaultAllocator<32%3e %3e/+7%5d()") }
     if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${(arg4_obj.notify_buffer_finished_hooks_notifies_count.to_u32().to_u64() << 4u64)})") }
-    if heard.on { heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${arg4_obj.notify_buffer_finished_hooks_notifies_data},${((arg4_obj.notify_buffer_finished_hooks_notifies_count.to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64)})") }
+    if heard.on { heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${arg4_obj.notify_buffer_finished_hooks_notifies_data},${((arg4_obj.notify_buffer_finished_hooks_notifies_count.to_i64().to_u64() & 0xfffffffffffffffu64) << 4u64)})") }
     if heard.on { heard.call(">FSoundParseParameters::~FSoundParseParameters(${heard.thing(blood_ark_client_core.ark_place(4, -328))})") }
     if heard.on { heard.call(">folded%5bFNotifyBufferFinishedHooks::~FNotifyBufferFinishedHooks/+155%5d()") }
     if heard.on { heard.call(">folded%5bTArray<FAbilityCooldownEntry%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FAbilityCooldownEntry%2cTSizedDefaultAllocator<32%3e %3e/+38%5d()") }
     if heard.on { heard.call(">folded%5bTArray<FAbilityCooldownEntry%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+87%5d()") }
     if heard.on { heard.call(">folded%5bEOSFree/+5%5d()") }
-    if heard.on { heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})") }
+    if heard.on { heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})") }
 }
 
 /// @derived pure-blood USoundNodeGroupControl::InsertChildNode
@@ -1381,7 +1381,7 @@ pub fn u_sound_wave_parse(this: blood_ark_client_core.Nl_USoundWave, arg1: u64, 
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${arg3_obj.wave_instances_pairs_elements_allocation_flags_secondary_data_data},${v54})")
     }
     if heard.on && (b57) {
-        heard.call(">memmove(${blood_ark_client_core.ark_place(6, 0)},${v37},${v58})")
+        heard.call(">memmove(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v37},${v58})")
     }
     if heard.on && ((b32 && (b34 && (b38 && (b55 && b59))))) {
         heard.call(">memmove(${v37},${arg3_obj.wave_instances_pairs_elements_allocation_flags_secondary_data_data},${v58})")
@@ -1450,7 +1450,7 @@ pub fn u_sound_wave_parse(this: blood_ark_client_core.Nl_USoundWave, arg1: u64, 
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${arg1_obj.sound_classes_pairs_elements_allocation_flags_secondary_data_data},${v368})")
     }
     if heard.on && (b373) {
-        heard.call(">memmove(${blood_ark_client_core.ark_place(6, 0)},${v331},${v374})")
+        heard.call(">memmove(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v331},${v374})")
     }
     if heard.on && ((b312 && (b279 && b377))) {
         heard.call(">memmove(${v331},${arg1_obj.sound_classes_pairs_elements_allocation_flags_secondary_data_data},${v374})")
@@ -1549,7 +1549,7 @@ pub fn u_sound_wave_parse(this: blood_ark_client_core.Nl_USoundWave, arg1: u64, 
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${arg1_obj.sound_classes_pairs_elements_allocation_flags_secondary_data_data},${v368})")
     }
     if heard.on && ((b312 && (!b279 && (b278 && b372)))) {
-        heard.call(">memmove(${blood_ark_client_core.ark_place(6, 0)},${v331},${v374})")
+        heard.call(">memmove(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v331},${v374})")
     }
     if heard.on && ((b312 && (!b279 && (b278 && b377)))) {
         heard.call(">memmove(${v331},${arg1_obj.sound_classes_pairs_elements_allocation_flags_secondary_data_data},${v374})")
@@ -1648,7 +1648,7 @@ pub fn u_sound_wave_parse(this: blood_ark_client_core.Nl_USoundWave, arg1: u64, 
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${arg1_obj.sound_classes_pairs_elements_allocation_flags_secondary_data_data},${v368})")
     }
     if heard.on && ((b312 && (!b279 && (!b278 && b371)))) {
-        heard.call(">memmove(${blood_ark_client_core.ark_place(6, 0)},${v331},${v374})")
+        heard.call(">memmove(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v331},${v374})")
     }
     if heard.on && ((b312 && (!b279 && (!b278 && b376)))) {
         heard.call(">memmove(${v331},${arg1_obj.sound_classes_pairs_elements_allocation_flags_secondary_data_data},${v374})")

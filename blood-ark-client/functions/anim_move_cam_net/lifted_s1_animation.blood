@@ -208,7 +208,7 @@ pub fn f_anim_node_apply_additive_evaluate(mut this: blood_ark_client_core.Nl_FA
         heard.call(">folded%5bALandscape::GetLandscapeActor/+78%5d()")
     }
     if heard.on && ((b10 && b7)) {
-        heard.call(">FAnimationRuntime::FillWithRefPose(${blood_ark_client_core.ark_place(4, -96)},${v8})")
+        heard.call(">FAnimationRuntime::FillWithRefPose(${heard.thing(blood_ark_client_core.ark_place(4, -96))},${v8})")
     }
     if heard.on && ((b10 && b9)) {
         heard.call(">folded%5bAAIController::ActorsPerceptionUpdated/+2552%5d()")
@@ -226,7 +226,7 @@ pub fn f_anim_node_apply_additive_evaluate(mut this: blood_ark_client_core.Nl_FA
         heard.call(">folded%5bALandscape::GetLandscapeActor/+78%5d()")
     }
     if heard.on && ((b10 && (b20 && b22))) {
-        heard.call(">FAnimationRuntime::FillWithRefPose(${blood_ark_client_core.ark_place(4, -72)},${v8})")
+        heard.call(">FAnimationRuntime::FillWithRefPose(${heard.thing(blood_ark_client_core.ark_place(4, -72))},${v8})")
     }
     if heard.on && ((b10 && (b20 && (this.additive_linked_node != 0u64)))) {
         heard.call(">folded%5bAAIController::ActorsPerceptionUpdated/+2552%5d()")
@@ -238,7 +238,7 @@ pub fn f_anim_node_apply_additive_evaluate(mut this: blood_ark_client_core.Nl_FA
         heard.call(">folded%5bAAIController::ActorsPerceptionUpdated/+2552%5d()")
     }
     if heard.on && (b10) {
-        heard.call(">FAnimationRuntime::BlendAdditivePose(${blood_ark_client_core.ark_place(4, -96)},${blood_ark_client_core.ark_place(4, -72)})")
+        heard.call(">FAnimationRuntime::BlendAdditivePose(${heard.thing(blood_ark_client_core.ark_place(4, -96))},${heard.thing(blood_ark_client_core.ark_place(4, -72))})")
     }
     if heard.on && (b10) {
         heard.call(">folded%5bTArray<FAnimNotifyEvent%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FAnimNotifyEvent%2cTSizedDefaultAllocator<32%3e %3e/+8%5d()")
@@ -277,7 +277,7 @@ pub fn f_anim_node_blend_space_player_evaluate(this: blood_ark_client_core.Nl_FA
         heard.call(">FAnimationRuntime::FillWithRefPose(${arg1.wrapping_add(8u64)},${arg1_obj.anim_instance.wrapping_add(256u64)})")
     }
     if heard.on && (!b3) {
-        heard.call(">FAnimationRuntime::GetPoseFromBlendSpace(${this.blend_space},${blood_ark_client_core.ark_place(1, 208)})")
+        heard.call(">FAnimationRuntime::GetPoseFromBlendSpace(${this.blend_space},${heard.thing(blood_ark_client_core.ark_place(1, 208))})")
     }
 }
 
@@ -302,7 +302,7 @@ pub fn f_anim_node_mesh_space_ref_pose_evaluate_component_space(this: blood_ark_
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${arg1_obj.pose_bones_data},${n13_1.ref_bone_pose_count.to_u32().to_u64().wrapping_mul(48u64)})")
     }
     if heard.on && (b4) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${n13_1.ref_bone_pose_data},${n13_1.ref_bone_pose_count.to_i64().to_u64().wrapping_mul(48u64)})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${n13_1.ref_bone_pose_data},${n13_1.ref_bone_pose_count.to_i64().to_u64().wrapping_mul(48u64)})")
     }
     if heard.on { heard.call(">folded%5bTArray<bool%2cTSizedDefaultAllocator<32%3e %3e::Empty/+2%5d()") }
     if heard.on && (b9) {
@@ -335,10 +335,10 @@ pub fn f_anim_node_rotation_offset_blend_space_evaluate(mut this: blood_ark_clie
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${v5},${(blood_ark_client_core.ark_place(4, -24) & 0xffffffffu64).wrapping_mul(48u64)})")
     }
     if heard.on && (b8) {
-        heard.call(">FAnimationRuntime::FillWithRefPose(${blood_ark_client_core.ark_place(4, -24)},${v9})")
+        heard.call(">FAnimationRuntime::FillWithRefPose(${heard.thing(blood_ark_client_core.ark_place(4, -24))},${v9})")
     }
     if heard.on && (!b8) {
-        heard.call(">FAnimationRuntime::GetPoseFromBlendSpace(${this.blend_space},${blood_ark_client_core.ark_place(1, 208)})")
+        heard.call(">FAnimationRuntime::GetPoseFromBlendSpace(${this.blend_space},${heard.thing(blood_ark_client_core.ark_place(1, 208))})")
     }
     if heard.on { heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()") }
     if heard.on { heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()") }
@@ -356,7 +356,7 @@ pub fn f_anim_node_rotation_offset_blend_space_evaluate(mut this: blood_ark_clie
         heard.call(">folded%5bALandscape::GetLandscapeActor/+78%5d()")
     }
     if heard.on && ((b11 && b12)) {
-        heard.call(">FAnimationRuntime::FillWithRefPose(${blood_ark_client_core.ark_place(4, -48)},${v9})")
+        heard.call(">FAnimationRuntime::FillWithRefPose(${heard.thing(blood_ark_client_core.ark_place(4, -48))},${v9})")
     }
     if heard.on && ((b11 && (this.base_pose_linked_node != 0u64))) {
         heard.call(">folded%5bAAIController::ActorsPerceptionUpdated/+2552%5d()")
@@ -367,7 +367,7 @@ pub fn f_anim_node_rotation_offset_blend_space_evaluate(mut this: blood_ark_clie
     if heard.on && (b11) {
         heard.call(">folded%5bAAIController::ActorsPerceptionUpdated/+2552%5d()")
     }
-    if heard.on { heard.call(">UAnimInstance::BlendRotationOffset(${arg1_obj.anim_instance},${blood_ark_client_core.ark_place(4, -48)})") }
+    if heard.on { heard.call(">UAnimInstance::BlendRotationOffset(${arg1_obj.anim_instance},${heard.thing(blood_ark_client_core.ark_place(4, -48))})") }
     if heard.on { heard.call(">folded%5bTArray<FAnimNotifyEvent%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FAnimNotifyEvent%2cTSizedDefaultAllocator<32%3e %3e/+8%5d()") }
     if heard.on { heard.call(">folded%5bTArray<FAnimNotifyEvent%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+27%5d()") }
     if heard.on && (b13) {
@@ -391,10 +391,10 @@ pub fn f_anim_node_rotation_offset_blend_space_evaluate(mut this: blood_ark_clie
 pub fn f_anim_node_sequence_evaluator_update(this: blood_ark_client_core.Nl_FAnimNode_SequenceEvaluator, n2_1: blood_ark_client_core.Nl_UAnimInstance, arg1_obj: blood_ark_client_core.Nl_FAnimationUpdateContext, mut heard: blood_ark_client_core.Heard) {
     let b1 = !((this.evaluate_graph_exposed_inputs_bound_function.to_u32() == 0u32) && ((this.evaluate_graph_exposed_inputs_bound_function >> 32u64).to_u32() == 0u32))
     if heard.on && (b1) {
-        heard.call(">UClass::FindFunctionByName(${n2_1.class},${this.evaluate_graph_exposed_inputs_bound_function})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(n2_1.class)},${heard.name(this.evaluate_graph_exposed_inputs_bound_function)},~)")
     }
     if heard.on && (b1) {
-        heard.call(">UObject::ProcessEvent(${arg1_obj.anim_instance},${blood_ark_client_core.ark_place(3, 0)},${0u64})")
+        heard.call(">UObject::ProcessEvent(${heard.thing(arg1_obj.anim_instance)},${heard.thing(blood_ark_client_core.ark_place(3, 0))},${heard.thing(0u64)})")
     }
 }
 
@@ -431,7 +431,7 @@ pub fn f_anim_node_state_machine_evaluate_transition_custom_blend(this: blood_ar
         heard.call(">folded%5bALandscape::GetLandscapeActor/+78%5d()")
     }
     if heard.on && ((b1 && (b6 && b8))) {
-        heard.call(">FAnimationRuntime::FillWithRefPose(${blood_ark_client_core.ark_place(4, -56)},${arg1_obj.anim_instance.wrapping_add(256u64)})")
+        heard.call(">FAnimationRuntime::FillWithRefPose(${heard.thing(blood_ark_client_core.ark_place(4, -56))},${arg1_obj.anim_instance.wrapping_add(256u64)})")
     }
     if heard.on && ((b1 && (b6 && (arg2_obj.custom_transition_graph_linked_node != 0u64)))) {
         heard.call(">folded%5bAAIController::ActorsPerceptionUpdated/+2552%5d()")
@@ -1326,7 +1326,7 @@ pub fn f_animation_runtime_convert_bone_space_transform_to_cs(this: blood_ark_cl
         heard.call(">FTransform::SetToRelativeTransform(${heard.thing(arg2)},${heard.thing(blood_ark_client_core.ark_place(1, 224))})")
     }
     if heard.on && ((b2 && (b19 && b18))) {
-        heard.call(">FA2CSPose::GetComponentSpaceTransform(${heard.thing(arg1)},${blood_ark_client_core.ark_place(4, -184)})")
+        heard.call(">FA2CSPose::GetComponentSpaceTransform(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -184))})")
     }
     if heard.on && ((b2 && (b19 && (b18 && b21)))) {
         heard.call(">FA2CSPose::CalculateComponentSpaceTransform(${heard.thing(arg1)},${v14.to_u64()})")
@@ -1335,7 +1335,7 @@ pub fn f_animation_runtime_convert_bone_space_transform_to_cs(this: blood_ark_cl
         heard.call(">FA2CSPose::CalculateComponentSpaceTransform(${heard.thing(arg1)},${v22.to_u64()})")
     }
     if heard.on && ((b2 && (b19 && (b24 && (b25 && (b26 && b10)))))) {
-        heard.call(">FA2CSPose::GetComponentSpaceTransform(${heard.thing(arg1)},${blood_ark_client_core.ark_place(4, -184)})")
+        heard.call(">FA2CSPose::GetComponentSpaceTransform(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -184))})")
     }
     if heard.on && (b29) {
         heard.call(">FA2CSPose::CalculateComponentSpaceTransform(${heard.thing(arg1)},${arg3})")
@@ -1739,10 +1739,10 @@ pub fn u_anim_instance_montage_set_next_section(this: blood_ark_client_core.Nl_U
 pub fn u_anim_instance_sequence_evaluate_pose(this: blood_ark_client_core.Nl_UAnimInstance, arg1: u64, arg2: u64, arg1_obj: blood_ark_client_core.Nl_UAnimSequenceBase, mut heard: blood_ark_client_core.Heard) {
     let b1 = ((arg1 == 0u64) || (arg1_obj.class == 0u64))
     if heard.on && (b1) {
-        heard.call(">FAnimationRuntime::FillWithRefPose(${arg2},${blood_ark_client_core.ark_place(1, 256)})")
+        heard.call(">FAnimationRuntime::FillWithRefPose(${arg2},${heard.thing(blood_ark_client_core.ark_place(1, 256))})")
     }
     if heard.on && (!b1) {
-        heard.call(">FAnimationRuntime::GetPoseFromSequence(${arg1},${blood_ark_client_core.ark_place(1, 256)})")
+        heard.call(">FAnimationRuntime::GetPoseFromSequence(${arg1},${heard.thing(blood_ark_client_core.ark_place(1, 256))})")
     }
 }
 
@@ -1956,7 +1956,7 @@ pub fn u_anim_single_node_instance_native_initialize_animation(mut this: blood_a
     if heard.on { heard.call(">FSingleAnimationPlayData::Initialize(${heard.thing(this.outer.wrapping_add(2488u64))},${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
     if heard.on { heard.call(">UAnimSingleNodeInstance::SetAnimationAsset(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing((this.f_0x9b8.to_u64() | (this.f_0x9b9.to_u64() << 8u64) | (this.f_0x9ba.to_u64() << 16u64) | (this.f_0x9bb.to_u64() << 24u64) | (this.f_0x9bc.to_u64() << 32u64) | (this.f_0x9bd.to_u64() << 40u64) | (this.f_0x9be.to_u64() << 48u64) | (this.f_0x9bf.to_u64() << 56u64)))},${if true { "T" } else { "F" }},${heard.f32(std.f32.from_bits(0x3f800000u32))})") }
     if heard.on && (b42) {
-        heard.call(">UAnimInstance::StopAllMontages(${blood_ark_client_core.ark_place(1, 0)},${((if b46 { 1u8 } else { 0u8 }).to_u64() | ((if b47 { 1u8 } else { 0u8 }).to_u64() << 1u64) | ((if b48 { 1u8 } else { 0u8 }).to_u64() << 2u64) | (v49.to_u64() << 3u64) | ((if b50 { 1u8 } else { 0u8 }).to_u64() << 5u64) | (v51.to_u64() << 6u64) | (v52.to_u64() << 8u64) | ((if b53 { 1u8 } else { 0u8 }).to_u64() << 12u64) | ((if b54 { 1u8 } else { 0u8 }).to_u64() << 13u64) | ((if b55 { 1u8 } else { 0u8 }).to_u64() << 14u64) | ((if b56 { 1u8 } else { 0u8 }).to_u64() << 15u64) | ((if b57 { 1u8 } else { 0u8 }).to_u64() << 16u64) | ((if b58 { 1u8 } else { 0u8 }).to_u64() << 17u64) | ((if b59 { 1u8 } else { 0u8 }).to_u64() << 18u64) | ((if b60 { 1u8 } else { 0u8 }).to_u64() << 19u64) | ((if b61 { 1u8 } else { 0u8 }).to_u64() << 20u64) | ((if b62 { 1u8 } else { 0u8 }).to_u64() << 21u64) | ((if b63 { 1u8 } else { 0u8 }).to_u64() << 22u64) | ((if b64 { 1u8 } else { 0u8 }).to_u64() << 23u64) | (v65.to_u64() << 24u64) | ((if b66 { 1u8 } else { 0u8 }).to_u64() << 26u64) | (v67.to_u64() << 27u64) | ((if b68 { 1u8 } else { 0u8 }).to_u64() << 30u64) | ((if b69 { 1u8 } else { 0u8 }).to_u64() << 31u64) | ((if b70 { 1u8 } else { 0u8 }).to_u64() << 32u64) | (v71.to_u64() << 33u64) | (v72.to_u64() << 40u64) | (v73.to_u64() << 48u64) | (v74.to_u64() << 56u64))})")
+        heard.call(">UAnimInstance::StopAllMontages(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${((if b46 { 1u8 } else { 0u8 }).to_u64() | ((if b47 { 1u8 } else { 0u8 }).to_u64() << 1u64) | ((if b48 { 1u8 } else { 0u8 }).to_u64() << 2u64) | (v49.to_u64() << 3u64) | ((if b50 { 1u8 } else { 0u8 }).to_u64() << 5u64) | (v51.to_u64() << 6u64) | (v52.to_u64() << 8u64) | ((if b53 { 1u8 } else { 0u8 }).to_u64() << 12u64) | ((if b54 { 1u8 } else { 0u8 }).to_u64() << 13u64) | ((if b55 { 1u8 } else { 0u8 }).to_u64() << 14u64) | ((if b56 { 1u8 } else { 0u8 }).to_u64() << 15u64) | ((if b57 { 1u8 } else { 0u8 }).to_u64() << 16u64) | ((if b58 { 1u8 } else { 0u8 }).to_u64() << 17u64) | ((if b59 { 1u8 } else { 0u8 }).to_u64() << 18u64) | ((if b60 { 1u8 } else { 0u8 }).to_u64() << 19u64) | ((if b61 { 1u8 } else { 0u8 }).to_u64() << 20u64) | ((if b62 { 1u8 } else { 0u8 }).to_u64() << 21u64) | ((if b63 { 1u8 } else { 0u8 }).to_u64() << 22u64) | ((if b64 { 1u8 } else { 0u8 }).to_u64() << 23u64) | (v65.to_u64() << 24u64) | ((if b66 { 1u8 } else { 0u8 }).to_u64() << 26u64) | (v67.to_u64() << 27u64) | ((if b68 { 1u8 } else { 0u8 }).to_u64() << 30u64) | ((if b69 { 1u8 } else { 0u8 }).to_u64() << 31u64) | ((if b70 { 1u8 } else { 0u8 }).to_u64() << 32u64) | (v71.to_u64() << 33u64) | (v72.to_u64() << 40u64) | (v73.to_u64() << 48u64) | (v74.to_u64() << 56u64))})")
     }
     if heard.on && (b75) {
         heard.call(">TSet<TPair<FName%2cfloat%3e%2cTDefaultMapKeyFuncs<FName%2cfloat%2c0%3e%2cFDefaultSetAllocator%3e::Empty(${heard.thing(blood_ark_client_core.ark_place(1, 664))},${0u64})")
@@ -1977,13 +1977,13 @@ pub fn u_anim_single_node_instance_native_initialize_animation(mut this: blood_a
         heard.call(">TSet<TPair<FName%2cfloat%3e%2cTDefaultMapKeyFuncs<FName%2cfloat%2c0%3e%2cFDefaultSetAllocator%3e::ConditionalRehash(${heard.thing(blood_ark_client_core.ark_place(1, 664))},${0u64},${if true { "T" } else { "F" }})")
     }
     if heard.on && ((b75 && (0i32 < (this.montage_instances_count.to_u8().to_u32() | (this.montage_instances_count.to_u8().to_u32() << 8u32) | (this.montage_instances_count.to_u8().to_u32() << 16u32) | (this.montage_instances_count.to_u8().to_u32() << 24u32)).to_i32()))) {
-        heard.call(">UAnimInstance::RegisterSlotNode(${blood_ark_client_core.ark_place(1, 0)},${(this.outer.to_u8().to_u64() | (this.current_asset.to_u8().to_u64() << 8u64) | (n14_2488.skeleton.to_u8().to_u64() << 16u64) | (this.current_skeleton.to_u8().to_u64() << 24u64) | ((if this.b_looping { 1u8 } else { 0u8 }).to_u64() << 32u64) | ((if this.b_playing { 1u8 } else { 0u8 }).to_u64() << 40u64) | ((if this.b_reverse { 1u8 } else { 0u8 }).to_u64() << 48u64) | (n14_2488.class.to_u8().to_u64() << 56u64))})")
+        heard.call(">UAnimInstance::RegisterSlotNode(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${(this.outer.to_u8().to_u64() | (this.current_asset.to_u8().to_u64() << 8u64) | (n14_2488.skeleton.to_u8().to_u64() << 16u64) | (this.current_skeleton.to_u8().to_u64() << 24u64) | ((if this.b_looping { 1u8 } else { 0u8 }).to_u64() << 32u64) | ((if this.b_playing { 1u8 } else { 0u8 }).to_u64() << 40u64) | ((if this.b_reverse { 1u8 } else { 0u8 }).to_u64() << 48u64) | (n14_2488.class.to_u8().to_u64() << 56u64))})")
     }
     if heard.on && (b75) {
         heard.call(">UAnimSingleNodeInstance::RestartMontage(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(v85)},${heard.name(0u64)})")
     }
     if heard.on && (b75) {
-        heard.call(">UAnimInstance::Montage_Play_WithBlending(${blood_ark_client_core.ark_place(1, 0)},${v85})")
+        heard.call(">UAnimInstance::Montage_Play_WithBlending(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${v85})")
     }
     if heard.on && (b75) {
         heard.call(">UAnimSingleNodeInstance::SetMontageLoop(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(v85)},${if true { "T" } else { "F" }},${heard.name(0u64)})")
@@ -2004,10 +2004,10 @@ pub fn u_anim_single_node_instance_native_initialize_animation(mut this: blood_a
     if heard.on && (b94) {
         heard.call(">Cast<UBlendSpace%3e(${heard.thing(v85)})")
     }
-    if heard.on { heard.call(">UAnimInstance::GetActiveMontageInstance(${blood_ark_client_core.ark_place(1, 0)},${v123})") }
-    if heard.on { heard.call(">UAnimInstance::GetActiveMontageInstance(${blood_ark_client_core.ark_place(1, 0)},${v123})") }
+    if heard.on { heard.call(">UAnimInstance::GetActiveMontageInstance(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${v123})") }
+    if heard.on { heard.call(">UAnimInstance::GetActiveMontageInstance(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${v123})") }
     if heard.on { heard.call(">UAnimSingleNodeInstance::SetPlaying(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${if ((this.f_0x9c8 & 0x2u8) != 0u8) { "T" } else { "F" }})") }
-    if heard.on { heard.call(">UAnimInstance::GetActiveMontageInstance(${blood_ark_client_core.ark_place(1, 0)},${((if ((this.f_0x9c8 & 0x2u8) != 0u8) { 1u8 } else { 0u8 }).to_u64() | ((this.f_0x9c9 >> 1u8).to_u64() << 8u64) | (this.f_0x9ca.to_u64() << 15u64) | (this.f_0x9cb.to_u64() << 23u64))})") }
+    if heard.on { heard.call(">UAnimInstance::GetActiveMontageInstance(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${((if ((this.f_0x9c8 & 0x2u8) != 0u8) { 1u8 } else { 0u8 }).to_u64() | ((this.f_0x9c9 >> 1u8).to_u64() << 8u64) | (this.f_0x9ca.to_u64() << 15u64) | (this.f_0x9cb.to_u64() << 23u64))})") }
     if heard.on && (b129) {
         heard.call(">Cast<UAnimMontage%3e(${heard.thing(v85)})")
     }
@@ -2015,7 +2015,7 @@ pub fn u_anim_single_node_instance_native_initialize_animation(mut this: blood_a
         heard.call(">UAnimSingleNodeInstance::RestartMontage(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(v138)},${heard.name(0u64)})")
     }
     if heard.on && (b141) {
-        heard.call(">UAnimInstance::Montage_Play_WithBlending(${blood_ark_client_core.ark_place(1, 0)},${v138})")
+        heard.call(">UAnimInstance::Montage_Play_WithBlending(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${v138})")
     }
     if heard.on && (b141) {
         heard.call(">UAnimSingleNodeInstance::SetMontageLoop(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(v138)},${if true { "T" } else { "F" }},${heard.name(0u64)})")

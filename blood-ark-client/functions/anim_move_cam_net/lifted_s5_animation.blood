@@ -246,7 +246,7 @@ pub fn f_anim_node_convert_component_to_local_space_evaluate(mut this: blood_ark
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v5.wrapping_mul(48u64)})")
     }
     if heard.on && (b3) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${n15_3.ref_bone_pose_data},${n15_3.ref_bone_pose_count.to_i64().to_u64().wrapping_mul(48u64)})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${n15_3.ref_bone_pose_data},${n15_3.ref_bone_pose_count.to_i64().to_u64().wrapping_mul(48u64)})")
     }
     if heard.on && (b3) {
         heard.call(">folded%5bTArray<bool%2cTSizedDefaultAllocator<32%3e %3e::Empty/+2%5d()")
@@ -272,7 +272,7 @@ pub fn f_anim_node_convert_component_to_local_space_evaluate(mut this: blood_ark
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${arg1_obj.pose_bones_data},${v10.to_u64().wrapping_mul(48u64)})")
     }
     if heard.on && (b9) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v11},${v10.to_i32().to_i64().to_u64().wrapping_mul(48u64)})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v11},${v10.to_i32().to_i64().to_u64().wrapping_mul(48u64)})")
     }
     if heard.on { heard.call(">folded%5bTArray<TEnumAsByte<ECollisionChannel%3e%2cTSizedDefaultAllocator<32%3e %3e::~TArray<TEnumAsByte<ECollisionChannel%3e%2cTSizedDefaultAllocator<32%3e %3e/+16%5d()") }
     if heard.on { heard.call(">folded%5bTArray<TEnumAsByte<ECollisionChannel%3e%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+16%5d()") }
@@ -342,7 +342,7 @@ pub fn f_anim_node_layered_bone_blend_evaluate(mut this: blood_ark_client_core.N
         heard.call(">folded%5bALandscape::GetLandscapeActor/+78%5d()")
     }
     if heard.on && ((b3 && b12)) {
-        heard.call(">FAnimationRuntime::FillWithRefPose(${blood_ark_client_core.ark_place(4, -104)},${v13})")
+        heard.call(">FAnimationRuntime::FillWithRefPose(${heard.thing(blood_ark_client_core.ark_place(4, -104))},${v13})")
     }
     if heard.on && ((b3 && b14)) {
         heard.call(">folded%5bAAIController::ActorsPerceptionUpdated/+2552%5d()")
@@ -363,13 +363,13 @@ pub fn f_anim_node_layered_bone_blend_evaluate(mut this: blood_ark_client_core.N
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${arg1_obj.pose_bones_data},${v6})")
     }
     if heard.on && (b17) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v18},${n15_5.ref_bone_info_count.to_i64().to_u64().wrapping_mul(48u64)})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v18},${n15_5.ref_bone_info_count.to_i64().to_u64().wrapping_mul(48u64)})")
     }
     if heard.on && ((b3 && (b19 && !this.b_mesh_space_rotation_blend))) {
-        heard.call(">FAnimationRuntime::BlendLocalPosesPerBoneWeights(${blood_ark_client_core.ark_place(4, -104)},${blood_ark_client_core.ark_place(4, -184)})")
+        heard.call(">FAnimationRuntime::BlendLocalPosesPerBoneWeights(${heard.thing(blood_ark_client_core.ark_place(4, -104))},${heard.thing(blood_ark_client_core.ark_place(4, -184))})")
     }
     if heard.on && ((b3 && (b19 && this.b_mesh_space_rotation_blend))) {
-        heard.call(">FAnimationRuntime::BlendMeshPosesPerBoneWeights(${blood_ark_client_core.ark_place(4, -104)},${blood_ark_client_core.ark_place(4, -184)})")
+        heard.call(">FAnimationRuntime::BlendMeshPosesPerBoneWeights(${heard.thing(blood_ark_client_core.ark_place(4, -104))},${heard.thing(blood_ark_client_core.ark_place(4, -184))})")
     }
     if heard.on && ((b3 && !(((this.blend_poses_count.to_u32() & 0x80000000u32) != 0u32) || (v20 == 0u64)))) {
         heard.call(">FMalloc::Free(${(if ((this.blend_poses_count.to_u32() & 0x80000000u32) != 0u32) { 0u64 } else { v20 })})")
@@ -477,7 +477,7 @@ pub fn f_anim_node_save_cached_pose_evaluate(mut this: blood_ark_client_core.Nl_
         heard.call(">folded%5bALandscape::GetLandscapeActor/+78%5d()")
     }
     if heard.on && ((b10 && (b11 && b13))) {
-        heard.call(">FAnimationRuntime::FillWithRefPose(${blood_ark_client_core.ark_place(4, -32)},${arg1_obj.anim_instance.wrapping_add(256u64)})")
+        heard.call(">FAnimationRuntime::FillWithRefPose(${heard.thing(blood_ark_client_core.ark_place(4, -32))},${arg1_obj.anim_instance.wrapping_add(256u64)})")
     }
     if heard.on && ((b10 && (b11 && (this.pose_linked_node != 0u64)))) {
         heard.call(">folded%5bAAIController::ActorsPerceptionUpdated/+2552%5d()")
@@ -510,7 +510,7 @@ pub fn f_anim_node_save_cached_pose_evaluate(mut this: blood_ark_client_core.Nl_
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${arg1_obj.pose_bones_data},${(v5.to_u64() | (v6.to_u64() << 8u64) | (v7.to_u64() << 16u64) | (v8.to_u64() << 24u64)).wrapping_mul(48u64)})")
     }
     if heard.on && (b15) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v4},${v9.to_i32().to_i64().to_u64().wrapping_mul(48u64)})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v4},${v9.to_i32().to_i64().to_u64().wrapping_mul(48u64)})")
     }
     this.last_evaluated_context_counter = ((if b1 { this.last_evaluated_context_counter.to_u8() } else { 0u8 }).to_u16() | ((if b1 { this.last_evaluated_context_counter.to_u8() } else { 0u8 }).to_u16() << 8u16)).to_i16()
     this.pose_b_processed = (if b1 { (((if this.pose_b_processed { 1u8 } else { 0u8 }) & 0x1u8) != 0u8) } else { (if this.pose_b_processed { (((if this.pose_b_processed { 1u8 } else { 0u8 }) & 0x1u8) != 0u8) } else { this.pose_b_processed }) })
@@ -562,7 +562,7 @@ pub fn f_anim_node_skeletal_control_base_evaluate_component_space(mut this: bloo
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${arg1_obj.pose_bones_data},${n15_3.ref_bone_pose_count.to_u32().to_u64().wrapping_mul(48u64)})")
     }
     if heard.on && (b7) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${n15_3.ref_bone_pose_data},${n15_3.ref_bone_pose_count.to_i64().to_u64().wrapping_mul(48u64)})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${n15_3.ref_bone_pose_data},${n15_3.ref_bone_pose_count.to_i64().to_u64().wrapping_mul(48u64)})")
     }
     if heard.on && (b3) {
         heard.call(">folded%5bTArray<bool%2cTSizedDefaultAllocator<32%3e %3e::Empty/+2%5d()")
@@ -794,7 +794,7 @@ pub fn f_animation_runtime_fill_with_ref_pose(this: blood_ark_client_core.Nl_FAn
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${(arg1_obj.drag_operation_object_serial_number.to_u8().to_u64() | (arg1_obj.drag_operation_object_index.to_u8().to_u64() << 8u64) | (this.f_0x2.to_u64() << 16u64) | (this.f_0x3.to_u64() << 24u64) | (this.f_0x4.to_u64() << 32u64) | (this.f_0x5.to_u64() << 40u64) | (this.f_0x6.to_u64() << 48u64) | (this.f_0x7.to_u64() << 56u64))},${(this.f_0x18.to_u64() | (this.f_0x19.to_u64() << 8u64) | (this.f_0x1a.to_u64() << 16u64) | (this.f_0x1b.to_u64() << 24u64)).wrapping_mul(48u64)})")
     }
     if heard.on && (b2) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${(this.f_0x10.to_u64() | (this.f_0x11.to_u64() << 8u64) | (this.f_0x12.to_u64() << 16u64) | (this.f_0x13.to_u64() << 24u64) | (this.f_0x14.to_u64() << 32u64) | (this.f_0x15.to_u64() << 40u64) | (this.f_0x16.to_u64() << 48u64) | (this.f_0x17.to_u64() << 56u64))},${(this.f_0x18.to_u32() | (this.f_0x19.to_u32() << 8u32) | (this.f_0x1a.to_u32() << 16u32) | (this.f_0x1b.to_u32() << 24u32)).to_i32().to_i64().to_u64().wrapping_mul(48u64)})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${(this.f_0x10.to_u64() | (this.f_0x11.to_u64() << 8u64) | (this.f_0x12.to_u64() << 16u64) | (this.f_0x13.to_u64() << 24u64) | (this.f_0x14.to_u64() << 32u64) | (this.f_0x15.to_u64() << 40u64) | (this.f_0x16.to_u64() << 48u64) | (this.f_0x17.to_u64() << 56u64))},${(this.f_0x18.to_u32() | (this.f_0x19.to_u32() << 8u32) | (this.f_0x1a.to_u32() << 16u32) | (this.f_0x1b.to_u32() << 24u32)).to_i32().to_i64().to_u64().wrapping_mul(48u64)})")
     }
     if heard.on && (b3) {
         heard.call(">folded%5bFBoneContainer::GetSkeletalMeshAsset/FUMGDragDropOp::GetOperation%5d(${heard.thing(arg1)})")
@@ -1137,7 +1137,7 @@ pub fn u_anim_instance_on_montage_instance_stopped(mut this: blood_ark_client_co
         heard.call(">folded%5bTArray<FAbilityFuel%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+76%5d()")
     }
     if heard.on && (b46) {
-        heard.call(">TSparseArray<TSetElement<TPair<UFoliageType * __ptr64,TUniqueObj<FFoliageMeshInfo> > >,TSparseArrayAllocator<TSizedDefaultAllocator<32>,FDefaultBitArrayAllocator> >::RemoveAtUninitialized(${blood_ark_client_core.ark_place(1, 168)},${v36.to_u64()})")
+        heard.call(">TSparseArray<TSetElement<TPair<UFoliageType * __ptr64,TUniqueObj<FFoliageMeshInfo> > >,TSparseArrayAllocator<TSizedDefaultAllocator<32>,FDefaultBitArrayAllocator> >::RemoveAtUninitialized(${heard.thing(blood_ark_client_core.ark_place(1, 168))},${v36.to_u64()})")
     }
     if heard.on && ((b47 && (b44 && ((arr_855_u64.get_cloned(v39) ?? 0u64) != arg1)))) {
         heard.call(">folded%5bTArray<FAbilityFuel%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+76%5d()")
@@ -1305,7 +1305,7 @@ pub fn u_blend_space_base_validate_sample_data(mut this: blood_ark_client_core.N
         heard.call(">folded%5bCastChecked<AActor%3e/+50%5d()")
     }
     if heard.on && (b5) {
-        heard.call(">TBaseMulticastDelegate_TwoParams<void,UPackage * __ptr64,bool>::Broadcast(${blood_ark_client_core.ark_place(1, 0)},${blood_ark_client_core.ark_place(1, 0)})")
+        heard.call(">TBaseMulticastDelegate_TwoParams<void,UPackage * __ptr64,bool>::Broadcast(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
     }
     this.anim_length = std.f32.from_bits(0x0u32)
 }

@@ -209,7 +209,7 @@ pub fn u_character_movement_component_capsule_touched(this: blood_ark_client_cor
         heard.call(">USceneComponent::GetCustomLocation(${heard.thing(this.updated_component)})")
     }
     if heard.on && ((b57 && (arg3.to_u32() != 0xffffffffu32))) {
-        heard.call(">USkinnedMeshComponent::GetBoneName(${heard.thing(arg2)},${blood_ark_client_core.ark_place(4, 8)})")
+        heard.call(">USkinnedMeshComponent::GetBoneName(${heard.thing(arg2)},${heard.thing(blood_ark_client_core.ark_place(4, 8))})")
     }
     if heard.on && ((b57 && this.b_touch_force_scaled_to_mass)) {
         heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(arg2)},${heard.name(v72)},${if true { "T" } else { "F" }})")
@@ -245,7 +245,7 @@ pub fn u_character_movement_component_capsule_touched(this: blood_ark_client_cor
         heard.call(">FBodyInstance::GetBodyMass(${v3},${(if b32 { v63 } else { (if b34 { arg2_obj.attach_socket_name } else { v72 }) })})")
     }
     if heard.on && (b57) {
-        heard.call(">UPrimitiveComponent::AddImpulse(${heard.thing(arg2)},${blood_ark_client_core.ark_place(4, -184)},${heard.name(v72)},${if false { "T" } else { "F" }})")
+        heard.call(">UPrimitiveComponent::AddImpulse(${heard.thing(arg2)},${heard.thing(blood_ark_client_core.ark_place(4, -184))},${heard.name(v72)},${if false { "T" } else { "F" }})")
     }
     if heard.on && (b57) {
         heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(arg2)},${heard.name(v72)},${if true { "T" } else { "F" }})")
@@ -278,7 +278,7 @@ pub fn u_character_movement_component_capsule_touched(this: blood_ark_client_cor
         heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v62)},${heard.name(arg2_obj.attach_socket_name)},${if false { "T" } else { "F" }})")
     }
     if heard.on && ((b57 && b76)) {
-        heard.call(">FBodyInstance::AddImpulse(${v3},${blood_ark_client_core.ark_place(4, -184)})")
+        heard.call(">FBodyInstance::AddImpulse(${v3},${heard.thing(blood_ark_client_core.ark_place(4, -184))})")
     }
     if heard.on && (b79) {
         heard.call(">USceneComponent::IsAnySimulatingPhysics(${heard.thing(arg2)})")
@@ -451,7 +451,7 @@ pub fn u_character_movement_component_get_air_control(this: blood_ark_client_cor
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::ForElementType<FSetElementId%3e(${heard.thing(blood_ark_client_core.ark_place(4, -456))})")
     }
     if heard.on && (b52) {
-        heard.call(">TSet<unsigned int%2cDefaultKeyFuncs<unsigned int%2c0%3e%2cFDefaultSetAllocator%3e::Emplace<unsigned int%3e(${heard.thing(blood_ark_client_core.ark_place(4, -512))},${blood_ark_client_core.ark_place(4, -584)},${blood_ark_client_core.ark_place(4, -648)},${heard.thing(1u64)})")
+        heard.call(">TSet<unsigned int%2cDefaultKeyFuncs<unsigned int%2c0%3e%2cFDefaultSetAllocator%3e::Emplace<unsigned int%3e(${heard.thing(blood_ark_client_core.ark_place(4, -512))},${heard.thing(blood_ark_client_core.ark_place(4, -584))},${heard.thing(blood_ark_client_core.ark_place(4, -648))},${heard.thing(1u64)})")
     }
     if heard.on && (b52) {
         heard.call(">folded%5bTSparseArray<TSetElement<EPrimalEquipmentType::Type%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::AddUninitialized/+4%5d()")
@@ -490,7 +490,7 @@ pub fn u_character_movement_component_get_air_control(this: blood_ark_client_cor
         heard.call(">folded%5bTSet<EPrimalEquipmentType::Type%2cDefaultKeyFuncs<EPrimalEquipmentType::Type%2c0%3e%2cFDefaultSetAllocator%3e::ConditionalRehash/+3%5d()")
     }
     if heard.on && (b52) {
-        heard.call(">TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator>::Rehash(${blood_ark_client_core.ark_place(4, -512)},${1u64})")
+        heard.call(">TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator>::Rehash(${heard.thing(blood_ark_client_core.ark_place(4, -512))},${1u64})")
     }
     if heard.on && (b50) {
         heard.call(">UMovementComponent::InitCollisionParams(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -536))},${heard.thing(blood_ark_client_core.ark_place(4, -576))})")
@@ -511,10 +511,10 @@ pub fn u_character_movement_component_get_air_control(this: blood_ark_client_cor
         heard.call(">folded%5bTEnumAsByte<EButtonClickMethod::Type%3e::operator cast/+33%5d()")
     }
     if heard.on && ((b10 && (b11 && (b49 && b48)))) {
-        heard.call(">GeomSweepSingle(${blood_ark_client_core.ark_place(16, 0)},${blood_ark_client_core.ark_place(4, -600)})")
+        heard.call(">GeomSweepSingle(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -600))})")
     }
     if heard.on && ((b10 && (b11 && (b49 && !b48)))) {
-        heard.call(">RaycastSingle(${blood_ark_client_core.ark_place(16, 0)},${blood_ark_client_core.ark_place(4, -200)})")
+        heard.call(">RaycastSingle(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -200))})")
     }
     if heard.on && (b50) {
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::~ForElementType<FSetElementId%3e(${heard.thing(blood_ark_client_core.ark_place(4, -456))})")
@@ -792,7 +792,7 @@ pub fn u_character_movement_component_move_along_floor(this: blood_ark_client_co
         heard.call(">UMovementComponent::MoveUpdatedComponentImpl(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -280))},${heard.thing(blood_ark_client_core.ark_place(4, -296))},${if true { "T" } else { "F" }})")
     }
     if heard.on && (b35) {
-        heard.call(">UMovementComponent::ConstrainDirectionToPlane(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${blood_ark_client_core.ark_place(4, -520)})")
+        heard.call(">UMovementComponent::ConstrainDirectionToPlane(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -520))})")
     }
     if heard.on && (b35) {
         heard.call(">UPrimitiveComponent::MoveComponentImpl(${heard.thing(this.updated_component)},${heard.thing(blood_ark_client_core.ark_place(4, -520))},${heard.thing(blood_ark_client_core.ark_place(4, -296))},${if true { "T" } else { "F" }})")
@@ -822,7 +822,7 @@ pub fn u_character_movement_component_move_along_floor(this: blood_ark_client_co
         heard.call(">UPrimitiveComponent::GetCollisionEnabled(${this.updated_component},${(if n1_29.b_requires_custom_location { 0x144745700u64 } else { 0u64 })})")
     }
     if heard.on && (b175) {
-        heard.call(">USceneComponent::InternalSetWorldLocationAndRotation(${heard.thing(this.updated_component)},${blood_ark_client_core.ark_place(4, -1496)},${heard.thing(blood_ark_client_core.ark_place(4, -296))},${if ((this.move_component_flags & 0x2u32) != 0u32) { "T" } else { "F" }})")
+        heard.call(">USceneComponent::InternalSetWorldLocationAndRotation(${heard.thing(this.updated_component)},${heard.thing(blood_ark_client_core.ark_place(4, -1496))},${heard.thing(blood_ark_client_core.ark_place(4, -296))},${if ((this.move_component_flags & 0x2u32) != 0u32) { "T" } else { "F" }})")
     }
     if heard.on && ((b1 && (b34 && (b171 && (b170 && b93))))) {
         heard.call(">USceneComponent::GetSocketTransform(${heard.thing(n1_29.attach_parent)},${heard.name(blood_ark_client_core.ark_place(4, -1896))},${n1_29.attach_socket_name})")
@@ -849,7 +849,7 @@ pub fn u_character_movement_component_move_along_floor(this: blood_ark_client_co
         heard.call(">FScopedMovementUpdate::AppendOverlaps(${heard.thing((arr_7058_u64.get_cloned(n1_29.scoped_movement_stack_count.to_i64().to_u64().wrapping_add(0xffffffffffffffffu64)) ?? 0u64))},${heard.thing(blood_ark_client_core.ark_place(4, -1584))})")
     }
     if heard.on && ((b1 && b182)) {
-        heard.call(">UPrimitiveComponent::UpdateOverlaps(${this.updated_component},${blood_ark_client_core.ark_place(4, -1584)})")
+        heard.call(">UPrimitiveComponent::UpdateOverlaps(${this.updated_component},${heard.thing(blood_ark_client_core.ark_place(4, -1584))})")
     }
     if heard.on && (b175) {
         heard.call(">folded%5bFHitResult::FHitResult/FHitResult::operator%3d%5d(${heard.thing(blood_ark_client_core.ark_place(4, -248))},${heard.thing(blood_ark_client_core.ark_place(4, -1416))})")
@@ -944,7 +944,7 @@ pub fn u_character_movement_component_perform_air_control(this: blood_ark_client
     let b69 = (b54 && (b53 && (b63 && (b65 && (b67 && b16)))))
     let b70 = (b54 && (b53 && (b63 && (b65 && (b67 && (b16 && b57))))))
     let b71 = (b54 && (b53 && (b63 && (b65 && (b67 && (b16 && b60))))))
-    if heard.on { heard.call(">UCharacterMovementComponent::PerformAirControlForPathFollowing(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${blood_ark_client_core.ark_place(4, -24)},${heard.f32(std.f32.from_bits(xmm2.to_u32()))})") }
+    if heard.on { heard.call(">UCharacterMovementComponent::PerformAirControlForPathFollowing(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -24))},${heard.f32(std.f32.from_bits(xmm2.to_u32()))})") }
     if heard.on && (b55) {
         heard.call(">UCharacterMovementComponent::GetGravityZ(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
     }

@@ -141,10 +141,10 @@ pub fn f_anim_node_spring_bone_update(mut this: blood_ark_client_core.Nl_FAnimNo
         heard.call(">folded%5bAAIController::ActorsPerceptionUpdated/+2552%5d()")
     }
     if heard.on && (b2) {
-        heard.call(">UClass::FindFunctionByName(${n2_3.class},${this.evaluate_graph_exposed_inputs_bound_function})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(n2_3.class)},${heard.name(this.evaluate_graph_exposed_inputs_bound_function)},~)")
     }
     if heard.on && (b2) {
-        heard.call(">UObject::ProcessEvent(${arg1_obj.anim_instance},${blood_ark_client_core.ark_place(3, 0)},${0u64})")
+        heard.call(">UObject::ProcessEvent(${heard.thing(arg1_obj.anim_instance)},${heard.thing(blood_ark_client_core.ark_place(3, 0))},${heard.thing(0u64)})")
     }
     this.component_pose_b_processed = (if this.component_pose_b_processed { (((if this.component_pose_b_processed { 1u8 } else { 0u8 }) & 0x1u8) != 0u8) } else { this.component_pose_b_processed })
     this.remaining_time = (arg1_obj.delta_time + this.remaining_time)
@@ -180,7 +180,7 @@ pub fn f_anim_node_trail_evaluate_bone_transforms(this: blood_ark_client_core.Nl
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${(blood_ark_client_core.ark_place(4, -648).to_u32().to_u64() << 2u64)})")
     }
     if heard.on && (b1) {
-        heard.call(">memset(${blood_ark_client_core.ark_place(6, 0)},${0u8},${(((this.chain_length.to_u32() & 0x3fffffffu32).to_u64() << 2u64) | ((((this.chain_length.to_u32() >> 30u32).to_u8() << 6u8).to_i8() >> 6i8).to_i32().to_u32().to_u64() << 32u64))})")
+        heard.call(">memset(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${0u8},${(((this.chain_length.to_u32() & 0x3fffffffu32).to_u64() << 2u64) | ((((this.chain_length.to_u32() >> 30u32).to_u8() << 6u8).to_i8() >> 6i8).to_i32().to_u32().to_u64() << 32u64))})")
     }
     if heard.on && (b1) {
         heard.call(">folded%5bTArray<EJson::Type%2cTSizedDefaultAllocator<32%3e %3e::~TArray<EJson::Type%2cTSizedDefaultAllocator<32%3e %3e/+20%5d()")
@@ -192,7 +192,7 @@ pub fn f_anim_node_trail_evaluate_bone_transforms(this: blood_ark_client_core.Nl
         heard.call(">folded%5bEOSFree/+5%5d()")
     }
     if heard.on && (b1) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
 }
 
@@ -217,10 +217,10 @@ pub fn f_anim_node_wheel_handler_update(mut this: blood_ark_client_core.Nl_FAnim
         heard.call(">folded%5bAAIController::ActorsPerceptionUpdated/+2552%5d()")
     }
     if heard.on && (b2) {
-        heard.call(">UClass::FindFunctionByName(${n2_6.class},${this.evaluate_graph_exposed_inputs_bound_function})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(n2_6.class)},${heard.name(this.evaluate_graph_exposed_inputs_bound_function)},~)")
     }
     if heard.on && (b2) {
-        heard.call(">UObject::ProcessEvent(${arg1_obj.anim_instance},${blood_ark_client_core.ark_place(3, 0)},${0u64})")
+        heard.call(">UObject::ProcessEvent(${heard.thing(arg1_obj.anim_instance)},${heard.thing(blood_ark_client_core.ark_place(3, 0))},${heard.thing(0u64)})")
     }
     this.component_pose_b_processed = (if this.component_pose_b_processed { (((if this.component_pose_b_processed { 1u8 } else { 0u8 }) & 0x1u8) != 0u8) } else { this.component_pose_b_processed })
 }
@@ -253,16 +253,16 @@ pub fn f_bone_container_initialize_to(mut this: blood_ark_client_core.Nl_FBoneCo
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.bone_indices_array_data},${((this.bone_indices_array_count.to_u8().to_u64() << 1u64) | (this.bone_indices_array_count.to_u8().to_u64() << 9u64) | (this.bone_indices_array_count.to_u8().to_u64() << 17u64) | (this.bone_indices_array_count.to_u8().to_u64() << 25u64))})")
     }
     if heard.on && (b5) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${(this.bone_indices_array_data.to_u8().to_u64() | (arg2_obj.internal_index.to_u8().to_u64() << 8u64) | (this.bone_indices_array_data.to_u8().to_u64() << 16u64) | (this.bone_indices_array_data.to_u8().to_u64() << 24u64) | (this.bone_indices_array_data.to_u8().to_u64() << 32u64) | (this.bone_indices_array_data.to_u8().to_u64() << 40u64) | (this.bone_indices_array_data.to_u8().to_u64() << 48u64) | (this.bone_indices_array_data.to_u8().to_u64() << 56u64))},${v6.wrapping_add(v6)})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${(this.bone_indices_array_data.to_u8().to_u64() | (arg2_obj.internal_index.to_u8().to_u64() << 8u64) | (this.bone_indices_array_data.to_u8().to_u64() << 16u64) | (this.bone_indices_array_data.to_u8().to_u64() << 24u64) | (this.bone_indices_array_data.to_u8().to_u64() << 32u64) | (this.bone_indices_array_data.to_u8().to_u64() << 40u64) | (this.bone_indices_array_data.to_u8().to_u64() << 48u64) | (this.bone_indices_array_data.to_u8().to_u64() << 56u64))},${v6.wrapping_add(v6)})")
     }
     if heard.on && (b2) {
-        heard.call(">FBoneContainer::Initialize(${blood_ark_client_core.ark_place(1, 0)},${((if b1 { arg1.to_u8() } else { this.bone_indices_array_data.to_u8() }).to_u64() | ((if b1 { (arg1 >> 8u64).to_u8() } else { arg2_obj.internal_index.to_u8() }).to_u64() << 8u64) | ((if b1 { (arg1 >> 16u64).to_u8() } else { this.bone_indices_array_data.to_u8() }).to_u64() << 16u64) | ((if b1 { (arg1 >> 24u64).to_u8() } else { this.bone_indices_array_data.to_u8() }).to_u64() << 24u64) | ((if b1 { (arg1 >> 32u64).to_u8() } else { this.bone_indices_array_data.to_u8() }).to_u64() << 32u64) | ((if b1 { (arg1 >> 40u64).to_u8() } else { this.bone_indices_array_data.to_u8() }).to_u64() << 40u64) | ((if b1 { (arg1 >> 48u64).to_u8() } else { this.bone_indices_array_data.to_u8() }).to_u64() << 48u64) | ((if b1 { (arg1 >> 56u64).to_u8() } else { this.bone_indices_array_data.to_u8() }).to_u64() << 56u64))})")
+        heard.call(">FBoneContainer::Initialize(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${((if b1 { arg1.to_u8() } else { this.bone_indices_array_data.to_u8() }).to_u64() | ((if b1 { (arg1 >> 8u64).to_u8() } else { arg2_obj.internal_index.to_u8() }).to_u64() << 8u64) | ((if b1 { (arg1 >> 16u64).to_u8() } else { this.bone_indices_array_data.to_u8() }).to_u64() << 16u64) | ((if b1 { (arg1 >> 24u64).to_u8() } else { this.bone_indices_array_data.to_u8() }).to_u64() << 24u64) | ((if b1 { (arg1 >> 32u64).to_u8() } else { this.bone_indices_array_data.to_u8() }).to_u64() << 32u64) | ((if b1 { (arg1 >> 40u64).to_u8() } else { this.bone_indices_array_data.to_u8() }).to_u64() << 40u64) | ((if b1 { (arg1 >> 48u64).to_u8() } else { this.bone_indices_array_data.to_u8() }).to_u64() << 48u64) | ((if b1 { (arg1 >> 56u64).to_u8() } else { this.bone_indices_array_data.to_u8() }).to_u64() << 56u64))})")
     }
     if heard.on && (b7) {
         heard.call(">FUObjectArray::AllocateSerialNumber(${heard.thing((if b1 { blood_ark_client_core.ark_place(1, 0) } else { blood_ark_client_core.ark_place(6, 0) }))},${arg2_obj.internal_index.to_u32().to_u64()})")
     }
     if heard.on && (b7) {
-        heard.call(">FBoneContainer::Initialize(${blood_ark_client_core.ark_place(1, 0)},${((if ((arg2_obj.internal_index.to_u32() & 0x80000000u32) != 0u32) { 48u8 } else { (arg2_obj.internal_index.to_u32().to_u8() & 0x3fu8) }).to_u64() | ((if (b8 && (b8 && ((arg2_obj.internal_index.to_u32() & 0x40u32) != 0u32))) { 1u8 } else { 0u8 }).to_u64() << 6u64) | ((if ((arg2_obj.internal_index.to_u32() & 0x80000000u32) != 0u32) { 7u16 } else { ((arg2_obj.internal_index.to_u32() >> 7u32).to_u16() & 0x7ffu16) }).to_u64() << 7u64) | ((if (((arg2_obj.internal_index.to_u32() & 0x80000000u32) != 0u32) || (((arg2_obj.internal_index.to_u32() & 0x80000000u32) != 0u32) || ((arg2_obj.internal_index.to_u32() & 0x40000u32) != 0u32))) { 1u8 } else { 0u8 }).to_u64() << 18u64) | ((if (b8 && (b8 && ((arg2_obj.internal_index.to_u32() & 0x80000u32) != 0u32))) { 1u8 } else { 0u8 }).to_u64() << 19u64) | ((if ((arg2_obj.internal_index.to_u32() & 0x80000000u32) != 0u32) { 7u8 } else { ((arg2_obj.internal_index.to_u32() >> 20u32).to_u8() & 0x3fu8) }).to_u64() << 20u64) | ((if (((arg2_obj.internal_index.to_u32() & 0x80000000u32) != 0u32) || (((arg2_obj.internal_index.to_u32() & 0x80000000u32) != 0u32) || ((arg2_obj.internal_index.to_u32() & 0x4000000u32) != 0u32))) { 1u8 } else { 0u8 }).to_u64() << 26u64) | ((if ((arg2_obj.internal_index.to_u32() & 0x80000000u32) != 0u32) { 0u8 } else { ((arg2_obj.internal_index.to_u32() >> 27u32).to_u8() & 0x7u8) }).to_u64() << 27u64) | ((if (((arg2_obj.internal_index.to_u32() & 0x80000000u32) != 0u32) || (((arg2_obj.internal_index.to_u32() & 0x80000000u32) != 0u32) || ((arg2_obj.internal_index.to_u32() & 0x40000000u32) != 0u32))) { 1u8 } else { 0u8 }).to_u64() << 30u64) | ((if ((arg2_obj.internal_index.to_u32() & 0x80000000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 32u64))})")
+        heard.call(">FBoneContainer::Initialize(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${((if ((arg2_obj.internal_index.to_u32() & 0x80000000u32) != 0u32) { 48u8 } else { (arg2_obj.internal_index.to_u32().to_u8() & 0x3fu8) }).to_u64() | ((if (b8 && (b8 && ((arg2_obj.internal_index.to_u32() & 0x40u32) != 0u32))) { 1u8 } else { 0u8 }).to_u64() << 6u64) | ((if ((arg2_obj.internal_index.to_u32() & 0x80000000u32) != 0u32) { 7u16 } else { ((arg2_obj.internal_index.to_u32() >> 7u32).to_u16() & 0x7ffu16) }).to_u64() << 7u64) | ((if (((arg2_obj.internal_index.to_u32() & 0x80000000u32) != 0u32) || (((arg2_obj.internal_index.to_u32() & 0x80000000u32) != 0u32) || ((arg2_obj.internal_index.to_u32() & 0x40000u32) != 0u32))) { 1u8 } else { 0u8 }).to_u64() << 18u64) | ((if (b8 && (b8 && ((arg2_obj.internal_index.to_u32() & 0x80000u32) != 0u32))) { 1u8 } else { 0u8 }).to_u64() << 19u64) | ((if ((arg2_obj.internal_index.to_u32() & 0x80000000u32) != 0u32) { 7u8 } else { ((arg2_obj.internal_index.to_u32() >> 20u32).to_u8() & 0x3fu8) }).to_u64() << 20u64) | ((if (((arg2_obj.internal_index.to_u32() & 0x80000000u32) != 0u32) || (((arg2_obj.internal_index.to_u32() & 0x80000000u32) != 0u32) || ((arg2_obj.internal_index.to_u32() & 0x4000000u32) != 0u32))) { 1u8 } else { 0u8 }).to_u64() << 26u64) | ((if ((arg2_obj.internal_index.to_u32() & 0x80000000u32) != 0u32) { 0u8 } else { ((arg2_obj.internal_index.to_u32() >> 27u32).to_u8() & 0x7u8) }).to_u64() << 27u64) | ((if (((arg2_obj.internal_index.to_u32() & 0x80000000u32) != 0u32) || (((arg2_obj.internal_index.to_u32() & 0x80000000u32) != 0u32) || ((arg2_obj.internal_index.to_u32() & 0x40000000u32) != 0u32))) { 1u8 } else { 0u8 }).to_u64() << 30u64) | ((if ((arg2_obj.internal_index.to_u32() & 0x80000000u32) != 0u32) { 1u8 } else { 0u8 }).to_u64() << 32u64))})")
     }
     this.bone_indices_array_data = ((if b1 { this.bone_indices_array_data.to_u8() } else { blood_ark_client_core.ark_place(6, 0).to_u8() }).to_u64() | ((if b1 { arg2_obj.internal_index.to_u8() } else { (blood_ark_client_core.ark_place(6, 0) >> 8u64).to_u8() }).to_u64() << 8u64) | ((if b1 { this.bone_indices_array_data.to_u8() } else { (blood_ark_client_core.ark_place(6, 0) >> 16u64).to_u8() }).to_u64() << 16u64) | ((if b1 { this.bone_indices_array_data.to_u8() } else { (blood_ark_client_core.ark_place(6, 0) >> 24u64).to_u8() }).to_u64() << 24u64) | ((if b1 { this.bone_indices_array_data.to_u8() } else { (blood_ark_client_core.ark_place(6, 0) >> 32u64).to_u8() }).to_u64() << 32u64) | ((if b1 { this.bone_indices_array_data.to_u8() } else { (blood_ark_client_core.ark_place(6, 0) >> 40u64).to_u8() }).to_u64() << 40u64) | ((if b1 { this.bone_indices_array_data.to_u8() } else { (blood_ark_client_core.ark_place(6, 0) >> 48u64).to_u8() }).to_u64() << 48u64) | ((if b1 { this.bone_indices_array_data.to_u8() } else { (blood_ark_client_core.ark_place(6, 0) >> 56u64).to_u8() }).to_u64() << 56u64))
     this.bone_indices_array_count = ((if b1 { this.bone_indices_array_count.to_u8() } else { this.bone_indices_array_count.to_u8() }).to_u32() | ((if b1 { this.bone_indices_array_count.to_u8() } else { this.bone_indices_array_count.to_u8() }).to_u32() << 8u32) | ((if b1 { this.bone_indices_array_count.to_u8() } else { this.bone_indices_array_count.to_u8() }).to_u32() << 16u32) | ((if b1 { this.bone_indices_array_count.to_u8() } else { this.bone_indices_array_count.to_u8() }).to_u32() << 24u32)).to_i32()
@@ -325,7 +325,7 @@ pub fn f_rotation_matrix_make_from_yz(this: blood_ark_client_core.Nl_FRotationMa
 /// @derived pure-blood UAnimInstance::AddCurveValue#2
 pub fn u_anim_instance_add_curve_value_2(this: blood_ark_client_core.Nl_UAnimInstance, mut heard: blood_ark_client_core.Heard) {
     if heard.on { heard.call(">FSmartNameContainer::GetContainer(${heard.thing(this.current_skeleton.wrapping_add(312u64))},${heard.name(this.f_0x4bc3220)})") }
-    if heard.on { heard.call(">UAnimInstance::AddCurveValue(${blood_ark_client_core.ark_place(1, 0)},${blood_ark_client_core.ark_place(4, 8)})") }
+    if heard.on { heard.call(">UAnimInstance::AddCurveValue(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(4, 8))})") }
 }
 
 /// @derived pure-blood UAnimInstance::Montage_JumpToSectionsEnd
@@ -469,10 +469,10 @@ pub fn u_anim_instance_play_slot_animation(this: blood_ark_client_core.Nl_UAnimI
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${(if b14 { (arr_1053_u64.get_cloned(v16) ?? 0u64) } else { (arr_1190_u64.get_cloned(v16) ?? 0u64) })},${40u64})")
     }
     if heard.on && (b13) {
-        heard.call(">UAnimInstance::Montage_Play_WithBlending(${blood_ark_client_core.ark_place(1, 0)},${blood_ark_client_core.ark_place(16, 0)})")
+        heard.call(">UAnimInstance::Montage_Play_WithBlending(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(16, 0))})")
     }
     if heard.on && (b13) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     (if b7 { std.f32.from_bits(0x0u32) } else { (if b10 { std.f32.from_bits(0x0u32) } else { std.f32.from_bits(arg5.to_u32()) }) })
 }
@@ -507,8 +507,8 @@ pub fn u_anim_notify_state_timed_particle_effect_notify_begin(this: blood_ark_cl
         heard.call(">folded%5bALandscape::GetLandscapeActor/+78%5d()")
     }
     if heard.on { heard.call(">UAnimNotifyState::Received_NotifyBegin(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(arg1)},${heard.thing(arg2)},${heard.f32(std.f32.from_bits(xmm3.to_u32()))})") }
-    if heard.on { heard.call(">UClass::FindFunctionByName(${this.class},${this.f_0x4bc6a30})") }
-    if heard.on { heard.call(">UObject::ProcessEvent(${blood_ark_client_core.ark_place(1, 0)},${blood_ark_client_core.ark_place(3, 0)},${blood_ark_client_core.ark_place(4, -48)})") }
+    if heard.on { heard.call(">UClass::FindFunctionByName(${heard.thing(this.class)},${heard.name(this.f_0x4bc6a30)},~)") }
+    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(3, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -48))})") }
 }
 
 /// @derived pure-blood UAnimSingleNodeInstance::InternalBlendSpaceEvaluatePose

@@ -29,7 +29,7 @@ pub fn u_widget_gather_all_children(this: blood_ark_client_core.Nl_UWidget, mut 
 
 /// @derived pure-blood UWidget::SetVisible
 pub fn u_widget_set_visible(this: blood_ark_client_core.Nl_UWidget, mut heard: blood_ark_client_core.Heard) {
-    if heard.on { heard.call(">UWidget::SetVisibility(${blood_ark_client_core.ark_place(1, 0)},${blood_ark_client_core.ark_place(4, 16)})") }
+    if heard.on { heard.call(">UWidget::SetVisibility(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(4, 16))})") }
 }
 
 /// @derived pure-blood UWidgetBlueprintLibrary::Create
@@ -227,7 +227,7 @@ pub fn u_widget_blueprint_library_create(this: blood_ark_client_core.Nl_UWidgetB
         heard.call(">UEngine::CreateNewWorldContext(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${0u64})")
     }
     if heard.on && (b10) {
-        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${blood_ark_client_core.ark_place(16, 0)},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
+        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
     }
     if heard.on && (b10) {
         heard.call(">FMalloc::Malloc(${616u64})")
@@ -260,7 +260,7 @@ pub fn u_widget_blueprint_library_create(this: blood_ark_client_core.Nl_UWidgetB
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v22})")
     }
     if heard.on && (b21) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v23},${v25})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v23},${v25})")
     }
     if heard.on && (b18) {
         heard.call(">FURL::FURL(${heard.thing(v15.wrapping_add(304u64))},${heard.thing(0u64)})")
@@ -272,7 +272,7 @@ pub fn u_widget_blueprint_library_create(this: blood_ark_client_core.Nl_UWidgetB
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v22})")
     }
     if heard.on && (b27) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v23},${v25})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v23},${v25})")
     }
     if heard.on && (b18) {
         heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
@@ -302,7 +302,7 @@ pub fn u_widget_blueprint_library_create(this: blood_ark_client_core.Nl_UWidgetB
         heard.call(">FUObjectArray::AllocateSerialNumber(${heard.thing(((if b9 { (if b31 { arg2_obj.player.to_u8() } else { (if b55 { v57 } else { v69 }) }) } else { arg2_obj.player.to_u8() }).to_u64() | ((if b9 { (if b31 { (arg2_obj.player >> 8u64).to_u8() } else { (if b55 { v58 } else { v70 }) }) } else { (arg2_obj.player >> 8u64).to_u8() }).to_u64() << 8u64) | ((if b9 { (if b31 { (arg2_obj.player >> 16u64).to_u8() } else { (if b55 { v59 } else { v71 }) }) } else { (arg2_obj.player >> 16u64).to_u8() }).to_u64() << 16u64) | ((if b9 { (if b31 { (arg2_obj.player >> 24u64).to_u8() } else { (if b55 { v60 } else { v72 }) }) } else { (arg2_obj.player >> 24u64).to_u8() }).to_u64() << 24u64) | ((if b9 { (if b31 { (arg2_obj.player >> 32u64).to_u8() } else { (if b55 { v61 } else { v73 }) }) } else { (arg2_obj.player >> 32u64).to_u8() }).to_u64() << 32u64) | ((if b9 { (if b31 { (arg2_obj.player >> 40u64).to_u8() } else { (if b55 { v62 } else { v74 }) }) } else { (arg2_obj.player >> 40u64).to_u8() }).to_u64() << 40u64) | ((if b9 { (if b31 { (arg2_obj.player >> 48u64).to_u8() } else { (if b55 { v64 } else { v76 }) }) } else { (arg2_obj.player >> 48u64).to_u8() }).to_u64() << 48u64) | ((if b9 { (if b31 { (arg2_obj.player >> 56u64).to_u8() } else { (if b55 { v65 } else { v77 }) }) } else { (arg2_obj.player >> 56u64).to_u8() }).to_u64() << 56u64)))},${v79})")
     }
     if heard.on && (b6) {
-        heard.call(">UUserWidget::SetPlayerContext(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${blood_ark_client_core.ark_place(4, -72)})")
+        heard.call(">UUserWidget::SetPlayerContext(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -72))})")
     }
     if heard.on && (b6) {
         heard.call(">folded%5bUUserWidget::Initialize/+2%5d()")
@@ -353,7 +353,7 @@ pub fn u_widget_blueprint_library_create(this: blood_ark_client_core.Nl_UWidgetB
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::ForElementType<FSetElementId%3e(${heard.thing(blood_ark_client_core.ark_place(4, -728))})")
     }
     if heard.on && (b87) {
-        heard.call(">StaticDuplicateObjectEx(${blood_ark_client_core.ark_place(4, -832)},${0x1443f1450u64})")
+        heard.call(">StaticDuplicateObjectEx(${heard.thing(blood_ark_client_core.ark_place(4, -832))},${0x1443f1450u64})")
     }
     if heard.on && (b87) {
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::~ForElementType<FSetElementId%3e(${heard.thing(blood_ark_client_core.ark_place(4, -728))})")
@@ -479,7 +479,7 @@ pub fn u_widget_blueprint_library_create(this: blood_ark_client_core.Nl_UWidgetB
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::ForElementType<FSetElementId%3e(${heard.thing(blood_ark_client_core.ark_place(4, -640))})")
     }
     if heard.on && (b123) {
-        heard.call(">StaticDuplicateObjectEx(${blood_ark_client_core.ark_place(4, -744)},${0x1443f1450u64})")
+        heard.call(">StaticDuplicateObjectEx(${heard.thing(blood_ark_client_core.ark_place(4, -744))},${0x1443f1450u64})")
     }
     if heard.on && (b123) {
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::~ForElementType<FSetElementId%3e(${heard.thing(blood_ark_client_core.ark_place(4, -640))})")
@@ -592,7 +592,7 @@ pub fn u_widget_blueprint_library_make_brush_from_texture(mut this: blood_ark_cl
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${(v4.wrapping_add(6u32).to_u64() << 1u64)})")
     }
     if heard.on && (b1) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b1) {
         heard.call(">FSlateBrush::FSlateBrush(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -136))})")

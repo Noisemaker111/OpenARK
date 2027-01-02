@@ -412,7 +412,7 @@ pub fn a_primal_character_get_ground_location(this: blood_ark_client_core.Nl_APr
         heard.call(">USceneComponent::GetCustomLocation(${heard.thing(n14_113.root_component)})")
     }
     if heard.on && (b185) {
-        heard.call(">AVolume::EncompassesPoint(${heard.thing((if b17 { world.default_physics_volume } else { (if b19 { world.default_physics_volume } else { n14_36.physics_volume }) }))},${blood_ark_client_core.ark_place(4, -2376)},${heard.f32(std.f32.from_bits(v93))},${heard.thing(blood_ark_client_core.ark_place(4, -2296))})")
+        heard.call(">AVolume::EncompassesPoint(${heard.thing((if b17 { world.default_physics_volume } else { (if b19 { world.default_physics_volume } else { n14_36.physics_volume }) }))},${heard.thing(blood_ark_client_core.ark_place(4, -2376))},${heard.f32(std.f32.from_bits(v93))},${heard.thing(blood_ark_client_core.ark_place(4, -2296))})")
     }
     if heard.on && ((b165 && b186)) {
         heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v187)},${heard.name(0u64)},${if true { "T" } else { "F" }})")
@@ -439,7 +439,7 @@ pub fn a_primal_character_get_ground_location(this: blood_ark_client_core.Nl_APr
         heard.call(">UPrimitiveComponent::GetBodyInstance(${heard.thing(v187)},${heard.name(v190)},${if false { "T" } else { "F" }})")
     }
     if heard.on && ((b165 && (b31 && b193))) {
-        heard.call(">FBodyInstance::GetDistanceToBody(${v187.wrapping_add(896u64)},${blood_ark_client_core.ark_place(4, -2376)})")
+        heard.call(">FBodyInstance::GetDistanceToBody(${v187.wrapping_add(896u64)},${heard.thing(blood_ark_client_core.ark_place(4, -2376))})")
     }
     if heard.on && (b194) {
         heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
@@ -463,7 +463,7 @@ pub fn a_primal_character_get_ground_location(this: blood_ark_client_core.Nl_APr
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::ForElementType<FSetElementId%3e(${heard.thing(blood_ark_client_core.ark_place(4, -1816))})")
     }
     if heard.on && (b198) {
-        heard.call(">TSet<unsigned int%2cDefaultKeyFuncs<unsigned int%2c0%3e%2cFDefaultSetAllocator%3e::Emplace<unsigned int%3e(${heard.thing(blood_ark_client_core.ark_place(4, -1872))},${blood_ark_client_core.ark_place(4, -2356)},${blood_ark_client_core.ark_place(4, -2360)},${heard.thing(1u64)})")
+        heard.call(">TSet<unsigned int%2cDefaultKeyFuncs<unsigned int%2c0%3e%2cFDefaultSetAllocator%3e::Emplace<unsigned int%3e(${heard.thing(blood_ark_client_core.ark_place(4, -1872))},${heard.thing(blood_ark_client_core.ark_place(4, -2356))},${heard.thing(blood_ark_client_core.ark_place(4, -2360))},${heard.thing(1u64)})")
     }
     if heard.on && (b198) {
         heard.call(">folded%5bTSparseArray<TSetElement<EPrimalEquipmentType::Type%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::AddUninitialized/+4%5d()")
@@ -502,10 +502,10 @@ pub fn a_primal_character_get_ground_location(this: blood_ark_client_core.Nl_APr
         heard.call(">folded%5bTSet<EPrimalEquipmentType::Type%2cDefaultKeyFuncs<EPrimalEquipmentType::Type%2c0%3e%2cFDefaultSetAllocator%3e::ConditionalRehash/+3%5d()")
     }
     if heard.on && (b198) {
-        heard.call(">TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator>::Rehash(${blood_ark_client_core.ark_place(4, -1872)},${1u64})")
+        heard.call(">TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator>::Rehash(${heard.thing(blood_ark_client_core.ark_place(4, -1872))},${1u64})")
     }
     if heard.on && (b194) {
-        heard.call(">TSet<unsigned int%2cDefaultKeyFuncs<unsigned int%2c0%3e%2cFDefaultSetAllocator%3e::Emplace<unsigned int%3e(${heard.thing(blood_ark_client_core.ark_place(4, -1872))},${blood_ark_client_core.ark_place(4, -2356)},${blood_ark_client_core.ark_place(4, -2360)},${heard.thing(v200)})")
+        heard.call(">TSet<unsigned int%2cDefaultKeyFuncs<unsigned int%2c0%3e%2cFDefaultSetAllocator%3e::Emplace<unsigned int%3e(${heard.thing(blood_ark_client_core.ark_place(4, -1872))},${heard.thing(blood_ark_client_core.ark_place(4, -2356))},${heard.thing(blood_ark_client_core.ark_place(4, -2360))},${heard.thing(v200)})")
     }
     if heard.on && (b194) {
         heard.call(">folded%5bTSparseArray<TSetElement<EPrimalEquipmentType::Type%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::AddUninitialized/+4%5d()")
@@ -529,7 +529,7 @@ pub fn a_primal_character_get_ground_location(this: blood_ark_client_core.Nl_APr
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${(v217.to_u64() << 2u64)})")
     }
     if heard.on && (b222) {
-        heard.call(">memmove(${blood_ark_client_core.ark_place(6, 0)},${blood_ark_client_core.ark_place(4, -1856)},${((((v212 << 5u32).to_i32() >> 5i32).to_i64().to_u64() & 0x3fffffffffffffffu64) << 2u64)})")
+        heard.call(">memmove(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -1856))},${((((v212 << 5u32).to_i32() >> 5i32).to_i64().to_u64() & 0x3fffffffffffffffu64) << 2u64)})")
     }
     if heard.on && ((b165 && (b31 && (b155 && (b154 && (b147 && b225)))))) {
         heard.call(">memset(${(if b219 { blood_ark_client_core.ark_place(6, 0) } else { blood_ark_client_core.ark_place(4, -1856) }).wrapping_add(((v226.to_u64() << 2u64) | ((((v227 << 5u8).to_i8() >> 5i8).to_i64().to_u64() & 0x3fffffffffu64) << 26u64)))},${0u8},${(((v223 | (v224.to_u32() << 24u32)).to_i32().wrapping_sub((v226 | (((v227 << 5u8).to_i8() >> 5i8).to_u8().to_u32() << 24u32)).to_i32()).to_i64().to_u64() & 0x3fffffffffffffffu64) << 2u64)})")
@@ -559,7 +559,7 @@ pub fn a_primal_character_get_ground_location(this: blood_ark_client_core.Nl_APr
         heard.call(">folded%5bTSet<EPrimalEquipmentType::Type%2cDefaultKeyFuncs<EPrimalEquipmentType::Type%2c0%3e%2cFDefaultSetAllocator%3e::ConditionalRehash/+3%5d()")
     }
     if heard.on && ((b165 && (b31 && (b155 && (b154 && (b147 && b239)))))) {
-        heard.call(">TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator>::Rehash(${blood_ark_client_core.ark_place(4, -1872)},${(if b230 { v206 } else { blood_ark_client_core.ark_remainder(v206.to_u64(), 2u32.to_u64()).to_u32() }).to_u64()})")
+        heard.call(">TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator>::Rehash(${heard.thing(blood_ark_client_core.ark_place(4, -1872))},${(if b230 { v206 } else { blood_ark_client_core.ark_remainder(v206.to_u64(), 2u32.to_u64()).to_u32() }).to_u64()})")
     }
     if heard.on && (b194) {
         heard.call(">folded%5bCast<UPrimitiveComponent const %3e/+2%5d()")
@@ -571,7 +571,7 @@ pub fn a_primal_character_get_ground_location(this: blood_ark_client_core.Nl_APr
         heard.call(">FPhysXShapeAdaptor::FPhysXShapeAdaptor(${heard.thing(blood_ark_client_core.ark_place(4, -1784))},${0x144b1f2f0u64},${heard.thing(blood_ark_client_core.ark_place(4, -2264))})")
     }
     if heard.on && (b243) {
-        heard.call(">GeomOverlapMulti_PhysX<0>(${blood_ark_client_core.ark_place(16, 0)},${blood_ark_client_core.ark_place(4, -1784)})")
+        heard.call(">GeomOverlapMulti_PhysX<0>(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -1784))})")
     }
     if heard.on && ((b165 && (b31 && (b155 && b245)))) {
         heard.call(">USceneComponent::GetCustomLocation(${heard.thing(n1_18.updated_component)})")
@@ -586,7 +586,7 @@ pub fn a_primal_character_get_ground_location(this: blood_ark_client_core.Nl_APr
         heard.call(">FRotator::Quaternion(${heard.thing(blood_ark_client_core.ark_place(4, -2312))})")
     }
     if heard.on && (b250) {
-        heard.call(">UPrimitiveComponent::ComponentOverlapMultiImpl(${(if b109 { 0u64 } else { this.character_movement_object })},${blood_ark_client_core.ark_place(4, -2248)})")
+        heard.call(">UPrimitiveComponent::ComponentOverlapMultiImpl(${(if b109 { 0u64 } else { this.character_movement_object })},${heard.thing(blood_ark_client_core.ark_place(4, -2248))})")
     }
     if heard.on && (b194) {
         heard.call(">FComponentQueryParams::~FComponentQueryParams(${heard.thing(blood_ark_client_core.ark_place(4, -1896))})")
@@ -667,11 +667,11 @@ pub fn a_primal_character_get_ground_location(this: blood_ark_client_core.Nl_APr
 pub fn a_primal_structure_destroy_structures_placed_on_floor(this: blood_ark_client_core.Nl_APrimalStructure, mut heard: blood_ark_client_core.Heard) {
     if heard.on { heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+73%5d()") }
     if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${(this.structures_placed_on_floor_count.to_u32().to_u64() << 3u64)})") }
-    if heard.on { heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${this.structures_placed_on_floor_data},${((this.structures_placed_on_floor_count.to_i64().to_u64() & 0x1fffffffffffffffu64) << 3u64)})") }
+    if heard.on { heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${this.structures_placed_on_floor_data},${((this.structures_placed_on_floor_count.to_i64().to_u64() & 0x1fffffffffffffffu64) << 3u64)})") }
     if heard.on { heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::~TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+344%5d()") }
     if heard.on { heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+345%5d()") }
     if heard.on { heard.call(">folded%5bEOSFree/+5%5d()") }
-    if heard.on { heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})") }
+    if heard.on { heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})") }
 }
 
 /// @derived pure-blood APrimalStructure::GetRootPlacedOnFloorStructure
@@ -688,7 +688,7 @@ pub fn a_primal_structure_get_root_placed_on_floor_structure(this: blood_ark_cli
     if heard.on { heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::Emplace<AActor * __ptr64 const & __ptr64%3e/+240%5d()") }
     if heard.on { heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+245%5d()") }
     if heard.on && (b2) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${blood_ark_client_core.ark_place(6, 0)},${v1})")
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v1})")
     }
     if heard.on { heard.call(">operator new(${8u64})") }
     if heard.on { heard.call(">folded%5bTIndexedContainerIterator<TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e const %2cAActor * __ptr64 const%2cint%3e::operator*/+115%5d()") }
@@ -768,8 +768,8 @@ pub fn a_primal_structure_prepare_as_placement_preview(mut this: blood_ark_clien
         heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+345%5d()")
     }
     if heard.on { heard.call(">APrimalStructure::BPBeginPreview(${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
-    if heard.on { heard.call(">UObject::FindFunction(${blood_ark_client_core.ark_place(1, 0)},${this.f_0x4b9c370})") }
-    if heard.on { heard.call(">AActor::ProcessEvent(${blood_ark_client_core.ark_place(1, 0)},${blood_ark_client_core.ark_place(3, 0)},${0u64})") }
+    if heard.on { heard.call(">UObject::FindFunction(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.name(this.f_0x4b9c370)})") }
+    if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(3, 0))},${heard.thing(0u64)})") }
     this.b_replicate_instigator = (if this.b_actor_enable_collision { this.b_replicate_instigator } else { ((this.f_0x90 & 0x1u8) != 0u8) })
     this.b_suppress_destroyed_event = (if this.b_actor_enable_collision { this.b_suppress_destroyed_event } else { ((this.f_0x90 & 0x2u8) != 0u8) })
     this.b_use_only_point_for_level_bounds = (if this.b_actor_enable_collision { this.b_use_only_point_for_level_bounds } else { ((this.f_0x90 & 0x4u8) != 0u8) })
@@ -852,7 +852,7 @@ pub fn a_primal_structure_explosive_can_detonate_me(this: blood_ark_client_core.
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::ForElementType<FSetElementId%3e(${heard.thing(blood_ark_client_core.ark_place(4, -72))})")
     }
     if heard.on && (b3) {
-        heard.call(">TSet<unsigned int%2cDefaultKeyFuncs<unsigned int%2c0%3e%2cFDefaultSetAllocator%3e::Emplace<unsigned int%3e(${heard.thing(blood_ark_client_core.ark_place(4, -128))},${blood_ark_client_core.ark_place(4, -4552)},${blood_ark_client_core.ark_place(4, -4536)},${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
+        heard.call(">TSet<unsigned int%2cDefaultKeyFuncs<unsigned int%2c0%3e%2cFDefaultSetAllocator%3e::Emplace<unsigned int%3e(${heard.thing(blood_ark_client_core.ark_place(4, -128))},${heard.thing(blood_ark_client_core.ark_place(4, -4552))},${heard.thing(blood_ark_client_core.ark_place(4, -4536))},${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
     }
     if heard.on && (b3) {
         heard.call(">folded%5bTSparseArray<TSetElement<EPrimalEquipmentType::Type%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::AddUninitialized/+4%5d()")
@@ -891,13 +891,13 @@ pub fn a_primal_structure_explosive_can_detonate_me(this: blood_ark_client_core.
         heard.call(">folded%5bTSet<EPrimalEquipmentType::Type%2cDefaultKeyFuncs<EPrimalEquipmentType::Type%2c0%3e%2cFDefaultSetAllocator%3e::ConditionalRehash/+3%5d()")
     }
     if heard.on && (b3) {
-        heard.call(">TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator>::Rehash(${blood_ark_client_core.ark_place(4, -128)},${1u64})")
+        heard.call(">TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator>::Rehash(${heard.thing(blood_ark_client_core.ark_place(4, -128))},${1u64})")
     }
     if heard.on && (b3) {
         heard.call(">UWorld::LineTraceSingle(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -2344))},${heard.thing(blood_ark_client_core.ark_place(4, -3344))},${heard.thing(blood_ark_client_core.ark_place(4, -3368))})")
     }
     if heard.on && (b3) {
-        heard.call(">RaycastSingle(${blood_ark_client_core.ark_place(16, 0)},${blood_ark_client_core.ark_place(4, -2344)})")
+        heard.call(">RaycastSingle(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -2344))})")
     }
     if heard.on && (b3) {
         heard.call(">FHitResult::GetActor(${heard.thing(blood_ark_client_core.ark_place(4, -2344))})")
@@ -984,7 +984,7 @@ pub fn a_primal_structure_placer_set_force_display_mission_area_structure_no_bui
         heard.call(">UStruct::IsChildOf(${heard.thing(v9)},${heard.thing(v9)})")
     }
     if heard.on && (b8) {
-        heard.call(">FActorIteratorBase::FActorIteratorBase(${blood_ark_client_core.ark_place(4, -104)},${blood_ark_client_core.ark_place(16, 0)})")
+        heard.call(">FActorIteratorBase::FActorIteratorBase(${heard.thing(blood_ark_client_core.ark_place(4, -104))},${heard.thing(blood_ark_client_core.ark_place(16, 0))})")
     }
     if heard.on && (b8) {
         heard.call(">TActorIteratorBase<FActorFilter%2cFDefaultLevelFilter%3e::operator++(${heard.thing(blood_ark_client_core.ark_place(4, -104))})")
@@ -1018,7 +1018,7 @@ pub fn a_primal_structure_placer_set_force_display_mission_area_structure_no_bui
         heard.call(">UStruct::IsChildOf(${heard.thing(v9)},${heard.thing(v9)})")
     }
     if heard.on && (b22) {
-        heard.call(">FActorIteratorBase::FActorIteratorBase(${blood_ark_client_core.ark_place(4, -216)},${blood_ark_client_core.ark_place(16, 0)})")
+        heard.call(">FActorIteratorBase::FActorIteratorBase(${heard.thing(blood_ark_client_core.ark_place(4, -216))},${heard.thing(blood_ark_client_core.ark_place(16, 0))})")
     }
     if heard.on && (b22) {
         heard.call(">TActorIteratorBase<FActorFilter%2cFDefaultLevelFilter%3e::operator++(${heard.thing(blood_ark_client_core.ark_place(4, -216))})")
@@ -1102,7 +1102,7 @@ pub fn a_primal_structure_tripwire_wire_check(this: blood_ark_client_core.Nl_APr
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::ForElementType<FSetElementId%3e(${heard.thing(blood_ark_client_core.ark_place(4, -152))})")
     }
     if heard.on && (b19) {
-        heard.call(">TSet<unsigned int%2cDefaultKeyFuncs<unsigned int%2c0%3e%2cFDefaultSetAllocator%3e::Emplace<unsigned int%3e(${heard.thing(blood_ark_client_core.ark_place(4, -208))},${blood_ark_client_core.ark_place(4, -2824)},${blood_ark_client_core.ark_place(4, -2808)},${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
+        heard.call(">TSet<unsigned int%2cDefaultKeyFuncs<unsigned int%2c0%3e%2cFDefaultSetAllocator%3e::Emplace<unsigned int%3e(${heard.thing(blood_ark_client_core.ark_place(4, -208))},${heard.thing(blood_ark_client_core.ark_place(4, -2824))},${heard.thing(blood_ark_client_core.ark_place(4, -2808))},${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
     }
     if heard.on && (b19) {
         heard.call(">folded%5bTSparseArray<TSetElement<EPrimalEquipmentType::Type%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::AddUninitialized/+4%5d()")
@@ -1141,13 +1141,13 @@ pub fn a_primal_structure_tripwire_wire_check(this: blood_ark_client_core.Nl_APr
         heard.call(">folded%5bTSet<EPrimalEquipmentType::Type%2cDefaultKeyFuncs<EPrimalEquipmentType::Type%2c0%3e%2cFDefaultSetAllocator%3e::ConditionalRehash/+3%5d()")
     }
     if heard.on && (b19) {
-        heard.call(">TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator>::Rehash(${blood_ark_client_core.ark_place(4, -208)},${1u64})")
+        heard.call(">TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator>::Rehash(${heard.thing(blood_ark_client_core.ark_place(4, -208))},${1u64})")
     }
     if heard.on && (b19) {
         heard.call(">UWorld::LineTraceSingle(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -520))},${heard.thing(blood_ark_client_core.ark_place(4, -2648))},${heard.thing(blood_ark_client_core.ark_place(4, -2664))})")
     }
     if heard.on && (b19) {
-        heard.call(">RaycastSingle(${blood_ark_client_core.ark_place(16, 0)},${blood_ark_client_core.ark_place(4, -520)})")
+        heard.call(">RaycastSingle(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -520))})")
     }
     if heard.on && (b19) {
         heard.call(">FHitResult::GetActor(${heard.thing(blood_ark_client_core.ark_place(4, -520))})")
@@ -1519,10 +1519,10 @@ pub fn a_primal_weapon_bow_play_fire_animation(this: blood_ark_client_core.Nl_AP
         heard.call(">folded%5bCustomGameMode_eventOnHandleLeavingMap_Parms::CustomGameMode_eventOnHandleLeavingMap_Parms/+89%5d()")
     }
     if heard.on && (b28) {
-        heard.call(">UObject::FindFunction(${n1_32.current_weapon},${this.f_0x4b9be78})")
+        heard.call(">UObject::FindFunction(${heard.thing(n1_32.current_weapon)},${heard.name(this.f_0x4b9be78)})")
     }
     if heard.on && (b28) {
-        heard.call(">AActor::ProcessEvent(${n1_32.current_weapon},${v29},${blood_ark_client_core.ark_place(4, -296)})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(n1_32.current_weapon)},${heard.thing(v29)},${heard.thing(blood_ark_client_core.ark_place(4, -296))})")
     }
     if heard.on && (b30) {
         heard.call(">AShooterCharacter::IsTargeting(${heard.thing(this.my_pawn)})")
@@ -1537,10 +1537,10 @@ pub fn a_primal_weapon_bow_play_fire_animation(this: blood_ark_client_core.Nl_AP
         heard.call(">folded%5bCustomGameMode_eventOnHandleLeavingMap_Parms::CustomGameMode_eventOnHandleLeavingMap_Parms/+89%5d()")
     }
     if heard.on && (b31) {
-        heard.call(">UObject::FindFunction(${n1_32.current_weapon},${this.f_0x4b9be78})")
+        heard.call(">UObject::FindFunction(${heard.thing(n1_32.current_weapon)},${heard.name(this.f_0x4b9be78)})")
     }
     if heard.on && (b31) {
-        heard.call(">AActor::ProcessEvent(${n1_32.current_weapon},${v29},${blood_ark_client_core.ark_place(4, -296)})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(n1_32.current_weapon)},${heard.thing(v29)},${heard.thing(blood_ark_client_core.ark_place(4, -296))})")
     }
     if heard.on { heard.call(">AShooterWeapon::PlayWeaponAnimation(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(v32)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})") }
     if heard.on { heard.call(">AShooterWeapon::PlayWeaponAnimationEx(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(v32)},${heard.f32(std.f32.from_bits(0x3f800000u32))},${if false { "T" } else { "F" }})") }
@@ -1569,10 +1569,10 @@ pub fn a_primal_weapon_bow_play_fire_animation(this: blood_ark_client_core.Nl_AP
         heard.call(">folded%5bCustomGameMode_eventOnHandleLeavingMap_Parms::CustomGameMode_eventOnHandleLeavingMap_Parms/+89%5d()")
     }
     if heard.on && (b37) {
-        heard.call(">UObject::FindFunction(${this.my_pawn},${this.f_0x4b9d1f0})")
+        heard.call(">UObject::FindFunction(${heard.thing(this.my_pawn)},${heard.name(this.f_0x4b9d1f0)})")
     }
     if heard.on && (b37) {
-        heard.call(">AActor::ProcessEvent(${this.my_pawn},${v29},${blood_ark_client_core.ark_place(4, -904)})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(this.my_pawn)},${heard.thing(v29)},${heard.thing(blood_ark_client_core.ark_place(4, -904))})")
     }
     if heard.on && (b37) {
         heard.call(">folded%5bAActor::AllowRadialDamageWithoutVisiblityTrace/+10660%5d()")
@@ -1593,19 +1593,19 @@ pub fn a_primal_weapon_bow_play_fire_animation(this: blood_ark_client_core.Nl_AP
         heard.call(">folded%5bCustomGameMode_eventOnHandleLeavingMap_Parms::CustomGameMode_eventOnHandleLeavingMap_Parms/+89%5d()")
     }
     if heard.on && (b40) {
-        heard.call(">UObject::FindFunction(${this.my_pawn},${this.f_0x4b9d1f0})")
+        heard.call(">UObject::FindFunction(${heard.thing(this.my_pawn)},${heard.name(this.f_0x4b9d1f0)})")
     }
     if heard.on && (b40) {
-        heard.call(">AActor::ProcessEvent(${this.my_pawn},${v29},${blood_ark_client_core.ark_place(4, -904)})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(this.my_pawn)},${heard.thing(v29)},${heard.thing(blood_ark_client_core.ark_place(4, -904))})")
     }
     if heard.on && (b44) {
         heard.call(">AShooterWeapon::BPOnWeaponAnimPlayedNotify(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(v32)},${heard.f32(std.f32.from_bits(0x3f800000u32))},${if false { "T" } else { "F" }})")
     }
     if heard.on && (b44) {
-        heard.call(">UObject::FindFunction(${blood_ark_client_core.ark_place(1, 0)},${this.f_0x4b9cf28})")
+        heard.call(">UObject::FindFunction(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.name(this.f_0x4b9cf28)})")
     }
     if heard.on && (b44) {
-        heard.call(">AActor::ProcessEvent(${blood_ark_client_core.ark_place(1, 0)},${v29},${blood_ark_client_core.ark_place(4, -496)})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(v29)},${heard.thing(blood_ark_client_core.ark_place(4, -496))})")
     }
     if heard.on && (b45) {
         heard.call(">AShooterCharacter::IsFirstPerson(${heard.thing(this.my_pawn)})")
@@ -1632,10 +1632,10 @@ pub fn a_primal_weapon_bow_play_fire_animation(this: blood_ark_client_core.Nl_AP
         heard.call(">folded%5bCustomGameMode_eventOnHandleLeavingMap_Parms::CustomGameMode_eventOnHandleLeavingMap_Parms/+89%5d()")
     }
     if heard.on && (b46) {
-        heard.call(">UObject::FindFunction(${this.my_pawn},${this.f_0x4b9d1f0})")
+        heard.call(">UObject::FindFunction(${heard.thing(this.my_pawn)},${heard.name(this.f_0x4b9d1f0)})")
     }
     if heard.on && (b46) {
-        heard.call(">AActor::ProcessEvent(${this.my_pawn},${v29},${blood_ark_client_core.ark_place(4, -904)})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(this.my_pawn)},${heard.thing(v29)},${heard.thing(blood_ark_client_core.ark_place(4, -904))})")
     }
     if heard.on && (b46) {
         heard.call(">folded%5bAActor::AllowRadialDamageWithoutVisiblityTrace/+10660%5d()")
@@ -1656,10 +1656,10 @@ pub fn a_primal_weapon_bow_play_fire_animation(this: blood_ark_client_core.Nl_AP
         heard.call(">folded%5bCustomGameMode_eventOnHandleLeavingMap_Parms::CustomGameMode_eventOnHandleLeavingMap_Parms/+89%5d()")
     }
     if heard.on && (b47) {
-        heard.call(">UObject::FindFunction(${this.my_pawn},${this.f_0x4b9d1f0})")
+        heard.call(">UObject::FindFunction(${heard.thing(this.my_pawn)},${heard.name(this.f_0x4b9d1f0)})")
     }
     if heard.on && (b47) {
-        heard.call(">AActor::ProcessEvent(${this.my_pawn},${v29},${blood_ark_client_core.ark_place(4, -904)})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(this.my_pawn)},${heard.thing(v29)},${heard.thing(blood_ark_client_core.ark_place(4, -904))})")
     }
     if heard.on && (b45) {
         heard.call(">APrimalCharacter::PlayAnimEx(${heard.thing(this.my_pawn)},${heard.thing(v42)},${heard.f32(std.f32.from_bits(0x3f800000u32))},${heard.name(0u64)})")
@@ -1683,10 +1683,10 @@ pub fn a_primal_weapon_bow_play_fire_animation(this: blood_ark_client_core.Nl_AP
         heard.call(">APrimalCharacter::BPOnAnimPlayedNotify(${heard.thing(this.my_pawn)},${heard.thing(v42)},${heard.f32(std.f32.from_bits(0x3f800000u32))},${heard.name(0u64)})")
     }
     if heard.on && (b59) {
-        heard.call(">UObject::FindFunction(${this.my_pawn},${this.f_0x4b9cca0})")
+        heard.call(">UObject::FindFunction(${heard.thing(this.my_pawn)},${heard.name(this.f_0x4b9cca0)})")
     }
     if heard.on && (b59) {
-        heard.call(">AActor::ProcessEvent(${this.my_pawn},${v29},${blood_ark_client_core.ark_place(4, -944)})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(this.my_pawn)},${heard.thing(v29)},${heard.thing(blood_ark_client_core.ark_place(4, -944))})")
     }
     if heard.on && ((b9 && (b43 && (b57 && (b79 && (b74 && b73)))))) {
         heard.call(">UWorld::GetNetMode(${heard.thing(blood_ark_client_core.ark_place(16, 0))})")
@@ -1719,7 +1719,7 @@ pub fn a_primal_weapon_bow_play_fire_animation(this: blood_ark_client_core.Nl_AP
         heard.call(">UEngine::CreateNewWorldContext(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${0u64})")
     }
     if heard.on && (b86) {
-        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${blood_ark_client_core.ark_place(16, 0)},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
+        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
     }
     if heard.on && (b86) {
         heard.call(">FMalloc::Malloc(${616u64})")
@@ -1752,7 +1752,7 @@ pub fn a_primal_weapon_bow_play_fire_animation(this: blood_ark_client_core.Nl_AP
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v100})")
     }
     if heard.on && (b99) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v101},${v103})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v101},${v103})")
     }
     if heard.on && (b95) {
         heard.call(">FURL::FURL(${heard.thing(v92.wrapping_add(304u64))},${heard.thing(0u64)})")
@@ -1764,7 +1764,7 @@ pub fn a_primal_weapon_bow_play_fire_animation(this: blood_ark_client_core.Nl_AP
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v100})")
     }
     if heard.on && (b106) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v101},${v103})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v101},${v103})")
     }
     if heard.on && (b95) {
         heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
@@ -1809,7 +1809,7 @@ pub fn a_primal_weapon_bow_play_fire_animation(this: blood_ark_client_core.Nl_AP
         heard.call(">UEngine::CreateNewWorldContext(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${0u64})")
     }
     if heard.on && (b193) {
-        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${blood_ark_client_core.ark_place(16, 0)},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
+        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
     }
     if heard.on && (b193) {
         heard.call(">FMalloc::Malloc(${616u64})")
@@ -1956,7 +1956,7 @@ pub fn a_primal_weapon_bow_un_hide_arrow(mut this: blood_ark_client_core.Nl_APri
         heard.call(">UEngine::CreateNewWorldContext(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${0u64})")
     }
     if heard.on && (b1) {
-        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${blood_ark_client_core.ark_place(16, 0)},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
+        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
     }
     if heard.on && (b1) {
         heard.call(">FMalloc::Malloc(${616u64})")
@@ -1989,7 +1989,7 @@ pub fn a_primal_weapon_bow_un_hide_arrow(mut this: blood_ark_client_core.Nl_APri
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v41})")
     }
     if heard.on && (b40) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v42},${v44})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v42},${v44})")
     }
     if heard.on && (b38) {
         heard.call(">FURL::FURL(${heard.thing(v4.wrapping_add(304u64))},${heard.thing(0u64)})")
@@ -2001,7 +2001,7 @@ pub fn a_primal_weapon_bow_un_hide_arrow(mut this: blood_ark_client_core.Nl_APri
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v41})")
     }
     if heard.on && (b45) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v42},${v44})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v42},${v44})")
     }
     if heard.on && (b38) {
         heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
@@ -2064,10 +2064,10 @@ pub fn a_primal_weapon_bow_un_hide_arrow(mut this: blood_ark_client_core.Nl_APri
         heard.call(">AShooterWeapon_Projectile::OnUnHideProjectile(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
     }
     if heard.on && (b36) {
-        heard.call(">UObject::FindFunction(${blood_ark_client_core.ark_place(1, 0)},${this.f_0x4b9e878})")
+        heard.call(">UObject::FindFunction(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.name(this.f_0x4b9e878)})")
     }
     if heard.on && (b36) {
-        heard.call(">AActor::ProcessEvent(${blood_ark_client_core.ark_place(1, 0)},${blood_ark_client_core.ark_place(3, 0)},${0u64})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(3, 0))},${heard.thing(0u64)})")
     }
     this.b_pending_pull_string = (if b36 { this.b_pending_pull_string } else { ((this.f_0xeb0 & 0x1u8) != 0u8) })
     this.b_new_pull_string_event = (if b36 { this.b_new_pull_string_event } else { ((this.f_0xeb0 & 0x2u8) != 0u8) })
@@ -2150,10 +2150,10 @@ pub fn a_shooter_character_fired_weapon(mut this: blood_ark_client_core.Nl_AShoo
         heard.call(">AShooterHUD::ToggleHudHidden(${heard.thing(n1_18.my_hud)})")
     }
     if heard.on && ((b10 && (b9 && (b17 && (n21_44.my_player_hud != 0u64))))) {
-        heard.call(">UWidget::SetVisibility(${n21_44.my_player_hud},${blood_ark_client_core.ark_place(4, -707)})")
+        heard.call(">UWidget::SetVisibility(${n21_44.my_player_hud},${heard.thing(blood_ark_client_core.ark_place(4, -707))})")
     }
     if heard.on && ((b10 && (b9 && (b17 && (n21_44.my_player_custom_status_hud != 0u64))))) {
-        heard.call(">UWidget::SetVisibility(${n21_44.my_player_custom_status_hud},${blood_ark_client_core.ark_place(4, -697)})")
+        heard.call(">UWidget::SetVisibility(${n21_44.my_player_custom_status_hud},${heard.thing(blood_ark_client_core.ark_place(4, -697))})")
     }
     if heard.on && (b18) {
         heard.call(">UHUDActiveMissionWidget::SetMissionUIVisible(${heard.thing(n21_44.my_player_active_mission_hud)},${if true { "T" } else { "F" }})")
@@ -2165,7 +2165,7 @@ pub fn a_shooter_character_fired_weapon(mut this: blood_ark_client_core.Nl_AShoo
         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v19)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
     }
     if heard.on && (b18) {
-        heard.call(">UWidget::SetVisibility(${n21_44.my_player_active_mission_hud},${blood_ark_client_core.ark_place(4, -851)})")
+        heard.call(">UWidget::SetVisibility(${n21_44.my_player_active_mission_hud},${heard.thing(blood_ark_client_core.ark_place(4, -851))})")
     }
     if heard.on && (b18) {
         heard.call(">UHUDActiveMissionWidget::SetMissionUIVisible(${heard.thing(n21_44.my_player_active_mission_hud)},${if true { "T" } else { "F" }})")
@@ -2177,7 +2177,7 @@ pub fn a_shooter_character_fired_weapon(mut this: blood_ark_client_core.Nl_AShoo
         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v19)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
     }
     if heard.on && (b18) {
-        heard.call(">UWidget::SetVisibility(${n21_44.my_player_active_mission_hud},${blood_ark_client_core.ark_place(4, -851)})")
+        heard.call(">UWidget::SetVisibility(${n21_44.my_player_active_mission_hud},${heard.thing(blood_ark_client_core.ark_place(4, -851))})")
     }
     if heard.on && (b18) {
         heard.call(">UHUDActiveMissionWidget::SetActiveMissionVisible(${heard.thing(n21_44.my_player_active_mission_hud)},${if true { "T" } else { "F" }})")
@@ -2192,13 +2192,13 @@ pub fn a_shooter_character_fired_weapon(mut this: blood_ark_client_core.Nl_AShoo
         heard.call(">UWidget::GetVisibility(${n21_44.my_player_active_mission_hud})")
     }
     if heard.on && (b18) {
-        heard.call(">UWidget::SetVisibility(${n21_44.my_player_active_mission_hud},${blood_ark_client_core.ark_place(4, -926)})")
+        heard.call(">UWidget::SetVisibility(${n21_44.my_player_active_mission_hud},${heard.thing(blood_ark_client_core.ark_place(4, -926))})")
     }
     if heard.on && ((b10 && (b9 && (b17 && (n21_44.my_player_points_of_interest_hud != 0u64))))) {
-        heard.call(">UWidget::SetVisibility(${n21_44.my_player_points_of_interest_hud},${blood_ark_client_core.ark_place(4, -699)})")
+        heard.call(">UWidget::SetVisibility(${n21_44.my_player_points_of_interest_hud},${heard.thing(blood_ark_client_core.ark_place(4, -699))})")
     }
     if heard.on && ((b10 && (b9 && (b17 && (n21_44.my_player_ping_hud != 0u64))))) {
-        heard.call(">UWidget::SetVisibility(${n21_44.my_player_ping_hud},${blood_ark_client_core.ark_place(4, -706)})")
+        heard.call(">UWidget::SetVisibility(${n21_44.my_player_ping_hud},${heard.thing(blood_ark_client_core.ark_place(4, -706))})")
     }
     if heard.on && (b20) {
         heard.call(">UUI_LeaderboardWidget::SetHUDVisibleInternal(${heard.thing(n21_44.my_player_leaderboard_hud)},${if true { "T" } else { "F" }})")
@@ -2207,10 +2207,10 @@ pub fn a_shooter_character_fired_weapon(mut this: blood_ark_client_core.Nl_AShoo
         heard.call(">UUI_LeaderboardWidget::UpdateVisibility(${heard.thing(n21_44.my_player_leaderboard_hud)})")
     }
     if heard.on && (b20) {
-        heard.call(">UWidget::SetVisibility(${n21_44.my_player_leaderboard_hud},${blood_ark_client_core.ark_place(4, -872)})")
+        heard.call(">UWidget::SetVisibility(${n21_44.my_player_leaderboard_hud},${heard.thing(blood_ark_client_core.ark_place(4, -872))})")
     }
     if heard.on && ((b10 && (b9 && (b17 && (n21_44.my_subtitles_hud != 0u64))))) {
-        heard.call(">UWidget::SetVisibility(${n21_44.my_subtitles_hud},${blood_ark_client_core.ark_place(4, -698)})")
+        heard.call(">UWidget::SetVisibility(${n21_44.my_subtitles_hud},${heard.thing(blood_ark_client_core.ark_place(4, -698))})")
     }
     if heard.on && (b21) {
         heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::Empty/+130%5d()")
@@ -2225,10 +2225,10 @@ pub fn a_shooter_character_fired_weapon(mut this: blood_ark_client_core.Nl_AShoo
         heard.call(">APrimalCharacter::BPNotifyToggleHUD(${heard.thing(v26)},${if false { "T" } else { "F" }})")
     }
     if heard.on && (b25) {
-        heard.call(">UObject::FindFunction(${v26},${this.f_0x4b9cc88})")
+        heard.call(">UObject::FindFunction(${heard.thing(v26)},${heard.name(this.f_0x4b9cc88)})")
     }
     if heard.on && (b25) {
-        heard.call(">AActor::ProcessEvent(${v26},${blood_ark_client_core.ark_place(3, 0)},${blood_ark_client_core.ark_place(4, -823)})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(v26)},${heard.thing(blood_ark_client_core.ark_place(3, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -823))})")
     }
     if heard.on && (b21) {
         heard.call(">TArray<FHUDNotification%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(n1_18.my_hud.wrapping_add(2608u64))},${0u64})")
@@ -2292,8 +2292,8 @@ pub fn a_shooter_character_weapon_unequipped(this: blood_ark_client_core.Nl_ASho
     let b2 = (4u32 < this.notify_weapon_unequipped_invocation_list_count.to_u32())
     let b3 = (b1 && b2)
     if heard.on { heard.call(">AShooterCharacter::OnWeaponUnequipped(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(arg1)})") }
-    if heard.on { heard.call(">UObject::FindFunction(${blood_ark_client_core.ark_place(1, 0)},${this.f_0x4b9e8a0})") }
-    if heard.on { heard.call(">AActor::ProcessEvent(${blood_ark_client_core.ark_place(1, 0)},${blood_ark_client_core.ark_place(3, 0)},${blood_ark_client_core.ark_place(4, -72)})") }
+    if heard.on { heard.call(">UObject::FindFunction(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.name(this.f_0x4b9e8a0)})") }
+    if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(3, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -72))})") }
     if heard.on { heard.call(">folded%5bFBeamStoppedFiringEvent::Broadcast/+19%5d()") }
     if heard.on { heard.call(">TMulticastScriptDelegate<FWeakObjectPtr%3e::ProcessMulticastDelegate<UObject%3e(${heard.thing(blood_ark_client_core.ark_place(1, 7352))},${heard.thing(blood_ark_client_core.ark_place(4, -32))})") }
     if heard.on && (b1) {
@@ -2409,19 +2409,19 @@ pub fn a_shooter_player_controller_on_gamepad_use_press(this: blood_ark_client_c
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${60u64})")
     }
     if heard.on && (b1) {
-        heard.call(">UClass::FindFunctionByName(${n1_0.class},${this.f_0x4bc6898})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(n1_0.class)},${heard.name(this.f_0x4bc6898)},~)")
     }
     if heard.on && (b1) {
-        heard.call(">AActor::ProcessEvent(${this.pawn},${blood_ark_client_core.ark_place(3, 0)},${blood_ark_client_core.ark_place(4, -136)})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(this.pawn)},${heard.thing(blood_ark_client_core.ark_place(3, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -136))})")
     }
     if heard.on && (b1) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b1) {
         heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
     }
     if heard.on && (b1) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on { heard.call(">AShooterPlayerController::OnUsePress(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${if true { "T" } else { "F" }})") }
     if heard.on { heard.call(">AShooterPlayerController::IsGameInputAllowed(${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
@@ -2544,16 +2544,16 @@ pub fn a_shooter_player_controller_on_stop_gamepad_left_fire(mut this: blood_ark
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v7})")
     }
     if heard.on && (b1) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v8},${v9.wrapping_add(v9)})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v8},${v9.wrapping_add(v9)})")
     }
     if heard.on && (b1) {
-        heard.call(">UClass::FindFunctionByName(${n1_0.class},${this.f_0x4bc6898})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(n1_0.class)},${heard.name(this.f_0x4bc6898)},~)")
     }
     if heard.on && (b1) {
-        heard.call(">AActor::ProcessEvent(${this.pawn},${v10},${blood_ark_client_core.ark_place(4, -504)})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(this.pawn)},${heard.thing(v10)},${heard.thing(blood_ark_client_core.ark_place(4, -504))})")
     }
     if heard.on && (b1) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b1) {
         heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
@@ -2596,19 +2596,19 @@ pub fn a_shooter_player_controller_on_stop_gamepad_left_fire(mut this: blood_ark
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${52u64})")
     }
     if heard.on && (b16) {
-        heard.call(">UClass::FindFunctionByName(${n1_4.class},${this.f_0x4bc6898})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(n1_4.class)},${heard.name(this.f_0x4bc6898)},~)")
     }
     if heard.on && (b16) {
-        heard.call(">AActor::ProcessEvent(${v17},${v10},${blood_ark_client_core.ark_place(4, -632)})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(v17)},${heard.thing(v10)},${heard.thing(blood_ark_client_core.ark_place(4, -632))})")
     }
     if heard.on && (b16) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b16) {
         heard.call(">folded%5bFBattlePlayerData::~FBattlePlayerData/+41%5d()")
     }
     if heard.on && (b16) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     this.b_zooming_in = false
 }
@@ -2683,13 +2683,13 @@ pub fn a_shooter_player_controller_on_use_item_slot_1(mut this: blood_ark_client
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${14u64})")
     }
     if heard.on && (b5) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${blood_ark_client_core.ark_place(6, 0)},${28u64})")
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${28u64})")
     }
     if heard.on && (b5) {
         heard.call(">FConfigCacheIni::LoadGlobalIniFile(${0x144ba0ff0u64},${0x14445b218u64})")
     }
     if heard.on && (b5) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b5) {
         heard.call(">ConstructObject<UGameUserSettings%3e(${heard.thing(v6)},${heard.thing(this.f_0x4b850d8)},${heard.name(0u64)},${0u64})")
@@ -2701,7 +2701,7 @@ pub fn a_shooter_player_controller_on_use_item_slot_1(mut this: blood_ark_client
         heard.call(">UGameUserSettings::LoadSettings(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${if false { "T" } else { "F" }})")
     }
     if heard.on && (b5) {
-        heard.call(">UObject::LoadConfig(${blood_ark_client_core.ark_place(16, 0)},${obj_3_u_game_user_settings.class})")
+        heard.call(">UObject::LoadConfig(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${obj_3_u_game_user_settings.class})")
     }
     if heard.on && (b5) {
         heard.call(">Scalability::GetQualityLevels()")
@@ -2785,7 +2785,7 @@ pub fn a_shooter_player_controller_on_use_item_slot_1(mut this: blood_ark_client
         heard.call(">UShooterGameViewportClient::GetViewportClient(${heard.thing(0u64)})")
     }
     if heard.on && (b8) {
-        heard.call(">UShooterGameViewportClient::GetUISceneFromClass(${engine.game_viewport},${blood_ark_client_core.ark_place(5, 0)})")
+        heard.call(">UShooterGameViewportClient::GetUISceneFromClass(${engine.game_viewport},${heard.thing(blood_ark_client_core.ark_place(5, 0))})")
     }
     if heard.on && (b8) {
         heard.call(">UEngine::GetGameUserSettings(${heard.thing(blood_ark_client_core.ark_place(16, 0))})")
@@ -2806,13 +2806,13 @@ pub fn a_shooter_player_controller_on_use_item_slot_1(mut this: blood_ark_client
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${14u64})")
     }
     if heard.on && (b19) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${blood_ark_client_core.ark_place(6, 0)},${28u64})")
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${28u64})")
     }
     if heard.on && (b19) {
         heard.call(">FConfigCacheIni::LoadGlobalIniFile(${0x144ba0ff0u64},${0x14445b218u64})")
     }
     if heard.on && (b19) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b19) {
         heard.call(">ConstructObject<UGameUserSettings%3e(${heard.thing(v6)},${heard.thing(this.f_0x4b850d8)},${heard.name(0u64)},${0u64})")
@@ -2824,7 +2824,7 @@ pub fn a_shooter_player_controller_on_use_item_slot_1(mut this: blood_ark_client
         heard.call(">UGameUserSettings::LoadSettings(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${if false { "T" } else { "F" }})")
     }
     if heard.on && (b19) {
-        heard.call(">UObject::LoadConfig(${blood_ark_client_core.ark_place(16, 0)},${obj_7.class})")
+        heard.call(">UObject::LoadConfig(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${obj_7.class})")
     }
     if heard.on && (b19) {
         heard.call(">Scalability::GetQualityLevels()")
@@ -2926,13 +2926,13 @@ pub fn a_shooter_player_controller_on_use_item_slot_1(mut this: blood_ark_client
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${14u64})")
     }
     if heard.on && (b22) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${blood_ark_client_core.ark_place(6, 0)},${28u64})")
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${28u64})")
     }
     if heard.on && (b22) {
         heard.call(">FConfigCacheIni::LoadGlobalIniFile(${0x144ba0ff0u64},${0x14445b218u64})")
     }
     if heard.on && (b22) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b22) {
         heard.call(">ConstructObject<UGameUserSettings%3e(${heard.thing(v6)},${heard.thing(this.f_0x4b850d8)},${heard.name(0u64)},${0u64})")
@@ -2944,7 +2944,7 @@ pub fn a_shooter_player_controller_on_use_item_slot_1(mut this: blood_ark_client
         heard.call(">UGameUserSettings::LoadSettings(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${if false { "T" } else { "F" }})")
     }
     if heard.on && (b22) {
-        heard.call(">UObject::LoadConfig(${blood_ark_client_core.ark_place(16, 0)},${obj_11.class})")
+        heard.call(">UObject::LoadConfig(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${obj_11.class})")
     }
     if heard.on && (b22) {
         heard.call(">Scalability::GetQualityLevels()")
@@ -3079,10 +3079,10 @@ pub fn a_shooter_player_controller_show_all_players_list_to_follow(this: blood_a
         heard.call(">AShooterPlayerState::ServerGetAlivePlayerConnectedData(${heard.thing(this.player_state)})")
     }
     if heard.on && (b1) {
-        heard.call(">UObject::FindFunction(${this.player_state},${this.f_0x4b9ed48})")
+        heard.call(">UObject::FindFunction(${heard.thing(this.player_state)},${heard.name(this.f_0x4b9ed48)})")
     }
     if heard.on && (b1) {
-        heard.call(">AActor::ProcessEvent(${this.player_state},${blood_ark_client_core.ark_place(3, 0)},${0u64})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(this.player_state)},${heard.thing(blood_ark_client_core.ark_place(3, 0))},${heard.thing(0u64)})")
     }
 }
 
@@ -3114,10 +3114,10 @@ pub fn a_shooter_player_controller_toggle_show_all_players_when_spectating(this:
         heard.call(">AShooterPlayerState::ServerGetAllPlayerNamesAndLocations(${heard.thing(this.player_state)})")
     }
     if heard.on && (b6) {
-        heard.call(">UObject::FindFunction(${this.player_state},${this.f_0x4b9ed50})")
+        heard.call(">UObject::FindFunction(${heard.thing(this.player_state)},${heard.name(this.f_0x4b9ed50)})")
     }
     if heard.on && (b6) {
-        heard.call(">AActor::ProcessEvent(${this.player_state},${blood_ark_client_core.ark_place(3, 0)},${0u64})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(this.player_state)},${heard.thing(blood_ark_client_core.ark_place(3, 0))},${heard.thing(0u64)})")
     }
     if heard.on && (b6) {
         heard.call(">UWorld::GetTimeSeconds(${heard.thing(blood_ark_client_core.ark_place(16, 0))})")
@@ -3271,7 +3271,7 @@ pub fn a_shooter_weapon_do_handle_firing(this: blood_ark_client_core.Nl_AShooter
         heard.call(">UEngine::CreateNewWorldContext(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${0u64})")
     }
     if heard.on && (b44) {
-        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${blood_ark_client_core.ark_place(16, 0)},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
+        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
     }
     if heard.on && (b44) {
         heard.call(">FMalloc::Malloc(${616u64})")
@@ -3304,7 +3304,7 @@ pub fn a_shooter_weapon_do_handle_firing(this: blood_ark_client_core.Nl_AShooter
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v59})")
     }
     if heard.on && (b58) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v60},${v62})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v60},${v62})")
     }
     if heard.on && (b53) {
         heard.call(">FURL::FURL(${heard.thing(v63)},${heard.thing(0u64)})")
@@ -3316,7 +3316,7 @@ pub fn a_shooter_weapon_do_handle_firing(this: blood_ark_client_core.Nl_AShooter
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v59})")
     }
     if heard.on && (b66) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v60},${v62})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v60},${v62})")
     }
     if heard.on && (b53) {
         heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
@@ -3373,7 +3373,7 @@ pub fn a_shooter_weapon_do_handle_firing(this: blood_ark_client_core.Nl_AShooter
         heard.call(">UEngine::CreateNewWorldContext(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${0u64})")
     }
     if heard.on && (b87) {
-        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${blood_ark_client_core.ark_place(16, 0)},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
+        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
     }
     if heard.on && (b87) {
         heard.call(">FMalloc::Malloc(${616u64})")
@@ -3406,7 +3406,7 @@ pub fn a_shooter_weapon_do_handle_firing(this: blood_ark_client_core.Nl_AShooter
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v59})")
     }
     if heard.on && (b92) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v60},${v62})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v60},${v62})")
     }
     if heard.on && (b90) {
         heard.call(">FURL::FURL(${heard.thing(v63)},${heard.thing(0u64)})")
@@ -3418,7 +3418,7 @@ pub fn a_shooter_weapon_do_handle_firing(this: blood_ark_client_core.Nl_AShooter
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v59})")
     }
     if heard.on && (b94) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v60},${v62})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v60},${v62})")
     }
     if heard.on && (b90) {
         heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
@@ -3478,7 +3478,7 @@ pub fn a_shooter_weapon_do_handle_firing(this: blood_ark_client_core.Nl_AShooter
         heard.call(">UEngine::CreateNewWorldContext(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${0u64})")
     }
     if heard.on && (b98) {
-        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${blood_ark_client_core.ark_place(16, 0)},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
+        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
     }
     if heard.on && (b98) {
         heard.call(">FMalloc::Malloc(${616u64})")
@@ -3511,7 +3511,7 @@ pub fn a_shooter_weapon_do_handle_firing(this: blood_ark_client_core.Nl_AShooter
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v59})")
     }
     if heard.on && (b100) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v60},${v62})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v60},${v62})")
     }
     if heard.on && (b99) {
         heard.call(">FURL::FURL(${heard.thing(v63)},${heard.thing(0u64)})")
@@ -3523,7 +3523,7 @@ pub fn a_shooter_weapon_do_handle_firing(this: blood_ark_client_core.Nl_AShooter
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v59})")
     }
     if heard.on && (b101) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v60},${v62})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v60},${v62})")
     }
     if heard.on && (b99) {
         heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
@@ -3580,7 +3580,7 @@ pub fn a_shooter_weapon_do_handle_firing(this: blood_ark_client_core.Nl_AShooter
         heard.call(">UEngine::CreateNewWorldContext(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${0u64})")
     }
     if heard.on && (b104) {
-        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${blood_ark_client_core.ark_place(16, 0)},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
+        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
     }
     if heard.on && (b104) {
         heard.call(">FMalloc::Malloc(${616u64})")
@@ -3613,7 +3613,7 @@ pub fn a_shooter_weapon_do_handle_firing(this: blood_ark_client_core.Nl_AShooter
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v59})")
     }
     if heard.on && (b106) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v60},${v62})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v60},${v62})")
     }
     if heard.on && (b105) {
         heard.call(">FURL::FURL(${heard.thing(v63)},${heard.thing(0u64)})")
@@ -3625,7 +3625,7 @@ pub fn a_shooter_weapon_do_handle_firing(this: blood_ark_client_core.Nl_AShooter
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v59})")
     }
     if heard.on && (b107) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v60},${v62})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v60},${v62})")
     }
     if heard.on && (b105) {
         heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
@@ -3682,10 +3682,10 @@ pub fn a_shooter_weapon_get_muzzle_direction(this: blood_ark_client_core.Nl_ASho
         heard.call(">folded%5bCustomGameMode_eventOnHandleLeavingMap_Parms::CustomGameMode_eventOnHandleLeavingMap_Parms/+89%5d()")
     }
     if heard.on && (b4) {
-        heard.call(">UObject::FindFunction(${this.my_pawn},${this.f_0x4b9d1f0})")
+        heard.call(">UObject::FindFunction(${heard.thing(this.my_pawn)},${heard.name(this.f_0x4b9d1f0)})")
     }
     if heard.on && (b4) {
-        heard.call(">AActor::ProcessEvent(${this.my_pawn},${v6},${blood_ark_client_core.ark_place(4, -632)})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(this.my_pawn)},${heard.thing(v6)},${heard.thing(blood_ark_client_core.ark_place(4, -632))})")
     }
     if heard.on && (b4) {
         heard.call(">folded%5bAActor::AllowRadialDamageWithoutVisiblityTrace/+10660%5d()")
@@ -3706,10 +3706,10 @@ pub fn a_shooter_weapon_get_muzzle_direction(this: blood_ark_client_core.Nl_ASho
         heard.call(">folded%5bCustomGameMode_eventOnHandleLeavingMap_Parms::CustomGameMode_eventOnHandleLeavingMap_Parms/+89%5d()")
     }
     if heard.on && (b7) {
-        heard.call(">UObject::FindFunction(${this.my_pawn},${this.f_0x4b9d1f0})")
+        heard.call(">UObject::FindFunction(${heard.thing(this.my_pawn)},${heard.name(this.f_0x4b9d1f0)})")
     }
     if heard.on && (b7) {
-        heard.call(">AActor::ProcessEvent(${this.my_pawn},${v6},${blood_ark_client_core.ark_place(4, -632)})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(this.my_pawn)},${heard.thing(v6)},${heard.thing(blood_ark_client_core.ark_place(4, -632))})")
     }
     if heard.on { heard.call(">USceneComponent::GetSocketRotation(${heard.thing(this.mesh3_p_object)},${heard.name(blood_ark_client_core.ark_place(4, -32))})") }
     if heard.on { heard.call(">USkinnedMeshComponent::GetSocketTransform(${heard.thing(this.mesh3_p_object)},${heard.name(blood_ark_client_core.ark_place(4, -152))},${this.muzzle_attach_point})") }
@@ -4047,10 +4047,10 @@ pub fn a_shooter_weapon_play_unequip_animation(this: blood_ark_client_core.Nl_AS
         heard.call(">folded%5bCustomGameMode_eventOnHandleLeavingMap_Parms::CustomGameMode_eventOnHandleLeavingMap_Parms/+89%5d()")
     }
     if heard.on && (b8) {
-        heard.call(">UObject::FindFunction(${this.my_pawn},${this.f_0x4b9d1f0})")
+        heard.call(">UObject::FindFunction(${heard.thing(this.my_pawn)},${heard.name(this.f_0x4b9d1f0)})")
     }
     if heard.on && (b8) {
-        heard.call(">AActor::ProcessEvent(${this.my_pawn},${v10},${blood_ark_client_core.ark_place(4, -856)})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(this.my_pawn)},${heard.thing(v10)},${heard.thing(blood_ark_client_core.ark_place(4, -856))})")
     }
     if heard.on && (b8) {
         heard.call(">folded%5bAActor::AllowRadialDamageWithoutVisiblityTrace/+10660%5d()")
@@ -4071,19 +4071,19 @@ pub fn a_shooter_weapon_play_unequip_animation(this: blood_ark_client_core.Nl_AS
         heard.call(">folded%5bCustomGameMode_eventOnHandleLeavingMap_Parms::CustomGameMode_eventOnHandleLeavingMap_Parms/+89%5d()")
     }
     if heard.on && (b12) {
-        heard.call(">UObject::FindFunction(${this.my_pawn},${this.f_0x4b9d1f0})")
+        heard.call(">UObject::FindFunction(${heard.thing(this.my_pawn)},${heard.name(this.f_0x4b9d1f0)})")
     }
     if heard.on && (b12) {
-        heard.call(">AActor::ProcessEvent(${this.my_pawn},${v10},${blood_ark_client_core.ark_place(4, -856)})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(this.my_pawn)},${heard.thing(v10)},${heard.thing(blood_ark_client_core.ark_place(4, -856))})")
     }
     if heard.on && (b15) {
         heard.call(">AShooterWeapon::BPOnWeaponAnimPlayedNotify(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(v2)},${heard.f32(std.f32.from_bits(0x3f800000u32))},${if false { "T" } else { "F" }})")
     }
     if heard.on && (b15) {
-        heard.call(">UObject::FindFunction(${blood_ark_client_core.ark_place(1, 0)},${this.f_0x4b9cf28})")
+        heard.call(">UObject::FindFunction(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.name(this.f_0x4b9cf28)})")
     }
     if heard.on && (b15) {
-        heard.call(">AActor::ProcessEvent(${blood_ark_client_core.ark_place(1, 0)},${v10},${blood_ark_client_core.ark_place(4, -448)})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(v10)},${heard.thing(blood_ark_client_core.ark_place(4, -448))})")
     }
     if heard.on && (b16) {
         heard.call(">AShooterCharacter::IsFirstPerson(${heard.thing(this.my_pawn)})")
@@ -4110,10 +4110,10 @@ pub fn a_shooter_weapon_play_unequip_animation(this: blood_ark_client_core.Nl_AS
         heard.call(">folded%5bCustomGameMode_eventOnHandleLeavingMap_Parms::CustomGameMode_eventOnHandleLeavingMap_Parms/+89%5d()")
     }
     if heard.on && (b17) {
-        heard.call(">UObject::FindFunction(${this.my_pawn},${this.f_0x4b9d1f0})")
+        heard.call(">UObject::FindFunction(${heard.thing(this.my_pawn)},${heard.name(this.f_0x4b9d1f0)})")
     }
     if heard.on && (b17) {
-        heard.call(">AActor::ProcessEvent(${this.my_pawn},${v10},${blood_ark_client_core.ark_place(4, -856)})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(this.my_pawn)},${heard.thing(v10)},${heard.thing(blood_ark_client_core.ark_place(4, -856))})")
     }
     if heard.on && (b17) {
         heard.call(">folded%5bAActor::AllowRadialDamageWithoutVisiblityTrace/+10660%5d()")
@@ -4134,10 +4134,10 @@ pub fn a_shooter_weapon_play_unequip_animation(this: blood_ark_client_core.Nl_AS
         heard.call(">folded%5bCustomGameMode_eventOnHandleLeavingMap_Parms::CustomGameMode_eventOnHandleLeavingMap_Parms/+89%5d()")
     }
     if heard.on && (b18) {
-        heard.call(">UObject::FindFunction(${this.my_pawn},${this.f_0x4b9d1f0})")
+        heard.call(">UObject::FindFunction(${heard.thing(this.my_pawn)},${heard.name(this.f_0x4b9d1f0)})")
     }
     if heard.on && (b18) {
-        heard.call(">AActor::ProcessEvent(${this.my_pawn},${v10},${blood_ark_client_core.ark_place(4, -856)})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(this.my_pawn)},${heard.thing(v10)},${heard.thing(blood_ark_client_core.ark_place(4, -856))})")
     }
     if heard.on && (b16) {
         heard.call(">APrimalCharacter::PlayAnimEx(${heard.thing(this.my_pawn)},${heard.thing(v13)},${heard.f32(std.f32.from_bits(0x3f800000u32))},${heard.name(0u64)})")
@@ -4161,10 +4161,10 @@ pub fn a_shooter_weapon_play_unequip_animation(this: blood_ark_client_core.Nl_AS
         heard.call(">APrimalCharacter::BPOnAnimPlayedNotify(${heard.thing(this.my_pawn)},${heard.thing(v13)},${heard.f32(std.f32.from_bits(0x3f800000u32))},${heard.name(0u64)})")
     }
     if heard.on && (b30) {
-        heard.call(">UObject::FindFunction(${this.my_pawn},${this.f_0x4b9cca0})")
+        heard.call(">UObject::FindFunction(${heard.thing(this.my_pawn)},${heard.name(this.f_0x4b9cca0)})")
     }
     if heard.on && (b30) {
-        heard.call(">AActor::ProcessEvent(${this.my_pawn},${v10},${blood_ark_client_core.ark_place(4, -896)})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(this.my_pawn)},${heard.thing(v10)},${heard.thing(blood_ark_client_core.ark_place(4, -896))})")
     }
     if heard.on && ((b3 && (b14 && (b28 && (b50 && (b45 && b44)))))) {
         heard.call(">UWorld::GetNetMode(${heard.thing(blood_ark_client_core.ark_place(16, 0))})")
@@ -4197,7 +4197,7 @@ pub fn a_shooter_weapon_play_unequip_animation(this: blood_ark_client_core.Nl_AS
         heard.call(">UEngine::CreateNewWorldContext(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${0u64})")
     }
     if heard.on && (b57) {
-        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${blood_ark_client_core.ark_place(16, 0)},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
+        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
     }
     if heard.on && (b57) {
         heard.call(">FMalloc::Malloc(${616u64})")
@@ -4230,7 +4230,7 @@ pub fn a_shooter_weapon_play_unequip_animation(this: blood_ark_client_core.Nl_AS
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v71})")
     }
     if heard.on && (b70) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v72},${v74})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v72},${v74})")
     }
     if heard.on && (b66) {
         heard.call(">FURL::FURL(${heard.thing(v63.wrapping_add(304u64))},${heard.thing(0u64)})")
@@ -4242,7 +4242,7 @@ pub fn a_shooter_weapon_play_unequip_animation(this: blood_ark_client_core.Nl_AS
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v71})")
     }
     if heard.on && (b77) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v72},${v74})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v72},${v74})")
     }
     if heard.on && (b66) {
         heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
@@ -4287,7 +4287,7 @@ pub fn a_shooter_weapon_play_unequip_animation(this: blood_ark_client_core.Nl_AS
         heard.call(">UEngine::CreateNewWorldContext(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${0u64})")
     }
     if heard.on && (b164) {
-        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${blood_ark_client_core.ark_place(16, 0)},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
+        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
     }
     if heard.on && (b164) {
         heard.call(">FMalloc::Malloc(${616u64})")
@@ -4365,7 +4365,7 @@ pub fn a_shooter_weapon_play_unequip_animation(this: blood_ark_client_core.Nl_AS
         heard.call(">UEngine::CreateNewWorldContext(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${0u64})")
     }
     if heard.on && (b283) {
-        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${blood_ark_client_core.ark_place(16, 0)},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
+        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
     }
     if heard.on && (b283) {
         heard.call(">FMalloc::Malloc(${616u64})")
@@ -4428,11 +4428,11 @@ pub fn a_shooter_weapon_activated_cancel_activation_internal(this: blood_ark_cli
     if heard.on { heard.call(">folded%5bTBaseDynamicDelegate_FiveParams<void%2cAActor * __ptr64%2cUPrimitiveComponent * __ptr64%2cint%2cbool%2cFHitResult const & __ptr64%2cFWeakObjectPtr%3e::TBaseDynamicDelegate_FiveParams<void%2cAActor * __ptr64%2cUPrimitiveComponent * __ptr64%2cint%2cbool%2cFHitResult const & __ptr64%2cFWeakObjectPtr%3e/+14%5d()") }
     if heard.on { heard.call(">TScriptDelegate<FWeakObjectPtr%3e::TScriptDelegate<FWeakObjectPtr%3e(${heard.thing(blood_ark_client_core.ark_place(4, -48))})") }
     if heard.on { heard.call(">FWeakObjectPtr::operator%3d(${heard.thing(blood_ark_client_core.ark_place(4, -48))},${heard.thing(0u64)})") }
-    if heard.on { heard.call(">FDelegateBase<FWeakObjectPtr>::GetUObject(${blood_ark_client_core.ark_place(4, -96)},${0u64})") }
-    if heard.on { heard.call(">FTimerManager::InternalClearTimer(${world.timer_manager},${blood_ark_client_core.ark_place(4, -56)})") }
+    if heard.on { heard.call(">FDelegateBase<FWeakObjectPtr>::GetUObject(${heard.thing(blood_ark_client_core.ark_place(4, -96))},${0u64})") }
+    if heard.on { heard.call(">FTimerManager::InternalClearTimer(${world.timer_manager},${heard.thing(blood_ark_client_core.ark_place(4, -56))})") }
     if heard.on { heard.call(">AShooterWeapon::StopWeaponAnimation(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -72))},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})") }
     if heard.on && ((b6 && b5)) {
-        heard.call(">UAnimInstance::Montage_Stop(${n1_8.anim_script_instance},${blood_ark_client_core.ark_place(4, -72)})")
+        heard.call(">UAnimInstance::Montage_Stop(${n1_8.anim_script_instance},${heard.thing(blood_ark_client_core.ark_place(4, -72))})")
     }
     if heard.on && (b6) {
         heard.call(">APrimalCharacter::StopAnimEx(${heard.thing(this.my_pawn)},${heard.thing(v7)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
@@ -4644,7 +4644,7 @@ pub fn a_shooter_weapon_activated_tick_shoot_fx_internal(this: blood_ark_client_
         heard.call(">UEngine::CreateNewWorldContext(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${0u64})")
     }
     if heard.on && (b46) {
-        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${blood_ark_client_core.ark_place(16, 0)},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
+        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
     }
     if heard.on && (b46) {
         heard.call(">FMalloc::Malloc(${616u64})")
@@ -4677,7 +4677,7 @@ pub fn a_shooter_weapon_activated_tick_shoot_fx_internal(this: blood_ark_client_
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v61})")
     }
     if heard.on && (b60) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v62},${v64})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v62},${v64})")
     }
     if heard.on && (b55) {
         heard.call(">FURL::FURL(${heard.thing(v65)},${heard.thing(0u64)})")
@@ -4689,7 +4689,7 @@ pub fn a_shooter_weapon_activated_tick_shoot_fx_internal(this: blood_ark_client_
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v61})")
     }
     if heard.on && (b68) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v62},${v64})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v62},${v64})")
     }
     if heard.on && (b55) {
         heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
@@ -4746,7 +4746,7 @@ pub fn a_shooter_weapon_activated_tick_shoot_fx_internal(this: blood_ark_client_
         heard.call(">UEngine::CreateNewWorldContext(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${0u64})")
     }
     if heard.on && (b88) {
-        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${blood_ark_client_core.ark_place(16, 0)},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
+        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
     }
     if heard.on && (b88) {
         heard.call(">FMalloc::Malloc(${616u64})")
@@ -4779,7 +4779,7 @@ pub fn a_shooter_weapon_activated_tick_shoot_fx_internal(this: blood_ark_client_
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v61})")
     }
     if heard.on && (b93) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v62},${v64})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v62},${v64})")
     }
     if heard.on && (b91) {
         heard.call(">FURL::FURL(${heard.thing(v65)},${heard.thing(0u64)})")
@@ -4791,7 +4791,7 @@ pub fn a_shooter_weapon_activated_tick_shoot_fx_internal(this: blood_ark_client_
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v61})")
     }
     if heard.on && (b95) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v62},${v64})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v62},${v64})")
     }
     if heard.on && (b91) {
         heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
@@ -4851,7 +4851,7 @@ pub fn a_shooter_weapon_activated_tick_shoot_fx_internal(this: blood_ark_client_
         heard.call(">UEngine::CreateNewWorldContext(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${0u64})")
     }
     if heard.on && (b100) {
-        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${blood_ark_client_core.ark_place(16, 0)},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
+        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
     }
     if heard.on && (b100) {
         heard.call(">FMalloc::Malloc(${616u64})")
@@ -4884,7 +4884,7 @@ pub fn a_shooter_weapon_activated_tick_shoot_fx_internal(this: blood_ark_client_
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v61})")
     }
     if heard.on && (b102) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v62},${v64})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v62},${v64})")
     }
     if heard.on && (b101) {
         heard.call(">FURL::FURL(${heard.thing(v65)},${heard.thing(0u64)})")
@@ -4896,7 +4896,7 @@ pub fn a_shooter_weapon_activated_tick_shoot_fx_internal(this: blood_ark_client_
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v61})")
     }
     if heard.on && (b103) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v62},${v64})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v62},${v64})")
     }
     if heard.on && (b101) {
         heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
@@ -4953,7 +4953,7 @@ pub fn a_shooter_weapon_activated_tick_shoot_fx_internal(this: blood_ark_client_
         heard.call(">UEngine::CreateNewWorldContext(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${0u64})")
     }
     if heard.on && (b106) {
-        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${blood_ark_client_core.ark_place(16, 0)},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
+        heard.call(">operator new<FWorldContext%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(16, 2344))})")
     }
     if heard.on && (b106) {
         heard.call(">FMalloc::Malloc(${616u64})")
@@ -4986,7 +4986,7 @@ pub fn a_shooter_weapon_activated_tick_shoot_fx_internal(this: blood_ark_client_
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v61})")
     }
     if heard.on && (b108) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v62},${v64})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v62},${v64})")
     }
     if heard.on && (b107) {
         heard.call(">FURL::FURL(${heard.thing(v65)},${heard.thing(0u64)})")
@@ -4998,7 +4998,7 @@ pub fn a_shooter_weapon_activated_tick_shoot_fx_internal(this: blood_ark_client_
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v61})")
     }
     if heard.on && (b109) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v62},${v64})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v62},${v64})")
     }
     if heard.on && (b107) {
         heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::TArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e/+596%5d()")
@@ -5088,16 +5088,16 @@ pub fn a_shooter_weapon_chain_saw_server_stop_fire_anim_implementation(this: blo
         heard.call(">AShooterWeapon_ChainSaw::ServerStopFireAnim(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
     }
     if heard.on && (b16) {
-        heard.call(">UObject::FindFunction(${blood_ark_client_core.ark_place(1, 0)},${this.f_0x4b9f278})")
+        heard.call(">UObject::FindFunction(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.name(this.f_0x4b9f278)})")
     }
     if heard.on && (b16) {
-        heard.call(">AActor::ProcessEvent(${blood_ark_client_core.ark_place(1, 0)},${v17},${0u64})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(v17)},${heard.thing(0u64)})")
     }
     if heard.on && (b14) {
         heard.call(">AShooterWeapon::StopWeaponAnimation(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(1, 2536))},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
     }
     if heard.on && ((b14 && b22)) {
-        heard.call(">UAnimInstance::Montage_Stop(${n1_4.anim_script_instance},${blood_ark_client_core.ark_place(1, 2536)})")
+        heard.call(">UAnimInstance::Montage_Stop(${n1_4.anim_script_instance},${heard.thing(blood_ark_client_core.ark_place(1, 2536))})")
     }
     if heard.on && (b23) {
         heard.call(">APrimalCharacter::StopAnimEx(${heard.thing(this.my_pawn)},${heard.thing(this.fire_anim_pawn3_p)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
@@ -5109,10 +5109,10 @@ pub fn a_shooter_weapon_chain_saw_server_stop_fire_anim_implementation(this: blo
         heard.call(">APrimalCharacter::ClientStopAnimation(${heard.thing(this.my_pawn)},${heard.thing(this.fire_anim_pawn3_p)},${if false { "T" } else { "F" }},${heard.f32(std.f32.from_bits(0x0u32))})")
     }
     if heard.on && (b26) {
-        heard.call(">UObject::FindFunction(${this.my_pawn},${this.f_0x4b9dc10})")
+        heard.call(">UObject::FindFunction(${heard.thing(this.my_pawn)},${heard.name(this.f_0x4b9dc10)})")
     }
     if heard.on && (b26) {
-        heard.call(">AActor::ProcessEvent(${this.my_pawn},${v17},${blood_ark_client_core.ark_place(4, -312)})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(this.my_pawn)},${heard.thing(v17)},${heard.thing(blood_ark_client_core.ark_place(4, -312))})")
     }
     if heard.on && (b23) {
         heard.call(">AShooterCharacter::GetOverridenMontage(${heard.thing(this.my_pawn)},${heard.thing(this.fire_anim_pawn3_p)})")
@@ -5166,16 +5166,16 @@ pub fn a_shooter_weapon_chain_saw_server_stop_fire_anim_implementation(this: blo
         heard.call(">AShooterWeapon_ChainSaw::ServerStopFireAnim(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
     }
     if heard.on && (b47) {
-        heard.call(">UObject::FindFunction(${blood_ark_client_core.ark_place(1, 0)},${this.f_0x4b9f278})")
+        heard.call(">UObject::FindFunction(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.name(this.f_0x4b9f278)})")
     }
     if heard.on && (b47) {
-        heard.call(">AActor::ProcessEvent(${blood_ark_client_core.ark_place(1, 0)},${v17},${0u64})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(v17)},${heard.thing(0u64)})")
     }
     if heard.on && ((b45 && b46)) {
         heard.call(">AShooterWeapon::StopWeaponAnimation(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(1, 2536))},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
     }
     if heard.on && ((b45 && (b46 && b22))) {
-        heard.call(">UAnimInstance::Montage_Stop(${n1_4.anim_script_instance},${blood_ark_client_core.ark_place(1, 2536)})")
+        heard.call(">UAnimInstance::Montage_Stop(${n1_4.anim_script_instance},${heard.thing(blood_ark_client_core.ark_place(1, 2536))})")
     }
     if heard.on && (b48) {
         heard.call(">APrimalCharacter::StopAnimEx(${heard.thing(this.my_pawn)},${heard.thing(this.fire_anim_pawn3_p)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
@@ -5187,10 +5187,10 @@ pub fn a_shooter_weapon_chain_saw_server_stop_fire_anim_implementation(this: blo
         heard.call(">APrimalCharacter::ClientStopAnimation(${heard.thing(this.my_pawn)},${heard.thing(this.fire_anim_pawn3_p)},${if false { "T" } else { "F" }},${heard.f32(std.f32.from_bits(0x0u32))})")
     }
     if heard.on && (b49) {
-        heard.call(">UObject::FindFunction(${this.my_pawn},${this.f_0x4b9dc10})")
+        heard.call(">UObject::FindFunction(${heard.thing(this.my_pawn)},${heard.name(this.f_0x4b9dc10)})")
     }
     if heard.on && (b49) {
-        heard.call(">AActor::ProcessEvent(${this.my_pawn},${v17},${blood_ark_client_core.ark_place(4, -312)})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(this.my_pawn)},${heard.thing(v17)},${heard.thing(blood_ark_client_core.ark_place(4, -312))})")
     }
     if heard.on && (b48) {
         heard.call(">AShooterCharacter::GetOverridenMontage(${heard.thing(this.my_pawn)},${heard.thing(this.fire_anim_pawn3_p)})")
@@ -5220,16 +5220,16 @@ pub fn a_shooter_weapon_chain_saw_server_stop_fire_anim_implementation(this: blo
         heard.call(">AShooterWeapon_ChainSaw::ServerStopFireAnim(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
     }
     if heard.on && (b54) {
-        heard.call(">UObject::FindFunction(${blood_ark_client_core.ark_place(1, 0)},${this.f_0x4b9f278})")
+        heard.call(">UObject::FindFunction(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.name(this.f_0x4b9f278)})")
     }
     if heard.on && (b54) {
-        heard.call(">AActor::ProcessEvent(${blood_ark_client_core.ark_place(1, 0)},${v17},${0u64})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(v17)},${heard.thing(0u64)})")
     }
     if heard.on && ((b45 && (b52 && b53))) {
         heard.call(">AShooterWeapon::StopWeaponAnimation(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(1, 2536))},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
     }
     if heard.on && ((b45 && (b52 && (b53 && b22)))) {
-        heard.call(">UAnimInstance::Montage_Stop(${n1_4.anim_script_instance},${blood_ark_client_core.ark_place(1, 2536)})")
+        heard.call(">UAnimInstance::Montage_Stop(${n1_4.anim_script_instance},${heard.thing(blood_ark_client_core.ark_place(1, 2536))})")
     }
     if heard.on && (b55) {
         heard.call(">APrimalCharacter::StopAnimEx(${heard.thing(this.my_pawn)},${heard.thing(this.fire_anim_pawn3_p)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
@@ -5241,10 +5241,10 @@ pub fn a_shooter_weapon_chain_saw_server_stop_fire_anim_implementation(this: blo
         heard.call(">APrimalCharacter::ClientStopAnimation(${heard.thing(this.my_pawn)},${heard.thing(this.fire_anim_pawn3_p)},${if false { "T" } else { "F" }},${heard.f32(std.f32.from_bits(0x0u32))})")
     }
     if heard.on && (b56) {
-        heard.call(">UObject::FindFunction(${this.my_pawn},${this.f_0x4b9dc10})")
+        heard.call(">UObject::FindFunction(${heard.thing(this.my_pawn)},${heard.name(this.f_0x4b9dc10)})")
     }
     if heard.on && (b56) {
-        heard.call(">AActor::ProcessEvent(${this.my_pawn},${v17},${blood_ark_client_core.ark_place(4, -312)})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(this.my_pawn)},${heard.thing(v17)},${heard.thing(blood_ark_client_core.ark_place(4, -312))})")
     }
     if heard.on && (b55) {
         heard.call(">AShooterCharacter::GetOverridenMontage(${heard.thing(this.my_pawn)},${heard.thing(this.fire_anim_pawn3_p)})")
@@ -5274,16 +5274,16 @@ pub fn a_shooter_weapon_chain_saw_server_stop_fire_anim_implementation(this: blo
         heard.call(">AShooterWeapon_ChainSaw::ServerStopFireAnim(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
     }
     if heard.on && (b61) {
-        heard.call(">UObject::FindFunction(${blood_ark_client_core.ark_place(1, 0)},${this.f_0x4b9f278})")
+        heard.call(">UObject::FindFunction(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.name(this.f_0x4b9f278)})")
     }
     if heard.on && (b61) {
-        heard.call(">AActor::ProcessEvent(${blood_ark_client_core.ark_place(1, 0)},${v17},${0u64})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(v17)},${heard.thing(0u64)})")
     }
     if heard.on && ((b45 && (b52 && (b59 && b60)))) {
         heard.call(">AShooterWeapon::StopWeaponAnimation(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(1, 2536))},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
     }
     if heard.on && ((b45 && (b52 && (b59 && (b60 && b22))))) {
-        heard.call(">UAnimInstance::Montage_Stop(${n1_4.anim_script_instance},${blood_ark_client_core.ark_place(1, 2536)})")
+        heard.call(">UAnimInstance::Montage_Stop(${n1_4.anim_script_instance},${heard.thing(blood_ark_client_core.ark_place(1, 2536))})")
     }
     if heard.on && (b62) {
         heard.call(">APrimalCharacter::StopAnimEx(${heard.thing(this.my_pawn)},${heard.thing(this.fire_anim_pawn3_p)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
@@ -5295,10 +5295,10 @@ pub fn a_shooter_weapon_chain_saw_server_stop_fire_anim_implementation(this: blo
         heard.call(">APrimalCharacter::ClientStopAnimation(${heard.thing(this.my_pawn)},${heard.thing(this.fire_anim_pawn3_p)},${if false { "T" } else { "F" }},${heard.f32(std.f32.from_bits(0x0u32))})")
     }
     if heard.on && (b63) {
-        heard.call(">UObject::FindFunction(${this.my_pawn},${this.f_0x4b9dc10})")
+        heard.call(">UObject::FindFunction(${heard.thing(this.my_pawn)},${heard.name(this.f_0x4b9dc10)})")
     }
     if heard.on && (b63) {
-        heard.call(">AActor::ProcessEvent(${this.my_pawn},${v17},${blood_ark_client_core.ark_place(4, -312)})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(this.my_pawn)},${heard.thing(v17)},${heard.thing(blood_ark_client_core.ark_place(4, -312))})")
     }
     if heard.on && (b62) {
         heard.call(">AShooterCharacter::GetOverridenMontage(${heard.thing(this.my_pawn)},${heard.thing(this.fire_anim_pawn3_p)})")
@@ -5328,16 +5328,16 @@ pub fn a_shooter_weapon_chain_saw_server_stop_fire_anim_implementation(this: blo
         heard.call(">AShooterWeapon_ChainSaw::ServerStopFireAnim(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
     }
     if heard.on && (b68) {
-        heard.call(">UObject::FindFunction(${blood_ark_client_core.ark_place(1, 0)},${this.f_0x4b9f278})")
+        heard.call(">UObject::FindFunction(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.name(this.f_0x4b9f278)})")
     }
     if heard.on && (b68) {
-        heard.call(">AActor::ProcessEvent(${blood_ark_client_core.ark_place(1, 0)},${v17},${0u64})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(v17)},${heard.thing(0u64)})")
     }
     if heard.on && ((b45 && (b52 && (b59 && (b66 && b67))))) {
         heard.call(">AShooterWeapon::StopWeaponAnimation(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(1, 2536))},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
     }
     if heard.on && ((b45 && (b52 && (b59 && (b66 && (b67 && b22)))))) {
-        heard.call(">UAnimInstance::Montage_Stop(${n1_4.anim_script_instance},${blood_ark_client_core.ark_place(1, 2536)})")
+        heard.call(">UAnimInstance::Montage_Stop(${n1_4.anim_script_instance},${heard.thing(blood_ark_client_core.ark_place(1, 2536))})")
     }
     if heard.on && (b69) {
         heard.call(">APrimalCharacter::StopAnimEx(${heard.thing(this.my_pawn)},${heard.thing(this.fire_anim_pawn3_p)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
@@ -5349,10 +5349,10 @@ pub fn a_shooter_weapon_chain_saw_server_stop_fire_anim_implementation(this: blo
         heard.call(">APrimalCharacter::ClientStopAnimation(${heard.thing(this.my_pawn)},${heard.thing(this.fire_anim_pawn3_p)},${if false { "T" } else { "F" }},${heard.f32(std.f32.from_bits(0x0u32))})")
     }
     if heard.on && (b70) {
-        heard.call(">UObject::FindFunction(${this.my_pawn},${this.f_0x4b9dc10})")
+        heard.call(">UObject::FindFunction(${heard.thing(this.my_pawn)},${heard.name(this.f_0x4b9dc10)})")
     }
     if heard.on && (b70) {
-        heard.call(">AActor::ProcessEvent(${this.my_pawn},${v17},${blood_ark_client_core.ark_place(4, -312)})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(this.my_pawn)},${heard.thing(v17)},${heard.thing(blood_ark_client_core.ark_place(4, -312))})")
     }
     if heard.on && (b69) {
         heard.call(">AShooterCharacter::GetOverridenMontage(${heard.thing(this.my_pawn)},${heard.thing(this.fire_anim_pawn3_p)})")
@@ -5475,7 +5475,7 @@ pub fn a_shooter_weapon_climb_detach_other_meshes(this: blood_ark_client_core.Nl
 /// @derived pure-blood AShooterWeapon_Climb::GetViewDirection
 pub fn a_shooter_weapon_climb_get_view_direction(this: blood_ark_client_core.Nl_AShooterWeapon_Climb, arg1: u64, mut heard: blood_ark_client_core.Heard) -> u64 {
     if heard.on && ((this.my_pawn != 0u64)) {
-        heard.call(">APawn::GetActorEyesViewPoint(${this.my_pawn},${blood_ark_client_core.ark_place(4, -24)})")
+        heard.call(">APawn::GetActorEyesViewPoint(${this.my_pawn},${heard.thing(blood_ark_client_core.ark_place(4, -24))})")
     }
     if heard.on { heard.call(">FRotator::Vector(${heard.thing(blood_ark_client_core.ark_place(4, -40))})") }
     arg1

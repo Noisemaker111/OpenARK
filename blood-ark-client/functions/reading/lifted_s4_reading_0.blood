@@ -235,7 +235,7 @@ pub fn f_material_shader_serialize(mut this: blood_ark_client_core.Nl_FMaterialS
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${48u64})")
     }
     if heard.on && (b19) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${blood_ark_client_core.ark_place(6, 0)},${96u64})")
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${96u64})")
     }
     if heard.on && (b19) {
         heard.call(">operator new(${120u64})")
@@ -253,7 +253,7 @@ pub fn f_material_shader_serialize(mut this: blood_ark_client_core.Nl_FMaterialS
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heap5.members_data},${96u64})")
     }
     if heard.on && (b19) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b19) {
         heard.call(">DoStringArchive(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 648))},${arg1_obj.ar_max_serialize_size.to_u64()})")
@@ -504,7 +504,7 @@ pub fn f_module_descriptor_read_array(this: blood_ark_client_core.Nl_FModuleDesc
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${12u64})")
     }
     if heard.on && (b14) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b18) {
         heard.call(">FReferenceControllerBase::DestroyObject(${n14_2.object})")
@@ -529,7 +529,7 @@ pub fn f_package_name_object_path_to_package_name(this: blood_ark_client_core.Nl
     let v1 = arg1_obj.count.to_i64().to_u64()
     if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::Find(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, 16))})") }
     if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${(arg1_obj.count.to_u32().to_u64() << 1u64)})") }
-    if heard.on { heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${arg1_obj.data},${v1.wrapping_add(v1)})") }
+    if heard.on { heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${arg1_obj.data},${v1.wrapping_add(v1)})") }
     blood_ark_client_core.ark_place(1, 0)
 }
 
@@ -727,7 +727,7 @@ pub fn f_post_process_material_vs_serialize(mut this: blood_ark_client_core.Nl_F
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${48u64})")
     }
     if heard.on && (b19) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${blood_ark_client_core.ark_place(6, 0)},${96u64})")
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${96u64})")
     }
     if heard.on && (b19) {
         heard.call(">operator new(${120u64})")
@@ -745,7 +745,7 @@ pub fn f_post_process_material_vs_serialize(mut this: blood_ark_client_core.Nl_F
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heap5.members_data},${96u64})")
     }
     if heard.on && (b19) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b19) {
         heard.call(">DoStringArchive(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 648))},${arg1_obj.ar_max_serialize_size.to_u64()})")
@@ -1341,7 +1341,7 @@ pub fn f_runtime_mesh_section_internal_1_1_serialize(this: blood_ark_client_core
     let v75 = blood_ark_client_core.ark_umulh(0x2492492492492493u64, v74)
     let v76 = (if (b72 && !b73) { ((v74.wrapping_sub(v75) >> 1u64).wrapping_add(v75) >> 4u64).to_u32() } else { (if (b72 && b73) { v67 } else { this.vertex_buffer_room.to_u32() }) })
     if heard.on { heard.call(">FRuntimeMeshSectionInterface::Serialize(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(arg1)})") }
-    if heard.on { heard.call(">FArchive::CustomVer(${heard.thing(arg1)},${blood_ark_client_core.ark_place(4, -120)})") }
+    if heard.on { heard.call(">FArchive::CustomVer(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -120))})") }
     if heard.on { heard.call(">FArchive::GetCustomVersions(${heard.thing(arg1)})") }
     if heard.on && ((arg1_obj.b_custom_versions_are_reset && b1)) {
         heard.call(">TArray<FCustomVersion%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(arg1_obj.custom_version_container)},${0u64})")
@@ -1493,7 +1493,7 @@ pub fn f_runtime_mesh_section_internal_3_1_serialize(this: blood_ark_client_core
     let b80 = (this.vertex_buffer_room.to_u32().wrapping_sub(this.vertex_buffer_count.to_u32()) < v63)
     let v81 = this.vertex_buffer_count.to_u32().wrapping_add(v63).to_u64().wrapping_mul(36u64)
     if heard.on { heard.call(">FRuntimeMeshSectionInterface::Serialize(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(arg1)})") }
-    if heard.on { heard.call(">FArchive::CustomVer(${heard.thing(arg1)},${blood_ark_client_core.ark_place(4, -120)})") }
+    if heard.on { heard.call(">FArchive::CustomVer(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -120))})") }
     if heard.on { heard.call(">FArchive::GetCustomVersions(${heard.thing(arg1)})") }
     if heard.on && ((arg1_obj.b_custom_versions_are_reset && b1)) {
         heard.call(">TArray<FCustomVersion%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(arg1_obj.custom_version_container)},${0u64})")
@@ -1641,7 +1641,7 @@ pub fn f_runtime_mesh_section_internal_5_1_serialize(this: blood_ark_client_core
     let b73 = (b71 || ((v67 & 0x80000000u32) != 0u32))
     let v74 = (if (b72 && !b73) { (blood_ark_client_core.ark_umulh(0x2e8ba2e8ba2e8ba3u64, v67.to_i32().to_i64().to_u64().wrapping_mul(44u64)) >> 3u64).to_u32() } else { (if (b72 && b73) { v67 } else { this.vertex_buffer_room.to_u32() }) })
     if heard.on { heard.call(">FRuntimeMeshSectionInterface::Serialize(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(arg1)})") }
-    if heard.on { heard.call(">FArchive::CustomVer(${heard.thing(arg1)},${blood_ark_client_core.ark_place(4, -120)})") }
+    if heard.on { heard.call(">FArchive::CustomVer(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -120))})") }
     if heard.on { heard.call(">FArchive::GetCustomVersions(${heard.thing(arg1)})") }
     if heard.on && ((arg1_obj.b_custom_versions_are_reset && b1)) {
         heard.call(">TArray<FCustomVersion%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(arg1_obj.custom_version_container)},${0u64})")
@@ -1786,7 +1786,7 @@ pub fn f_runtime_mesh_section_internal_7_1_serialize(this: blood_ark_client_core
     let b73 = (b71 || ((v67 & 0x80000000u32) != 0u32))
     let v74 = (if (b72 && !b73) { (blood_ark_client_core.ark_umulh(0x4ec4ec4ec4ec4ec5u64, v67.to_i32().to_i64().to_u64().wrapping_mul(52u64)) >> 4u64).to_u32() } else { (if (b72 && b73) { v67 } else { this.vertex_buffer_room.to_u32() }) })
     if heard.on { heard.call(">FRuntimeMeshSectionInterface::Serialize(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(arg1)})") }
-    if heard.on { heard.call(">FArchive::CustomVer(${heard.thing(arg1)},${blood_ark_client_core.ark_place(4, -120)})") }
+    if heard.on { heard.call(">FArchive::CustomVer(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -120))})") }
     if heard.on { heard.call(">FArchive::GetCustomVersions(${heard.thing(arg1)})") }
     if heard.on && ((arg1_obj.b_custom_versions_are_reset && b1)) {
         heard.call(">TArray<FCustomVersion%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(arg1_obj.custom_version_container)},${0u64})")
@@ -1916,7 +1916,7 @@ pub fn f_smart_name_mapping_serialize(mut this: blood_ark_client_core.Nl_FSmartN
         heard.call(">folded%5bAAIController::ActorsPerceptionUpdated/+2552%5d()")
     }
     if heard.on && ((b31 && !arg1_obj.ar_is_loading)) {
-        heard.call(">TSparseArray<TSetElement<TPair<FName,TBaseDelegate_RetVal_NoParams<IModuleInterface * __ptr64> > >,TSparseArrayAllocator<TSizedDefaultAllocator<32>,FDefaultBitArrayAllocator> >::TConstIterator::TConstIterator(${blood_ark_client_core.ark_place(4, -392)},${blood_ark_client_core.ark_place(1, 8)})")
+        heard.call(">TSparseArray<TSetElement<TPair<FName,TBaseDelegate_RetVal_NoParams<IModuleInterface * __ptr64> > >,TSparseArrayAllocator<TSizedDefaultAllocator<32>,FDefaultBitArrayAllocator> >::TConstIterator::TConstIterator(${heard.thing(blood_ark_client_core.ark_place(4, -392))},${heard.thing(blood_ark_client_core.ark_place(1, 8))})")
     }
     if heard.on && (b32) {
         heard.call(">TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<20%2c4%3e %3e%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(blood_ark_client_core.ark_place(1, 8))},${0u64})")
@@ -1934,7 +1934,7 @@ pub fn f_smart_name_mapping_serialize(mut this: blood_ark_client_core.Nl_FSmartN
         heard.call(">TSet<TPair<unsigned short%2cFName%3e%2cTDefaultMapKeyFuncs<unsigned short%2cFName%2c0%3e%2cFDefaultSetAllocator%3e::ConditionalRehash(${heard.thing(blood_ark_client_core.ark_place(1, 8))},${v34},${if false { "T" } else { "F" }})")
     }
     if heard.on && (b35) {
-        heard.call(">TSet<TPair<unsigned short,FName>,TDefaultMapKeyFuncs<unsigned short,FName,0>,FDefaultSetAllocator>::Rehash(${blood_ark_client_core.ark_place(1, 8)},${v34})")
+        heard.call(">TSet<TPair<unsigned short,FName>,TDefaultMapKeyFuncs<unsigned short,FName,0>,FDefaultSetAllocator>::Rehash(${heard.thing(blood_ark_client_core.ark_place(1, 8))},${v34})")
     }
     if heard.on && (b35) {
         heard.call(">folded%5bTSparseArray<TSetElement<TPair<TWeakObjectPtr<UClass%2cFWeakObjectPtr%2cFIndexToObject%3e%2cint%3e %3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::Compact/TSparseArray<TSetElement<TPair<unsigned short%2cFName%3e %3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::Compact%5d(${heard.thing(blood_ark_client_core.ark_place(1, 8))})")
@@ -1943,7 +1943,7 @@ pub fn f_smart_name_mapping_serialize(mut this: blood_ark_client_core.Nl_FSmartN
         heard.call(">SortInternal<TSparseArrayElementOrFreeListLink<TAlignedBytes<20%2c4%3e %3e%2cTDereferenceWrapper<TSparseArrayElementOrFreeListLink<TAlignedBytes<20%2c4%3e %3e%2cTSparseArray<TSetElement<TPair<unsigned short%2cFName%3e %3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::FElementCompareClass<TSet<TPair<unsigned short%2cFName%3e%2cTDefaultMapKeyFuncs<unsigned short%2cFName%2c0%3e%2cFDefaultSetAllocator%3e::FElementCompareClass<TSortableMapBase<unsigned short%2cFName%2c0%2cFDefaultSetAllocator%2cTDefaultMapKeyFuncs<unsigned short%2cFName%2c0%3e %3e::FKeyComparisonClass<<lambda_2f4d3e48a93ae64fda8eb2cad5468f5d%3e %3e %3e %3e %3e %3e(${heard.thing((v3.to_u64() | (v4.to_u64() << 8u64) | (v5.to_u64() << 16u64) | (v6.to_u64() << 24u64) | (v7.to_u64() << 32u64) | (v8.to_u64() << 40u64) | (v9.to_u64() << 48u64) | (v10.to_u64() << 56u64)))})")
     }
     if heard.on && (b32) {
-        heard.call(">TSet<TPair<unsigned short,FName>,TDefaultMapKeyFuncs<unsigned short,FName,0>,FDefaultSetAllocator>::Rehash(${blood_ark_client_core.ark_place(1, 8)},${((if b23 { (if arg1_obj.ar_is_loading { v22 } else { (if b36 { v37.to_u32() } else { blood_ark_client_core.ark_place(1, 8).to_u32() }) }) } else { (if b38 { v22 } else { v39.to_u32() }) }).to_u64() | ((if b23 { (if arg1_obj.ar_is_loading { 0u32 } else { (if b36 { (v37 >> 32u64).to_u32() } else { (blood_ark_client_core.ark_place(1, 8) >> 32u64).to_u32() }) }) } else { (if b38 { 0u32 } else { (v39 >> 32u64).to_u32() }) }).to_u64() << 32u64))})")
+        heard.call(">TSet<TPair<unsigned short,FName>,TDefaultMapKeyFuncs<unsigned short,FName,0>,FDefaultSetAllocator>::Rehash(${heard.thing(blood_ark_client_core.ark_place(1, 8))},${((if b23 { (if arg1_obj.ar_is_loading { v22 } else { (if b36 { v37.to_u32() } else { blood_ark_client_core.ark_place(1, 8).to_u32() }) }) } else { (if b38 { v22 } else { v39.to_u32() }) }).to_u64() | ((if b23 { (if arg1_obj.ar_is_loading { 0u32 } else { (if b36 { (v37 >> 32u64).to_u32() } else { (blood_ark_client_core.ark_place(1, 8) >> 32u64).to_u32() }) }) } else { (if b38 { 0u32 } else { (v39 >> 32u64).to_u32() }) }).to_u64() << 32u64))})")
     }
     this.next_uid = ((if b1 { arg1_obj.ar_ue4_ver.to_u8() } else { (if arg1_obj.ar_is_loading { 1u8 } else { (if arg1_obj.ar_force_byte_swapping { (this.next_uid >> 8u16).to_u8() } else { arg1_obj.ar_ue4_ver.to_u8() }) }) }).to_u16() | ((if b1 { (if arg1_obj.ar_force_byte_swapping { 1u8 } else { 0u8 }) } else { (if arg1_obj.ar_is_loading { 0u8 } else { (if arg1_obj.ar_force_byte_swapping { this.next_uid.to_u8() } else { (if arg1_obj.ar_force_byte_swapping { 1u8 } else { 0u8 }) }) }) }).to_u16() << 8u16))
     this.uid_map_pairs_elements_data_data = ((if b1 { this.uid_map_pairs_elements_data_data.to_u8() } else { v3 }).to_u64() | ((if b1 { this.uid_map_pairs_elements_allocation_flags_secondary_data_data.to_u8() } else { v4 }).to_u64() << 8u64) | ((if b1 { this.uid_map_pairs_elements_num_free_indices.to_u8() } else { v5 }).to_u64() << 16u64) | ((if b1 { n1_8.value_key.to_u8() } else { v6 }).to_u64() << 24u64) | ((if b1 { this.uid_map_pairs_hash_secondary_data_data.to_u8() } else { v7 }).to_u64() << 32u64) | ((if b1 { this.uid_map_pairs_hash_size.to_u8() } else { v8 }).to_u64() << 40u64) | ((if b1 { n1_8.value_value.to_u8() } else { v9 }).to_u64() << 48u64) | ((if b1 { n1_8.hash_next_id_index.to_u8() } else { v10 }).to_u64() << 56u64))

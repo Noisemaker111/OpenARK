@@ -562,7 +562,7 @@ pub fn a_skeletal_mesh_actor_set_anim_position(this: blood_ark_client_core.Nl_AS
         heard.call(">UAnimSequenceBase::GetAnimNotifiesFromDeltaPositions(${heard.thing(v130)},${heard.thing(blood_ark_client_core.ark_place(4, -104))},${heard.thing(v131)},${heard.thing(blood_ark_client_core.ark_place(4, -200))})")
     }
     if heard.on && ((b3 && (b68 && b142))) {
-        heard.call(">UAnimInstance::AddAnimNotifies(${v74},${blood_ark_client_core.ark_place(4, -200)})")
+        heard.call(">UAnimInstance::AddAnimNotifies(${v74},${heard.thing(blood_ark_client_core.ark_place(4, -200))})")
     }
     if heard.on && (b129) {
         heard.call(">UAnimInstance::TriggerAnimNotifies(${v74},${v143})")
@@ -651,7 +651,7 @@ pub fn a_skeletal_mesh_actor_set_anim_position(this: blood_ark_client_core.Nl_AS
     if heard.on && ((b3 && (b68 && (!(((((((((b195 || b197) || b330) && ((b195 || b197) || b331)) && ((b195 || b197) || b332)) && ((b195 || b197) || b333)) && ((b195 || b197) || b334)) && ((b195 || b197) || b335)) && ((b195 || b197) || b337)) && ((b195 || b197) || b338)) && b127)))) {
         heard.call(">UAnimSequenceBase::GetAnimNotifiesFromDeltaPositions(${heard.thing(((if (b195 || b197) { 0u8 } else { v221 }).to_u64() | ((if (b195 || b197) { 0u8 } else { v222 }).to_u64() << 8u64) | ((if (b195 || b197) { 0u8 } else { v223 }).to_u64() << 16u64) | ((if (b195 || b197) { 0u8 } else { v224 }).to_u64() << 24u64) | ((if (b195 || b197) { 0u8 } else { v225 }).to_u64() << 32u64) | ((if (b195 || b197) { 0u8 } else { v226 }).to_u64() << 40u64) | ((if (b195 || b197) { 0u8 } else { v227 }).to_u64() << 48u64) | ((if (b195 || b197) { 0u8 } else { v228 }).to_u64() << 56u64)))},${heard.thing(blood_ark_client_core.ark_place(4, -104))},${heard.thing(v131)},${heard.thing(blood_ark_client_core.ark_place(4, -200))})")
     }
-    if heard.on { heard.call(">UAnimInstance::AddAnimNotifies(${v74},${blood_ark_client_core.ark_place(4, -200)})") }
+    if heard.on { heard.call(">UAnimInstance::AddAnimNotifies(${v74},${heard.thing(blood_ark_client_core.ark_place(4, -200))})") }
     if heard.on && ((b3 && (b68 && (!(((((((((b195 || b197) || b330) && ((b195 || b197) || b331)) && ((b195 || b197) || b332)) && ((b195 || b197) || b333)) && ((b195 || b197) || b334)) && ((b195 || b197) || b335)) && ((b195 || b197) || b337)) && ((b195 || b197) || b338)) && b127)))) {
         heard.call(">UAnimInstance::TriggerAnimNotifies()")
     }
@@ -763,7 +763,7 @@ pub fn a_skeletal_mesh_actor_set_anim_position(this: blood_ark_client_core.Nl_AS
         heard.call(">UAnimSequenceBase::GetAnimNotifiesFromDeltaPositions(${heard.thing(v130)},${heard.thing(blood_ark_client_core.ark_place(4, -104))},${heard.thing(v131)},${heard.thing(blood_ark_client_core.ark_place(4, -200))})")
     }
     if heard.on && ((b3 && ((b17 || b67) && ((b18 && b67) && b142)))) {
-        heard.call(">UAnimInstance::AddAnimNotifies(${v74},${blood_ark_client_core.ark_place(4, -200)})")
+        heard.call(">UAnimInstance::AddAnimNotifies(${v74},${heard.thing(blood_ark_client_core.ark_place(4, -200))})")
     }
     if heard.on && ((b3 && ((b17 || b67) && ((b18 && b67) && b128)))) {
         heard.call(">UAnimInstance::TriggerAnimNotifies(${v74},${v143})")
@@ -842,8 +842,8 @@ pub fn u_camera_anim_inst_play(this: blood_ark_client_core.Nl_UCameraAnimInst, a
     if heard.on { heard.call(">AActor::SetActorLocation(${heard.thing(arg2)},${0x144be4348u64},${if false { "T" } else { "F" }})") }
     if heard.on { heard.call(">folded%5bAAIController::ActorsPerceptionUpdated/+2552%5d()") }
     if heard.on { heard.call(">USceneComponent::GetCustomLocation(${heard.thing(arg2_obj.root_component)})") }
-    if heard.on { heard.call(">USceneComponent::MoveComponentImpl(${arg2_obj.root_component},${blood_ark_client_core.ark_place(4, -200)})") }
-    if heard.on { heard.call(">AActor::SetActorRotation(${heard.thing(arg2)},${blood_ark_client_core.ark_place(4, -104)})") }
+    if heard.on { heard.call(">USceneComponent::MoveComponentImpl(${arg2_obj.root_component},${heard.thing(blood_ark_client_core.ark_place(4, -200))})") }
+    if heard.on { heard.call(">AActor::SetActorRotation(${heard.thing(arg2)},${heard.thing(blood_ark_client_core.ark_place(4, -104))})") }
     if heard.on { heard.call(">folded%5bAActor::AllowRadialDamageWithoutVisiblityTrace/+10660%5d()") }
     if heard.on { heard.call(">FRotator::Quaternion(${heard.thing(blood_ark_client_core.ark_place(4, -104))})") }
     if heard.on { heard.call(">USceneComponent::MoveComponentImpl(${arg2_obj.root_component},${0x144be4348u64})") }
@@ -1020,7 +1020,7 @@ pub fn u_local_player_calc_scene_view(this: blood_ark_client_core.Nl_ULocalPlaye
         heard.call(">folded%5bAAIAttackCoordinator::StaticClassCastFlags/+1333%5d()")
     }
     if heard.on && (b7) {
-        heard.call(">ULocalPlayer::GetViewPoint(${blood_ark_client_core.ark_place(1, 0)},${blood_ark_client_core.ark_place(4, -1096)})")
+        heard.call(">ULocalPlayer::GetViewPoint(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -1096))})")
     }
     if heard.on && (b7) {
         heard.call(">FParse::Param(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${0x144472b98u64})")

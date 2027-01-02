@@ -461,6 +461,6 @@ pub fn u_text_buffer_serialize_2(mut this: blood_ark_client_core.Nl_UTextBuffer,
 
 /// @derived pure-blood UWorld::DuplicateWorldForPIE
 pub fn u_world_duplicate_world_for_pie(this: blood_ark_client_core.Nl_UWorld, mut heard: blood_ark_client_core.Heard) -> u64 {
-    if heard.on { heard.call(">StaticFindObjectFastInternalThreadSafe(${0x144c0bb80u64},${blood_ark_client_core.ark_place(5, 0)})") }
+    if heard.on { heard.call(">StaticFindObjectFastInternalThreadSafe(${0x144c0bb80u64},${heard.thing(blood_ark_client_core.ark_place(5, 0))})") }
     0u64
 }

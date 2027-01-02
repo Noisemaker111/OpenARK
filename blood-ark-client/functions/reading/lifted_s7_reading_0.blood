@@ -17,8 +17,8 @@ pub fn a_directional_light_end_play(mut this: blood_ark_client_core.Nl_ADirectio
     let b11 = (b9 && b10)
     if heard.on { heard.call(">AActor::EndPlay(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${arg1})") }
     if heard.on { heard.call(">AActor::ReceiveEndPlay(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${arg1})") }
-    if heard.on { heard.call(">UClass::FindFunctionByName(${this.class},${this.f_0x4bc6a58})") }
-    if heard.on { heard.call(">AActor::ProcessEvent(${blood_ark_client_core.ark_place(1, 0)},${blood_ark_client_core.ark_place(3, 0)},${blood_ark_client_core.ark_place(4, -96)})") }
+    if heard.on { heard.call(">UClass::FindFunctionByName(${heard.thing(this.class)},${heard.name(this.f_0x4bc6a58)},~)") }
+    if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(3, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -96))})") }
     if heard.on { heard.call(">TMulticastScriptDelegate<FWeakObjectPtr%3e::ProcessMulticastDelegate<UObject%3e(${heard.thing(blood_ark_client_core.ark_place(1, 976))},${heard.thing(blood_ark_client_core.ark_place(4, -48))})") }
     if heard.on && (b9) {
         heard.call(">folded%5bTSizedHeapAllocator<32%2cFMemory%3e::ForElementType<AActor * __ptr64%3e::ForElementType<AActor * __ptr64%3e/+264%5d()")
@@ -142,7 +142,7 @@ pub fn f_archive_using_custom_version(mut this: blood_ark_client_core.Nl_FArchiv
         heard.call(">TArray<FCustomVersion%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(this.custom_version_container)},${0u64})")
     }
     if heard.on && (b1) {
-        heard.call(">FCustomVersionContainer::SetVersion(${heard.thing(this.custom_version_container)},${blood_ark_client_core.ark_place(4, -24)},${0u64},${blood_ark_client_core.ark_place(4, -40)})")
+        heard.call(">FCustomVersionContainer::SetVersion(${heard.thing(this.custom_version_container)},${heard.thing(blood_ark_client_core.ark_place(4, -24))},${0u64},${heard.thing(blood_ark_client_core.ark_place(4, -40))})")
     }
     if heard.on && ((b1 && b35)) {
         heard.call(">TArray<FCustomVersion%2cTSizedDefaultAllocator<32%3e %3e::FindByKey<FGuid%3e(${heard.thing(this.custom_version_container)},${heard.thing(blood_ark_client_core.ark_place(4, -24))})")
@@ -253,7 +253,7 @@ pub fn f_duplicate_data_reader_serialize_fail(this: blood_ark_client_core.Nl_FDu
         heard.call(">UObjectBaseUtility::GetPathName(${heard.thing(n13_79190248.outer)},${heard.thing(0u64)},${heard.thing(blood_ark_client_core.ark_place(4, -24))})")
     }
     if heard.on && (b11) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${blood_ark_client_core.ark_place(6, 0)},${6u64})")
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${6u64})")
     }
     if heard.on && (b15) {
         heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_client_core.ark_place(4, -40))},${5u64})")
@@ -277,7 +277,7 @@ pub fn f_duplicate_data_reader_serialize_fail(this: blood_ark_client_core.Nl_FDu
         heard.call(">UObjectBaseUtility::GetPathName(${heard.thing(n13_79188160.outer)},${heard.thing(0u64)},${heard.thing(blood_ark_client_core.ark_place(4, -40))})")
     }
     if heard.on && (b21) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${blood_ark_client_core.ark_place(6, 0)},${6u64})")
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${6u64})")
     }
 }
 
@@ -582,7 +582,7 @@ pub fn f_light_heightfields_ps_serialize(mut this: blood_ark_client_core.Nl_FLig
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${48u64})")
     }
     if heard.on && (b19) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${blood_ark_client_core.ark_place(6, 0)},${96u64})")
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${96u64})")
     }
     if heard.on && (b19) {
         heard.call(">operator new(${120u64})")
@@ -600,7 +600,7 @@ pub fn f_light_heightfields_ps_serialize(mut this: blood_ark_client_core.Nl_FLig
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heap5.members_data},${96u64})")
     }
     if heard.on && (b19) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b19) {
         heard.call(">DoStringArchive(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 648))},${arg1_obj.ar_max_serialize_size.to_u64()})")
@@ -884,19 +884,19 @@ pub fn f_package_name_get_long_package_asset_name(this: blood_ark_client_core.Nl
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${(arg1_obj.count.to_u32().to_u64() << 1u64)})")
     }
     if heard.on && (b6) {
-        heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${arg1_obj.data},${v7.wrapping_add(v7)})")
+        heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${arg1_obj.data},${v7.wrapping_add(v7)})")
     }
     if heard.on && (b23) {
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v25})")
     }
     if heard.on && (b23) {
-        heard.call(">wcsncpy(${blood_ark_client_core.ark_place(6, 0)},${(if b1 { 0x14473fcc8u64 } else { arg1_obj.data }).wrapping_add(((v13.to_i32().to_i64().to_u64() & 0x7fffffffffffffffu64) << 1u64))},${v19.to_i32().to_i64().to_u64().wrapping_add(0xffffffffffffffffu64)})")
+        heard.call(">wcsncpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${(if b1 { 0x14473fcc8u64 } else { arg1_obj.data }).wrapping_add(((v13.to_i32().to_i64().to_u64() & 0x7fffffffffffffffu64) << 1u64))},${v19.to_i32().to_i64().to_u64().wrapping_add(0xffffffffffffffffu64)})")
     }
     if heard.on && ((b8 && (((b6 || b17) || b20) && b26))) {
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${v25})")
     }
     if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${(v27.to_u64() << 1u64)})") }
-    if heard.on { heard.call(">memcpy(${blood_ark_client_core.ark_place(6, 0)},${v28},${v29.wrapping_add(v29)})") }
+    if heard.on { heard.call(">memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${v28},${v29.wrapping_add(v29)})") }
     if heard.on && (b6) {
         heard.call(">FMalloc::Free(${v28})")
     }
@@ -1069,7 +1069,7 @@ pub fn f_plugin_manager_check_module_compatibility(mut this: blood_ark_client_co
         heard.call(">FPaths::CollapseRelativeDirectories(${heard.thing(blood_ark_client_core.ark_place(4, -1400))})")
     }
     if heard.on && (b16) {
-        heard.call(">FString::ReplaceInline(${blood_ark_client_core.ark_place(4, -1400)},${0x1440f5964u64})")
+        heard.call(">FString::ReplaceInline(${heard.thing(blood_ark_client_core.ark_place(4, -1400))},${0x1440f5964u64})")
     }
     if heard.on && (b16) {
         heard.call(">FString::TrimToNullTerminator(${heard.thing(blood_ark_client_core.ark_place(4, -1400))})")
@@ -1078,13 +1078,13 @@ pub fn f_plugin_manager_check_module_compatibility(mut this: blood_ark_client_co
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${34u64})")
     }
     if heard.on && (b16) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${blood_ark_client_core.ark_place(6, 0)},${50u64})")
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${50u64})")
     }
     if heard.on && (b16) {
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${50u64})")
     }
     if heard.on && (b16) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b16) {
         heard.call(">FWindowsPlatformFile::DirectoryExists(${0x144c0b188u64},${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
@@ -1102,7 +1102,7 @@ pub fn f_plugin_manager_check_module_compatibility(mut this: blood_ark_client_co
         heard.call(">FPaths::NormalizeDirectoryName(${heard.thing(blood_ark_client_core.ark_place(4, -1496))})")
     }
     if heard.on && (b16) {
-        heard.call(">FString::ReplaceInline(${blood_ark_client_core.ark_place(4, -1496)},${0x1440f4814u64})")
+        heard.call(">FString::ReplaceInline(${heard.thing(blood_ark_client_core.ark_place(4, -1496))},${0x1440f4814u64})")
     }
     if heard.on && (b16) {
         heard.call(">FString::EndsWith(${heard.thing(blood_ark_client_core.ark_place(4, -1496))},${0x1440f47dcu64},${1u64})")
@@ -1120,16 +1120,16 @@ pub fn f_plugin_manager_check_module_compatibility(mut this: blood_ark_client_co
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${6u64})")
     }
     if heard.on && (b16) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${blood_ark_client_core.ark_place(6, 0)},${50u64})")
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${50u64})")
     }
     if heard.on && (b16) {
         heard.call(">folded%5bTArray<FActiveVertexAnim%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+11%5d()")
     }
     if heard.on && (b16) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b16) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b16) {
         heard.call(">FPaths::ConvertRelativePathToFull(${heard.thing(blood_ark_client_core.ark_place(4, -1384))})")
@@ -1150,7 +1150,7 @@ pub fn f_plugin_manager_check_module_compatibility(mut this: blood_ark_client_co
         heard.call(">FPaths::CollapseRelativeDirectories(${heard.thing(blood_ark_client_core.ark_place(4, -1656))})")
     }
     if heard.on && (b16) {
-        heard.call(">FString::ReplaceInline(${blood_ark_client_core.ark_place(4, -1656)},${0x1440f5964u64})")
+        heard.call(">FString::ReplaceInline(${heard.thing(blood_ark_client_core.ark_place(4, -1656))},${0x1440f5964u64})")
     }
     if heard.on && (b16) {
         heard.call(">FString::TrimToNullTerminator(${heard.thing(blood_ark_client_core.ark_place(4, -1656))})")
@@ -1165,19 +1165,19 @@ pub fn f_plugin_manager_check_module_compatibility(mut this: blood_ark_client_co
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${50u64})")
     }
     if heard.on && (b16) {
-        heard.call(">FString::ReplaceInline(${blood_ark_client_core.ark_place(4, -1384)},${0x1440f47a4u64})")
+        heard.call(">FString::ReplaceInline(${heard.thing(blood_ark_client_core.ark_place(4, -1384))},${0x1440f47a4u64})")
     }
     if heard.on && (b16) {
         heard.call(">FPaths::CollapseRelativeDirectories(${heard.thing(blood_ark_client_core.ark_place(4, -1384))})")
     }
     if heard.on && (b16) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b16) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b16) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b16) {
         heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_client_core.ark_place(4, -1304))},${20u64})")
@@ -1189,13 +1189,13 @@ pub fn f_plugin_manager_check_module_compatibility(mut this: blood_ark_client_co
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${40u64})")
     }
     if heard.on && (b16) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${blood_ark_client_core.ark_place(6, 0)},${56u64})")
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${56u64})")
     }
     if heard.on && (b16) {
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${56u64})")
     }
     if heard.on && (b16) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b16) {
         heard.call(">FWindowsPlatformFile::DirectoryExists(${0x144c0b188u64},${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
@@ -1213,7 +1213,7 @@ pub fn f_plugin_manager_check_module_compatibility(mut this: blood_ark_client_co
         heard.call(">FPaths::NormalizeDirectoryName(${heard.thing(blood_ark_client_core.ark_place(4, -1496))})")
     }
     if heard.on && (b16) {
-        heard.call(">FString::ReplaceInline(${blood_ark_client_core.ark_place(4, -1496)},${0x1440f4814u64})")
+        heard.call(">FString::ReplaceInline(${heard.thing(blood_ark_client_core.ark_place(4, -1496))},${0x1440f4814u64})")
     }
     if heard.on && (b16) {
         heard.call(">FString::EndsWith(${heard.thing(blood_ark_client_core.ark_place(4, -1496))},${0x1440f47dcu64},${1u64})")
@@ -1231,16 +1231,16 @@ pub fn f_plugin_manager_check_module_compatibility(mut this: blood_ark_client_co
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${6u64})")
     }
     if heard.on && (b16) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${blood_ark_client_core.ark_place(6, 0)},${56u64})")
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${56u64})")
     }
     if heard.on && (b16) {
         heard.call(">folded%5bTArray<FActiveVertexAnim%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+11%5d()")
     }
     if heard.on && (b16) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b16) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b16) {
         heard.call(">FPaths::ConvertRelativePathToFull(${heard.thing(blood_ark_client_core.ark_place(4, -1384))})")
@@ -1261,7 +1261,7 @@ pub fn f_plugin_manager_check_module_compatibility(mut this: blood_ark_client_co
         heard.call(">FPaths::CollapseRelativeDirectories(${heard.thing(blood_ark_client_core.ark_place(4, -1656))})")
     }
     if heard.on && (b16) {
-        heard.call(">FString::ReplaceInline(${blood_ark_client_core.ark_place(4, -1656)},${0x1440f5964u64})")
+        heard.call(">FString::ReplaceInline(${heard.thing(blood_ark_client_core.ark_place(4, -1656))},${0x1440f5964u64})")
     }
     if heard.on && (b16) {
         heard.call(">FString::TrimToNullTerminator(${heard.thing(blood_ark_client_core.ark_place(4, -1656))})")
@@ -1276,28 +1276,28 @@ pub fn f_plugin_manager_check_module_compatibility(mut this: blood_ark_client_co
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${56u64})")
     }
     if heard.on && (b16) {
-        heard.call(">FString::ReplaceInline(${blood_ark_client_core.ark_place(4, -1384)},${0x1440f47a4u64})")
+        heard.call(">FString::ReplaceInline(${heard.thing(blood_ark_client_core.ark_place(4, -1384))},${0x1440f47a4u64})")
     }
     if heard.on && (b16) {
         heard.call(">FPaths::CollapseRelativeDirectories(${heard.thing(blood_ark_client_core.ark_place(4, -1384))})")
     }
     if heard.on && (b16) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b16) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b16) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b16) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b16) {
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${this.f_0x4c07460},${34u64})")
     }
     if heard.on && (b16) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b16) {
         heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_client_core.ark_place(4, -1176))},${17u64})")
@@ -1306,7 +1306,7 @@ pub fn f_plugin_manager_check_module_compatibility(mut this: blood_ark_client_co
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${34u64})")
     }
     if heard.on && (b16) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${blood_ark_client_core.ark_place(6, 0)},${50u64})")
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${50u64})")
     }
     if heard.on && (b16) {
         heard.call(">`FPluginManager::DiscoverAllPlugins'::`2'::Local::FindPluginsIn(${heard.thing(blood_ark_client_core.ark_place(4, -1096))})")
@@ -1327,7 +1327,7 @@ pub fn f_plugin_manager_check_module_compatibility(mut this: blood_ark_client_co
         heard.call(">FPaths::NormalizeDirectoryName(${heard.thing(blood_ark_client_core.ark_place(4, -1336))})")
     }
     if heard.on && (b16) {
-        heard.call(">FString::ReplaceInline(${blood_ark_client_core.ark_place(4, -1336)},${0x1440f4814u64})")
+        heard.call(">FString::ReplaceInline(${heard.thing(blood_ark_client_core.ark_place(4, -1336))},${0x1440f4814u64})")
     }
     if heard.on && (b16) {
         heard.call(">FString::EndsWith(${heard.thing(blood_ark_client_core.ark_place(4, -1336))},${0x1440f47dcu64},${1u64})")
@@ -1357,16 +1357,16 @@ pub fn f_plugin_manager_check_module_compatibility(mut this: blood_ark_client_co
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${0u64},${6u64})")
     }
     if heard.on && (b16) {
-        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${blood_ark_client_core.ark_place(6, 0)},${48u64})")
+        heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${48u64})")
     }
     if heard.on && (b16) {
         heard.call(">folded%5bTArray<FActiveVertexAnim%2cTSizedDefaultAllocator<32%3e %3e::operator%3d/+11%5d()")
     }
     if heard.on && (b16) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b16) {
-        heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})")
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
     }
     if heard.on && (b16) {
         heard.call(">FPaths::ConvertRelativePathToFull(${heard.thing(blood_ark_client_core.ark_place(4, -1224))})")
@@ -1411,7 +1411,7 @@ pub fn f_plugin_reference_descriptor_read_array(this: blood_ark_client_core.Nl_F
     if heard.on && ((!b8 && (b6 && (n15_2.weak_reference_count != 1i32)))) {
         heard.call(">FReferenceControllerBase::DestroyObject(${n15_2.object})")
     }
-    if heard.on { heard.call(">FMalloc::Free(${blood_ark_client_core.ark_place(6, 0)})") }
+    if heard.on { heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})") }
     true
 }
 

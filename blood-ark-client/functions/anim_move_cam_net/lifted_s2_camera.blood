@@ -23,7 +23,7 @@ pub fn a_skeletal_mesh_actor_begin_anim_control(mut this: blood_ark_client_core.
         heard.call(">StaticConstructObject(${v9},${this.class})")
     }
     if heard.on && (b8) {
-        heard.call(">UAnimInstance::InitializeAnimation(${blood_ark_client_core.ark_place(16, 0)},${this.class})")
+        heard.call(">UAnimInstance::InitializeAnimation(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${this.class})")
     }
     this.primary_actor_tick_tick_visited_g_frame_counter = ((if b6 { (if b5 { this.f_0x7b8 } else { this.primary_actor_tick_tick_visited_g_frame_counter.to_u8() }) } else { this.f_0x7b8 }).to_u32() | ((if b6 { (if b5 { 0u8 } else { this.primary_actor_tick_tick_visited_g_frame_counter.to_u8() }) } else { 0u8 }).to_u32() << 8u32) | ((if b6 { (if b5 { 0u8 } else { this.primary_actor_tick_tick_visited_g_frame_counter.to_u8() }) } else { 0u8 }).to_u32() << 16u32) | ((if b6 { (if b5 { 0u8 } else { this.primary_actor_tick_tick_visited_g_frame_counter.to_u8() }) } else { 0u8 }).to_u32() << 24u32)).to_i32()
 }
@@ -280,7 +280,7 @@ pub fn u_camera_modifier_climbing_update_climbing_target_location(this: blood_ar
         heard.call(">UStruct::IsChildOf(${heard.thing(n1_0.climbing_settings_class_class)},${heard.thing(v74)})")
     }
     if heard.on && (b71) {
-        heard.call(">APawn::GetActorEyesViewPoint(${v76},${blood_ark_client_core.ark_place(4, -968)})")
+        heard.call(">APawn::GetActorEyesViewPoint(${v76},${heard.thing(blood_ark_client_core.ark_place(4, -968))})")
     }
     if heard.on && (b71) {
         heard.call(">AShooterWeapon_Climb::IsClimbingHanging(${heard.thing(this.owning_weapon)})")
@@ -316,7 +316,7 @@ pub fn u_camera_modifier_climbing_update_climbing_target_location(this: blood_ar
         heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::ForElementType<FSetElementId%3e(${heard.thing(blood_ark_client_core.ark_place(4, -104))})")
     }
     if heard.on && (b79) {
-        heard.call(">TSet<unsigned int%2cDefaultKeyFuncs<unsigned int%2c0%3e%2cFDefaultSetAllocator%3e::Emplace<unsigned int%3e(${heard.thing(blood_ark_client_core.ark_place(4, -160))},${blood_ark_client_core.ark_place(4, -2280)},${blood_ark_client_core.ark_place(4, -2264)},${heard.thing(this.camera_owner)})")
+        heard.call(">TSet<unsigned int%2cDefaultKeyFuncs<unsigned int%2c0%3e%2cFDefaultSetAllocator%3e::Emplace<unsigned int%3e(${heard.thing(blood_ark_client_core.ark_place(4, -160))},${heard.thing(blood_ark_client_core.ark_place(4, -2280))},${heard.thing(blood_ark_client_core.ark_place(4, -2264))},${heard.thing(this.camera_owner)})")
     }
     if heard.on && (b79) {
         heard.call(">folded%5bTSparseArray<TSetElement<EPrimalEquipmentType::Type%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::AddUninitialized/+4%5d()")
@@ -355,7 +355,7 @@ pub fn u_camera_modifier_climbing_update_climbing_target_location(this: blood_ar
         heard.call(">folded%5bTSet<EPrimalEquipmentType::Type%2cDefaultKeyFuncs<EPrimalEquipmentType::Type%2c0%3e%2cFDefaultSetAllocator%3e::ConditionalRehash/+3%5d()")
     }
     if heard.on && (b79) {
-        heard.call(">TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator>::Rehash(${blood_ark_client_core.ark_place(4, -160)},${1u64})")
+        heard.call(">TSet<int,DefaultKeyFuncs<int,0>,FDefaultSetAllocator>::Rehash(${heard.thing(blood_ark_client_core.ark_place(4, -160))},${1u64})")
     }
     if heard.on && (b71) {
         heard.call(">FRotator::Vector(${heard.thing(arg3)})")
@@ -376,7 +376,7 @@ pub fn u_camera_modifier_climbing_update_climbing_target_location(this: blood_ar
         heard.call(">UWorld::SweepSingle(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -504))},${heard.thing(blood_ark_client_core.ark_place(4, -2024))},${heard.thing(arg2)})")
     }
     if heard.on && (b82) {
-        heard.call(">GeomSweepSingle(${blood_ark_client_core.ark_place(16, 0)},${blood_ark_client_core.ark_place(4, -204)})")
+        heard.call(">GeomSweepSingle(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -204))})")
     }
     if heard.on && (b71) {
         heard.call(">AActor::GetActorUpVector(${heard.thing(v76)})")
@@ -388,7 +388,7 @@ pub fn u_camera_modifier_climbing_update_climbing_target_location(this: blood_ar
         heard.call(">UWorld::SweepSingle(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -504))},${heard.thing(blood_ark_client_core.ark_place(4, -2024))},${heard.thing(arg2)})")
     }
     if heard.on && (b82) {
-        heard.call(">GeomSweepSingle(${blood_ark_client_core.ark_place(16, 0)},${blood_ark_client_core.ark_place(4, -268)})")
+        heard.call(">GeomSweepSingle(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -268))})")
     }
     if heard.on && (b71) {
         heard.call(">`vector constructor iterator'()")
@@ -409,7 +409,7 @@ pub fn u_camera_modifier_climbing_update_climbing_target_location(this: blood_ar
         heard.call(">UWorld::SweepSingle(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -504))},${heard.thing(blood_ark_client_core.ark_place(4, -2024))},${heard.thing(arg2)})")
     }
     if heard.on && (b71) {
-        heard.call(">GeomSweepSingle(${blood_ark_client_core.ark_place(16, 0)},${blood_ark_client_core.ark_place(4, -236)})")
+        heard.call(">GeomSweepSingle(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -236))})")
     }
     if heard.on && (b71) {
         heard.call(">FCollisionShape::MakeBox(${heard.thing(blood_ark_client_core.ark_place(4, -220))})")
@@ -418,7 +418,7 @@ pub fn u_camera_modifier_climbing_update_climbing_target_location(this: blood_ar
         heard.call(">UWorld::SweepSingle(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -504))},${heard.thing(blood_ark_client_core.ark_place(4, -2024))},${heard.thing(arg2)})")
     }
     if heard.on && (b71) {
-        heard.call(">GeomSweepSingle(${blood_ark_client_core.ark_place(16, 0)},${blood_ark_client_core.ark_place(4, -220)})")
+        heard.call(">GeomSweepSingle(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -220))})")
     }
     if heard.on && (b71) {
         heard.call(">FCollisionShape::MakeBox(${heard.thing(blood_ark_client_core.ark_place(4, -252))})")
@@ -427,7 +427,7 @@ pub fn u_camera_modifier_climbing_update_climbing_target_location(this: blood_ar
         heard.call(">UWorld::SweepSingle(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -504))},${heard.thing(blood_ark_client_core.ark_place(4, -2024))},${heard.thing(arg2)})")
     }
     if heard.on && (b71) {
-        heard.call(">GeomSweepSingle(${blood_ark_client_core.ark_place(16, 0)},${blood_ark_client_core.ark_place(4, -252)})")
+        heard.call(">GeomSweepSingle(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -252))})")
     }
     if heard.on && (b71) {
         heard.call(">FCollisionQueryParams::~FCollisionQueryParams(${heard.thing(blood_ark_client_core.ark_place(4, -184))})")

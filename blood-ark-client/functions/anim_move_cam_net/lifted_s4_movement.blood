@@ -487,25 +487,25 @@ pub fn u_character_movement_component_floor_sweep_test(this: blood_ark_client_co
     let b13 = ((b11 || (b12 && b2)) || ((b12 && !b2) && (std.f32.is_nan(arg5_obj.box_half_extent_z) || (std.f32.from_bits(0x38d1b717u32) < arg5_obj.box_half_extent_z))))
     if heard.on { heard.call(">UWorld::SweepSingle(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(arg1)},${heard.thing(arg2)},${heard.thing(arg3)})") }
     if heard.on && (b4) {
-        heard.call(">GeomSweepSingle(${blood_ark_client_core.ark_place(16, 0)},${blood_ark_client_core.ark_place(4, -56)})")
+        heard.call(">GeomSweepSingle(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -56))})")
     }
     if heard.on && (b5) {
-        heard.call(">RaycastSingle(${blood_ark_client_core.ark_place(16, 0)},${arg1})")
+        heard.call(">RaycastSingle(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${arg1})")
     }
     if heard.on && (this.b_use_flat_base_for_floor_checks) {
         heard.call(">UWorld::SweepSingle(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(arg1)},${heard.thing(arg2)},${heard.thing(arg3)})")
     }
     if heard.on && (b4) {
-        heard.call(">GeomSweepSingle(${blood_ark_client_core.ark_place(16, 0)},${blood_ark_client_core.ark_place(4, -56)})")
+        heard.call(">GeomSweepSingle(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -56))})")
     }
     if heard.on && (b5) {
-        heard.call(">RaycastSingle(${blood_ark_client_core.ark_place(16, 0)},${arg1})")
+        heard.call(">RaycastSingle(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${arg1})")
     }
     if heard.on && ((b6 && b13)) {
-        heard.call(">GeomSweepSingle(${blood_ark_client_core.ark_place(16, 0)},${arg5})")
+        heard.call(">GeomSweepSingle(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${arg5})")
     }
     if heard.on && ((b6 && !b13)) {
-        heard.call(">RaycastSingle(${blood_ark_client_core.ark_place(16, 0)},${arg1})")
+        heard.call(">RaycastSingle(${heard.thing(blood_ark_client_core.ark_place(16, 0))},${arg1})")
     }
     false
 }
@@ -1342,10 +1342,10 @@ pub fn u_character_movement_component_process_landed(mut this: blood_ark_client_
         heard.call(">ACharacter::OnLanded(${heard.thing(this.character_owner)},${heard.thing(arg1)})")
     }
     if heard.on && (b31) {
-        heard.call(">UClass::FindFunctionByName(${n1_0.class},${this.f_0x4bc69a0})")
+        heard.call(">UClass::FindFunctionByName(${heard.thing(n1_0.class)},${heard.name(this.f_0x4bc69a0)},~)")
     }
     if heard.on && (b31) {
-        heard.call(">AActor::ProcessEvent(${this.character_owner},${blood_ark_client_core.ark_place(3, 0)},${blood_ark_client_core.ark_place(4, -224)})")
+        heard.call(">AActor::ProcessEvent(${heard.thing(this.character_owner)},${heard.thing(blood_ark_client_core.ark_place(3, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -224))})")
     }
     if heard.on && (((b4 || b32) && (b30 && b32))) {
         heard.call(">ACharacter::ShouldNotifyLanded(${heard.thing(this.character_owner)},${heard.thing(arg1)})")
