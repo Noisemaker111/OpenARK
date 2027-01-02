@@ -359,3 +359,60 @@ test "final AShooterCharacter RPCs and remaining transfer/ARK/floating-text/ping
     assert ev.steam_inv_removed_qty == 3u64 && ev.server_notifications.len() == 1u64
     assert ev.server_notifications[0].message_text == "SOTF Notice"
 }
+
+test "final 15 RPCs complete 100 percent of PC, Character, and InventoryComponent client RPCs" {
+    let cache = craft_guid_cache()
+    let ev = LiveRpcEvents.empty()
+    ev.note_own_inventory(7693u32)
+    ev.inventory_items.push(ReplicatedInventoryItem {
+        item_id1: 65537u32, item_id2: 7u32, archetype_guid: 323u32, quantity: 1u32,
+        slot_index: 0i32, equipped: false, class_name: "PrimalItem_WeaponStonePick_C",
+        is_blueprint: false, allow_removal_from_inventory: true,
+    })
+
+    let ch_actors = Map.new<u32, u32>()
+    ch_actors.insert(CLIENT_CH_FIRST_STRUCTURE, 200u32)
+    let guid_cache = ClientNetGuidCache.new()
+    let status = ReplicatedPlayerStatus.default_empty()
+    let actors = Map.new<u32, ReplicatedActorState>()
+    let structures = Map.new<u32, ReplicatedStructureState>()
+    let day_t: Option<f32> = .None
+    let dino_channels = Map.new<u32, u32>()
+    let _ = decode_actor_channel_bunch_full_into(inv_rpc_bunch(7693u32, "NetAddItemToSlot", [wire_pair(65537u32, 7u32), wire_whole(4i32), wire_bit(true)]), mut guid_cache, mut ch_actors, mut status, mut actors, mut structures, mut day_t, mut dino_channels, mut ev)?
+    assert ev.net_add_item_to_slot_events == 1u64 && ev.inventory_items[0].slot_index == 4i32
+
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientUploadedDinosLoaded", [wire_group([])], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientUploadedCharactersLoaded", [wire_bit(true), wire_group([])], WireItems.none())?)? == 1u64
+    assert ev.uploaded_dinos_count == 0u64 && ev.uploaded_chars_success is .Some(true)
+
+    let guid0 = wire_type("{Guid}").nothing()
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientSendArkDataPayloadBegin", [
+        guid0.clone(), wire_number_for_test(1u64), wire_text("PrimalItem"), wire_text("tag"), wire_text("MyItem"), wire_group([]), wire_whole(1i32), wire_whole(2i32),
+    ], WireItems.none())?)? == 1u64
+    assert ev.ark_payload_active && ev.ark_payload_name == "MyItem"
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientSendArkDataPayload", [
+        guid0.clone(), wire_number_for_test(1u64), wire_group([wire_number_for_test(1u64), wire_number_for_test(2u64), wire_number_for_test(3u64)]),
+    ], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientSendArkDataPayloadEnd", [
+        guid0, wire_number_for_test(1u64), wire_number_for_test(888u64),
+    ], WireItems.none())?)? == 1u64
+    assert !ev.ark_payload_active && ev.ark_payload_bytes_len == 3u64 && ev.ark_payload_player_data_id == 888u64 && ev.ark_payload_completed == 1u64
+
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientReceiveDinoAncestors", [
+        wire_object(950u32), wire_group([]), wire_group([]), wire_whole(2i32), wire_whole(3i32),
+    ], WireItems.none())?)? == 1u64
+    assert ev.last_dino_ancestors_guid == 950u32 && ev.last_dino_mut_female == 2i32 && ev.last_dino_mut_male == 3i32
+
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientDataSetRPC", [wire_group([])], WireItems.none())?)? == 1u64
+    assert ev.data_set_rpcs_received == 1u64
+    let params = wire_type("{BPNetExecParams}").nothing()
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientProcessItemNetExecCommandBP", [
+        wire_object(7693u32), wire_pair(65537u32, 7u32), wire_bit(false), wire_text("Ping"), params.clone(),
+    ], WireItems.none())?)? == 1u64
+    assert ev.item_net_exec_count == 1u64 && ev.last_item_net_exec_cmd == "Ping"
+    // Foreign inventory exec command must be ignored.
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientProcessItemNetExecCommandUnreliableBP", [
+        wire_object(7800u32), wire_pair(65537u32, 7u32), wire_bit(false), wire_text("Bad"), params,
+    ], WireItems.none())?)? == 1u64
+    assert ev.item_net_exec_count == 1u64 && ev.last_item_net_exec_cmd == "Ping"
+}

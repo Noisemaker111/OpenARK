@@ -203,6 +203,30 @@ pub fn decode_inventory_subobject_rpc_block(
             ))
             1u64
         }
+        "NetAddItemToSlot" => {
+            let id = h.word("ItemID")
+            let (id1, id2) = (id.parts[0].n.to_u32(), id.parts[1].n.to_u32())
+            let slot = h.word("SlotIndex").i32()
+            if inv_guid == events.remote_inventory_guid {
+                for i in 0..events.remote_inventory_items.len() {
+                    if events.remote_inventory_items[i].item_id1 == id1 && events.remote_inventory_items[i].item_id2 == id2 {
+                        events.remote_inventory_items[i].slot_index = slot
+                        events.inventory_revision += 1u64
+                        break
+                    }
+                }
+            } else if inv_guid == events.own_inventory_guid {
+                for i in 0..events.inventory_items.len() {
+                    if events.inventory_items[i].item_id1 == id1 && events.inventory_items[i].item_id2 == id2 {
+                        events.inventory_items[i].slot_index = slot
+                        events.inventory_revision += 1u64
+                        break
+                    }
+                }
+            }
+            events.net_add_item_to_slot_events += 1u64
+            1u64
+        }
         _ => 0u64
     }
 }
@@ -1147,6 +1171,78 @@ pub fn decode_server_client_rpc_block_with_cache(
         "Client_ReceivePing" => {
             events.pings_received += 1u64
         }
+        "ClientUploadedDinosLoaded" => {
+            events.uploaded_dinos_count = h.word("UploadedDinosDataListings").parts.len()
+        }
+        "ClientUploadedCharactersLoaded" => {
+            events.uploaded_chars_success = .Some(h.word("Success").n != 0u64)
+            events.uploaded_chars_count = h.word("UploadedCharactersDataListings").parts.len()
+        }
+        "ClientUpdateItemCustomData" => {
+            let inventory = h.word("forInventory")
+            if inventory.n == 0u64 { return 1u64 }
+            if !events.is_remote(inventory) && events.is_foreign_own_inventory(inventory.n.to_u32()) { return 1u64 }
+            let id = h.word("ItemID")
+            events.item_custom_data_updates += 1u64
+            events.last_custom_data_item_id = (id.parts[0].n.to_u32(), id.parts[1].n.to_u32())
+            events.inventory_revision += 1u64
+        }
+        "ClientShowLeaderboard" => {
+            events.leaderboard_type_guid = h.word("LeaderboardType").n.to_u32()
+            events.leaderboard_mission_tag = h.word("MissionTag").text.clone()
+            events.leaderboard_row_count = h.word("LeaderboardRows").parts.len()
+            events.leaderboard_has_latest = h.word("bPlayerHasValidLatestScore").n != 0u64
+        }
+        "ClientServerSOTFNotification" => {
+            let color = h.word("MessageColor")
+            events.server_notifications.push(ReceivedServerNotification {
+                message_text: h.word("MessageText").text.clone(),
+                color_bits: [color.parts[0u64].n.to_u32(), color.parts[1u64].n.to_u32(), color.parts[2u64].n.to_u32(), color.parts[3u64].n.to_u32()],
+                display_scale: h.word("DisplayScale").f32(),
+                display_time: h.word("DisplayTime").f32(),
+                icon_guid: h.word("MessageIcon").n.to_u32(),
+                sound_guid: h.word("SoundToPlay").n.to_u32(),
+                message_type_id: h.word("NotificationType").n.to_u32().to_i32(),
+            })
+        }
+        "ClientSendArkDataPayloadBegin" => {
+            events.ark_payload_active = true
+            events.ark_payload_data_class = h.word("DataClass").text.clone()
+            events.ark_payload_name = h.word("Name").text.clone()
+            events.ark_payload_bytes_len = 0u64
+        }
+        "ClientSendArkDataPayload" => {
+            events.ark_payload_bytes_len += h.word("DataBytes").parts.len()
+        }
+        "ClientSendArkDataPayloadEnd" => {
+            events.ark_payload_active = false
+            events.ark_payload_player_data_id = h.word("PlayerDataID").n
+            events.ark_payload_completed += 1u64
+        }
+        "ClientReceiveDinoAncestors" => {
+            events.last_dino_ancestors_guid = h.word("ForDino").n.to_u32()
+            events.last_dino_mut_female = h.word("RandomMutationsFemale").i32()
+            events.last_dino_mut_male = h.word("RandomMutationsMale").i32()
+        }
+        "ClientProcessItemNetExecCommandBP" | "ClientProcessItemNetExecCommandUnreliableBP" => {
+            let inventory = h.word("forInventory")
+            if inventory.n != 0u64 && !events.is_remote(inventory) && events.is_foreign_own_inventory(inventory.n.to_u32()) {
+                return 1u64
+            }
+            events.item_net_exec_count += 1u64
+            events.last_item_net_exec_cmd = h.word("CommandName").text.clone()
+        }
+        "ClientPlayerIsValidToDownload" => {
+            events.last_player_valid_to_download = .Some(h.word("bIsValid").n != 0u64)
+        }
+        "ClientDataSetRPC" => {
+            events.data_set_rpcs_received += 1u64
+            events.last_data_set_count = h.word("dataSets").parts.len()
+        }
+        "Client_ReceivePingResponse" => {
+            events.ping_responses_received += 1u64
+            events.last_ping_responder_guid = h.word("RespondingPlayer").n.to_u32()
+        }
         _ => { if !client_command(h.call.name) { return 0u64 } }
     }
     1u64
@@ -1542,6 +1638,33 @@ pub struct LiveRpcEvents {
     pub structures_on_floor_count: u64
     pub taming_info_count: u64
     pub pings_received: u64
+    /// Final 15 RPCs completing 100% coverage of PC, Character, and InventoryComponent.
+    pub net_add_item_to_slot_events: u64
+    pub uploaded_dinos_count: u64
+    pub uploaded_chars_success: Option<bool>
+    pub uploaded_chars_count: u64
+    pub item_custom_data_updates: u64
+    pub last_custom_data_item_id: (u32, u32)
+    pub leaderboard_type_guid: u32
+    pub leaderboard_mission_tag: str
+    pub leaderboard_row_count: u64
+    pub leaderboard_has_latest: bool
+    pub ark_payload_active: bool
+    pub ark_payload_data_class: str
+    pub ark_payload_name: str
+    pub ark_payload_bytes_len: u64
+    pub ark_payload_player_data_id: u64
+    pub ark_payload_completed: u64
+    pub last_dino_ancestors_guid: u32
+    pub last_dino_mut_female: i32
+    pub last_dino_mut_male: i32
+    pub item_net_exec_count: u64
+    pub last_item_net_exec_cmd: str
+    pub last_player_valid_to_download: Option<bool>
+    pub data_set_rpcs_received: u64
+    pub last_data_set_count: u64
+    pub ping_responses_received: u64
+    pub last_ping_responder_guid: u32
     /// Persistent object graph backing generated `UPrimalItem::get_crafting_percent`.
     pub craft_graph: CraftRuntimeGraph
 }
@@ -1753,6 +1876,32 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
         structures_on_floor_count: 0u64,
         taming_info_count: 0u64,
         pings_received: 0u64,
+        net_add_item_to_slot_events: 0u64,
+        uploaded_dinos_count: 0u64,
+        uploaded_chars_success: .None,
+        uploaded_chars_count: 0u64,
+        item_custom_data_updates: 0u64,
+        last_custom_data_item_id: (0u32, 0u32),
+        leaderboard_type_guid: 0u32,
+        leaderboard_mission_tag: "",
+        leaderboard_row_count: 0u64,
+        leaderboard_has_latest: false,
+        ark_payload_active: false,
+        ark_payload_data_class: "",
+        ark_payload_name: "",
+        ark_payload_bytes_len: 0u64,
+        ark_payload_player_data_id: 0u64,
+        ark_payload_completed: 0u64,
+        last_dino_ancestors_guid: 0u32,
+        last_dino_mut_female: 0i32,
+        last_dino_mut_male: 0i32,
+        item_net_exec_count: 0u64,
+        last_item_net_exec_cmd: "",
+        last_player_valid_to_download: .None,
+        data_set_rpcs_received: 0u64,
+        last_data_set_count: 0u64,
+        ping_responses_received: 0u64,
+        last_ping_responder_guid: 0u32,
         craft_graph: CraftRuntimeGraph.new(),
     }
 }
