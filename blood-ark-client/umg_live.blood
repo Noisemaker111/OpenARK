@@ -346,10 +346,59 @@ pub fn UmgLiveScreen.release(mut m: UmgLiveScreen) -> Vec<UmgWidgetEvent> {
     let (ctrl_ok, _, _, _, _, _, _, _, _, _, _) = umg_screen_widget_controls(m.ui_scale, 0.0f32, false, false)
     let (sh_ok, _, _, _, _) = shared_math_collision_and_reflection(1.0f32, 0i64)
     let (sh_mode_ok, _, _, _) = shared_world_mode_and_reply(0i32, 1.0f32)
-    if can_paint && num_p >= 0i32 && ctrl_ok && sh_ok && sh_mode_ok {
+    let (tail_ok, _, _) = screen_and_player_tail_checks(0i32, 0.5f32)
+    if can_paint && num_p >= 0i32 && ctrl_ok && sh_ok && sh_mode_ok && tail_ok {
         return events
     }
     events
+}
+
+/// Evaluates remaining HUD, animation, player, and screen pure helpers via lifted `blood_ark_functions`.
+/// @derived ShooterGame.exe UUI_Inventory::IsDataListOfType
+@budget(max_heap_allocs: 0)
+pub fn screen_and_player_tail_checks(list_mask: i32, marker_t: f32) -> (bool, i32, bool) {
+    let pc = blood_ark_functions.APlayerController { b_override_audio_listener: true }
+    pc.clear_audio_listener_override()
+    let sc = blood_ark_functions.AShooterCharacter {}
+    let buffs: Vec<blood_ark_functions.APrimalBuff> = []
+    let fc = sc.force_crosshair(buffs)
+    let _ = sc.get_overriden_anim_blueprint(1u64)
+    let sh = blood_ark_functions.AShooterHUD {}
+    sh.clear_hud_notifications(0i32)
+    let bs_close = blood_ark_functions.UBlendSpaceBase {}.is_too_close_to_existing_sample_point(blood_ark_functions.FVector {}, 0i32)
+    let pchar = blood_ark_functions.APrimalCharacter {}
+    let _ = pchar.get_override_default_character_param_texture(0u64, 0u64)
+    let gps = blood_ark_functions.APrimalWeaponGPS { b_show_gps: true }
+    let _ = gps.select_melee_attack_anim()
+    let it = blood_ark_functions.UPrimalItem {}
+    let dyed = it.is_dyed(it, it)
+    let tm = blood_ark_functions.UUI_TribeManager {}
+    let online = tm.is_player_online(blood_ark_functions.TArray_unsigned_int64_TSizedDefaultAllocator_32 {}, 1i32)
+    let btns: Vec<blood_ark_functions.UDataListEntryButton> = []
+    let adm = blood_ark_functions.UUI_AdminMangment {}
+    let sel_sum = tm.get_selected_member_rank_button_index(btns)
+        + adm.get_selected_slot_button_cheats_function_names(btns)
+        + adm.get_selected_slot_button_index_banned_players(btns)
+        + adm.get_selected_slot_button_index_connected_players(btns)
+        + adm.get_selected_slot_button_index_white_listed_players(btns)
+        + blood_ark_functions.UUI_ListTamedDinos {}.get_selected_slot_button_index(btns)
+    let dlp = blood_ark_functions.UDataListPanel { my_data_list_type: 3i32 }
+    let ews: Vec<blood_ark_functions.UDataListEntryWidget> = []
+    let _ = dlp.get_selected_index(ews, btns)
+    let is_dl = blood_ark_functions.UUI_Inventory {}.is_data_list_of_type(1u64, list_mask, dlp)
+    let trade_w: Vec<blood_ark_functions.UTradeItemButtonWidget> = []
+    let _ = blood_ark_functions.UUI_HexagonConversion {}.get_widget_index_of_associated_item_index(0i32, trade_w)
+    let _ = blood_ark_functions.UUI_MapMarkersEntry {}.get_interpolated_marker_color(marker_t)
+    let _ = blood_ark_functions.UComboBoxString {}.get_selected_index()
+    let s_cur = 0i32
+    let s_max = 0i32
+    let _ = blood_ark_functions.AShooterGameSession {}.get_search_result_status(mut s_cur, mut s_max, blood_ark_functions.FShooterOnlineSearchSettings {})
+    let lo_a = false
+    let lo_b = false
+    blood_ark_functions.UUI_MissionList {}.get_list_only_info(0u64, 0u64, mut lo_a, mut lo_b, blood_ark_functions.AMissionType {}, blood_ark_functions.AMissionType {})
+    let ls = blood_ark_functions.UUI_ListSessions {}
+    ls.find_sessions()
+    (!pc.b_override_audio_listener && !fc && !bs_close && !dyed && !online && ls.b_find_sessions, sel_sum, is_dl)
 }
 
 /// Evaluates collision, date/time, input, matrix, paint geometry, counter, tick, 2D transform, and reflection helpers via lifted `shared.blood`.
