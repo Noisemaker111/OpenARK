@@ -3174,13 +3174,33 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "USceneComponent::SetWorldScale3D"
         || cname == "UWorld::UpdateInternalOctreeTransform"
         || cname == "AActor::RegisterActorTickFunctions"
-        || cname == "AActor::Stasis"
-        || cname == "AActor::Unstasis"
         || cname == "AActor::PreReplication" {
         let args = Vec.new<u32>()
         args.push(s.get_reg(mut r.arena, REG_RCX))
         args.push(s.get_reg(mut r.arena, REG_RDX))
         s.calls.push(CallRecord.simple(">${cname}", args))
+        let z = r.arena.const_u64(0u64, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, z)
+        return true
+    }
+    if cname == "AActor::Stasis" || cname == "AActor::Unstasis" {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let args = Vec.new<u32>()
+        args.push(rcx)
+        if cname == "AActor::Unstasis" {
+            args.push(s.get_reg(mut r.arena, REG_RDX))
+        }
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        if !r.arena.is_const_val(rcx, 0u64) {
+            let f_addr = r.arena.add(rcx, r.arena.const_u64(0x90u64, 64u32))
+            let cur = r.fetch_mem(pe, syms, mut pl, f_addr, 4u32, s) catch { _ => r.arena.const_u64(0u64, 32u32) }
+            let next = if cname == "AActor::Stasis" {
+                r.arena.bitwise(BOP_OR, cur, r.arena.const_u64(0x40u64, 32u32))
+            } else {
+                r.arena.bitwise(BOP_AND, cur, r.arena.const_u64(0xffffffbfu64, 32u32))
+            }
+            let _ = try { r.store_mem(mut pl, f_addr, next, mut s)? } catch { _ => {} }
+        }
         let z = r.arena.const_u64(0u64, 64u32)
         s.set_reg(mut r.arena, REG_RAX, z)
         return true

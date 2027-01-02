@@ -335,3 +335,25 @@ test "UWorld::ComponentSweepMulti uses PhysX sweep boundary and returns zero" {
     assert(r.arena.is_const_val(s.get_reg(mut r.arena, REG_RAX), 0u64))
     assert(s.calls.len() == 1u64 && s.calls[0u64].name == ">UWorld::ComponentSweepMulti")
 }
+
+test "AActor::Stasis and Unstasis set and clear bStasised bit at +0x90" {
+    let r = SymReader.new()
+    let pe = PeImage.empty()
+    let syms = SymbolTable.empty()
+    let pl = Places.empty()
+    let s = SymState.new()
+    let a_sym = r.arena.intern_sym("actor")
+    let a_ptr = r.arena.ptr_sym(a_sym, 0i64)
+    let f_addr = r.arena.add(a_ptr, r.arena.const_u64(0x90u64, 64u32))
+    let z32 = r.arena.const_u64(0u64, 32u32)
+    let _ = r.store_mem(mut pl, f_addr, z32, mut s) catch { _ => {} }
+    s.set_reg(mut r.arena, REG_RCX, a_ptr)
+
+    assert(r.try_intrinsic(pe, syms, mut pl, "AActor::Stasis", mut s) catch { _ => false })
+    let after_stasis = r.fetch_mem(pe, syms, mut pl, f_addr, 4u32, s) catch { _ => r.arena.const_u64(0u64, 32u32) }
+    assert(r.arena.is_const_val(after_stasis, 0x40u64))
+
+    assert(r.try_intrinsic(pe, syms, mut pl, "AActor::Unstasis", mut s) catch { _ => false })
+    let after_unstasis = r.fetch_mem(pe, syms, mut pl, f_addr, 4u32, s) catch { _ => r.arena.const_u64(0xffu64, 32u32) }
+    assert(r.arena.is_const_val(after_unstasis, 0u64))
+}
