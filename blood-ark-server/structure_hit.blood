@@ -165,9 +165,13 @@ fn ArkServer.strike_structure(mut srv: ArkServer, si: u64, weapon: WeaponDamage,
     let t = srv.settings_of(weapon.type_package)
     if srv.trap_shrugs_off(si, s, weapon.type_package) { return 0.0f32 }
     if by.is_some() && !srv.may_hurt_structure(team, their_team, by_creature, s, t) { return 0.0f32 }
+    let friendly = by.is_some() && their_team == team
     let damage = 0.0f32
     if kind.to_u64() < srv.structure_profiles.len() && srv.structure_profiles[kind.to_u64()] is .Some(target) {
-        damage = structure_damage_of(weapon, target, by.is_some() && their_team == team) * factor
+        if !(friendly && weapon.no_friendly) {
+            let scaled = srv.damage_type_adjusts_structure_blow(si, by, weapon.amount, weapon.type_package, shape)
+            damage = structure_damage_of(WeaponDamage { amount: scaled, ..weapon.clone() }, target, friendly) * factor
+        }
     }
     if by.is_some() && !by_creature { damage = damage * eval_ini_multipliers(srv.bp_runtime, srv.multipliers).player_damage_mult }
     if team >= TEAM_KEPT_IN_LOGS { damage = damage * (parse_bp_ini_f32(srv.bp_runtime.host, "ServerSettings", "StructureResistanceMultiplier") ?? 1.0f32) }

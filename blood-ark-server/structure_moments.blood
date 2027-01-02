@@ -92,6 +92,32 @@ fn ArkServer.tell_taken_up(mut srv: ArkServer, pi: u64, ai: u64, si: u64, it: In
     if left != it.durability { srv.set_wear(ai, it.id, left) }
 }
 
+/// What a damage type's own `BPAdjustDamage` leaves of a blow against structure `si`.
+/// @derived ShooterGameServer.pdb APrimalTargetableActor::AdjustDamage (0x00a6aa10) UShooterDamageType::BPAdjustDamage
+fn ArkServer.damage_type_adjusts_structure_blow(mut srv: ArkServer, si: u64, by: Option<u64>, damage: f32, type_package: str, shape: BlowShape) -> f32 needs { std.sys.Fs } {
+    if type_package.is_empty() || damage <= 0.0f32 { return damage }
+    let own = srv.class_book.find(srv.dino_registry.roots, type_package)
+    if !srv.class_book.classes[own].on("bUseBPAdjustDamage") { return damage }
+    let .Some(rt) = std.mem.take(mut srv.creature_scripts.rt) else { return damage }
+    srv.tell_script_faults(mut rt)
+    let blow = srv.blow_as_told(mut rt, by, type_package, shape)
+    let left = damage
+    if srv.structure_body(mut rt, si) is .Some(k) {
+        let victim = srv.structure_scripts.bodies[k].object
+        let dmg_class = class_name_of(type_package)
+        if rt.host.memory.classes.contains(ascii_lower_str(dmg_class)) {
+            let dmg_cdo = rt.host.default_object(dmg_class)
+            if rt.host.raise_if(dmg_cdo, "bUseBPAdjustDamage", "BPAdjustDamage", [.Object(.Some(victim)), .Float(left), .None, blow.controller(rt.host), .Object(blow.causer)]) is .Some(v) {
+                left = v.as_f32()
+            }
+        }
+        let _ = srv.close_structure(mut rt, si)
+        srv.take_all_changes(mut rt)
+    }
+    srv.creature_scripts.rt = .Some(move rt)
+    left
+}
+
 /// What structure `si`'s own script leaves of a blow.
 /// @derived ShooterGameServer.pdb APrimalTargetableActor::AdjustDamage (0x00a6aa10) bUseBPAdjustDamage
 fn ArkServer.class_adjusts_blow(mut srv: ArkServer, si: u64, by: Option<u64>, damage: f32, type_package: str, shape: BlowShape) -> f32 needs { std.sys.Fs } {

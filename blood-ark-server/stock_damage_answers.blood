@@ -1,5 +1,199 @@
 namespace blood_ark_server
 
+/// Cached state for offline `APrimalDinoCharacter::AdjustDamage` (`hurt.tsv`) and
+/// `APrimalTargetableActor::AdjustDamage` (`struck.tsv`) comparison using real `blood-ark-bpvm` execution.
+struct AskedDamage {
+    book: ClassBook = ClassBook.new()
+    type_has_bp: Map<str, bool> = Map.new<str, bool>()
+    own_has_bp: Map<str, bool> = Map.new<str, bool>()
+    hides: Map<str, Hide> = Map.new<str, Hide>()
+    types: Map<str, WeaponDamage> = Map.new<str, WeaponDamage>()
+    max_healths: Map<str, f32> = Map.new<str, f32>()
+    srv: Option<ArkServer> = .None
+}
+
+fn AskedDamage.new() -> AskedDamage {
+    AskedDamage {}
+}
+
+priv fn AskedDamage.has_type_script(mut d: AskedDamage, roots: ArkMapRoots, pkg: str) -> bool needs { std.sys.Fs } {
+    if pkg.is_empty() { return false }
+    if d.type_has_bp.lookup(pkg) is .Some(v) { return v }
+    let own = d.book.find(roots, pkg)
+    let has = d.book.classes[own].on("bUseBPAdjustDamage")
+    d.type_has_bp.insert(pkg.clone(), has)
+    has
+}
+
+priv fn AskedDamage.has_own_script(mut d: AskedDamage, roots: ArkMapRoots, pkg: str) -> bool needs { std.sys.Fs } {
+    if pkg.is_empty() { return false }
+    if d.own_has_bp.lookup(pkg) is .Some(v) { return v }
+    let own = d.book.find(roots, pkg)
+    let has = d.book.classes[own].on("bUseBPAdjustDamage")
+    d.own_has_bp.insert(pkg.clone(), has)
+    has
+}
+
+priv fn load_class_for_damage(mut rt: ServerBpRuntime, roots: ArkMapRoots, package: str, with_deps: bool) needs { std.sys.Fs } {
+    let todo: Vec<str> = [package.clone()]
+    let loaded_pkgs: Vec<str> = Vec.new<str>()
+    let at = 0u64
+    while at < todo.len() {
+        let name = todo[at].clone()
+        at += 1u64
+        if name.is_empty() || name.starts_with("/Script/") { continue }
+        if !rt.asked_packages.insert(ascii_lower_str(name)) { continue }
+        let .Some(file) = resolve_game_uasset_path(roots, name) else { continue }
+        let raw = std.sys.Fs.read(file) catch { std.sys.IoError { .. } => continue }
+        let loaded = rt.host.load_package_named(raw.view_of(), name) catch { blood_ark_bpvm.LoaderError { .. } => continue }
+        rt.class_packages.insert(ascii_lower_str(rt.host.memory.class_of_package(name)), name.clone())
+        loaded_pkgs.push(name.clone())
+        for i in 0..loaded.super_packages.len() { todo.push(loaded.super_packages[i].clone()) }
+        if with_deps {
+            for i in 0..loaded.dep_packages.len() { todo.push(loaded.dep_packages[i].clone()) }
+        }
+    }
+    for i in 0..loaded_pkgs.len() { rt.know_native_base(rt.host.memory.class_of_package(loaded_pkgs[i])) }
+}
+
+priv fn AskedDamage.ensure_server(mut d: AskedDamage, roots: ArkMapRoots) needs { std.sys.Fs } {
+    if d.srv.is_some() { return }
+    let srv = ArkServer.new("Answers", "TheIsland", 7777u16, spawn_dino_herd(1u64))
+    srv.dino_registry.roots = roots.clone()
+    srv.actors.kind[0] = KIND_PLAYER
+    srv.gameplay.species_id[0] = SPECIES_PLAYER
+    srv.gameplay.targeting_team[0] = 1000001i32
+    d.srv = .Some(move srv)
+}
+
+fn AskedDamage.answer(mut d: AskedDamage, roots: ArkMapRoots, function: str, q: StockAnswer, facts: Map<str, str>) -> Vec<f32> needs { std.sys.Fs } {
+    let n = Vec.new<f32>()
+    for i in 0..q.inputs.len() { n.push(if q.inputs[i].len() == 8u64 { answer_f32(q.inputs[i]) } else { answer_int(q.inputs[i]).to_f32() }) }
+    if function == "APrimalDinoCharacter::AdjustDamage" {
+        let type_pkg = q.inputs[0].clone()
+        let has_type = d.has_type_script(roots, type_pkg)
+        let has_own = d.has_own_script(roots, q.subject)
+        if !has_type && !has_own {
+            let rows = adjusters_given(facts.lookup("damage ${q.subject}") ?? "")
+            let always = facts.lookup("always ${q.subject}") ?? ""
+            let hide = Hide { rows: move rows, own: Vec.new<CreatureAdjuster>(), extra: 1.0f32, always: numbers_named(always.replace(",", "="), "SinglePlayerIncomingDamageModifier")[0] * numbers_named(always.replace(",", "="), "ExtraReceiveDamageMultiplier")[0], line: ascii_lower_str(facts.lookup("class ${q.subject}") ?? "").split(" ") }
+            let by_dino: Option<bool> = if q.inputs[1] == "Rex" { .Some(n[2] != 0.0f32) } else { .None }
+            return [n[4] * hide.share(damage_given(facts.lookup("type ${type_pkg}") ?? "", n[4]), by_dino, n[3] != 0.0f32, n[5] != 0.0f32)].to_vec()
+        }
+        if !d.hides.contains(q.subject) { d.hides.insert(q.subject.clone(), load_hide(roots, q.subject)) }
+        if !d.types.contains(type_pkg) { d.types.insert(type_pkg.clone(), damage_of_type(roots, type_pkg, 1.0f32)) }
+        if !d.max_healths.contains(q.subject) {
+            let part = status_part(roots, q.subject)
+            let mh = chain_f32(part.links, "MaxStatusValues", 0i32, 100.0f32)
+            d.max_healths.insert(q.subject.clone(), mh)
+        }
+        let .Some(hide) = d.hides.get_view(q.subject) else { return [std.f32.NAN].to_vec() }
+        let .Some(of) = d.types.get_view(type_pkg) else { return [std.f32.NAN].to_vec() }
+        let mh = d.max_healths.lookup(q.subject) ?? 100.0f32
+        let (theirs, its) = (q.inputs[2] == "1", q.inputs[3] == "1")
+        let friendly = q.inputs[5] == "1"
+        let by_dino: Option<bool> = if q.inputs[1] == "Rex" { .Some(theirs) } else { .None }
+        let (before, after) = hide.shares(of, by_dino, its, friendly, Standing {})
+        d.ensure_server(roots)
+        let .Some(srv) = std.mem.take(mut d.srv) else { return [std.f32.NAN].to_vec() }
+        let rt = srv.script_runtime()
+        rt.host.world_time = 1000.0
+        load_class_for_damage(mut rt, roots, q.subject, false)
+        if has_type { load_class_for_damage(mut rt, roots, type_pkg, false) }
+        let victim = rt.spawn_bp_actor(class_name_of(q.subject), Vec3.zero(), .None)
+        let _ = rt.host.memory.try_set_property(victim, "MyCharacterStatusComponent", .Object(.Some(victim)))
+        let v_team = if its { 1000001i32 } else { 50i32 }
+        rt.host.keep(victim, "TargetingTeam", .Int(v_team))
+        let st = rt.host.take_or_init_status(victim)
+        st.max_values[blood_ark_bpvm.STAT_HEALTH] = mh
+        st.base_values[blood_ark_bpvm.STAT_HEALTH] = mh
+        // Match ARK's uninitialized-health constructor state as in `script_answers_tests.blood`.
+        st.current_values[blood_ark_bpvm.STAT_HEALTH] = -1.0e6f32
+        st.is_tamed = its
+        rt.host.statuses.insert(victim.id, move st)
+        let causer: Option<blood_ark_bpvm.ObjectId> = if q.inputs[1] == "Player" {
+            let c_obj = rt.spawn_bp_actor("PrimalCharacter", Vec3.zero(), .None)
+            rt.host.keep(c_obj, "TargetingTeam", .Int(if friendly { v_team } else { 1000002i32 }))
+            .Some(c_obj)
+        } else if q.inputs[1] == "Rex" {
+            let c_obj = rt.spawn_bp_actor("PrimalDinoCharacter", Vec3.zero(), .None)
+            rt.host.keep(c_obj, "TargetingTeam", .Int(if theirs { if friendly { v_team } else { 1000002i32 } } else { 51i32 }))
+            let cst = rt.host.take_or_init_status(c_obj)
+            cst.is_tamed = theirs
+            rt.host.statuses.insert(c_obj.id, move cst)
+            .Some(c_obj)
+        } else {
+            .None
+        }
+        let ours = rt.host.buffs_meet_blow(victim, n[4] * before, blood_ark_bpvm.Blow { kind: class_name_of(type_pkg), causer, from: blood_ark_bpvm.Vec3.zero(), blast: false, point: false, after, scalers_applied: true })
+        rt.host.destroy_actor(victim)
+        if causer is .Some(c_obj) { rt.host.destroy_actor(c_obj) }
+        let _ = rt.host.flush_pending_kill()
+        srv.creature_scripts.rt = .Some(move rt)
+        d.srv = .Some(move srv)
+        return [ours].to_vec()
+    }
+    if function == "APrimalTargetableActor::AdjustDamage" {
+        let type_pkg = q.inputs[0].clone()
+        let friendly = n[2] != 0.0f32
+        let weapon = damage_given(facts.lookup("type ${type_pkg}") ?? "", n[3])
+        if friendly && weapon.no_friendly { return [0.0f32].to_vec() }
+        let target = StructureProfile.native()
+        target.ancestry = ascii_lower_str(facts.lookup("class ${q.subject}") ?? "").split(" ")
+        let rows = adjusters_given(facts.lookup("damage ${q.subject}") ?? "")
+        for i in 0..rows.len() { target.adjusters.push(DamageAdjuster { type_package: rows[i].type_package.clone(), multiplier: rows[i].multiplier }) }
+        let has_type = d.has_type_script(roots, type_pkg)
+        let has_own = d.has_own_script(roots, q.subject)
+        if !has_type && !has_own {
+            return [structure_damage_of(weapon, target, friendly)].to_vec()
+        }
+        d.ensure_server(roots)
+        let .Some(srv) = std.mem.take(mut d.srv) else { return [std.f32.NAN].to_vec() }
+        let rt = srv.script_runtime()
+        rt.host.world_time = 1000.0
+        if has_type || has_own {
+            load_class_for_damage(mut rt, roots, q.subject, false)
+            if has_type { load_class_for_damage(mut rt, roots, type_pkg, false) }
+        }
+        let subj_class = class_name_of(q.subject)
+        let victim = rt.spawn_bp_actor(subj_class, Vec3.zero(), .None)
+        rt.host.keep(victim, "TargetingTeam", .Int(1000001i32))
+        let causer: Option<blood_ark_bpvm.ObjectId> = if q.inputs[1] == "Player" {
+            let c_obj = rt.spawn_bp_actor("PrimalCharacter", Vec3.zero(), .None)
+            rt.host.keep(c_obj, "TargetingTeam", .Int(if friendly { 1000001i32 } else { 1000002i32 }))
+            .Some(c_obj)
+        } else if q.inputs[1] == "Rex" {
+            let c_obj = rt.spawn_bp_actor("PrimalDinoCharacter", Vec3.zero(), .None)
+            rt.host.keep(c_obj, "TargetingTeam", .Int(if friendly { 1000001i32 } else { 1000002i32 }))
+            .Some(c_obj)
+        } else {
+            .None
+        }
+        let blow = blood_ark_bpvm.Blow { kind: class_name_of(type_pkg), causer, from: blood_ark_bpvm.Vec3.zero(), blast: false, point: false, after: 1.0f32, scalers_applied: true }
+        let left = n[3]
+        if has_type {
+            let dmg_class = class_name_of(type_pkg)
+            if rt.host.memory.classes.contains(ascii_lower_str(dmg_class)) {
+                let dmg_cdo = rt.host.default_object(dmg_class)
+                if rt.host.raise_if(dmg_cdo, "bUseBPAdjustDamage", "BPAdjustDamage", [.Object(.Some(victim)), .Float(left), .None, blow.controller(rt.host), .Object(blow.causer)]) is .Some(v) {
+                    left = v.as_f32()
+                }
+            }
+        }
+        left = structure_damage_of(WeaponDamage { amount: left, ..weapon }, target, friendly)
+        if has_own && left != 0.0f32 {
+            left = rt.host.structure_adjusts_blow(victim, left, blow)
+        }
+        rt.host.destroy_actor(victim)
+        if causer is .Some(c_obj) { rt.host.destroy_actor(c_obj) }
+        let _ = rt.host.flush_pending_kill()
+        srv.creature_scripts.rt = .Some(move rt)
+        d.srv = .Some(move srv)
+        return [left].to_vec()
+    }
+    [std.f32.NAN].to_vec()
+}
+
 fn answer_damage(function: str, q: StockAnswer, n: Vec<f32>, facts: Map<str, str>) -> Option<Vec<f32>> {
     if function == "APrimalDinoCharacter::AdjustDamage" {
         let rows = adjusters_given(facts.lookup("damage ${q.subject}") ?? "")
