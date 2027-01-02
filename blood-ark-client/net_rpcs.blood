@@ -212,7 +212,7 @@ pub fn decode_actor_rpc_block(
         }
         "NetUpdateLocation" => {
             let loc = h.word("NewLocation")
-            if structures.lookup(actor_guid) is .Some(st) {
+            if loc.parts.len() >= 3u64 && structures.lookup(actor_guid) is .Some(st) {
                 let updated = st.clone()
                 updated.px = loc.parts[0].f32()
                 updated.py = loc.parts[1].f32()
@@ -234,6 +234,11 @@ pub fn decode_actor_rpc_block(
                 updated.is_activated = active
                 structures.insert(actor_guid, updated)
             }
+            events.structure_rpc_events += 1u64
+            1u64
+        }
+        "UpdateTribeGroupInventoryRank" => {
+            events.inventory_tribe_ranks.insert(actor_guid, h.word("NewRank").n.to_u8())
             events.structure_rpc_events += 1u64
             1u64
         }

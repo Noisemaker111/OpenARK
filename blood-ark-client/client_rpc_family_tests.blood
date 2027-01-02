@@ -450,15 +450,11 @@ test "AShooterGameState, APrimalStructure, APrimalStructureItemContainer, and AP
     let _ = decode_actor_channel_bunch_full_into(nm_b, mut guid_cache, mut ch_actors, mut status, mut actors, mut structures, mut day_t, mut dino_channels, mut ev)?
     assert (ev.structure_box_names.lookup(200u32) ?? "") == "Metal Vault"
 
-    let .Some(bf_call) = wire_class("APrimalBuff").call("NetDeactivate") else { assert false; return }
-    let bf_params = ClientBitWriter.new()
-    bf_call.write(mut bf_params, [], WireItems.none())?
-    let bf_w = ClientBitWriter.new()
-    bf_w.write_int_wrapped(bf_call.field, wire_sizes("APrimalBuff", wire_class("APrimalBuff").fields))
-    bf_w.write_int_packed(bf_params.num_bits.to_u32())
-    bf_w.write_bits(bf_params.buf.view_of(), bf_params.num_bits)
-    let bf_r = ClientBitReader.new(bf_w.num_bits)
-    assert decode_actor_rpc_block("APrimalBuff", 500u32, mut bf_r, bf_w.buf.view_of(), mut ev, mut structures)? == 1u64
+    guid_cache.made.insert(500u32, "/Game/PrimalEarth/CoreBlueprints/Buffs/Buff_Test.Buff_Test_C")
+    ch_actors.insert(55u32, 500u32)
+    let bf_w = wire_send("APrimalBuff", "NetDeactivate", [])
+    let bf_b = ClientBunch { ch_index: 55u32, ch_type: NET_CH_ACTOR, open: false, close: false, has_guids: false, has_must_be_mapped_guids: false, num_bits: bf_w.num_bits, data: move bf_w.buf }
+    let _ = decode_actor_channel_bunch_full_into(bf_b, mut guid_cache, mut ch_actors, mut status, mut actors, mut structures, mut day_t, mut dino_channels, mut ev)?
     assert ev.buff_rpc_events == 1u64
 }
 
