@@ -567,7 +567,7 @@ pub fn render_mod_gallery_contact_sheet(
         gallery_fill_rect_rgba(mut out_px, out_w, out_h, bx0, by0, bx1, by1, Rgb.new(0.04, 0.055, 0.082), 0.78)
         gallery_fill_rect_rgba(mut out_px, out_w, out_h, bx0, by0, bx0 + 4i32, by1, Rgb.new(0.14, 0.84, 0.98), 0.95)
 
-        let text_sc = if tile_h >= 400u32 { 2i32 } else { 2i32 }
+        let text_sc = 2i32
         let (tris, _, parts) = resolved_asset_stats(t.asset)
         let max_lbl = ((tile_w.to_i32() - 180i32) / (6i32 * text_sc))
         let max_lbl_u = if max_lbl > 8i32 { max_lbl.to_u64() } else { 14u64 }

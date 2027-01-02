@@ -124,10 +124,13 @@ export function countDerivedOrClassCitations(text: string): number {
 }
 
 export interface AntiGamingHit {
-  rule: "security-cookie" | "call-trace" | "derived-stuffing" | "uncalled-module" | "dummy-read";
+  rule: "security-cookie" | "call-trace" | "derived-stuffing" | "uncalled-module" | "dummy-read" | "noop-branch" | "discard-empty-ctor";
   line: number;
   detail: string;
 }
+
+const DISCARD_EMPTY_CTOR_RE = /^\s*let\s+_\s*=.*\bblood_ark_(?:server_)?functions\.[A-Za-z0-9_]+\s*\{\s*\}\s*\.[A-Za-z0-9_]+\s*\(/;
+const IDENTICAL_IF_ELSE_RE = /\bif\s+[^{]+\{\s*([^{}]+?)\s*\}\s*else\s*\{\s*([^{}]+?)\s*\}/;
 
 /** Detect hardcoded answer-table, @derived comment-stuffing, and dummy discarded read patterns in .blood files outside functions/. */
 export function findAntiGamingViolations(relPath: string, text: string): AntiGamingHit[] {
@@ -139,10 +142,12 @@ export function findAntiGamingViolations(relPath: string, text: string): AntiGam
   const checkCookie = !ANTI_GAMING_SECURITY_COOKIE_EXEMPT.has(r);
   const checkTrace = !r.endsWith("_tests.blood") && !ANTI_GAMING_TRACE_EXEMPT.has(r);
   const checkDummyRead = r.startsWith("blood-ark-server/") && !r.endsWith("_tests.blood");
+  const checkNoopRuntime = !r.endsWith("_tests.blood") && !r.includes("/tests/");
   let derivedSymbols = 0;
   let fnCount = 0;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i]!;
+    const trimmed = line.trimStart();
     if (checkCookie && line.includes("__security_check_cookie")) {
       hits.push({
         rule: "security-cookie",
@@ -157,12 +162,42 @@ export function findAntiGamingViolations(relPath: string, text: string): AntiGam
         detail: "contains forbidden verbatim call-trace string (`|>@` or `|>` with `@this;`/`@symbol `) outside functions/",
       });
     }
-    if (checkDummyRead && !line.trimStart().startsWith("//") && DUMMY_READ_RE.test(line)) {
+    if (checkDummyRead && !trimmed.startsWith("//") && DUMMY_READ_RE.test(line)) {
       hits.push({
         rule: "dummy-read",
         line: i + 1,
         detail: "contains forbidden dummy discarded property read (`let _ = <obj>.text|whole|number|property(...)`) in blood-ark-server/",
       });
+    }
+    if (checkNoopRuntime && !trimmed.startsWith("//")) {
+      if (DISCARD_EMPTY_CTOR_RE.test(line)) {
+        hits.push({
+          rule: "discard-empty-ctor",
+          line: i + 1,
+          detail: "contains forbidden discarded call on an empty dummy `blood_ark_functions.* {}` struct",
+        });
+      }
+      const m = IDENTICAL_IF_ELSE_RE.exec(line);
+      if (m && m[1]!.trim() === m[2]!.trim()) {
+        hits.push({
+          rule: "noop-branch",
+          line: i + 1,
+          detail: "contains forbidden identical `if { A } else { A }` branches",
+        });
+      }
+      if (i + 3 < lines.length) {
+        const l0 = line.trim();
+        const l1 = lines[i + 1]!.trim();
+        const l2 = lines[i + 2]!.trim();
+        const l3 = lines[i + 3]!.trim();
+        if (l0.startsWith("if ") && l0.endsWith("{") && l1.startsWith("return ") && l2 === "}" && l3 === l1.slice(7).trim()) {
+          hits.push({
+            rule: "noop-branch",
+            line: i + 1,
+            detail: "contains forbidden dead-code guard (`if cond { return x } x`)",
+          });
+        }
+      }
     }
     const dm = /^\s*\/\/\/?\s*@derived\b(.*)$/.exec(line);
     if (dm) {

@@ -1742,10 +1742,10 @@ pub fn pack_frame_uniforms_with_fx_into(cam: Camera, sky: SkyParams, fx: Environ
     write_f32_le(mut out, 300u64, fx.fire_light_count.to_f32())
     // fire_lights[0..3] (wx, wy, wz, intensity)
     let f0_pos = math.Vec3.new(fx.fire0.x, fx.fire0.y, fx.fire0.z)
-    let (_, _, f0_in, _) = point_light_proxy_bounds_query(f0_pos, 100.0f32, 0.0f32, cam.position, cam.z_far, cam.position)
+    let (_, _, _f0_in, _) = point_light_proxy_bounds_query(f0_pos, 100.0f32, 0.0f32, cam.position, cam.z_far, cam.position)
     let _f0_inv_sq = point_light_is_inverse_squared(true)
     let (f0x, f0y, f0z, _, _, _, _, _, _, _, _) = point_light_shader_params(fx.fire0.x, fx.fire0.y, fx.fire0.z, 0.01f32, 1.0f32, 1.0f32, 1.0f32, 2.0f32, 0.0f32, 0.0f32, 0.0f32)
-    let f0_i = if fx.fire0.intensity > 0.0f32 && f0_in { fx.fire0.intensity } else { fx.fire0.intensity }
+    let f0_i = fx.fire0.intensity
     let (sl_ang, _, _) = spot_light_cone_params(0.5f32, 0.5f32, 2.0f32)
     let (_, sl_rad, _, _) = spot_light_bounds_and_priority(f0_pos, sun, 100.0f32, 0.5f32, 0.866f32, cam.position, cam.z_far)
     let (_, _, _, _, _, _, _, _, _, _, _, _, _) = spot_light_shader_params(fx.fire0.x, fx.fire0.y, fx.fire0.z, 0.01f32, 1.0f32, 1.0f32, 1.0f32, 2.0f32, sun.x, sun.y, sun.z, 0.5f32, 2.0f32)

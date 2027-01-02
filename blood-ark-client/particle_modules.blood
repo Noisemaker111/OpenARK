@@ -397,7 +397,7 @@ priv fn ParticleFlow.changed(mut f: ParticleFlow, e: ParticleEffect, m: Particle
                 if !r.local && !world {
                     v = frame.way(v)
                 } else if r.local && world {
-                    v = if whole { frame.way(v) } else { frame.way(v) }
+                    v = frame.way(v)
                 }
                 v = once.by(v)
                 f.set(p + PARTICLE_VELOCITY, if whole { v } else { v.by(f.vec(p + PARTICLE_VELOCITY)) })

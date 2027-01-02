@@ -1922,7 +1922,7 @@ pub fn PxHeightField.raycast_local(hf: PxHeightField, origin: Vec3, delta: Vec3,
         let tess = s00.tess_vertex0()
 
         if m0 != HEIGHTFIELD_MATERIAL_HOLE {
-            let b0 = if tess { v00 } else { v00 }
+            let b0 = v00
             let c0 = if tess { v11 } else { v01 }
             if ray_triangle(origin, delta, cur_t, v10, b0, c0, false, cell_idx, m0.to_u16()) is .Some(h) {
                 if hit_is_better(h, best, delta) {
@@ -1933,7 +1933,7 @@ pub fn PxHeightField.raycast_local(hf: PxHeightField, origin: Vec3, delta: Vec3,
         }
         if m1 != HEIGHTFIELD_MATERIAL_HOLE {
             let a1 = if tess { v00 } else { v10 }
-            let b1 = if tess { v01 } else { v01 }
+            let b1 = v01
             if ray_triangle(origin, delta, cur_t, a1, b1, v11, false, cell_idx + 1u32, m1.to_u16()) is .Some(h) {
                 if hit_is_better(h, best, delta) {
                     cur_t = h.t

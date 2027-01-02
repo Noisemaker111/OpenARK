@@ -123,6 +123,23 @@ test("checkHygiene rejects ALL 4 anti-gaming patterns (A, B, C, D) and passes wi
       path.join(serverDir, "bad_dummy_d.blood"),
       'pub fn actor_tick(s: State) { let _ = s.whole("TickInterval") }\n',
     );
+    // Pattern E (discarded empty-ctor call + noop if/else) and Pattern F (dead-code return guard)
+    writeFileSync(
+      path.join(clientDir, "bad_noop_e.blood"),
+      "pub fn f(x: i32) -> i32 {\n" +
+        "    let _ = blood_ark_functions.FGeometry {}.foo()\n" +
+        "    if x > 0 { x } else { x }\n" +
+        "}\n",
+    );
+    writeFileSync(
+      path.join(clientDir, "bad_noop_f.blood"),
+      "pub fn g(y: i32) -> i32 {\n" +
+        "    if y > 0 {\n" +
+        "        return y\n" +
+        "    }\n" +
+        "    y\n" +
+        "}\n",
+    );
     // Real wired decoder module (should NOT be flagged)
     writeFileSync(
       path.join(clientDir, "real_decoder.blood"),
@@ -143,6 +160,9 @@ test("checkHygiene rejects ALL 4 anti-gaming patterns (A, B, C, D) and passes wi
     expect(report.violations.some((v) => v.includes("anti-gaming:derived-stuffing:blood-ark-client/bad_stub_ab.blood"))).toBe(true);
     expect(report.violations.some((v) => v.includes("anti-gaming:uncalled-module:blood-ark-client/bad_uncalled_c.blood"))).toBe(true);
     expect(report.violations.some((v) => v.includes("anti-gaming:dummy-read:blood-ark-server/bad_dummy_d.blood"))).toBe(true);
+    expect(report.violations.some((v) => v.includes("anti-gaming:discard-empty-ctor:blood-ark-client/bad_noop_e.blood"))).toBe(true);
+    expect(report.violations.some((v) => v.includes("anti-gaming:noop-branch:blood-ark-client/bad_noop_e.blood:3:"))).toBe(true);
+    expect(report.violations.some((v) => v.includes("anti-gaming:noop-branch:blood-ark-client/bad_noop_f.blood:2:"))).toBe(true);
     expect(report.violations.some((v) => v.includes("real_decoder.blood"))).toBe(false);
   } finally {
     rmSync(root, { recursive: true, force: true });

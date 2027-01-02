@@ -3156,7 +3156,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
     if cname == "USceneComponent::SetVisibility" || cname == "USceneComponent::SetHiddenInGame" {
         let rcx = s.get_reg(mut r.arena, REG_RCX)
         let is_vis = cname == "USceneComponent::SetVisibility"
-        let new_reg = if is_vis { s.get_reg(mut r.arena, REG_RDX) } else { s.get_reg(mut r.arena, REG_RDX) }
+        let new_reg = s.get_reg(mut r.arena, REG_RDX)
         let prop_reg = s.get_reg(mut r.arena, REG_R8)
         let new_bit = r.arena.ext(new_reg, 0u32, 1u32)
         let args = Vec.new<u32>()

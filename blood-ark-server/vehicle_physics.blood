@@ -104,7 +104,7 @@ pub fn read_vehicle_4w_setup(s: ClassSettings) -> Vehicle4WSetup {
 /// @derived ShooterGameServer.pdb UVehicleWheel::Init TireType
 pub fn read_vehicle_wheel_setup(s: ClassSettings) -> VehicleWheelSetup {
     let tire_type = s.text("TireType")
-    let friction = if tire_type.is_empty() || tire_type == "None" { 1.0f32 } else { 1.0f32 }
+    let friction = 1.0f32
     VehicleWheelSetup { tire_type, friction_scale: friction }
 }
 

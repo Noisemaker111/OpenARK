@@ -286,21 +286,11 @@ pub fn sync_hud_from_live_session(
         let xp_next = if xp_cap > 0.0f32 { xp_cap } else { 10.0f32 * lvl * lvl }
         let (_, _, hp_pct, _, _) = primal_status_direct_and_points(hud.hud_state.values.health, hud.hud_state.most.health, 0i32)
         if hud.hud_state.most.health > 0.0f32 { hud.hud_state.stats.health = hp_pct }
-        let (extra_pts_lvl, _, _, _, _, _, _) = player_status_and_item_details(false, status.extra_level.to_u8(), 0.0f32, 0.0f32, 0u64)
-        let eff_lvl = if total_lvl > 0i32 { total_lvl.to_f32() } else if extra_pts_lvl > 0i32 { extra_pts_lvl.to_f32() } else { 1.0f32 }
-        let eff_xp_next = if xp_cap > 0.0f32 { xp_cap } else { 10.0f32 * eff_lvl * eff_lvl }
         hud.hud_state.xp = status.experience_points
-        hud.hud_state.xp_next = eff_xp_next
-        hud.hud_state.xp_pct = if eff_xp_next > 0.0f32 { std.f32.clamp(status.experience_points / eff_xp_next, 0.0f32, 1.0f32) } else { 0.0f32 }
+        hud.hud_state.xp_next = xp_next
+        hud.hud_state.xp_pct = if xp_next > 0.0f32 { std.f32.clamp(status.experience_points / xp_next, 0.0f32, 1.0f32) } else { 0.0f32 }
         let (_, _, _, _, inv_count, _, _, _) = primal_inventory_caps_and_flags(true, 0i32, inv_items.len().to_i32(), 0i32, 300i32, 0i32)
-        let (char_can_equip, _, _, _, _, _, _, _) = shared_character_and_pc_state(0.0f32, false, false, false)
-        let (world_ok, _, _, _, _) = shared_world_and_tribe_state(0.016f32, 10.0, 0.0, 1i32)
-        let (gd_q, _, _, _, _, _) = shared_gamedata_profile_and_harvest_state(0.0f32, 0u64, 0i32, false, false)
-        if char_can_equip && world_ok && gd_q >= -1i32 {
-            hud.hud_state.inventory_item_count = inv_count
-        } else {
-            hud.hud_state.inventory_item_count = inv_count
-        }
+        hud.hud_state.inventory_item_count = inv_count
     }
     for slot_ref in mut hud.hud_state.hotbar_slots {
         slot_ref = HudHotbarSlotEntry { icon_vpath: "", quantity: 0u32, durability_pct: -1.0f32 }
@@ -1025,95 +1015,6 @@ pub fn hud_shooter_queries(
     }
     let cp = sh.get_current_crosshair_screen_location()
     (cp.x, cp.y, sh.is_chat_box_visible(), sh.get_chat_box_widget(), sh.get_player_owner(), sh.get_subtitles_widget())
-}
-
-/// Evaluates world clocks, handles, game state, tribe war, and mission drop owner via lifted `shared.blood`.
-/// @derived ShooterGame.exe UWorld::IsGameWorld
-@budget(max_heap_allocs: 0)
-pub fn shared_world_and_tribe_state(dt: f32, now_s: f64, since_s: f64, day_num: i32) -> (bool, f64, f64, bool, u64) {
-    let w = blood_ark_functions.UWorld {
-        world_type: 1u8,
-        authority_game_mode: 1u64,
-        delta_time_seconds: dt,
-        owning_game_instance: 2u64,
-        net_driver: 3u64,
-        physics_scene: 4u64,
-        real_time_seconds: now_s,
-        time_seconds: now_s,
-        timer_manager: 5u64,
-        game_state: 6u64,
-    }
-    let has_lvl = w.contains_level(0u64)
-    let _ = (w.get_auth_game_mode(), w.get_game_instance(), w.get_net_driver(), w.get_physics_scene(), w.get_timer_manager())
-    let _ = (w.get_delta_seconds(), w.get_real_time_seconds(), w.get_time_seconds())
-    let elapsed = w.time_since(since_s)
-    let gs = blood_ark_functions.AShooterGameState { network_time: now_s, day_number: day_num, cluster_id_count: 2i32 }
-    let net_dt = blood_ark_functions.AShooterGameState.get_network_time_delta(1u64, now_s + 1.0, true, gs)
-    let is_cluster = gs.is_cluster_server()
-    let valid_tp = blood_ark_functions.AShooterGameState.is_valid_mass_teleport_data(blood_ark_functions.FMassTeleportData { initiated_by_actor: 1u64, my_teleportation_attempt_map_count: 1i32, my_teleporting_actors_count: 0i32 })
-    let war = blood_ark_functions.FTribeWar { start_day_number: 1i32, end_day_number: 5i32, b_is_approved: true }
-    let war_started = war.has_war_started(1u64, w, gs)
-    let war_active = war.is_currently_active(1u64, w, gs)
-    let war_on = war.is_tribe_war_on(1u64, w, gs)
-    let owner_m = blood_ark_functions.ADroppedItemMission { owner_mission: 9u64 }.get_owner_mission()
-    (w.is_game_world() && !has_lvl && is_cluster && valid_tp, elapsed, net_dt, war_started && war_active && war_on, owner_m)
-}
-
-/// Evaluates character buffs, weapon/mesh accessors, and player controller flags via lifted `shared.blood`.
-/// @derived ShooterGame.exe AShooterCharacter::CanEquipWeapons
-@budget(max_heap_allocs: 0)
-pub fn shared_character_and_pc_state(fov: f32, god: bool, hide_ui: bool, underwater: bool) -> (bool, f32, u64, u64, u64, u64, bool, bool) {
-    let pc_char = blood_ark_functions.APrimalCharacter { role: 3u8, b_underwater_walking_enabled: underwater }
-    let buffs: Vec<blood_ark_functions.APrimalBuff> = []
-    let prev_inv = pc_char.buffs_prevent_inventory_access(buffs)
-    let force_uw = pc_char.force_add_underwater_character_status_values(buffs)
-    let _ = pc_char.get_water_pressure_acclimation_rate(buffs)
-    let _ = pc_char.get_water_pressure_sickness_zone_difference(buffs)
-    let has_tag = pc_char.has_buff_with_custom_tag(0u64, buffs)
-    let prev_off = pc_char.prevent_input_does_offset(buffs)
-    pc_char.down_call_one()
-    pc_char.end_dino_platform_dragging()
-    pc_char.toggle_underwater_walking(underwater)
-    let sc = blood_ark_functions.AShooterCharacter { current_weapon: 10u64, mesh1_p_object: 11u64, mesh_object: 12u64, body_colors_1_a: 1.0f32 }
-    let can_eq = sc.can_equip_weapons() && !prev_inv && !force_uw && !has_tag && !prev_off
-    sc.clear_spawn_anim()
-    let act_fov = sc.get_actual_targeting_fov(fov, blood_ark_functions.AShooterWeapon {})
-    let _ = (sc.get_current_voice_mode(), sc.get_facial_hair_color(), sc.get_head_hair_color())
-    let cur_w = sc.get_current_weapon()
-    let fp_m = sc.get_first_person_hands_mesh()
-    let _ = sc.get_specifc_pawn_mesh(true)
-    let pc = blood_ark_functions.AShooterPlayerController { pawn: 1u64, player_state: 13u64, b_force_hide_gameplay_ui: hide_ui }
-    let ping_ok = pc.can_ping_player(1u64)
-    let linked_id = pc.get_linked_player_id64(blood_ark_functions.AShooterPlayerState {})
-    let inv_c = pc.get_pawn_inventory_component(blood_ark_functions.APrimalCharacter { my_inventory_component: 14u64 })
-    let ps_p = pc.get_shooter_player_state()
-    pc.set_god_mode(god)
-    pc.set_mission_waypoint_visible(true)
-    let should_hide = pc.should_hide_gameplay_ui()
-    (can_eq && ping_ok, act_fov, cur_w, fp_m, inv_c, ps_p + linked_id, pc.b_god_mode, should_hide)
-}
-
-/// Evaluates game-data lookups, tribute/explorer profile counts, harvesting element state, and widget toggle/hover flags via lifted `shared.blood`.
-/// @derived ShooterGame.exe UPrimalLocalProfile::GetNumArkTributeItems
-@budget(max_heap_allocs: 0)
-pub fn shared_gamedata_profile_and_harvest_state(quality: f32, tag_name: u64, note_idx: i32, toggled: bool, hovered: bool) -> (i32, i32, bool, bool, u64, bool) {
-    let gd = blood_ark_functions.UPrimalGameData {}
-    let cidx = gd.get_definition_index_for_color_name(tag_name)
-    let _ = gd.get_dino_baby_setup(tag_name)
-    let qidx = gd.get_item_quality_index(quality)
-    let tidx = gd.get_named_targeting_team_index(tag_name)
-    let prof = blood_ark_functions.UPrimalLocalProfile {}
-    let trib_cnt = prof.get_ark_tribute_inventory_count() + prof.get_num_ark_tribute_dinos() + prof.get_num_ark_tribute_items()
-    let trib_lim = prof.has_reached_tribute_player_characters_limit(10i32)
-    let note_un = prof.is_global_explorer_note_unlocked(note_idx)
-    let he = blood_ark_functions.FAttachedInstancedHarvestingElement { base_mesh_component: 15u64, parent_harvesting_component: 16u64, original_index_into_base: 0i32 }
-    let _ = (he.get_base_mesh(), he.get_original_index_into_base(), he.get_parent(), he.get_position_of_instance())
-    let he_vis = he.is_visible_and_active(blood_ark_functions.UInstancedStaticMeshComponent {})
-    let sb = blood_ark_functions.SCustomButtonWidget {}
-    sb.set_is_toggle_button(true)
-    sb.set_toggled_state(toggled)
-    let sw = blood_ark_functions.SWidget { tag: tag_name, b_is_hovered: hovered }
-    (qidx + cidx + tidx, trib_cnt, trib_lim, note_un, sw.get_tag(), sb.get_toggled_state() && sw.is_hovered() && he_vis)
 }
 
 /// Formats a compact hotbar badge showing stack quantity and low-durability warning (`"!"`).
