@@ -576,6 +576,32 @@ pub fn f_viewport_calculate_view_extents(mut this: blood_ark_client_core.Nl_FVie
 }
 
 
+/// @derived pure-blood UActorChannel::CleanupReplicators
+pub fn u_actor_channel_cleanup_replicators(mut this: blood_ark_client_core.Nl_UActorChannel, arg1: u64, n1_1: blood_ark_client_core.Nl_Unsigned_int, mut heard: blood_ark_client_core.Heard) {
+    let round109_0: u64 = 0u64
+    let (b1, b2, v3, v4) = ((this.replication_map_pairs_elements_allocation_flags_num_bits != 0i32), (this.replication_map_pairs_elements_allocation_flags_secondary_data_data == 0u64), round109_0, this.replication_map_pairs_elements_allocation_flags_num_bits.to_u32().wrapping_add(0xffffffffu32))
+    let (v5, v6, v7, v8, v9) = ((if b2 { this.replication_map_pairs_elements_allocation_flags_inline_data_0_padding_pad_0 } else { n1_1.value.to_u8() }), (if b2 { this.replication_map_pairs_elements_allocation_flags_inline_data_0_padding_pad_1 } else { (n1_1.value >> 8u32).to_u8() }), (if b2 { this.replication_map_pairs_elements_allocation_flags_inline_data_0_padding_pad_2 } else { (n1_1.value >> 16u32).to_u8() }), (if b2 { this.replication_map_pairs_elements_allocation_flags_inline_data_0_padding_pad_3 } else { (n1_1.value >> 24u32).to_u8() }), (((if ((v4 & 0x80000000u32) != 0u32) { -1i8 } else { 0i8 }).to_u8() & 0x1fu8).to_u32().wrapping_add(v4) >> 5u32))
+    let (b10, v11, v12) = (((((v5 == 0u8) && (v6 == 0u8)) && (v7 == 0u8)) && (v8 == 0u8)), (0xffffffffu32 ^ (v5.to_u32() | (v6.to_u32() << 8u32) | (v7.to_u32() << 16u32) | (v8.to_u32() << 24u32)).wrapping_add(0xffffffffu32)), ((v9 << 5u32).to_i32() >> 5i32).to_u32())
+    let (b13, v14, v15, v16, v17, b18) = (!b10, v11.to_u8(), (v11 >> 8u32).to_u8(), (v11 >> 16u32).to_u8(), (v11 >> 24u32).to_u8(), (b1 && b10))
+    let (b19, v20, v21, v22, v23, v24, v25, v26) = ((b1 && b13), (v5 & v14), (v6 & v15), (v7 & v16), (v8 & v17), (if b18 { this.replication_map_pairs_elements_allocation_flags_num_bits.to_u32() } else { 0u32 }), (if b18 { v12 } else { (if ((this.replication_map_pairs_elements_allocation_flags_num_bits.to_u32() & 0x80000000u32) != 0u32) { 0x4473fb38u32 } else { arg1.to_u32() }) }), (if b18 { 0u32 } else { (if ((this.replication_map_pairs_elements_allocation_flags_num_bits.to_u32() & 0x80000000u32) != 0u32) { 1u32 } else { (arg1 >> 32u64).to_u32() }) }))
+    let (b27, b28, b29, b30, v31, v32, v33) = ((v20 == 0u8), (v21 == 0u8), (v22 == 0u8), (v23 == 0u8), (v20.to_u32() | (v21.to_u32() << 8u32) | (v22.to_u32() << 16u32) | (v23.to_u32() << 24u32)), (if b19 { v12 } else { v25 }), (if b19 { 0u32 } else { v26 }))
+    let (b34, v35) = ((b27 && b28), blood_ark_client_core.ark_bsr(v31.to_u64()).to_u32())
+    let (b36, v37) = ((b34 && b29), 31u32.wrapping_sub(v35))
+    let (b38, v39, b40, v41) = ((b36 && b30), (v37.to_u8() & 0x1fu8), ((v37 & 0x20u32) != 0u32), (v37 >> 6u32))
+    let (v42, b43, v44) = ((if b38 { 0u8 } else { v39 }), (b38 || b40), (if b38 { 0u32 } else { v41 }))
+    let v45 = (v42.to_u32() | ((if b43 { 1u8 } else { 0u8 }).to_u32() << 5u32) | (v44 << 6u32))
+    let v46 = 0u32.wrapping_sub(v45)
+    let v47 = v46.wrapping_add(31u32)
+    let v48 = (if b19 { v47 } else { v24 })
+    let b49 = (v48.to_i32() < this.replication_map_pairs_elements_allocation_flags_num_bits)
+    let (v50, v51) = ((if b49 { v3.to_u32() } else { v32 }), (if b49 { (v3 >> 32u64).to_u32() } else { v33 }))
+    let v52 = (v50.to_u64() | (v51.to_u64() << 32u64))
+    if heard.on { heard.call(">TSet<TPair<TWeakObjectPtr<UObject%2cFWeakObjectPtr%2cFIndexToObject%3e%2cTSharedRef<FObjectReplicator%2c1%3e %3e%2cTDefaultMapKeyFuncs<TWeakObjectPtr<UObject%2cFWeakObjectPtr%2cFIndexToObject%3e%2cTSharedRef<FObjectReplicator%2c1%3e%2c0%3e%2cFDefaultSetAllocator%3e::Empty(${heard.thing(blood_ark_client_core.ark_place(1, 232))},${v52})") }
+    this.actor_class = 0u64
+    this.actor_replicator = 0u64
+}
+
+
 /// @derived pure-blood UAnimInstance::AddCurveValue
 pub fn u_anim_instance_add_curve_value(this: blood_ark_client_core.Nl_UAnimInstance, arg1: u64, mut heard: blood_ark_client_core.Heard) {
     if heard.on { heard.call(">TSet<TPair<FName%2cfloat%3e%2cTDefaultMapKeyFuncs<FName%2cfloat%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${heard.thing(blood_ark_client_core.ark_place(1, 408))},${heard.thing(blood_ark_client_core.ark_place(4, 32))})") }
@@ -654,6 +680,30 @@ pub fn u_anim_sequence_upgrade_morph_target_curves(this: blood_ark_client_core.N
 /// @derived pure-blood UCharacterMovementComponent::ForcePositionUpdate
 pub fn u_character_movement_component_force_position_update(this: blood_ark_client_core.Nl_UCharacterMovementComponent, mut heard: blood_ark_client_core.Heard) {
     if heard.on { heard.call(">UCharacterMovementComponent::HasValidData(${heard.thing(blood_ark_client_core.ark_place(1, -320))})") }
+}
+
+
+/// @derived pure-blood UCharacterMovementComponent::GetBestDirectionOffActor
+pub fn u_character_movement_component_get_best_direction_off_actor(this: blood_ark_client_core.Nl_UCharacterMovementComponent, arg1: u64, world: blood_ark_client_core.Nl_UWorld, mut heard: blood_ark_client_core.Heard) -> u64 {
+    let v1 = std.f32.to_bits((((std.f32.from_bits(0x3f99636bu32) - blood_ark_client_core.ark_whole_32_32(std.f32.from_bits(0x3f99636bu32)).to_f32()) * std.f32.from_bits(0x43b40000u32)) * std.f32.from_bits(0x3c8efa35u32)))
+    if heard.on { heard.call(">UCharacterMovementComponent::GetNetworkSafeRandomAngleDegrees(${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
+    if heard.on { heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
+    if heard.on && (((this.cached_owner != 0u64) && (world.net_mode == 0u8))) {
+        heard.call(">AActor::GetNetMode(${heard.thing(this.cached_owner)})")
+    }
+    if heard.on { heard.call(">MSVCR120%21cosf(${heard.f32(std.f32.from_bits(v1))})") }
+    if heard.on { heard.call(">MSVCR120%21sinf(${heard.f32(std.f32.from_bits(v1))})") }
+    arg1
+}
+
+
+/// @derived pure-blood UCharacterMovementComponent::GetNetworkSafeRandomAngleDegrees
+pub fn u_character_movement_component_get_network_safe_random_angle_degrees(this: blood_ark_client_core.Nl_UCharacterMovementComponent, world: blood_ark_client_core.Nl_UWorld, mut heard: blood_ark_client_core.Heard) -> f32 {
+    if heard.on { heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
+    if heard.on && (((this.cached_owner != 0u64) && (world.net_mode == 0u8))) {
+        heard.call(">AActor::GetNetMode(${heard.thing(this.cached_owner)})")
+    }
+    ((std.f32.from_bits(0x3f99636bu32) - blood_ark_client_core.ark_whole_32_32(std.f32.from_bits(0x3f99636bu32)).to_f32()) * std.f32.from_bits(0x43b40000u32))
 }
 
 
