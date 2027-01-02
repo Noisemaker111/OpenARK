@@ -2614,7 +2614,7 @@ pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, m
             let args = Vec.new<u32>()
             args.push(rcx)
             s.calls.push(CallRecord.simple(">USceneComponent::GetCollisionEnabled", args))
-            let lf = LeafDef { at: 0x3e0u32 * 8u32, width: 8u32, kind: "byte", to: "", paths: [".CollisionEnabled"] }
+            let lf = LeafDef { at: 0x3e0u32 * 8u32, width: 8u32, kind: "u8", to: "", paths: [".CollisionEnabled"] }
             let base_sym = match r.resolve_ptr(rcx) { .Some(p) => p.0, .None => r.arena.intern_sym("comp_${r.arena.nodes.len()}") }
             let lid = r.intern_leaf(base_sym, "UPrimitiveComponent", lf)
             let ce = r.arena.leaf(8u32, base_sym, lid, false)
@@ -2627,7 +2627,7 @@ pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, m
             let args = Vec.new<u32>()
             args.push(rcx)
             s.calls.push(CallRecord.simple(">UPrimitiveComponent::GetCollisionObjectType", args))
-            let lf = LeafDef { at: 0x3e1u32 * 8u32, width: 8u32, kind: "byte", to: "", paths: [".ObjectType"] }
+            let lf = LeafDef { at: 0x3e1u32 * 8u32, width: 8u32, kind: "u8", to: "", paths: [".ObjectType"] }
             let base_sym = match r.resolve_ptr(rcx) { .Some(p) => p.0, .None => r.arena.intern_sym("comp_${r.arena.nodes.len()}") }
             let lid = r.intern_leaf(base_sym, "UPrimitiveComponent", lf)
             let ot = r.arena.leaf(8u32, base_sym, lid, false)
@@ -3424,7 +3424,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.calls.push(CallRecord.simple(">${cname}", args))
         let cls = if cname.starts_with("FBodyInstance::") { "FBodyInstance" } else { "UPrimitiveComponent" }
         let off_bytes: u32 = if cname.starts_with("FBodyInstance::") { 0x60u32 } else { 0x3e0u32 }
-        let lf = LeafDef { at: off_bytes * 8u32, width: 8u32, kind: "byte", to: "", paths: [".CollisionEnabled"] }
+        let lf = LeafDef { at: off_bytes * 8u32, width: 8u32, kind: "u8", to: "", paths: [".CollisionEnabled"] }
         let base_sym = match r.resolve_ptr(rcx) { .Some(p) => p.0, .None => r.arena.intern_sym("body_${r.arena.nodes.len()}") }
         let lid = r.intern_leaf(base_sym, cls, lf)
         let ce = r.arena.leaf(8u32, base_sym, lid, false)
@@ -3492,7 +3492,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         let args = Vec.new<u32>()
         args.push(rcx)
         s.calls.push(CallRecord.simple(">${cname}", args))
-        let lf = LeafDef { at: 0u32, width: 8u32, kind: "byte", to: "", paths: [".NetMode"] }
+        let lf = LeafDef { at: 0u32, width: 8u32, kind: "u8", to: "", paths: [".NetMode"] }
         let wsym = r.arena.intern_sym("world")
         if !r.base_kinds.contains(wsym) { r.base_kinds.insert(wsym, "UWorld") }
         let lid = r.intern_leaf(wsym, "UWorld", lf)

@@ -80,6 +80,56 @@ pub struct AActor {
     pub owned_components_room: i32 = 0
     pub serialized_components: Vec<u64> = []
     pub serialized_components_count: i32 = 0
+    pub value: u64 = 0u64
+    pub network_spatialization_children_count: i32 = 0i32
+    pub network_spatialization_children_room: i32 = 0i32
+    pub network_spatialization_children_data: u64 = 0u64
+    pub network_spatialization_parent: u64 = 0u64
+    pub b_prevent_character_basing: bool = false
+    pub b_stasised: bool = false
+    pub name: u64 = 0u64
+    pub b_use_bp_prevent_attachments: bool = false
+    pub b_network_spatialization_force_relevancy_check: bool = false
+    pub b_running_user_construction_script: bool = false
+    pub b_deferred_begin_play: bool = false
+    pub b_has_replicated_properties: bool = false
+    pub b_net_temporary: bool = false
+    pub b_is_map_actor: bool = false
+    pub b_has_high_volume_rp_cs: bool = false
+    pub b_net_startup: bool = false
+    pub b_prevent_character_basing_allow_stepping_up: bool = false
+    pub b_always_relevant: bool = false
+    pub b_force_hidden_replication: bool = false
+    pub b_use_bp_changed_actor_team: bool = false
+    pub b_ever_set_timer: bool = false
+    pub b_ignored_by_character_encroachment: bool = false
+    pub b_climbable: bool = false
+    pub b_attachment_replication_use_network_parent: bool = false
+    pub b_unstream_components_use_end_overlap: bool = false
+    pub b_use_bp_override_ui_location: bool = false
+    pub b_force_based_actors_out_of_fast_tick: bool = false
+    pub b_use_bp_get_show_debug_animation_components: bool = false
+    pub b_wants_server_throttled_tick: bool = false
+    pub b_added_server_throttled_tick: bool = false
+    pub b_replicate_instigator: bool = false
+    pub b_suppress_destroyed_event: bool = false
+    pub b_use_only_point_for_level_bounds: bool = false
+    pub b_replicate_movement: bool = false
+    pub b_exchanged_roles: bool = false
+    pub b_pending_unstasis: bool = false
+    pub b_pending_net_update: bool = false
+    pub b_net_load_on_client: bool = false
+    pub b_net_use_owner_relevancy: bool = false
+    pub b_net_use_client_relevancy: bool = false
+    pub b_do_not_cook: bool = false
+    pub b_hibernate_change: bool = false
+    pub b_block_input: bool = false
+    pub b_auto_stasis: bool = false
+    pub b_enable_multi_use: bool = false
+    pub b_prevent_saving: bool = false
+    pub b_multi_use_center_hud: bool = false
+    pub b_only_initial_replication: bool = false
+    pub b_use_attachment_replication: bool = false
 }
 
 /// @derived ShooterGame.pdb ABaseBoxTrigger
@@ -227,6 +277,7 @@ pub struct AGameState {
     pub role: u8 = 0
     pub match_state: u64 = 0
     pub previous_match_state: u64 = 0
+    pub primary_actor_tick_target: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb AHUD
@@ -291,6 +342,9 @@ pub struct AMissionDispatcher {
     pub mission_types_count: i32 = 0
     pub b_use_bp_override_multi_use_mission_list: bool = false
     pub multi_use_selected_mission_cdo: u64 = 0
+    pub b_allow_concurrent_missions: bool = false
+    pub running_mission: u64 = 0u64
+    pub b_use_bp_activate_mission_actors: bool = false
 }
 
 /// @derived ShooterGame.pdb AMissionSpline
@@ -322,6 +376,37 @@ pub struct AMissionType {
     pub teleported_characters: Vec<FTeleportedCharacter> = []
     pub teleported_characters_count: i32 = 0
     pub b_absolute_force_prevent_leaving_mission: bool = false
+    pub prep_duration: f32 = 0.0f32
+    pub mission_dispatcher: u64 = 0u64
+    pub b_use_throttled_tick: bool = false
+    pub throttled_tick_time_range_max: f32 = 0.0f32
+    pub throttled_tick_time_range_min: f32 = 0.0f32
+    pub last_throttled_tick_event_time: f64 = 0.0f64
+    pub current_throttled_tick_event_interval: f32 = 0.0f32
+    pub b_use_throttled_server_tick: bool = false
+    pub throttled_server_tick_time_range_max: f32 = 0.0f32
+    pub throttled_server_tick_time_range_min: f32 = 0.0f32
+    pub last_throttled_server_tick_event_time: f64 = 0.0f64
+    pub current_throttled_server_tick_event_interval: f32 = 0.0f32
+    pub b_use_throttled_client_tick: bool = false
+    pub throttled_client_tick_time_range_max: f32 = 0.0f32
+    pub throttled_client_tick_time_range_min: f32 = 0.0f32
+    pub last_throttled_client_tick_event_time: f64 = 0.0f64
+    pub current_throttled_client_tick_event_interval: f32 = 0.0f32
+    pub role: u8 = 0u8
+    pub b_treat_player_level_range_as_hard_cap: bool = false
+    pub min_player_level: i32 = 0i32
+    pub max_player_level: i32 = 0i32
+    pub b_supports_mission_time_of_day_locking: bool = false
+    pub mission_time_of_day_lock_time: f32 = 0.0f32
+    pub mission_time_of_day_unlock_time: f32 = 0.0f32
+    pub b_use_bp_static_is_player_eligible_for_mission: bool = false
+    pub cached_mission_tag: u64 = 0u64
+    pub dispatch_mode: u8 = 0u8
+    pub max_player_count: i32 = 0i32
+    pub mission_icon: u64 = 0u64
+    pub outer: u64 = 0u64
+    pub leaderboard_type_class: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb ANPCZoneManager
@@ -330,6 +415,32 @@ pub struct ANPCZoneManager {
     pub linked_zone_volumes_count: i32 = 0
     pub kill_off_overweight_npc_stasis_time: f32 = 0.0
     pub b_auto_kill_use_global_stasis_array: bool = false
+    pub b_only_use_in_dedicated_server: bool = false
+    pub b_only_use_in_singleplayer: bool = false
+    pub b_uses_manual_spawning: bool = false
+    pub non_dedicated_freeze_wild_dino_physics_if_level_unloaded: u64 = 0u64
+    pub non_dedicated_freeze_wild_dino_physics_if_levels_unloaded_count: i32 = 0i32
+    pub b_enabled: bool = false
+    pub npc_spawn_entries_container_object_class: u64 = 0u64
+    pub npc_spawn_entries_count: i32 = 0i32
+    pub manual_spawning_npc_lerp_to_max_random_base_level: f32 = 0.0f32
+    pub npc_lerp_to_max_random_base_level: f32 = 0.0f32
+    pub non_dedicated_freeze_wild_dino_physics_if_levels_unloaded_room: i32 = 0i32
+    pub non_dedicated_freeze_wild_dino_physics_if_levels_unloaded_data: u64 = 0u64
+    pub b_force_respawn_dinos: bool = false
+    pub sp_min_desired_number_of_npc: i32 = 0i32
+    pub min_desired_number_of_npc: i32 = 0i32
+    pub sp_the_increase_npc_interval: f32 = 0.0f32
+    pub the_increase_npc_interval: f32 = 0.0f32
+    pub the_increase_npc_interval_max: f32 = 0.0f32
+    pub desired_number_of_npc_multiplier: f32 = 0.0f32
+    pub use_desired_number_of_npc: i32 = 0i32
+    pub npc_spawn_entries_data: u64 = 0u64
+    pub npc_spawn_entries_room: i32 = 0i32
+    pub npc_spawn_limits_data: u64 = 0u64
+    pub npc_spawn_limits_count: i32 = 0i32
+    pub npc_spawn_limits_room: i32 = 0i32
+    pub default_zone_spawn_volume_floor_tags_count: i32 = 0i32
 }
 
 /// @derived ShooterGame.pdb ANPCZoneVolume
@@ -420,6 +531,15 @@ pub struct APawn {
     pub tether_actor_object_serial_number: i32 = 0
     pub tether_radius: f32 = 0.0
     pub tether_height: f32 = 0.0
+    pub internal_index: i32 = 0i32
+    pub owner: u64 = 0u64
+    pub last_control_input_vector_x: f32 = 0.0f32
+    pub b_clear_on_consume: bool = false
+    pub last_control_input_vector_y: f32 = 0.0f32
+    pub last_control_input_vector_z: f32 = 0.0f32
+    pub control_input_vector_x: f32 = 0.0f32
+    pub control_input_vector_y: f32 = 0.0f32
+    pub control_input_vector_z: f32 = 0.0f32
 }
 
 /// @derived ShooterGame.pdb APhysicsVolume
@@ -442,6 +562,366 @@ pub struct APlayerCameraManager {
     pub b_enable_fading: bool = false
     pub b_fade_audio: bool = false
     pub b_client_simulating_view_target: bool = false
+    pub pending_view_target_target: u64 = 0u64
+    pub blend_params_b_lock_outgoing: bool = false
+    pub view_target_target: u64 = 0u64
+    pub view_target_player_state: u64 = 0u64
+    pub view_target_pov_location_x: f32 = 0.0f32
+    pub view_target_pov_location_y: f32 = 0.0f32
+    pub view_target_pov_location_z: f32 = 0.0f32
+    pub view_target_pov_rotation_pitch: f32 = 0.0f32
+    pub view_target_pov_rotation_yaw: f32 = 0.0f32
+    pub view_target_pov_rotation_roll: f32 = 0.0f32
+    pub view_target_pov_fov: f32 = 0.0f32
+    pub view_target_pov_ortho_width: f32 = 0.0f32
+    pub view_target_pov_aspect_ratio: f32 = 0.0f32
+    pub view_target_pov_b_constrain_aspect_ratio: bool = false
+    pub view_target_pov_projection_mode: u8 = 0u8
+    pub b_always_apply_modifiers: bool = false
+    pub b_follow_hmd_orientation: bool = false
+    pub default_fov: f32 = 0.0f32
+    pub default_ortho_width: f32 = 0.0f32
+    pub b_is_orthographic: bool = false
+    pub pc_owner: u64 = 0u64
+    pub camera_cache_pov_location_x: f32 = 0.0f32
+    pub camera_cache_pov_location_y: f32 = 0.0f32
+    pub camera_cache_pov_location_z: f32 = 0.0f32
+    pub tpv_camera_collision_height_scaler: f32 = 0.0f32
+    pub tpv_camera_offset_x: f32 = 0.0f32
+    pub free_cam_distance: f32 = 0.0f32
+    pub internal_index: i32 = 0i32
+    pub last_pre_modifier_camera_cache_location_x: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_location_y: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_location_z: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_rotation_pitch: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_rotation_yaw: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_rotation_roll: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_aim_rotation_pitch: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_aim_rotation_yaw: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_aim_rotation_roll: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_b_use_tpv_aim: bool = false
+    pub last_pre_modifier_camera_cache_fov: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_ortho_width: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_aspect_ratio: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_b_constrain_aspect_ratio: bool = false
+    pub last_pre_modifier_camera_cache_projection_mode: u8 = 0u8
+    pub last_pre_modifier_camera_cache_post_process_blend_weight: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_film_white_point: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_film_saturation: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_film_channel_mixer_red: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_film_channel_mixer_green: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_film_channel_mixer_blue: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_film_contrast: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_film_dynamic_range: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_film_heal_amount: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_film_toe_amount: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_min_exposure_film_toe_amount: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_min_film_toe_amount: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_max_exposure_film_toe_amount: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_max_film_toe_amount: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_film_shadow_tint: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_film_shadow_tint_blend: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_film_shadow_tint_amount: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_scene_color_tint: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_scene_fringe_intensity: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_scene_fringe_saturation: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_ambient_cubemap_tint: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_ambient_cubemap_intensity: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_bloom_intensity: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_bloom_threshold: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_bloom1_tint: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_bloom1_size: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_bloom2_size: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_bloom2_tint: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_bloom3_tint: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_bloom3_size: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_bloom4_tint: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_bloom4_size: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_bloom5_tint: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_bloom5_size: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_bloom_dirt_mask_intensity: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_bloom_dirt_mask_tint: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_bloom_dirt_mask: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_auto_exposure_low_percent: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_auto_exposure_high_percent: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_auto_exposure_min_brightness: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_auto_exposure_max_brightness: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_auto_exposure_speed_up: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_auto_exposure_speed_down: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_auto_exposure_bias: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_histogram_log_min: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_histogram_log_max: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_lens_flare_intensity: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_lens_flare_tint: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_lens_flare_tints: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_lens_flare_bokeh_size: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_lens_flare_bokeh_shape: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_lens_flare_threshold: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_vignette_intensity: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_vignette_color: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_grain_intensity: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_grain_jitter: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_ambient_occlusion_intensity: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_ambient_occlusion_static_fraction: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_ambient_occlusion_radius: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_ambient_occlusion_fade_distance: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_ambient_occlusion_fade_radius: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_ambient_occlusion_distance: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_ambient_occlusion_radius_in_ws: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_ambient_occlusion_power: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_ambient_occlusion_bias: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_ambient_occlusion_quality: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_ambient_occlusion_mip_blend: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_ambient_occlusion_mip_scale: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_ambient_occlusion_mip_threshold: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_lpv_intensity: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_lpv_warp_intensity: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_lpv_size: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_lpv_secondary_occlusion_intensity: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_lpv_secondary_bounce_intensity: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_lpv_geometry_volume_bias: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_lpv_vpl_injection_bias: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_lpv_emissive_injection_intensity: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_lpv_transmission_intensity: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_indirect_lighting_color: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_indirect_lighting_intensity: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_color_grading_intensity: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_color_grading_lut: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_depth_of_field_focal_distance: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_depth_of_field_focal_region: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_depth_of_field_near_transition_region: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_depth_of_field_far_transition_region: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_depth_of_field_scale: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_depth_of_field_max_bokeh_size: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_depth_of_field_near_blur_size: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_depth_of_field_far_blur_size: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_depth_of_field_method: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_depth_of_field_bokeh_shape: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_depth_of_field_occlusion: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_depth_of_field_color_threshold: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_depth_of_field_size_threshold: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_depth_of_field_sky_focus_distance: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_motion_blur_amount: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_motion_blur_max: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_motion_blur_per_object_size: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_screen_percentage: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_anti_aliasing_method: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_screen_space_reflection_intensity: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_screen_space_reflection_quality: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_screen_space_reflection_max_roughness: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_screen_space_reflection_roughness_scale: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_use_ibl_driven_ssr: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_additional_material_set_sky_light_multiplier: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_b_override_clutter_layers: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_override_clutter_layers_data: u64 = 0u64
+    pub last_pre_modifier_camera_cache_post_process_settings_override_clutter_layers_count: i32 = 0i32
+    pub last_pre_modifier_camera_cache_post_process_settings_override_clutter_layers_room: i32 = 0i32
+    pub last_pre_modifier_camera_cache_post_process_settings_clutter_property_overrides_data: u64 = 0u64
+    pub last_pre_modifier_camera_cache_post_process_settings_clutter_property_overrides_count: i32 = 0i32
+    pub last_pre_modifier_camera_cache_post_process_settings_clutter_property_overrides_room: i32 = 0i32
+    pub last_pre_modifier_camera_cache_post_process_settings_film_white_point_r: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_film_white_point_g: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_film_white_point_b: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_film_white_point_a: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_film_shadow_tint_r: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_film_shadow_tint_g: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_film_shadow_tint_b: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_film_shadow_tint_a: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_film_shadow_tint_blend: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_film_shadow_tint_amount: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_film_saturation: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_film_channel_mixer_red_r: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_film_channel_mixer_red_g: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_film_channel_mixer_red_b: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_film_channel_mixer_red_a: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_film_channel_mixer_green_r: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_film_channel_mixer_green_g: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_film_channel_mixer_green_b: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_film_channel_mixer_green_a: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_film_channel_mixer_blue_r: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_film_channel_mixer_blue_g: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_film_channel_mixer_blue_b: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_film_channel_mixer_blue_a: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_film_contrast: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_film_toe_amount: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_film_heal_amount: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_film_dynamic_range: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_min_exposure_film_toe_amount: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_min_film_toe_amount: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_max_exposure_film_toe_amount: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_max_film_toe_amount: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_scene_color_tint_r: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_scene_color_tint_g: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_scene_color_tint_b: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_scene_color_tint_a: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_scene_fringe_intensity: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_scene_fringe_saturation: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom_intensity: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom_threshold: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom1_size: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom2_size: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom3_size: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom4_size: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom5_size: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom1_tint_r: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom1_tint_g: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom1_tint_b: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom1_tint_a: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom2_tint_r: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom2_tint_g: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom2_tint_b: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom2_tint_a: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom3_tint_r: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom3_tint_g: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom3_tint_b: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom3_tint_a: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom4_tint_r: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom4_tint_g: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom4_tint_b: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom4_tint_a: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom5_tint_r: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom5_tint_g: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom5_tint_b: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom5_tint_a: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom_dirt_mask_intensity: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom_dirt_mask_tint_r: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom_dirt_mask_tint_g: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom_dirt_mask_tint_b: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom_dirt_mask_tint_a: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_bloom_dirt_mask: u64 = 0u64
+    pub last_pre_modifier_camera_cache_post_process_settings_lpv_intensity: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lpv_warp_intensity: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lpv_vpl_injection_bias: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lpv_size: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lpv_secondary_occlusion_intensity: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lpv_secondary_bounce_intensity: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lpv_geometry_volume_bias: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lpv_emissive_injection_intensity: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lpv_transmission_intensity: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_ambient_cubemap_tint_r: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_ambient_cubemap_tint_g: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_ambient_cubemap_tint_b: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_ambient_cubemap_tint_a: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_ambient_cubemap_intensity: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_ambient_cubemap: u64 = 0u64
+    pub last_pre_modifier_camera_cache_post_process_settings_auto_exposure_low_percent: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_auto_exposure_high_percent: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_auto_exposure_min_brightness: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_auto_exposure_max_brightness: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_auto_exposure_speed_up: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_auto_exposure_speed_down: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_auto_exposure_bias: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_histogram_log_min: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_histogram_log_max: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_intensity: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tint_r: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tint_g: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tint_b: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tint_a: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_bokeh_size: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_threshold: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_bokeh_shape: u64 = 0u64
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_0_r: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_0_g: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_0_b: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_0_a: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_1_r: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_1_g: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_1_b: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_1_a: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_2_r: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_2_g: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_2_b: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_2_a: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_3_r: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_3_g: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_3_b: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_3_a: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_4_r: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_4_g: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_4_b: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_4_a: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_5_r: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_5_g: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_5_b: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_5_a: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_6_r: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_6_g: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_6_b: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_6_a: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_7_r: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_7_g: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_7_b: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_lens_flare_tints_7_a: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_vignette_intensity: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_vignette_color_r: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_vignette_color_g: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_vignette_color_b: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_vignette_color_a: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_grain_jitter: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_grain_intensity: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_ambient_occlusion_intensity: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_ambient_occlusion_static_fraction: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_ambient_occlusion_radius: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_ambient_occlusion_radius_in_ws: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_ambient_occlusion_fade_distance: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_ambient_occlusion_fade_radius: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_ambient_occlusion_distance: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_ambient_occlusion_power: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_ambient_occlusion_bias: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_ambient_occlusion_quality: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_ambient_occlusion_mip_blend: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_ambient_occlusion_mip_scale: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_ambient_occlusion_mip_threshold: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_indirect_lighting_color_r: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_indirect_lighting_color_g: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_indirect_lighting_color_b: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_indirect_lighting_color_a: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_indirect_lighting_intensity: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_color_grading_intensity: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_color_grading_lut: u64 = 0u64
+    pub last_pre_modifier_camera_cache_post_process_settings_depth_of_field_method: u8 = 0u8
+    pub last_pre_modifier_camera_cache_post_process_settings_depth_of_field_focal_distance: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_depth_of_field_focal_region: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_depth_of_field_near_transition_region: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_depth_of_field_far_transition_region: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_depth_of_field_scale: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_depth_of_field_max_bokeh_size: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_depth_of_field_near_blur_size: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_depth_of_field_far_blur_size: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_depth_of_field_bokeh_shape: u64 = 0u64
+    pub last_pre_modifier_camera_cache_post_process_settings_depth_of_field_occlusion: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_depth_of_field_color_threshold: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_depth_of_field_size_threshold: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_depth_of_field_sky_focus_distance: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_motion_blur_amount: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_motion_blur_max: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_motion_blur_per_object_size: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_screen_percentage: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_anti_aliasing_method: u8 = 0u8
+    pub last_pre_modifier_camera_cache_post_process_settings_screen_space_reflection_intensity: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_screen_space_reflection_quality: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_screen_space_reflection_max_roughness: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_ibl_driven_ssr: bool = false
+    pub last_pre_modifier_camera_cache_post_process_settings_additional_material_set_sky_light_multiplier: f32 = 0.0f32
+    pub last_pre_modifier_camera_cache_post_process_settings_blendables_data: u64 = 0u64
+    pub last_pre_modifier_camera_cache_post_process_settings_blendables_count: i32 = 0i32
+    pub last_pre_modifier_camera_cache_post_process_settings_blendables_room: i32 = 0i32
+    pub last_pre_modifier_camera_cache_post_process_settings_post_process_settings_material_adjusters_data: u64 = 0u64
+    pub last_pre_modifier_camera_cache_post_process_settings_post_process_settings_material_adjusters_count: i32 = 0i32
+    pub last_pre_modifier_camera_cache_post_process_settings_post_process_settings_material_adjusters_room: i32 = 0i32
+    pub last_pre_modifier_camera_cache_post_process_settings_post_process_ambient_sound: u64 = 0u64
+    pub modifier_list_count: i32 = 0i32
+    pub post_process_blend_cache_count: i32 = 0i32
+    pub post_process_blend_cache_room: i32 = 0i32
+    pub post_process_blend_cache_data: u64 = 0u64
+    pub post_process_blend_cache_weights_count: i32 = 0i32
+    pub post_process_blend_cache_weights_room: i32 = 0i32
+    pub post_process_blend_cache_weights_data: u64 = 0u64
+    pub anim_camera_actor: u64 = 0u64
+    pub active_anims_count: i32 = 0i32
+    pub root_component: u64 = 0u64
+    pub class: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb APlayerController
@@ -483,6 +963,14 @@ pub struct APlayerController {
     pub spawn_location_x: f32 = 0.0
     pub spawn_location_y: f32 = 0.0
     pub spawn_location_z: f32 = 0.0
+    pub default_actor_location_x: f32 = 0.0f32
+    pub default_actor_location_y: f32 = 0.0f32
+    pub default_actor_location_z: f32 = 0.0f32
+    pub targeting_team: i32 = 0i32
+    pub root_component: u64 = 0u64
+    pub input_component: u64 = 0u64
+    pub player_input: u64 = 0u64
+    pub character: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb APlayerState
@@ -599,6 +1087,7 @@ pub struct APrimalBuff {
     pub b_show_mammal_incubation_options: bool = false
     pub add_water_pressure_sickness_zone_difference: i32 = 0
     pub water_pressure_acclimation_rate_multiplier: f32 = 0.0
+    pub b_replicates: bool = false
 }
 
 /// @derived ShooterGame.pdb APrimalBuff_Companion
@@ -706,6 +1195,37 @@ pub struct APrimalCharacter {
     pub water_pressure_sickness_zone_difference: i32 = 0
     pub current_water_pressure_acclimation: f32 = 0.0
     pub current_water_pressure_zone: i32 = 0
+    pub default_actor_location_x: f32 = 0.0f32
+    pub default_actor_location_y: f32 = 0.0f32
+    pub default_actor_location_z: f32 = 0.0f32
+    pub buffs_data: u64 = 0u64
+    pub root_component: u64 = 0u64
+    pub spawned_for_controller_object_index: i32 = 0i32
+    pub spawned_for_controller_object_serial_number: i32 = 0i32
+    pub hurt_decal_data_random_angle_range: f32 = 0.0f32
+    pub player_state: u64 = 0u64
+    pub capsule_component_object: u64 = 0u64
+    pub tpv_structure_placing_height_multiplier: f32 = 0.0f32
+    pub owned_components_count: i32 = 0i32
+    pub b_can_drag: bool = false
+    pub b_is_immobilized: bool = false
+    pub start_dragging_time: f64 = 0.0f64
+    pub remote_view_pitch: u8 = 0u8
+    pub b_is_prone: bool = false
+    pub b_is_crouched: bool = false
+    pub b_can_be_torpid: bool = false
+    pub force_unfreeze_skeletal_dynamics_until_time: f64 = 0.0f64
+    pub control_input_vector_x: f32 = 0.0f32
+    pub control_input_vector_y: f32 = 0.0f32
+    pub control_input_vector_z: f32 = 0.0f32
+    pub b_clear_on_consume: bool = false
+    pub last_control_input_vector_x: f32 = 0.0f32
+    pub last_control_input_vector_y: f32 = 0.0f32
+    pub last_control_input_vector_z: f32 = 0.0f32
+    pub b_use_bp_added_attachments: bool = false
+    pub dragging_constraint_b_angular_breakable: bool = false
+    pub dragging_constraint_angular_rotation_offset_roll: f32 = 0.0f32
+    pub b_tick_status_component: bool = false
 }
 
 /// @derived ShooterGame.pdb APrimalDinoAIController
@@ -843,6 +1363,71 @@ pub struct APrimalDinoCharacter {
     pub random_mutations_female: i32 = 0
     pub personal_tamed_dino_cost: i32 = 0
     pub gestation_gender_override: u8 = 0
+    pub capsule_component_object: u64 = 0u64
+    pub network_spatialization_children_count: i32 = 0i32
+    pub saddle_structures_count: i32 = 0i32
+    pub network_spatialization_children_data: u64 = 0u64
+    pub network_spatialization_children_room: i32 = 0i32
+    pub saddle_structures_data: u64 = 0u64
+    pub saddle_structures_room: i32 = 0i32
+    pub saddled_structures_data: u64 = 0u64
+    pub saddled_structures_room: i32 = 0i32
+    pub b_force_valid_unstasis_caster: bool = false
+    pub b_use_bp_is_valid_un_stasis_caster: bool = false
+    pub my_inventory_component: u64 = 0u64
+    pub b_removing_structures_on_death: bool = false
+    pub b_supports_saddle_structures: bool = false
+    pub internal_index: i32 = 0i32
+    pub custom_tag: u64 = 0u64
+    pub b_is_carried_as_passenger: bool = false
+    pub carrying_dino_object_serial_number: i32 = 0i32
+    pub carrying_dino_object_index: i32 = 0i32
+    pub b_prevent_movement_mode_change_for_dino_passengers: bool = false
+    pub b_always_check_for_floor: bool = false
+    pub based_movement_movement_base: u64 = 0u64
+    pub replicated_based_movement_movement_base: u64 = 0u64
+    pub tether_height: f32 = 0.0f32
+    pub b_override_walking_velocity: bool = false
+    pub extra_friction_modifier: f32 = 0.0f32
+    pub last_tick_delay_frame_count: i32 = 0i32
+    pub b_force_allow_ticking_this_frame: bool = false
+    pub next_tick_delay_allow_time: f64 = 0.0f64
+    pub last_render_time_ignore_shadow: f64 = 0.0f64
+    pub b_disable_harvesting: bool = false
+    pub b_use_bp_dino_post_begin_play: bool = false
+    pub b_flyer_dont_gain_impulse_on_submerged: bool = false
+    pub b_use_bp_can_autodrag: bool = false
+    pub b_use_bp_can_drag_character: bool = false
+    pub b_allow_dragging_while_falling: bool = false
+    pub b_singleplayer_freeze_physics_when_no_target: bool = false
+    pub b_is_singleplayer: bool = false
+    pub b_is_clone_dino: bool = false
+    pub b_use_advanced_anim_lerp: bool = false
+    pub b_prevent_wandering_under_water: bool = false
+    pub b_wild_allow_follow_tamed_target: bool = false
+    pub b_allow_damage_same_team_and_class: bool = false
+    pub b_allows_turret_mode: bool = false
+    pub b_allow_riding_in_turret_mode: bool = false
+    pub b_is_in_turret_mode: bool = false
+    pub b_use_bp_should_cancel_do_attack: bool = false
+    pub b_use_bp_modify_desired_rotation: bool = false
+    pub b_use_local_space_desired_rotation_with_rider: bool = false
+    pub b_use_bp_desired_rotation_is_local_space: bool = false
+    pub b_forced_landing_clear_rider: bool = false
+    pub b_use_bp_override_camera_view_target: bool = false
+    pub b_is_robot: bool = false
+    pub b_is_dragging: bool = false
+    pub b_is_carrying_character: bool = false
+    pub b_enable_tamed_wandering: bool = false
+    pub b_enable_tamed_mating: bool = false
+    pub b_has_dynamic_base: bool = false
+    pub tamed_follow_target_object_serial_number: i32 = 0i32
+    pub tamed_follow_target_object_index: i32 = 0i32
+    pub b_uses_gender: bool = false
+    pub mutagen_applied: bool = false
+    pub b_is_female: bool = false
+    pub override_dino_max_experience_points: f32 = 0.0f32
+    pub b_prevent_all_rider_weapons: bool = false
 }
 
 /// @derived ShooterGame.pdb APrimalProjectileBoomerang
@@ -976,6 +1561,212 @@ pub struct APrimalStructure {
     pub last_attached_ship_object_index: i32 = 0
     pub last_attached_ship_object_serial_number: i32 = 0
     pub b_use_bp_tick_critical_structure: bool = false
+    pub b_is_flipped: bool = false
+    pub b_show_in_placeable_list: bool = false
+    pub b_is_repairing: bool = false
+    pub b_initialized_materials: bool = false
+    pub b_force_allow_wall_attachments: bool = false
+    pub b_is_bed: bool = false
+    pub targeting_team: i32 = 0i32
+    pub b_force_personal_structure_ownership: bool = false
+    pub last_health_percentage: f32 = 0.0f32
+    pub b_disable_structure_on_electric_storm: bool = false
+    pub b_no_collision: bool = false
+    pub b_is_preview_structure: bool = false
+    pub b_structure_use_alt_collision_channel: bool = false
+    pub b_demolish_just_destroy: bool = false
+    pub b_high_priority_demolish: bool = false
+    pub b_disable_snap_structure: bool = false
+    pub b_auto_destroy_when_finished: bool = false
+    pub b_can_be_damaged: bool = false
+    pub b_only_damage_components: bool = false
+    pub b_pending_kill_pending: bool = false
+    pub b_collide_when_placing: bool = false
+    pub b_prevent_on_dedicated_server: bool = false
+    pub b_net_multicasting: bool = false
+    pub b_net_connection_did_initial_sort: bool = false
+    pub b_dormant_net_multicast_force_full_replication: bool = false
+    pub b_do_override_hidden_shadow: bool = false
+    pub b_override_hidden_shadow_value: bool = false
+    pub b_allow_receive_tick_event_on_dedicated_server: bool = false
+    pub b_loaded_from_save_game: bool = false
+    pub b_prevent_level_bounds_relevant: bool = false
+    pub b_force_replicate_dormant_children_without_spatial_relevancy: bool = false
+    pub b_find_camera_component_when_view_target: bool = false
+    pub b_bp_pre_initialize_components: bool = false
+    pub b_bp_post_initialize_components: bool = false
+    pub b_force_network_spatialization: bool = false
+    pub b_stasis_component_radius_force_distance_check: bool = false
+    pub b_use_bp_inventory_item_used: bool = false
+    pub b_use_bp_inventory_item_dropped: bool = false
+    pub b_bp_inventory_item_used_handles_durability: bool = false
+    pub b_use_bp_force_allows_inventory_use: bool = false
+    pub b_always_create_physics_state: bool = false
+    pub b_replicate_rotation_high_quality: bool = false
+    pub b_replicate_velocity_high_quality: bool = false
+    pub b_only_replicate_on_net_forced_update: bool = false
+    pub b_actor_initialized: bool = false
+    pub b_actor_seamless_traveled: bool = false
+    pub b_ignores_origin_shifting: bool = false
+    pub b_replicate_hidden: bool = false
+    pub b_is_foundation: bool = false
+    pub b_force_check_nearby_enemy_foundation: bool = false
+    pub b_is_floor: bool = false
+    pub b_force_floor_collision_group: bool = false
+    pub b_is_wall: bool = false
+    pub b_disallow_prevent_crops_biomes: bool = false
+    pub b_can_be_repaired: bool = false
+    pub b_return_damage_on_hit_from_pawn: bool = false
+    pub primary_snapped_structure_parent: u64 = 0u64
+    pub placed_on_floor_structure: u64 = 0u64
+    pub attached_to_dino_id1: u32 = 0u32
+    pub attachment_replication_attach_parent: u64 = 0u64
+    pub attachment_replication_location_offset_x: f32 = 0.0f32
+    pub attachment_replication_location_offset_y: f32 = 0.0f32
+    pub attachment_replication_location_offset_z: f32 = 0.0f32
+    pub attachment_replication_rotation_offset_pitch: f32 = 0.0f32
+    pub attachment_replication_rotation_offset_yaw: f32 = 0.0f32
+    pub attachment_replication_rotation_offset_roll: f32 = 0.0f32
+    pub attachment_replication_attach_component: u64 = 0u64
+    pub attachment_replication_relative_scale3_d_x: f32 = 0.0f32
+    pub attachment_replication_relative_scale3_d_y: f32 = 0.0f32
+    pub attachment_replication_relative_scale3_d_z: f32 = 0.0f32
+    pub attachment_replication_attach_socket: u64 = 0u64
+    pub network_spatialization_parent: u64 = 0u64
+    pub default_stasis_component_octree_flags: i32 = 0i32
+    pub owner_name_data: u64 = 0u64
+    pub owner_name_count: i32 = 0i32
+    pub owner_name_room: i32 = 0i32
+    pub b_prevent_stasis: bool = false
+    pub b_allow_use_from_riding_dino: bool = false
+    pub b_use_fence_foundation: bool = false
+    pub b_use_only_block_self_trace_channel: bool = false
+    pub b_was_placement_snapped: bool = false
+    pub b_is_core_structure: bool = false
+    pub b_deprecate_structure: bool = false
+    pub structure_id: u32 = 0u32
+    pub net_dormancy: u8 = 0u8
+    pub b_use_bp_updated_health: bool = false
+    pub b_use_advanced_rotation_placement: bool = false
+    pub b_requires_placing_on_wall: bool = false
+    pub placement_hit_loc_offset_z: f32 = 0.0f32
+    pub placement_hit_loc_offset_y: f32 = 0.0f32
+    pub placement_hit_loc_offset_x: f32 = 0.0f32
+    pub b_replicates: bool = false
+    pub b_attachment_replication_use_network_parent: bool = false
+    pub stasis_check_component: u64 = 0u64
+    pub creation_time: f64 = 0.0f64
+    pub b_is_dead: bool = false
+    pub b_use_bp_handle_structure_enabled: bool = false
+    pub b_hidden: bool = false
+    pub b_net_temporary: bool = false
+    pub b_is_map_actor: bool = false
+    pub b_has_high_volume_rp_cs: bool = false
+    pub b_net_startup: bool = false
+    pub b_prevent_character_basing: bool = false
+    pub b_prevent_character_basing_allow_stepping_up: bool = false
+    pub b_only_relevant_to_owner: bool = false
+    pub b_always_relevant: bool = false
+    pub b_force_hidden_replication: bool = false
+    pub b_use_bp_changed_actor_team: bool = false
+    pub b_has_executed_actor_construction: bool = false
+    pub b_ever_set_timer: bool = false
+    pub b_ignored_by_character_encroachment: bool = false
+    pub b_climbable: bool = false
+    pub b_unstream_components_use_end_overlap: bool = false
+    pub b_use_bp_override_ui_location: bool = false
+    pub b_force_based_actors_out_of_fast_tick: bool = false
+    pub b_use_bp_get_show_debug_animation_components: bool = false
+    pub b_wants_server_throttled_tick: bool = false
+    pub b_added_server_throttled_tick: bool = false
+    pub b_actor_enable_collision: bool = false
+    pub b_replicate_instigator: bool = false
+    pub b_suppress_destroyed_event: bool = false
+    pub b_use_only_point_for_level_bounds: bool = false
+    pub b_replicate_movement: bool = false
+    pub b_tear_off: bool = false
+    pub b_exchanged_roles: bool = false
+    pub b_stasised: bool = false
+    pub b_pending_unstasis: bool = false
+    pub b_pending_net_update: bool = false
+    pub b_net_load_on_client: bool = false
+    pub b_net_use_owner_relevancy: bool = false
+    pub b_net_use_client_relevancy: bool = false
+    pub b_do_not_cook: bool = false
+    pub b_hibernate_change: bool = false
+    pub b_block_input: bool = false
+    pub b_auto_stasis: bool = false
+    pub b_blueprint_multi_use_entries: bool = false
+    pub b_enable_multi_use: bool = false
+    pub b_use_bp_get_multi_use_center_text: bool = false
+    pub b_prevent_saving: bool = false
+    pub b_multi_use_center_hud: bool = false
+    pub b_only_initial_replication: bool = false
+    pub b_use_attachment_replication: bool = false
+    pub b_use_network_spatialization: bool = false
+    pub b_network_spatialization_force_relevancy_check: bool = false
+    pub b_running_user_construction_script: bool = false
+    pub b_has_finished_spawning: bool = false
+    pub b_deferred_begin_play: bool = false
+    pub b_has_replicated_properties: bool = false
+    pub b_can_demolish: bool = false
+    pub consumes_primal_item_class: u64 = 0u64
+    pub next_allow_repair_time: f64 = 0.0f64
+    pub b_bp_overide_demolish: bool = false
+    pub b_admin_only_access: bool = false
+    pub b_allow_enemy_demolish: bool = false
+    pub b_immune_to_auto_demolish: bool = false
+    pub b_only_foundation_if_snapped_to_foundation: bool = false
+    pub b_attach_to_static_mesh_socket: bool = false
+    pub last_in_ally_range_time: f64 = 0.0f64
+    pub b_requires_grounded_placement: bool = false
+    pub fast_decay_linked_structure_classes_count: i32 = 0i32
+    pub decay_destruction_period: f32 = 0.0f32
+    pub decay_destruction_period_multiplier: f32 = 0.0f32
+    pub my_structure_settings_cdo: u64 = 0u64
+    pub pickup_gives_item_class: u64 = 0u64
+    pub b_pickup_give_item_requires_access: bool = false
+    pub b_bp_override_allow_structure_access: bool = false
+    pub b_use_bp_allow_pickup_give_item: bool = false
+    pub b_allow_structure_colors: bool = false
+    pub default_actor_location_z: f32 = 0.0f32
+    pub b_use_tribe_group_structure_rank: bool = false
+    pub variants_count: i32 = 0i32
+    pub b_prevent_default_variant: bool = false
+    pub my_inventory_component: u64 = 0u64
+    pub b_force_placing_on_vertical_ground: bool = false
+    pub b_force_placing_on_ground: bool = false
+    pub b_disable_placement_on_dynamics_foliage_and_doors: bool = false
+    pub b_allow_attach_to_pawn: bool = false
+    pub b_take_anything_as_ground: bool = false
+    pub structure_snap_type_flags: i32 = 0i32
+    pub snap_points_count: i32 = 0i32
+    pub primary_snapped_structure_child: u64 = 0u64
+    pub b_force_disable_foot_sound: bool = false
+    pub b_trace_thru_encroachment_points: bool = false
+    pub b_did_spawn_effects: bool = false
+    pub b_prevent_dino_placement_distance_increase: bool = false
+    pub b_was_attached_to_pawn: bool = false
+    pub b_dont_override_collision_profile: bool = false
+    pub b_is_being_replaced: bool = false
+    pub b_was_picked_up: bool = false
+    pub b_pending_removal: bool = false
+    pub b_allow_attach_to_saddle: bool = false
+    pub b_prevent_attach_to_saddle: bool = false
+    pub b_foundation_requires_ground_trace: bool = false
+    pub b_placement_choose_rotation: bool = false
+    pub placement_rot_offset_pitch: f32 = 0.0f32
+    pub b_bp_override_placement_rotation: bool = false
+    pub placement_rot_offset_yaw: f32 = 0.0f32
+    pub placement_rot_offset_roll: f32 = 0.0f32
+    pub b_requires_placement_on_ship: bool = false
+    pub b_align_with_ship_rotation: bool = false
+    pub b_is_critical_ship_structure: bool = false
+    pub b_take_ground_normal_directly: bool = false
+    pub b_absolute_take_anything_as_ground: bool = false
+    pub placement_max_range: f32 = 0.0f32
+    pub last_fade_opacity: f32 = 0.0f32
+    pub prevent_build_structure_reason_string_overrides_count: i32 = 0i32
 }
 
 /// @derived ShooterGame.pdb APrimalStructureBearTrap
@@ -1035,6 +1826,103 @@ pub struct APrimalStructureExplosive {
     pub b_do_not_use_ammo_on_next_place: bool = false
     pub b_animate_placement: bool = false
     pub explosive_ammo_item_template_class: u64 = 0
+    pub b_created_dynamic_materials: bool = false
+    pub b_disable_structure_on_electric_storm: bool = false
+    pub b_no_collision: bool = false
+    pub b_is_preview_structure: bool = false
+    pub b_structure_use_alt_collision_channel: bool = false
+    pub b_demolish_just_destroy: bool = false
+    pub b_high_priority_demolish: bool = false
+    pub b_disable_snap_structure: bool = false
+    pub primary_snapped_structure_parent: u64 = 0u64
+    pub b_actor_enable_collision: bool = false
+    pub b_replicate_instigator: bool = false
+    pub b_suppress_destroyed_event: bool = false
+    pub b_use_only_point_for_level_bounds: bool = false
+    pub b_replicate_movement: bool = false
+    pub b_tear_off: bool = false
+    pub b_exchanged_roles: bool = false
+    pub b_stasised: bool = false
+    pub b_pending_unstasis: bool = false
+    pub b_pending_net_update: bool = false
+    pub b_net_load_on_client: bool = false
+    pub b_net_use_owner_relevancy: bool = false
+    pub b_net_use_client_relevancy: bool = false
+    pub b_do_not_cook: bool = false
+    pub b_hibernate_change: bool = false
+    pub b_block_input: bool = false
+    pub b_auto_stasis: bool = false
+    pub b_blueprint_multi_use_entries: bool = false
+    pub b_enable_multi_use: bool = false
+    pub b_use_bp_get_multi_use_center_text: bool = false
+    pub b_prevent_saving: bool = false
+    pub b_multi_use_center_hud: bool = false
+    pub b_only_initial_replication: bool = false
+    pub b_use_attachment_replication: bool = false
+    pub b_use_network_spatialization: bool = false
+    pub b_network_spatialization_force_relevancy_check: bool = false
+    pub b_replicates: bool = false
+    pub b_running_user_construction_script: bool = false
+    pub b_has_finished_spawning: bool = false
+    pub b_deferred_begin_play: bool = false
+    pub b_has_replicated_properties: bool = false
+    pub b_hidden: bool = false
+    pub b_net_temporary: bool = false
+    pub b_is_map_actor: bool = false
+    pub b_has_high_volume_rp_cs: bool = false
+    pub b_net_startup: bool = false
+    pub b_prevent_character_basing: bool = false
+    pub b_prevent_character_basing_allow_stepping_up: bool = false
+    pub b_only_relevant_to_owner: bool = false
+    pub b_always_relevant: bool = false
+    pub b_force_hidden_replication: bool = false
+    pub b_use_bp_changed_actor_team: bool = false
+    pub b_has_executed_actor_construction: bool = false
+    pub b_ignored_by_character_encroachment: bool = false
+    pub b_climbable: bool = false
+    pub b_attachment_replication_use_network_parent: bool = false
+    pub b_unstream_components_use_end_overlap: bool = false
+    pub b_use_bp_override_ui_location: bool = false
+    pub b_force_based_actors_out_of_fast_tick: bool = false
+    pub b_use_bp_get_show_debug_animation_components: bool = false
+    pub b_wants_server_throttled_tick: bool = false
+    pub b_added_server_throttled_tick: bool = false
+    pub b_force_disable_foot_sound: bool = false
+    pub b_trace_thru_encroachment_points: bool = false
+    pub b_did_spawn_effects: bool = false
+    pub b_prevent_dino_placement_distance_increase: bool = false
+    pub b_was_attached_to_pawn: bool = false
+    pub b_dont_override_collision_profile: bool = false
+    pub b_use_advanced_rotation_placement: bool = false
+    pub role: u8 = 0u8
+    pub linked_structures_count: i32 = 0i32
+    pub linked_structures_room: i32 = 0i32
+    pub linked_structures_data: u64 = 0u64
+    pub b_is_being_replaced: bool = false
+    pub placed_on_floor_structure: u64 = 0u64
+    pub b_explosive_ready: bool = false
+    pub b_is_placing_player_structure: bool = false
+    pub b_alert_dinos: bool = false
+    pub saddle_dino_object_serial_number: i32 = 0i32
+    pub saddle_dino_object_index: i32 = 0i32
+    pub internal_index: i32 = 0i32
+    pub attached_to: u64 = 0u64
+    pub root_component: u64 = 0u64
+    pub my_static_mesh_object: u64 = 0u64
+    pub owned_components_count: i32 = 0i32
+    pub b_was_picked_up: bool = false
+    pub structures_placed_on_floor_count: i32 = 0i32
+    pub structures_placed_on_floor_data: u64 = 0u64
+    pub default_actor_location_z: f32 = 0.0f32
+    pub alert_dinos_range: f32 = 0.0f32
+    pub default_actor_location_y: f32 = 0.0f32
+    pub default_actor_location_x: f32 = 0.0f32
+    pub explosion_damage: f32 = 0.0f32
+    pub explosion_radius: f32 = 0.0f32
+    pub explosion_damage_type_class: u64 = 0u64
+    pub explosion_impulse: f32 = 0.0f32
+    pub b_ever_set_timer: bool = false
+    pub b_pending_removal: bool = false
 }
 
 /// @derived ShooterGame.pdb APrimalStructureExplosiveTransGPS
@@ -1497,6 +2385,78 @@ pub struct AShooterCharacter {
     pub seating_structure_object_serial_number: i32 = 0
     pub expected_base_id: u32 = 0
     pub last_expected_base_time: f64 = 0.0
+    pub default_actor_location_x: f32 = 0.0f32
+    pub default_actor_location_y: f32 = 0.0f32
+    pub climbing_ladder_object_serial_number: i32 = 0i32
+    pub climbing_ladder_object_index: i32 = 0i32
+    pub death_harvesting_component_class: u64 = 0u64
+    pub b_locked_to_seating_structure: bool = false
+    pub player_state: u64 = 0u64
+    pub alliance_invite_requesting_team: i32 = 0i32
+    pub alliance_invite_time: f64 = 0.0f64
+    pub drag_weight: f32 = 0.0f32
+    pub b_can_be_dragged: bool = false
+    pub b_in_ragdoll: bool = false
+    pub inventory_drag_weight_scale: f32 = 0.0f32
+    pub max_drag_distance: f32 = 0.0f32
+    pub b_blueprint_multi_use_entries: bool = false
+    pub current_transponder: u64 = 0u64
+    pub b_prevent_per_pixel_painting: bool = false
+    pub b_allow_character_painting: bool = false
+    pub alliance_invite_id: u32 = 0u32
+    pub current_passenger_seat_definition_b_weapon_ignore_dino: bool = false
+    pub buff_extra_damage_multiplier: f32 = 0.0f32
+    pub b_is_dragging: bool = false
+    pub dragged_character: u64 = 0u64
+    pub b_can_run: bool = false
+    pub b_wants_to_run: bool = false
+    pub b_is_crafting: bool = false
+    pub b_allow_running_while_swimming: bool = false
+    pub b_is_running_check_ignore_velocity: bool = false
+    pub b_is_crouched: bool = false
+    pub b_remote_running: bool = false
+    pub b_is_climbing: bool = false
+    pub last_running_time: f64 = 0.0f64
+    pub b_use_health_damage_material_overlay: bool = false
+    pub b_is_blinking: bool = false
+    pub b_sleeped_water_ragdoll: bool = false
+    pub b_can_be_torpid: bool = false
+    pub b_debug_ik: bool = false
+    pub b_debug_ik_show_trace_names: bool = false
+    pub b_is_on_seating_structure: bool = false
+    pub last_submerged_check_loc_x: f32 = 0.0f32
+    pub last_submerged_check_loc_y: f32 = 0.0f32
+    pub last_submerged_check_loc_z: f32 = 0.0f32
+    pub last_approximate_phys_volume_location_x: f32 = 0.0f32
+    pub last_approximate_phys_volume_location_y: f32 = 0.0f32
+    pub last_approximate_phys_volume_location_z: f32 = 0.0f32
+    pub last_attack_time: f64 = 0.0f64
+    pub b_can_drag: bool = false
+    pub b_uses_running_animation: bool = false
+    pub b_force_net_did_land: bool = false
+    pub b_prevent_simple_ik: bool = false
+    pub b_only_allow_running_while_flying: bool = false
+    pub b_orbit_camera: bool = false
+    pub b_client_set_current_aim_rot: bool = false
+    pub notify_weapon_fired_invocation_list_count: i32 = 0i32
+    pub synced_montage: u64 = 0u64
+    pub last_montage_sync_time: f64 = 0.0f64
+    pub synced_montage_duration: f32 = 0.0f32
+    pub creation_time: f64 = 0.0f64
+    pub last_updated_aim_actors_time: f64 = 0.0f64
+    pub b_can_underwater_walk: bool = false
+    pub b_underwater_walking_enabled: bool = false
+    pub b_underwater_walking_toggled_on: bool = false
+    pub capsule_component_object: u64 = 0u64
+    pub last_approximate_physics_volume_object_serial_number: i32 = 0i32
+    pub last_approximate_physics_volume_object_index: i32 = 0i32
+    pub my_biome_zone_volume: u64 = 0u64
+    pub b_is_immobilized: bool = false
+    pub current_passenger_seat_definition_b_prevent_passenger_weapons: bool = false
+    pub based_movement_movement_base: u64 = 0u64
+    pub dragging_constraint_b_angular_breakable: bool = false
+    pub dragging_constraint_angular_rotation_offset_roll: f32 = 0.0f32
+    pub b_use_bp_force_allows_inventory_use: bool = false
 }
 
 /// @derived ShooterGame.pdb AShooterGameMode
@@ -1598,6 +2558,21 @@ pub struct AShooterGameMode {
     pub b_use_singleplayer_settings: bool = false
     pub b_enable_world_buff_scaling: bool = false
     pub world_buff_scaling_efficacy: f32 = 0.0
+    pub b_force_respawn_dinos: bool = false
+    pub dino_count_multiplier: f32 = 0.0f32
+    pub structure_pickup_time_after_placement: f32 = 0.0f32
+    pub current_platform_saddle_structures: i32 = 0i32
+    pub database_login_data_ref: u64 = 0u64
+    pub last_login_locks_connected_time: f64 = 0.0f64
+    pub restarted_due_to_redis_timeout: bool = false
+    pub redis_timeout_in_minutes: f32 = 0.0f32
+    pub last_updated_login_locks_time: f64 = 0.0f64
+    pub account_ids_count: i32 = 0i32
+    pub account_ids_room: i32 = 0i32
+    pub account_ids_data: u64 = 0u64
+    pub faulted_login_lock_releases_count: i32 = 0i32
+    pub faulted_login_lock_releases_room: i32 = 0i32
+    pub faulted_login_lock_releases_data: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb AShooterGameSession
@@ -1699,6 +2674,27 @@ pub struct AShooterGameState {
     pub deferred_explorer_note_unlock_queue: Vec<i32> = []
     pub deferred_explorer_note_unlock_queue_count: i32 = 0
     pub deferred_explorer_note_unlock_queue_room: i32 = 0
+    pub b_allow_painting_without_resources: bool = false
+    pub b_only_decay_unsnapped_core_structures: bool = false
+    pub b_server_pve: bool = false
+    pub b_pv_p_structure_decay: bool = false
+    pub b_disable_structure_decay_pv_e: bool = false
+    pub b_fast_decay_unsnapped_core_structures: bool = false
+    pub pv_e_structure_decay_period_multiplier: f32 = 0.0f32
+    pub fast_decay_interval: f32 = 0.0f32
+    pub b_has_applied_live_tuning_overloads: bool = false
+    pub mass_teleport_queue_to_remove_room: i32 = 0i32
+    pub mass_teleport_queue_to_remove_data: u64 = 0u64
+    pub mass_teleport_queue_to_add_room: i32 = 0i32
+    pub mass_teleport_queue_to_add_data: u64 = 0u64
+    pub mass_teleport_queue_count: i32 = 0i32
+    pub mass_teleport_queue_room: i32 = 0i32
+    pub mass_teleport_queue_data: u64 = 0u64
+    pub mass_teleport_queue_to_remove_count: i32 = 0i32
+    pub mass_teleport_queue_to_add_count: i32 = 0i32
+    pub b_is_dedi_server: bool = false
+    pub num_tamed_dinos: i32 = 0i32
+    pub max_tamed_dinos: i32 = 0i32
 }
 
 /// @derived ShooterGame.pdb AShooterHUD
@@ -2017,6 +3013,14 @@ pub struct AShooterPlayerState {
     pub dino_order_groups_9_dino_order_classes_count: i32 = 0
     pub dino_order_groups_9_dino_order_i_ds: Vec<FDinoOrderID> = []
     pub dino_order_groups_9_dino_order_i_ds_count: i32 = 0
+    pub my_tribe_data_tribe_government_tribe_govern_structure_ownership: i32 = 0i32
+    pub my_tribe_data_tribe_alliances_count: i32 = 0i32
+    pub my_player_data_struct_my_player_character_config_player_spawn_region_index: i32 = 0i32
+    pub my_tribe_data_members_player_data_id_set_server_hash_secondary_data_data: u64 = 0u64
+    pub free_engram_points: i32 = 0i32
+    pub my_player_data_struct_my_persistent_character_stats_player_state_total_engram_points: i32 = 0i32
+    pub my_player_data_struct_my_persistent_character_stats_player_state_purchased_engram_points: i32 = 0i32
+    pub server_engram_item_blueprints_set_hash_size: i32 = 0i32
 }
 
 /// @derived ShooterGame.pdb AShooterProjectile
@@ -2507,6 +3511,8 @@ pub struct ArkProgram {
     pub f_package_name_total_conversion_mod_id: u64 = 0
     pub gu_object_array_obj_objects_objects: Vec<u64> = []
     pub gu_object_array_obj_objects_num_elements: i32 = 32768
+    pub gu_object_array_obj_objects_max_elements: i32 = 32768
+    pub gu_object_array_obj_objects_num_chunks: i32 = 0
     pub gu_object_array_master_serial_number_counter: i32 = 1048576
     pub f_slate_application_base_current_base_application_object: u64 = 0
     pub f_slate_application_base_platform_application_object: u64 = 0
@@ -2598,7 +3604,38 @@ pub struct ArkProgram {
     pub exec_params_string_param1_count: i32 = 0
     pub exec_params_string_param1_room: i32 = 0
     pub mobile_hdr32bpp_cvar: u64 = 0
-}
+
+    pub f_0x4b68558: u64 = 0u64
+    pub f_0x4b70e28: u64 = 0u64
+    pub f_0x4b9c1f0: u64 = 0u64
+    pub f_0x4b9c760: u64 = 0u64
+    pub f_0x4b9d0f0: u64 = 0u64
+    pub f_0x4b9d310: u64 = 0u64
+    pub f_0x4b9dc70: u64 = 0u64
+    pub f_0x4b9e140: u64 = 0u64
+    pub f_0x4b9f3c0: u64 = 0u64
+    pub f_0x4ba5ec0: u64 = 0u64
+    pub f_0x4bbf6c0: u64 = 0u64
+    pub f_0x4bbf6d8: u64 = 0u64
+    pub f_0x4bbf6f0: u64 = 0u64
+    pub f_0x4bbf708: u64 = 0u64
+    pub f_0x4bbf720: u64 = 0u64
+    pub f_0x4bbf738: u64 = 0u64
+    pub f_0x4bbf750: u64 = 0u64
+    pub f_0x4bbf768: u64 = 0u64
+    pub f_0x4bbf780: u64 = 0u64
+    pub f_0x4bbf798: u64 = 0u64
+    pub f_0x4bbf7b0: u64 = 0u64
+    pub f_0x4bbf7c8: u64 = 0u64
+    pub f_0x4bbf818: u64 = 0u64
+    pub f_0x4bbf9b0: u64 = 0u64
+    pub f_0x4bbf9c8: u64 = 0u64
+    pub f_0x4bbf9e0: u64 = 0u64
+    pub f_0x4bc28c0: u64 = 0u64
+    pub f_0x4bc28e0: u64 = 0u64
+    pub f_0x4bc28f0: u64 = 0u64
+    pub f_0x4be00e0: u64 = 0u64
+    pub f_0x4bf5110: u64 = 0u64}
 
 /// @derived ShooterGame.pdb EVisibility
 pub struct EVisibility {
@@ -4813,6 +5850,7 @@ pub struct FConsoleManager {
     pub console_objects_pairs_hash_secondary_data_data: u64 = 0
     pub console_objects_pairs_hash_secondary_data_data_: Vec<FSetElementId> = []
     pub console_objects_pairs_hash_size: i32 = 0
+    pub console_objects_pairs_elements_allocation_flags_max_bits: i32 = 0i32
 }
 
 /// @derived ShooterGame.pdb FConsoleVariableRef<float>
@@ -14428,7 +15466,9 @@ pub struct FRCPassPostProcessAA {}
 pub struct FRCPassPostProcessAmbient {}
 
 /// @derived ShooterGame.pdb FRCPassPostProcessAmbientOcclusion
-pub struct FRCPassPostProcessAmbientOcclusion {}
+pub struct FRCPassPostProcessAmbientOcclusion {
+    pub b_ao_setup_as_input: bool = false
+}
 
 /// @derived ShooterGame.pdb FRCPassPostProcessBasePassAO
 pub struct FRCPassPostProcessBasePassAO {}
@@ -15974,6 +17014,40 @@ pub struct FSceneRenderTargets {
 pub struct FSceneRenderer {
     pub views: Vec<FViewInfo> = []
     pub views_count: i32 = 0
+    pub mesh_collector_views_array_max: i32 = 0i32
+    pub mesh_collector_views_allocator_instance_secondary_data_data: u64 = 0u64
+    pub mesh_collector_mesh_batches_array_max: i32 = 0i32
+    pub mesh_collector_mesh_batches_allocator_instance_secondary_data_data: u64 = 0u64
+    pub mesh_collector_simple_element_collectors_array_max: i32 = 0i32
+    pub mesh_collector_simple_element_collectors_allocator_instance_secondary_data_data: u64 = 0u64
+    pub mesh_collector_views_allocator_instance_inline_data_0_padding_pad_0: u8 = 0u8
+    pub mesh_collector_views_allocator_instance_inline_data_0_padding_pad_1: u8 = 0u8
+    pub mesh_collector_views_allocator_instance_inline_data_0_padding_pad_2: u8 = 0u8
+    pub mesh_collector_views_allocator_instance_inline_data_0_padding_pad_3: u8 = 0u8
+    pub mesh_collector_views_allocator_instance_inline_data_0_padding_pad_4: u8 = 0u8
+    pub mesh_collector_views_allocator_instance_inline_data_0_padding_pad_5: u8 = 0u8
+    pub mesh_collector_views_allocator_instance_inline_data_0_padding_pad_6: u8 = 0u8
+    pub mesh_collector_views_allocator_instance_inline_data_0_padding_pad_7: u8 = 0u8
+    pub mesh_collector_mesh_batches_allocator_instance_inline_data_0_padding_pad_0: u8 = 0u8
+    pub mesh_collector_mesh_batches_allocator_instance_inline_data_0_padding_pad_1: u8 = 0u8
+    pub mesh_collector_mesh_batches_allocator_instance_inline_data_0_padding_pad_2: u8 = 0u8
+    pub mesh_collector_mesh_batches_allocator_instance_inline_data_0_padding_pad_3: u8 = 0u8
+    pub mesh_collector_mesh_batches_allocator_instance_inline_data_0_padding_pad_4: u8 = 0u8
+    pub mesh_collector_mesh_batches_allocator_instance_inline_data_0_padding_pad_5: u8 = 0u8
+    pub mesh_collector_mesh_batches_allocator_instance_inline_data_0_padding_pad_6: u8 = 0u8
+    pub mesh_collector_mesh_batches_allocator_instance_inline_data_0_padding_pad_7: u8 = 0u8
+    pub mesh_collector_simple_element_collectors_allocator_instance_inline_data_0_padding_pad_0: u8 = 0u8
+    pub mesh_collector_simple_element_collectors_allocator_instance_inline_data_0_padding_pad_1: u8 = 0u8
+    pub mesh_collector_simple_element_collectors_allocator_instance_inline_data_0_padding_pad_2: u8 = 0u8
+    pub mesh_collector_simple_element_collectors_allocator_instance_inline_data_0_padding_pad_3: u8 = 0u8
+    pub mesh_collector_simple_element_collectors_allocator_instance_inline_data_0_padding_pad_4: u8 = 0u8
+    pub mesh_collector_simple_element_collectors_allocator_instance_inline_data_0_padding_pad_5: u8 = 0u8
+    pub mesh_collector_simple_element_collectors_allocator_instance_inline_data_0_padding_pad_6: u8 = 0u8
+    pub mesh_collector_simple_element_collectors_allocator_instance_inline_data_0_padding_pad_7: u8 = 0u8
+    pub mesh_collector_mesh_batches_array_num: i32 = 0i32
+    pub mesh_collector_simple_element_collectors_array_num: i32 = 0i32
+    pub mesh_collector_views_array_num: i32 = 0i32
+    pub mesh_collector_feature_level: u32 = 0u32
 }
 
 /// @derived ShooterGame.pdb FSceneView
@@ -16038,6 +17112,317 @@ pub struct FSceneView {
     pub view_projection_matrix_m_15: f32 = 0.0
     pub b_is_scene_capture: bool = false
     pub b_is_ambient_shadow_capture: bool = false
+    pub final_post_process_settings_lpv_intensity: f32 = 0.0f32
+    pub final_post_process_settings_vignette_intensity: f32 = 0.0f32
+    pub final_post_process_settings_vignette_color_r: f32 = 0.0f32
+    pub final_post_process_settings_vignette_color_g: f32 = 0.0f32
+    pub final_post_process_settings_vignette_color_b: f32 = 0.0f32
+    pub final_post_process_settings_vignette_color_a: f32 = 0.0f32
+    pub final_post_process_settings_grain_jitter: f32 = 0.0f32
+    pub final_post_process_settings_grain_intensity: f32 = 0.0f32
+    pub final_post_process_settings_bloom_dirt_mask_intensity: f32 = 0.0f32
+    pub final_post_process_settings_contributing_cubemaps_room: i32 = 0i32
+    pub final_post_process_settings_contributing_cubemaps_count: i32 = 0i32
+    pub final_post_process_settings_contributing_cubemaps_data: u64 = 0u64
+    pub final_post_process_settings_lens_flare_intensity: f32 = 0.0f32
+    pub final_post_process_settings_ambient_occlusion_intensity: f32 = 0.0f32
+    pub final_post_process_settings_ambient_occlusion_radius: f32 = 0.0f32
+    pub final_post_process_settings_ambient_occlusion_distance: f32 = 0.0f32
+    pub final_post_process_settings_motion_blur_amount: f32 = 0.0f32
+    pub final_post_process_settings_motion_blur_max: f32 = 0.0f32
+    pub final_post_process_settings_scene_fringe_intensity: f32 = 0.0f32
+    pub final_post_process_settings_indirect_lighting_intensity: f32 = 0.0f32
+    pub final_post_process_settings_indirect_lighting_color_r: f32 = 0.0f32
+    pub final_post_process_settings_indirect_lighting_color_g: f32 = 0.0f32
+    pub final_post_process_settings_indirect_lighting_color_b: f32 = 0.0f32
+    pub final_post_process_settings_indirect_lighting_color_a: f32 = 0.0f32
+    pub final_post_process_settings_override_clutter_layers_count: i32 = 0i32
+    pub final_post_process_settings_bloom_intensity: f32 = 0.0f32
+    pub final_post_process_settings_ambient_occlusion_static_fraction: f32 = 0.0f32
+    pub final_post_process_settings_film_white_point_r: f32 = 0.0f32
+    pub final_post_process_settings_film_white_point_g: f32 = 0.0f32
+    pub final_post_process_settings_film_white_point_b: f32 = 0.0f32
+    pub final_post_process_settings_film_white_point_a: f32 = 0.0f32
+    pub final_post_process_settings_film_saturation: f32 = 0.0f32
+    pub final_post_process_settings_film_channel_mixer_red_r: f32 = 0.0f32
+    pub final_post_process_settings_film_channel_mixer_red_g: f32 = 0.0f32
+    pub final_post_process_settings_film_channel_mixer_red_b: f32 = 0.0f32
+    pub final_post_process_settings_film_channel_mixer_red_a: f32 = 0.0f32
+    pub final_post_process_settings_film_channel_mixer_green_r: f32 = 0.0f32
+    pub final_post_process_settings_film_channel_mixer_green_g: f32 = 0.0f32
+    pub final_post_process_settings_film_channel_mixer_green_b: f32 = 0.0f32
+    pub final_post_process_settings_film_channel_mixer_green_a: f32 = 0.0f32
+    pub final_post_process_settings_film_channel_mixer_blue_r: f32 = 0.0f32
+    pub final_post_process_settings_film_channel_mixer_blue_g: f32 = 0.0f32
+    pub final_post_process_settings_film_channel_mixer_blue_b: f32 = 0.0f32
+    pub final_post_process_settings_film_channel_mixer_blue_a: f32 = 0.0f32
+    pub final_post_process_settings_film_contrast: f32 = 0.0f32
+    pub final_post_process_settings_film_dynamic_range: f32 = 0.0f32
+    pub final_post_process_settings_film_heal_amount: f32 = 0.0f32
+    pub final_post_process_settings_film_toe_amount: f32 = 0.0f32
+    pub final_post_process_settings_min_exposure_film_toe_amount: f32 = 0.0f32
+    pub final_post_process_settings_min_film_toe_amount: f32 = 0.0f32
+    pub final_post_process_settings_max_exposure_film_toe_amount: f32 = 0.0f32
+    pub final_post_process_settings_max_film_toe_amount: f32 = 0.0f32
+    pub final_post_process_settings_film_shadow_tint_r: f32 = 0.0f32
+    pub final_post_process_settings_film_shadow_tint_g: f32 = 0.0f32
+    pub final_post_process_settings_film_shadow_tint_b: f32 = 0.0f32
+    pub final_post_process_settings_film_shadow_tint_a: f32 = 0.0f32
+    pub final_post_process_settings_film_shadow_tint_blend: f32 = 0.0f32
+    pub final_post_process_settings_film_shadow_tint_amount: f32 = 0.0f32
+    pub final_post_process_settings_scene_color_tint_r: f32 = 0.0f32
+    pub final_post_process_settings_scene_color_tint_g: f32 = 0.0f32
+    pub final_post_process_settings_scene_color_tint_b: f32 = 0.0f32
+    pub final_post_process_settings_scene_color_tint_a: f32 = 0.0f32
+    pub final_post_process_settings_scene_fringe_saturation: f32 = 0.0f32
+    pub final_post_process_settings_bloom_threshold: f32 = 0.0f32
+    pub final_post_process_settings_bloom1_tint_r: f32 = 0.0f32
+    pub final_post_process_settings_bloom1_tint_g: f32 = 0.0f32
+    pub final_post_process_settings_bloom1_tint_b: f32 = 0.0f32
+    pub final_post_process_settings_bloom1_tint_a: f32 = 0.0f32
+    pub final_post_process_settings_bloom1_size: f32 = 0.0f32
+    pub final_post_process_settings_bloom2_tint_r: f32 = 0.0f32
+    pub final_post_process_settings_bloom2_tint_g: f32 = 0.0f32
+    pub final_post_process_settings_bloom2_tint_b: f32 = 0.0f32
+    pub final_post_process_settings_bloom2_tint_a: f32 = 0.0f32
+    pub final_post_process_settings_bloom2_size: f32 = 0.0f32
+    pub final_post_process_settings_bloom3_tint_r: f32 = 0.0f32
+    pub final_post_process_settings_bloom3_tint_g: f32 = 0.0f32
+    pub final_post_process_settings_bloom3_tint_b: f32 = 0.0f32
+    pub final_post_process_settings_bloom3_tint_a: f32 = 0.0f32
+    pub final_post_process_settings_bloom3_size: f32 = 0.0f32
+    pub final_post_process_settings_bloom4_tint_r: f32 = 0.0f32
+    pub final_post_process_settings_bloom4_tint_g: f32 = 0.0f32
+    pub final_post_process_settings_bloom4_tint_b: f32 = 0.0f32
+    pub final_post_process_settings_bloom4_tint_a: f32 = 0.0f32
+    pub final_post_process_settings_bloom4_size: f32 = 0.0f32
+    pub final_post_process_settings_bloom5_tint_r: f32 = 0.0f32
+    pub final_post_process_settings_bloom5_tint_g: f32 = 0.0f32
+    pub final_post_process_settings_bloom5_tint_b: f32 = 0.0f32
+    pub final_post_process_settings_bloom5_tint_a: f32 = 0.0f32
+    pub final_post_process_settings_bloom5_size: f32 = 0.0f32
+    pub final_post_process_settings_bloom_dirt_mask_tint_r: f32 = 0.0f32
+    pub final_post_process_settings_bloom_dirt_mask_tint_g: f32 = 0.0f32
+    pub final_post_process_settings_bloom_dirt_mask_tint_b: f32 = 0.0f32
+    pub final_post_process_settings_bloom_dirt_mask_tint_a: f32 = 0.0f32
+    pub final_post_process_settings_ambient_cubemap_intensity: f32 = 0.0f32
+    pub final_post_process_settings_ambient_cubemap_tint_r: f32 = 0.0f32
+    pub final_post_process_settings_ambient_cubemap_tint_g: f32 = 0.0f32
+    pub final_post_process_settings_ambient_cubemap_tint_b: f32 = 0.0f32
+    pub final_post_process_settings_ambient_cubemap_tint_a: f32 = 0.0f32
+    pub final_post_process_settings_lpv_warp_intensity: f32 = 0.0f32
+    pub final_post_process_settings_lpv_transmission_intensity: f32 = 0.0f32
+    pub final_post_process_settings_auto_exposure_low_percent: f32 = 0.0f32
+    pub final_post_process_settings_auto_exposure_high_percent: f32 = 0.0f32
+    pub final_post_process_settings_auto_exposure_min_brightness: f32 = 0.0f32
+    pub final_post_process_settings_auto_exposure_max_brightness: f32 = 0.0f32
+    pub final_post_process_settings_auto_exposure_speed_up: f32 = 0.0f32
+    pub final_post_process_settings_auto_exposure_speed_down: f32 = 0.0f32
+    pub final_post_process_settings_auto_exposure_bias: f32 = 0.0f32
+    pub final_post_process_settings_histogram_log_min: f32 = 0.0f32
+    pub final_post_process_settings_histogram_log_max: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tint_r: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tint_g: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tint_b: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tint_a: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_bokeh_size: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_threshold: f32 = 0.0f32
+    pub final_post_process_settings_ambient_occlusion_fade_distance: f32 = 0.0f32
+    pub final_post_process_settings_ambient_occlusion_fade_radius: f32 = 0.0f32
+    pub final_post_process_settings_ambient_occlusion_power: f32 = 0.0f32
+    pub final_post_process_settings_ambient_occlusion_bias: f32 = 0.0f32
+    pub final_post_process_settings_ambient_occlusion_quality: f32 = 0.0f32
+    pub final_post_process_settings_ambient_occlusion_mip_blend: f32 = 0.0f32
+    pub final_post_process_settings_ambient_occlusion_mip_scale: f32 = 0.0f32
+    pub final_post_process_settings_ambient_occlusion_mip_threshold: f32 = 0.0f32
+    pub final_post_process_settings_depth_of_field_focal_distance: f32 = 0.0f32
+    pub final_post_process_settings_depth_of_field_focal_region: f32 = 0.0f32
+    pub final_post_process_settings_depth_of_field_near_transition_region: f32 = 0.0f32
+    pub final_post_process_settings_depth_of_field_far_transition_region: f32 = 0.0f32
+    pub final_post_process_settings_depth_of_field_scale: f32 = 0.0f32
+    pub final_post_process_settings_depth_of_field_max_bokeh_size: f32 = 0.0f32
+    pub final_post_process_settings_depth_of_field_near_blur_size: f32 = 0.0f32
+    pub final_post_process_settings_depth_of_field_far_blur_size: f32 = 0.0f32
+    pub final_post_process_settings_depth_of_field_occlusion: f32 = 0.0f32
+    pub final_post_process_settings_depth_of_field_color_threshold: f32 = 0.0f32
+    pub final_post_process_settings_depth_of_field_size_threshold: f32 = 0.0f32
+    pub final_post_process_settings_depth_of_field_sky_focus_distance: f32 = 0.0f32
+    pub final_post_process_settings_motion_blur_per_object_size: f32 = 0.0f32
+    pub final_post_process_settings_screen_percentage: f32 = 0.0f32
+    pub final_post_process_settings_screen_space_reflection_quality: f32 = 0.0f32
+    pub final_post_process_settings_screen_space_reflection_intensity: f32 = 0.0f32
+    pub final_post_process_settings_screen_space_reflection_max_roughness: f32 = 0.0f32
+    pub final_post_process_settings_additional_material_set_sky_light_multiplier: f32 = 0.0f32
+    pub final_post_process_settings_ibl_driven_ssr: bool = false
+    pub final_post_process_settings_override_clutter_layers_data: u64 = 0u64
+    pub final_post_process_settings_override_clutter_layers_room: i32 = 0i32
+    pub final_post_process_settings_clutter_property_overrides_data: u64 = 0u64
+    pub final_post_process_settings_clutter_property_overrides_count: i32 = 0i32
+    pub final_post_process_settings_clutter_property_overrides_room: i32 = 0i32
+    pub final_post_process_settings_post_process_settings_material_adjusters_room: i32 = 0i32
+    pub final_post_process_settings_post_process_settings_material_adjusters_count: i32 = 0i32
+    pub final_post_process_settings_post_process_settings_material_adjusters_data: u64 = 0u64
+    pub final_post_process_settings_contributing_lu_ts_count: i32 = 0i32
+    pub final_post_process_settings_contributing_lu_ts_room: i32 = 0i32
+    pub final_post_process_settings_contributing_lu_ts_data: u64 = 0u64
+    pub final_post_process_settings_bloom_dirt_mask: u64 = 0u64
+    pub final_post_process_settings_depth_of_field_bokeh_shape: u64 = 0u64
+    pub final_post_process_settings_lens_flare_bokeh_shape: u64 = 0u64
+    pub final_post_process_settings_lpv_size: f32 = 0.0f32
+    pub final_post_process_settings_lpv_secondary_occlusion_intensity: f32 = 0.0f32
+    pub final_post_process_settings_lpv_secondary_bounce_intensity: f32 = 0.0f32
+    pub final_post_process_settings_lpv_vpl_injection_bias: f32 = 0.0f32
+    pub final_post_process_settings_lpv_geometry_volume_bias: f32 = 0.0f32
+    pub final_post_process_settings_lpv_emissive_injection_intensity: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_0_r: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_0_g: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_0_b: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_0_a: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_1_r: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_1_g: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_1_b: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_1_a: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_2_r: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_2_g: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_2_b: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_2_a: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_3_r: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_3_g: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_3_b: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_3_a: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_4_r: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_4_g: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_4_b: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_4_a: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_5_r: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_5_g: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_5_b: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_5_a: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_6_r: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_6_g: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_6_b: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_6_a: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_7_r: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_7_g: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_7_b: f32 = 0.0f32
+    pub final_post_process_settings_lens_flare_tints_7_a: f32 = 0.0f32
+    pub final_post_process_settings_depth_of_field_method: u8 = 0u8
+    pub final_post_process_settings_ambient_occlusion_radius_in_ws: bool = false
+    pub final_post_process_settings_anti_aliasing_method: u8 = 0u8
+    pub final_post_process_settings_b_override_film_white_point: bool = false
+    pub final_post_process_settings_b_override_film_saturation: bool = false
+    pub final_post_process_settings_b_override_film_channel_mixer_red: bool = false
+    pub final_post_process_settings_b_override_film_channel_mixer_green: bool = false
+    pub final_post_process_settings_b_override_film_channel_mixer_blue: bool = false
+    pub final_post_process_settings_b_override_film_contrast: bool = false
+    pub final_post_process_settings_b_override_film_dynamic_range: bool = false
+    pub final_post_process_settings_b_override_film_heal_amount: bool = false
+    pub final_post_process_settings_b_override_film_toe_amount: bool = false
+    pub final_post_process_settings_b_override_min_exposure_film_toe_amount: bool = false
+    pub final_post_process_settings_b_override_min_film_toe_amount: bool = false
+    pub final_post_process_settings_b_override_max_exposure_film_toe_amount: bool = false
+    pub final_post_process_settings_b_override_max_film_toe_amount: bool = false
+    pub final_post_process_settings_b_override_film_shadow_tint: bool = false
+    pub final_post_process_settings_b_override_film_shadow_tint_blend: bool = false
+    pub final_post_process_settings_b_override_film_shadow_tint_amount: bool = false
+    pub final_post_process_settings_b_override_scene_color_tint: bool = false
+    pub final_post_process_settings_b_override_scene_fringe_intensity: bool = false
+    pub final_post_process_settings_b_override_scene_fringe_saturation: bool = false
+    pub final_post_process_settings_b_override_ambient_cubemap_tint: bool = false
+    pub final_post_process_settings_b_override_ambient_cubemap_intensity: bool = false
+    pub final_post_process_settings_b_override_bloom_intensity: bool = false
+    pub final_post_process_settings_b_override_bloom_threshold: bool = false
+    pub final_post_process_settings_b_override_bloom1_tint: bool = false
+    pub final_post_process_settings_b_override_bloom1_size: bool = false
+    pub final_post_process_settings_b_override_bloom2_size: bool = false
+    pub final_post_process_settings_b_override_bloom2_tint: bool = false
+    pub final_post_process_settings_b_override_bloom3_tint: bool = false
+    pub final_post_process_settings_b_override_bloom3_size: bool = false
+    pub final_post_process_settings_b_override_bloom4_tint: bool = false
+    pub final_post_process_settings_b_override_bloom4_size: bool = false
+    pub final_post_process_settings_b_override_bloom5_tint: bool = false
+    pub final_post_process_settings_b_override_bloom5_size: bool = false
+    pub final_post_process_settings_b_override_bloom_dirt_mask_intensity: bool = false
+    pub final_post_process_settings_b_override_bloom_dirt_mask_tint: bool = false
+    pub final_post_process_settings_b_override_bloom_dirt_mask: bool = false
+    pub final_post_process_settings_b_override_auto_exposure_low_percent: bool = false
+    pub final_post_process_settings_b_override_auto_exposure_high_percent: bool = false
+    pub final_post_process_settings_b_override_auto_exposure_min_brightness: bool = false
+    pub final_post_process_settings_b_override_auto_exposure_max_brightness: bool = false
+    pub final_post_process_settings_b_override_auto_exposure_speed_up: bool = false
+    pub final_post_process_settings_b_override_auto_exposure_speed_down: bool = false
+    pub final_post_process_settings_b_override_auto_exposure_bias: bool = false
+    pub final_post_process_settings_b_override_histogram_log_min: bool = false
+    pub final_post_process_settings_b_override_histogram_log_max: bool = false
+    pub final_post_process_settings_b_override_lens_flare_intensity: bool = false
+    pub final_post_process_settings_b_override_lens_flare_tint: bool = false
+    pub final_post_process_settings_b_override_lens_flare_tints: bool = false
+    pub final_post_process_settings_b_override_lens_flare_bokeh_size: bool = false
+    pub final_post_process_settings_b_override_lens_flare_bokeh_shape: bool = false
+    pub final_post_process_settings_b_override_lens_flare_threshold: bool = false
+    pub final_post_process_settings_b_override_vignette_intensity: bool = false
+    pub final_post_process_settings_b_override_vignette_color: bool = false
+    pub final_post_process_settings_b_override_grain_intensity: bool = false
+    pub final_post_process_settings_b_override_grain_jitter: bool = false
+    pub final_post_process_settings_b_override_ambient_occlusion_intensity: bool = false
+    pub final_post_process_settings_b_override_ambient_occlusion_static_fraction: bool = false
+    pub final_post_process_settings_b_override_ambient_occlusion_radius: bool = false
+    pub final_post_process_settings_b_override_ambient_occlusion_fade_distance: bool = false
+    pub final_post_process_settings_b_override_ambient_occlusion_fade_radius: bool = false
+    pub final_post_process_settings_b_override_ambient_occlusion_distance: bool = false
+    pub final_post_process_settings_b_override_ambient_occlusion_radius_in_ws: bool = false
+    pub final_post_process_settings_b_override_ambient_occlusion_power: bool = false
+    pub final_post_process_settings_b_override_ambient_occlusion_bias: bool = false
+    pub final_post_process_settings_b_override_ambient_occlusion_quality: bool = false
+    pub final_post_process_settings_b_override_ambient_occlusion_mip_blend: bool = false
+    pub final_post_process_settings_b_override_ambient_occlusion_mip_scale: bool = false
+    pub final_post_process_settings_b_override_ambient_occlusion_mip_threshold: bool = false
+    pub final_post_process_settings_b_override_lpv_intensity: bool = false
+    pub final_post_process_settings_b_override_lpv_warp_intensity: bool = false
+    pub final_post_process_settings_b_override_lpv_size: bool = false
+    pub final_post_process_settings_b_override_lpv_secondary_occlusion_intensity: bool = false
+    pub final_post_process_settings_b_override_lpv_secondary_bounce_intensity: bool = false
+    pub final_post_process_settings_b_override_lpv_geometry_volume_bias: bool = false
+    pub final_post_process_settings_b_override_lpv_vpl_injection_bias: bool = false
+    pub final_post_process_settings_b_override_lpv_emissive_injection_intensity: bool = false
+    pub final_post_process_settings_b_override_lpv_transmission_intensity: bool = false
+    pub final_post_process_settings_b_override_indirect_lighting_color: bool = false
+    pub final_post_process_settings_b_override_indirect_lighting_intensity: bool = false
+    pub final_post_process_settings_b_override_color_grading_intensity: bool = false
+    pub final_post_process_settings_b_override_color_grading_lut: bool = false
+    pub final_post_process_settings_b_override_depth_of_field_focal_distance: bool = false
+    pub final_post_process_settings_b_override_depth_of_field_focal_region: bool = false
+    pub final_post_process_settings_b_override_depth_of_field_near_transition_region: bool = false
+    pub final_post_process_settings_b_override_depth_of_field_far_transition_region: bool = false
+    pub final_post_process_settings_b_override_depth_of_field_scale: bool = false
+    pub final_post_process_settings_b_override_depth_of_field_max_bokeh_size: bool = false
+    pub final_post_process_settings_b_override_depth_of_field_near_blur_size: bool = false
+    pub final_post_process_settings_b_override_depth_of_field_far_blur_size: bool = false
+    pub final_post_process_settings_b_override_depth_of_field_method: bool = false
+    pub final_post_process_settings_b_override_depth_of_field_bokeh_shape: bool = false
+    pub final_post_process_settings_b_override_depth_of_field_occlusion: bool = false
+    pub final_post_process_settings_b_override_depth_of_field_color_threshold: bool = false
+    pub final_post_process_settings_b_override_depth_of_field_size_threshold: bool = false
+    pub final_post_process_settings_b_override_depth_of_field_sky_focus_distance: bool = false
+    pub final_post_process_settings_b_override_motion_blur_amount: bool = false
+    pub final_post_process_settings_b_override_motion_blur_max: bool = false
+    pub final_post_process_settings_b_override_motion_blur_per_object_size: bool = false
+    pub final_post_process_settings_b_override_screen_percentage: bool = false
+    pub final_post_process_settings_b_override_anti_aliasing_method: bool = false
+    pub final_post_process_settings_b_override_screen_space_reflection_intensity: bool = false
+    pub final_post_process_settings_b_override_screen_space_reflection_quality: bool = false
+    pub final_post_process_settings_b_override_screen_space_reflection_max_roughness: bool = false
+    pub final_post_process_settings_b_override_screen_space_reflection_roughness_scale: bool = false
+    pub final_post_process_settings_b_override_use_ibl_driven_ssr: bool = false
+    pub final_post_process_settings_b_override_additional_material_set_sky_light_multiplier: bool = false
+    pub final_post_process_settings_b_override_clutter_layers: bool = false
+    pub final_post_process_settings_ambient_cubemap: u64 = 0u64
+    pub final_post_process_settings_color_grading_intensity: f32 = 0.0f32
+    pub final_post_process_settings_color_grading_lut: u64 = 0u64
+    pub final_post_process_settings_blendables_data: u64 = 0u64
+    pub final_post_process_settings_blendables_count: i32 = 0i32
+    pub final_post_process_settings_blendables_room: i32 = 0i32
+    pub final_post_process_settings_post_process_ambient_sound: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb FSceneViewFamily
@@ -16048,6 +17433,16 @@ pub struct FSceneViewFamily {
     pub family_size_x: u32 = 0
     pub family_size_y: u32 = 0
     pub engine_show_flags_hit_proxies: bool = false
+    pub engine_show_flags_lighting: bool = false
+    pub engine_show_flags_global_illumination: bool = false
+    pub engine_show_flags_vignette: bool = false
+    pub engine_show_flags_grain: bool = false
+    pub engine_show_flags_camera_imperfections: bool = false
+    pub engine_show_flags_ambient_cubemap: bool = false
+    pub engine_show_flags_lens_flares: bool = false
+    pub engine_show_flags_screen_percentage: bool = false
+    pub engine_show_flags_ambient_occlusion: bool = false
+    pub scene: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb FSceneViewFamily::ConstructionValues
@@ -18199,6 +19594,12 @@ pub struct FTimerManager {
     pub currently_executing_timer_timer_delegate_func_dyn_delegate_function_name: u64 = 0
     pub currently_executing_timer_timer_delegate_quick_cache_object_pointer: i64 = 0
     pub currently_executing_timer_timer_handle_handle: i32 = 0
+    pub active_timer_delegate_map_pairs_elements_data_count: i32 = 0i32
+    pub active_timer_delegate_map_pairs_elements_num_free_indices: i32 = 0i32
+    pub active_timer_delegate_map_pairs_hash_size: i32 = 0i32
+    pub active_timer_delegate_map_pairs_hash_secondary_data_data: u64 = 0u64
+    pub active_timer_delegate_map_pairs_elements_data_data: u64 = 0u64
+    pub internal_time: f64 = 0.0f64
 }
 
 /// @derived ShooterGame.pdb FTimespan
@@ -18385,6 +19786,7 @@ pub struct FURL {
     pub op_data: u64 = 0
     pub op_count: i32 = 0
     pub portal_data: u64 = 0
+    pub map_count: i32 = 0i32
 }
 
 /// @derived ShooterGame.pdb FUint32toUint64ID
@@ -18670,6 +20072,8 @@ pub struct FViewInfo {
     pub dynamic_mesh_elements_count: i32 = 0
     pub b_has_translucent_view_mesh_elements: bool = false
     pub b_disable_distance_based_fade_transitions: bool = false
+    pub family: u64 = 0u64
+    pub b_render_first_instance_only: bool = false
 }
 
 /// @derived ShooterGame.pdb FViewMatrices
@@ -21415,6 +22819,170 @@ pub struct UBrushComponent {
     pub overlapping_components: Vec<FOverlapInfo> = []
     pub overlapping_components_data: u64 = 0
     pub overlapping_components_count: i32 = 0
+    pub object_flags: u32 = 0u32
+    pub component_to_world_rotation_x: f32 = 0.0f32
+    pub component_to_world_scale3_d_w: f32 = 0.0f32
+    pub component_to_world_rotation_w: f32 = 0.0f32
+    pub component_to_world_scale3_d_x: f32 = 0.0f32
+    pub component_to_world_rotation_y: f32 = 0.0f32
+    pub component_to_world_scale3_d_z: f32 = 0.0f32
+    pub component_to_world_rotation_z: f32 = 0.0f32
+    pub component_to_world_scale3_d_y: f32 = 0.0f32
+    pub attach_parent: u64 = 0u64
+    pub relative_location_x: f32 = 0.0f32
+    pub relative_location_y: f32 = 0.0f32
+    pub relative_location_z: f32 = 0.0f32
+    pub relative_rotation_pitch: f32 = 0.0f32
+    pub relative_rotation_yaw: f32 = 0.0f32
+    pub relative_rotation_roll: f32 = 0.0f32
+    pub b_client_sync_always_update_physics_collision: bool = false
+    pub scoped_movement_stack_count: i32 = 0i32
+    pub b_world_to_component_updated: bool = false
+    pub attach_socket_name: u64 = 0u64
+    pub world: u64 = 0u64
+    pub proxy_mesh_id: u32 = 0u32
+    pub b_registered: bool = false
+    pub b_render_state_dirty: bool = false
+    pub b_render_transform_dirty: bool = false
+    pub b_render_dynamic_data_dirty: bool = false
+    pub b_auto_register: bool = false
+    pub b_tick_in_editor: bool = false
+    pub b_never_needs_render_update: bool = false
+    pub b_allow_concurrent_tick: bool = false
+    pub b_created_by_construction_script: bool = false
+    pub b_auto_activate: bool = false
+    pub b_is_active: bool = false
+    pub b_wants_initialize_component: bool = false
+    pub b_has_been_created: bool = false
+    pub b_has_been_initialized: bool = false
+    pub b_always_replicate_property_conditional: bool = false
+    pub b_use_bp_on_component_tick: bool = false
+    pub b_use_bp_on_component_destroyed: bool = false
+    pub b_use_bp_on_component_created: bool = false
+    pub b_only_initial_replication: bool = false
+    pub b_render_state_created: bool = false
+    pub b_physics_state_created: bool = false
+    pub b_replicates: bool = false
+    pub b_net_addressable: bool = false
+    pub b_requires_custom_location: bool = false
+    pub b_absolute_location: bool = false
+    pub b_allow_actor_update_callback: bool = false
+    pub b_absolute_translation_deprecated: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub b_visible: bool = false
+    pub b_hidden_in_game: bool = false
+    pub b_attached_sounds_force_high_priority: bool = false
+    pub b_should_update_physics_volume: bool = false
+    pub b_update_child_overlaps: bool = false
+    pub b_bounds_change_triggers_streaming_data_rebuild: bool = false
+    pub b_use_attach_parent_bound: bool = false
+    pub b_ignore_parent_transform_update: bool = false
+    pub mobility: u8 = 0u8
+    pub b_cast_volumetric_translucent_shadow: bool = false
+    pub b_cast_far_shadow: bool = false
+    pub b_cast_inset_shadow: bool = false
+    pub b_cast_hidden_shadow: bool = false
+    pub b_cast_shadow_as_two_sided: bool = false
+    pub b_light_as_if_static: bool = false
+    pub b_light_attachments_as_group: bool = false
+    pub b_use_internal_octree: bool = false
+    pub b_use_internal_octree_on_client: bool = false
+    pub b_registered_internal_octree: bool = false
+    pub internal_octree_id_node: u64 = 0u64
+    pub internal_octree_id_element_index: i32 = 0i32
+    pub specialized_internal_octree_id_0_node: u64 = 0u64
+    pub specialized_internal_octree_id_0_element_index: i32 = 0i32
+    pub specialized_internal_octree_id_1_node: u64 = 0u64
+    pub specialized_internal_octree_id_1_element_index: i32 = 0i32
+    pub specialized_internal_octree_id_2_node: u64 = 0u64
+    pub specialized_internal_octree_id_2_element_index: i32 = 0i32
+    pub specialized_internal_octree_id_3_node: u64 = 0u64
+    pub specialized_internal_octree_id_3_element_index: i32 = 0i32
+    pub specialized_internal_octree_id_4_node: u64 = 0u64
+    pub specialized_internal_octree_id_4_element_index: i32 = 0i32
+    pub specialized_internal_octree_id_5_node: u64 = 0u64
+    pub specialized_internal_octree_id_5_element_index: i32 = 0i32
+    pub specialized_internal_octree_id_6_node: u64 = 0u64
+    pub specialized_internal_octree_id_6_element_index: i32 = 0i32
+    pub specialized_internal_octree_id_7_node: u64 = 0u64
+    pub specialized_internal_octree_id_7_element_index: i32 = 0i32
+    pub specialized_internal_octree_id_8_node: u64 = 0u64
+    pub specialized_internal_octree_id_8_element_index: i32 = 0i32
+    pub specialized_internal_octree_id_9_node: u64 = 0u64
+    pub specialized_internal_octree_id_9_element_index: i32 = 0i32
+    pub specialized_internal_octree_id_10_node: u64 = 0u64
+    pub specialized_internal_octree_id_10_element_index: i32 = 0i32
+    pub specialized_internal_octree_id_11_node: u64 = 0u64
+    pub specialized_internal_octree_id_11_element_index: i32 = 0i32
+    pub specialized_internal_octree_id_12_node: u64 = 0u64
+    pub specialized_internal_octree_id_12_element_index: i32 = 0i32
+    pub specialized_internal_octree_id_13_node: u64 = 0u64
+    pub specialized_internal_octree_id_13_element_index: i32 = 0i32
+    pub specialized_internal_octree_id_14_node: u64 = 0u64
+    pub specialized_internal_octree_id_14_element_index: i32 = 0i32
+    pub specialized_internal_octree_id_15_node: u64 = 0u64
+    pub specialized_internal_octree_id_15_element_index: i32 = 0i32
+    pub specialized_internal_octree_id_16_node: u64 = 0u64
+    pub specialized_internal_octree_id_16_element_index: i32 = 0i32
+    pub specialized_internal_octree_id_17_node: u64 = 0u64
+    pub specialized_internal_octree_id_17_element_index: i32 = 0i32
+    pub specialized_internal_octree_id_18_node: u64 = 0u64
+    pub specialized_internal_octree_id_18_element_index: i32 = 0i32
+    pub replacement_primitive_weak_ptr_object_index: i32 = 0i32
+    pub replacement_primitive_weak_ptr_object_serial_number: i32 = 0i32
+    pub replacement_primitive_tag_at_last_test: i32 = 0i32
+    pub replacement_primitive_object_id_guid_a: u32 = 0u32
+    pub replacement_primitive_object_id_guid_b: u32 = 0u32
+    pub replacement_primitive_object_id_guid_c: u32 = 0u32
+    pub replacement_primitive_object_id_guid_d: u32 = 0u32
+    pub proxy_mesh_link_next_link: u64 = 0u64
+    pub proxy_mesh_link_prev_link: u64 = 0u64
+    pub b_generate_overlap_events: bool = false
+    pub b_force_overlap_events: bool = false
+    pub move_ignore_actors_count: i32 = 0i32
+    pub body_instance_b_welded: bool = false
+    pub bounds_box_extent_z: f32 = 0.0f32
+    pub bounds_origin_z: f32 = 0.0f32
+    pub body_instance_owner_component_object_serial_number: i32 = 0i32
+    pub body_instance_owner_component_object_index: i32 = 0i32
+    pub body_instance_collision_enabled: u8 = 0u8
+    pub b_check_async_scene_on_move: bool = false
+    pub b_return_material_on_move: bool = false
+    pub body_instance_collision_responses_response_to_channels_world_static: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_world_dynamic: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_visibility: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_physics_body: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_destructible: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_game_trace_channel1: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_game_trace_channel2: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_game_trace_channel3: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_game_trace_channel4: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_game_trace_channel5: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_game_trace_channel6: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_game_trace_channel7: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_game_trace_channel8: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_game_trace_channel9: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_game_trace_channel10: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_game_trace_channel11: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_game_trace_channel12: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_game_trace_channel13: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_game_trace_channel14: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_game_trace_channel15: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_game_trace_channel16: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_game_trace_channel17: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_game_trace_channel18: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_game_trace_channel19: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_game_trace_channel20: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_game_trace_channel21: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_game_trace_channel22: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_game_trace_channel23: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_game_trace_channel24: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_game_trace_channel25: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_game_trace_channel26: u8 = 0u8
+    pub body_instance_collision_responses_response_to_channels_game_trace_channel27: u8 = 0u8
+    pub body_instance_object_type: u8 = 0u8
+    pub physics_volume: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb UButton
@@ -21616,6 +23184,147 @@ pub struct UCharacterMovementComponent {
     pub root_motion_params_b_has_root_motion: bool = false
     pub last_time_stamp: f32 = 0.0
     pub last_move_at_time: f64 = 0.0
+    pub prevent_water_hopping_last_time_at_surface: f64 = 0.0f64
+    pub current_floor_b_line_trace: bool = false
+    pub current_floor_floor_dist: f32 = 0.0f32
+    pub b_constrain_to_plane: bool = false
+    pub plane_constraint_normal_y: f32 = 0.0f32
+    pub plane_constraint_normal_x: f32 = 0.0f32
+    pub plane_constraint_normal_z: f32 = 0.0f32
+    pub b_impart_base_velocity_x: bool = false
+    pub b_impart_base_velocity_y: bool = false
+    pub b_impart_base_velocity_z: bool = false
+    pub b_impart_base_angular_velocity: bool = false
+    pub b_can_slide: bool = false
+    pub b_just_teleported: bool = false
+    pub b_network_update_received: bool = false
+    pub b_network_movement_mode_changed: bool = false
+    pub b_notify_apex: bool = false
+    pub b_cheat_flying: bool = false
+    pub b_crouch_maintains_base_location: bool = false
+    pub b_ignore_base_rotation: bool = false
+    pub b_fast_attached_move: bool = false
+    pub b_always_check_floor: bool = false
+    pub b_use_flat_base_for_floor_checks: bool = false
+    pub b_performing_jump_off: bool = false
+    pub b_prevent_water_surface_hopping: bool = false
+    pub b_check_falling_ai_temp_ignore_dino_rider_mesh: bool = false
+    pub b_always_check_for_invallid_floor: bool = false
+    pub b_falling_ai_temp_ignore_dino_rider_mesh: bool = false
+    pub b_disable_timestamp_verification: bool = false
+    pub move_component_flags: u32 = 0u32
+    pub repulsion_force: f32 = 0.0f32
+    pub b_prevent_physics_mode_change: bool = false
+    pub pending_async_traces_count: i32 = 0i32
+    pub pending_async_traces_room: i32 = 0i32
+    pub pending_async_traces_data: u64 = 0u64
+    pub max_simulation_iterations: i32 = 0i32
+    pub b_replicate_relative_to_attached_parent: bool = false
+    pub default_land_movement_mode: u8 = 0u8
+    pub client_moved_data_count: i32 = 0i32
+    pub last_client_move_time: f64 = 0.0f64
+    pub client_moved_data_room: i32 = 0i32
+    pub client_moved_data_data: u64 = 0u64
+    pub gravity_scale: f32 = 0.0f32
+    pub b_force_next_floor_check: bool = false
+    pub disable_movement_physics_until_time: f64 = 0.0f64
+    pub max_step_height: f32 = 0.0f32
+    pub b_run_physics_with_no_controller: bool = false
+    pub b_shrink_proxy_capsule: bool = false
+    pub b_defer_update_move_component: bool = false
+    pub b_use_root_motion_for_locomotion: bool = false
+    pub current_floor_hit_result_component_object_serial_number: i32 = 0i32
+    pub current_floor_hit_result_component_object_index: i32 = 0i32
+    pub last_frame_disabled_floor_basing: i32 = 0i32
+    pub current_floor_b_should_slide: bool = false
+    pub current_floor_line_dist: f32 = 0.0f32
+    pub current_floor_hit_result_b_blocking_hit: bool = false
+    pub current_floor_hit_result_b_start_penetrating: bool = false
+    pub current_floor_hit_result_b_volatile_collision: bool = false
+    pub current_floor_hit_result_time: f32 = 0.0f32
+    pub current_floor_hit_result_location_x: f32 = 0.0f32
+    pub current_floor_hit_result_location_y: f32 = 0.0f32
+    pub current_floor_hit_result_location_z: f32 = 0.0f32
+    pub current_floor_hit_result_normal_x: f32 = 0.0f32
+    pub current_floor_hit_result_normal_y: f32 = 0.0f32
+    pub current_floor_hit_result_normal_z: f32 = 0.0f32
+    pub current_floor_hit_result_impact_point_x: f32 = 0.0f32
+    pub current_floor_hit_result_impact_point_y: f32 = 0.0f32
+    pub current_floor_hit_result_impact_point_z: f32 = 0.0f32
+    pub current_floor_hit_result_impact_normal_x: f32 = 0.0f32
+    pub current_floor_hit_result_impact_normal_y: f32 = 0.0f32
+    pub current_floor_hit_result_impact_normal_z: f32 = 0.0f32
+    pub current_floor_hit_result_trace_start_x: f32 = 0.0f32
+    pub current_floor_hit_result_trace_start_y: f32 = 0.0f32
+    pub current_floor_hit_result_trace_start_z: f32 = 0.0f32
+    pub current_floor_hit_result_trace_end_x: f32 = 0.0f32
+    pub current_floor_hit_result_trace_end_y: f32 = 0.0f32
+    pub current_floor_hit_result_trace_end_z: f32 = 0.0f32
+    pub current_floor_hit_result_penetration_depth: f32 = 0.0f32
+    pub current_floor_hit_result_item: i32 = 0i32
+    pub current_floor_hit_result_body_instance: u64 = 0u64
+    pub current_floor_hit_result_bone_name: u64 = 0u64
+    pub current_floor_hit_result_face_index: i32 = 0i32
+    pub b_use_controller_desired_rotation: bool = false
+    pub b_require_acceleration_for_use_controller_desired_rotation: bool = false
+    pub b_force_dont_allow_desired_rotation_when_falling: bool = false
+    pub b_use_character_interpolation_and_stops: bool = false
+    pub b_reduce_backwards_movement: bool = false
+    pub b_use_async_walking: bool = false
+    pub b_allow_simulated_tick_distance_skip: bool = false
+    pub b_use_bp_acknowledge_server_correction: bool = false
+    pub b_allow_impact_deflection: bool = false
+    pub b_disable_simulated_movement: bool = false
+    pub b_last_allow_simulate: bool = false
+    pub b_zero_pitch_when_no_acceleration: bool = false
+    pub b_prevent_sliding_while_falling: bool = false
+    pub b_prevent_adding_impulse: bool = false
+    pub b_prevent_zero_pitch_and_roll_while_falling: bool = false
+    pub b_orient_rotation_to_movement: bool = false
+    pub b_assume_symmetrical_rotation: bool = false
+    pub b_enable_swimming_outside_of_water: bool = false
+    pub b_server_correct_for_movement_mode_changes: bool = false
+    pub b_movement_in_progress: bool = false
+    pub b_enable_scoped_movement_updates: bool = false
+    pub b_force_max_accel: bool = false
+    pub perch_additional_height: f32 = 0.0f32
+    pub buoyancy: f32 = 0.0f32
+    pub prevent_water_hopping_plane_offset: f32 = 0.0f32
+    pub b_prevent_exiting_water: bool = false
+    pub force_big_pushing_time: f64 = 0.0f64
+    pub b_force_prevent_exiting_water: bool = false
+    pub b_was_avoidance_updated: bool = false
+    pub b_use_rvo_post_process: bool = false
+    pub b_defer_update_based_movement: bool = false
+    pub b_prevent_entering_water: bool = false
+    pub b_force_next_tick_update: bool = false
+    pub braking_deceleration_flying: f32 = 0.0f32
+    pub b_slip_off_ledges: bool = false
+    pub last_step_up_time: f64 = 0.0f64
+    pub last_swim_time: f64 = 0.0f64
+    pub ledge_slip_push_velocity: f32 = 0.0f32
+    pub ledge_slip_velocity_build_up_multiplier: f32 = 0.0f32
+    pub current_ledge_slip_push_velocity: f32 = 0.0f32
+    pub last_lost_delta_time: f32 = 0.0f32
+    pub lost_delta_time: f32 = 0.0f32
+    pub ground_friction: f32 = 0.0f32
+    pub braking_deceleration_walking: f32 = 0.0f32
+    pub nav_agent_props_b_can_swim: bool = false
+    pub default_water_movement_mode: u8 = 0u8
+    pub b_enable_physics_interaction: bool = false
+    pub deferred_updated_move_component: u64 = 0u64
+    pub pawn_owner: u64 = 0u64
+    pub b_auto_update_tick_registration: bool = false
+    pub b_in_initialize_component: bool = false
+    pub b_auto_activate: bool = false
+    pub b_snap_to_plane_at_start: bool = false
+    pub low_quality_ticking_modulus: i32 = 0i32
+    pub ticking_modulus: i32 = 0i32
+    pub b_hack_ticked: bool = false
+    pub b_use_bp_on_component_tick: bool = false
+    pub class: u64 = 0u64
+    pub b_registered: bool = false
+    pub b_is_active: bool = false
 }
 
 /// @derived ShooterGame.pdb UCharacterViewPanelWidget
@@ -22125,6 +23834,13 @@ pub struct UEngine {
     pub world_list_array: Vec<u64> = []
     pub world_list_array_: Vec<u64> = []
     pub world_list_array_count: i32 = 0
+    pub hmd_device_object: u64 = 0u64
+    pub b_use_sound: bool = false
+    pub game_user_settings: u64 = 0u64
+    pub stereo_rendering_device_object: u64 = 0u64
+    pub world_list_array_room: i32 = 0i32
+    pub world_list_array_data: u64 = 0u64
+    pub next_world_context_handle: i32 = 0i32
 }
 
 /// @derived ShooterGame.pdb UEnum
@@ -22576,6 +24292,7 @@ pub struct ULevel {
     pub b_is_visible: bool = false
     pub level_bounds_actor_object_index: i32 = 0
     pub level_bounds_actor_object_serial_number: i32 = 0
+    pub precomputed_light_volume: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb ULevelStreaming
@@ -22593,6 +24310,8 @@ pub struct ULevelStreaming {
     pub level_lod_index: i32 = 0
     pub b_enable_tile_streaming: bool = false
     pub loaded_level: u64 = 0
+    pub value: u64 = 0u64
+    pub class: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb ULevelStreamingBounds
@@ -24129,6 +25848,27 @@ pub struct UPrimalCharacterStatusComponent {
     pub b_freeze_status_values: bool = false
     pub b_infinite_weight: bool = false
     pub tamed_base_health_multiplier: f32 = 0.0
+    pub last_increased_status_values_times_1: f64 = 0.0f64
+    pub b_infinite_food: bool = false
+    pub b_use_bp_adjust_status_value_modification: bool = false
+    pub crouched_stamina_consumption_multiplier: f32 = 0.0f32
+    pub prone_stamina_consumption_multiplier: f32 = 0.0f32
+    pub last_decreased_status_values_times_1: f64 = 0.0f64
+    pub last_maxed_status_values_times_1: f64 = 0.0f64
+    pub last_depleted_status_values_times_1: f64 = 0.0f64
+    pub last_increased_status_values_times_2: f64 = 0.0f64
+    pub fortitude_torpidity_decrease_multiplier: f32 = 0.0f32
+    pub b_applying_status_value_modifiers: bool = false
+    pub starvation_torpidity_multuplier: f32 = 0.0f32
+    pub dehydration_torpidity_multiplier: f32 = 0.0f32
+    pub injured_torpidity_increase_multiplier: f32 = 0.0f32
+    pub fortitude_torpidity_increase_resistance: f32 = 0.0f32
+    pub last_decreased_status_values_times_2: f64 = 0.0f64
+    pub last_maxed_status_values_times_2: f64 = 0.0f64
+    pub last_depleted_status_values_times_2: f64 = 0.0f64
+    pub b_allow_level_ups: bool = false
+    pub b_use_bp_modify_max_level: bool = false
+    pub max_experience_points: f32 = 0.0f32
 }
 
 /// @derived ShooterGame.pdb UPrimalDinoSettings
@@ -24401,6 +26141,13 @@ pub struct UPrimalInventoryComponent {
     pub item_class_weight_multipliers_: Vec<FItemMultiplier> = []
     pub item_class_weight_multipliers_count: i32 = 0
     pub last_craft_request_time: f64 = 0.0
+    pub primary_component_tick_enable_parent: u64 = 0u64
+    pub primary_component_tick_prerequisites_data: u64 = 0u64
+    pub primary_component_tick_actual_tick_group: u8 = 0u8
+    pub primary_component_tick_tick_visited_g_frame_counter: i32 = 0i32
+    pub primary_component_tick_tick_queued_g_frame_counter: i32 = 0i32
+    pub current_folder_path_data: u64 = 0u64
+    pub b_can_use_weapon_as_equipment: bool = false
 }
 
 /// @derived ShooterGame.pdb UPrimalItem
@@ -24634,6 +26381,46 @@ pub struct UPrimalItem {
     pub custom_context_option_data_count: i32 = 0
     pub b_prevent_modify_armor_value: bool = false
     pub b_non_removable_skin: bool = false
+    pub b_is_ship: bool = false
+    pub death_mesh: u64 = 0u64
+    pub associated_weapon_object_serial_number: i32 = 0i32
+    pub associated_weapon_object_index: i32 = 0i32
+    pub b_dont_reset_attachment_if_not_updating_item: bool = false
+    pub b_use_bp_added_attachments: bool = false
+    pub b_does_override_collision: bool = false
+    pub death_mesh_collision: u64 = 0u64
+    pub original_mesh_map_pairs_elements_data_room: i32 = 0i32
+    pub original_mesh_map_pairs_elements_allocation_flags_max_bits: i32 = 0i32
+    pub dynamic_item_attachment_infos_count: i32 = 0i32
+    pub actor_class_attachment_infos_count: i32 = 0i32
+    pub b_unapplied_item_skin_ignore_item_attachments: bool = false
+    pub item_skin_add_item_attachments_count: i32 = 0i32
+    pub dynamic_item_attachment_infos_room: i32 = 0i32
+    pub dynamic_item_attachment_infos_data: u64 = 0u64
+    pub b_debug_logging: bool = false
+    pub command_chair: u64 = 0u64
+    pub slot_index: i32 = 0i32
+    pub use_min_durability_requirement: f32 = 0.0f32
+    pub b_prevent_use_when_sleeping: bool = false
+    pub b_force_prevent_consumable_while_handcuffed: bool = false
+    pub b_prevent_use_by_humans: bool = false
+    pub b_bp_can_use: bool = false
+    pub b_prevent_use_at_tame_limit: bool = false
+    pub use_unlocks_emote_name: u64 = 0u64
+    pub use_spawn_actor_class_class: u64 = 0u64
+    pub b_spawn_actor_on_water_only: bool = false
+    pub b_spawn_actor_under_water_only: bool = false
+    pub b_use_spawn_actor_when_riding: bool = false
+    pub b_only_can_use_in_falling: bool = false
+    pub b_using_requires_standing_on_solid_ground: bool = false
+    pub use_requires_owner_actor_classes_count: i32 = 0i32
+    pub only_usable_on_specific_classes_count: i32 = 0i32
+    pub buff_to_give_owner_character_class: u64 = 0u64
+    pub b_crafted_request_custom_item_description: bool = false
+    pub custom_item_description_count: i32 = 0i32
+    pub b_is_item_skin: bool = false
+    pub b_force_drop_destruction: bool = false
+    pub b_prevent_use_by_dinos: bool = false
 }
 
 /// @derived ShooterGame.pdb UPrimalItemInventoryToolTipWidget
@@ -24780,6 +26567,105 @@ pub struct UPrimitiveComponent {
     pub overlapping_components: Vec<FOverlapInfo> = []
     pub overlapping_components_count: i32 = 0
     pub scene_proxy: u64 = 0
+    pub body_instance_collision_enabled: u8 = 0u8
+    pub bounds_origin_y: f32 = 0.0f32
+    pub bounds_origin_x: f32 = 0.0f32
+    pub bounds_origin_z: f32 = 0.0f32
+    pub attach_parent: u64 = 0u64
+    pub relative_location_x: f32 = 0.0f32
+    pub relative_location_y: f32 = 0.0f32
+    pub relative_location_z: f32 = 0.0f32
+    pub relative_rotation_pitch: f32 = 0.0f32
+    pub relative_rotation_yaw: f32 = 0.0f32
+    pub relative_rotation_roll: f32 = 0.0f32
+    pub scoped_movement_stack_count: i32 = 0i32
+    pub attach_socket_name: u64 = 0u64
+    pub b_world_to_component_updated: bool = false
+    pub b_has_active_proxy_mesh_children: bool = false
+    pub b_render_state_created: bool = false
+    pub b_physics_state_created: bool = false
+    pub b_replicates: bool = false
+    pub b_net_addressable: bool = false
+    pub cached_max_draw_distance: f32 = 0.0f32
+    pub b_registered: bool = false
+    pub b_render_state_dirty: bool = false
+    pub b_render_transform_dirty: bool = false
+    pub b_render_dynamic_data_dirty: bool = false
+    pub b_auto_register: bool = false
+    pub b_tick_in_editor: bool = false
+    pub b_never_needs_render_update: bool = false
+    pub b_allow_concurrent_tick: bool = false
+    pub b_created_by_construction_script: bool = false
+    pub b_auto_activate: bool = false
+    pub b_is_active: bool = false
+    pub b_wants_initialize_component: bool = false
+    pub b_has_been_created: bool = false
+    pub b_has_been_initialized: bool = false
+    pub b_always_replicate_property_conditional: bool = false
+    pub b_use_bp_on_component_tick: bool = false
+    pub b_use_bp_on_component_destroyed: bool = false
+    pub b_use_bp_on_component_created: bool = false
+    pub b_only_initial_replication: bool = false
+    pub bounds_box_extent_x: f32 = 0.0f32
+    pub bounds_box_extent_y: f32 = 0.0f32
+    pub bounds_box_extent_z: f32 = 0.0f32
+    pub bounds_sphere_radius: f32 = 0.0f32
+    pub internal_octree_mask: i32 = 0i32
+    pub b_cast_volumetric_translucent_shadow: bool = false
+    pub b_cast_far_shadow: bool = false
+    pub b_cast_inset_shadow: bool = false
+    pub b_cast_hidden_shadow: bool = false
+    pub b_cast_shadow_as_two_sided: bool = false
+    pub b_light_as_if_static: bool = false
+    pub b_light_attachments_as_group: bool = false
+    pub b_use_internal_octree: bool = false
+    pub b_use_internal_octree_on_client: bool = false
+    pub b_registered_internal_octree: bool = false
+    pub collision_enabled: u8 = 0u8
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_location: bool = false
+    pub b_requires_custom_location: bool = false
+    pub b_allow_actor_update_callback: bool = false
+    pub move_ignore_actors_count: i32 = 0i32
+    pub body_instance_owner_component_object_serial_number: i32 = 0i32
+    pub body_instance_owner_component_object_index: i32 = 0i32
+    pub b_prevent_character_basing: bool = false
+    pub body_instance_b_override_walkable_slope_on_instance: bool = false
+    pub body_instance_body_setup_object_serial_number: i32 = 0i32
+    pub body_instance_body_setup_object_index: i32 = 0i32
+    pub body_instance_walkable_slope_override_walkable_slope_behavior: u8 = 0u8
+    pub body_instance_walkable_slope_override_walkable_slope_angle: f32 = 0.0f32
+    pub physics_volume: u64 = 0u64
+    pub b_generate_overlap_events: bool = false
+    pub b_force_overlap_events: bool = false
+    pub component_velocity_x: f32 = 0.0f32
+    pub component_velocity_y: f32 = 0.0f32
+    pub component_velocity_z: f32 = 0.0f32
+    pub body_instance_b_simulate_physics: bool = false
+    pub body_instance_rigid_actor_sync: u64 = 0u64
+    pub body_instance_rigid_actor_async: u64 = 0u64
+    pub body_instance_b_welded: bool = false
+    pub on_component_begin_overlap_invocation_list_count: i32 = 0i32
+    pub b_absolute_translation_deprecated: bool = false
+    pub b_absolute_scale: bool = false
+    pub b_visible: bool = false
+    pub b_hidden_in_game: bool = false
+    pub b_attached_sounds_force_high_priority: bool = false
+    pub b_should_update_physics_volume: bool = false
+    pub b_update_child_overlaps: bool = false
+    pub b_bounds_change_triggers_streaming_data_rebuild: bool = false
+    pub b_use_attach_parent_bound: bool = false
+    pub b_client_sync_always_update_physics_collision: bool = false
+    pub b_ignore_parent_transform_update: bool = false
+    pub physics_volume_changed_delegate_invocation_list_count: i32 = 0i32
+    pub physics_volume_changed_delegate_invocation_list_room: i32 = 0i32
+    pub physics_volume_changed_delegate_invocation_list_data: u64 = 0u64
+    pub primary_component_tick_prerequisites_count: i32 = 0i32
+    pub primary_component_tick_prerequisites_data: u64 = 0u64
+    pub primary_component_tick_prerequisites_room: i32 = 0i32
+    pub last_render_time: f64 = 0.0f64
+    pub attach_children_count: i32 = 0i32
+    pub attach_children_data: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb UProgressBar
@@ -24823,6 +26709,13 @@ pub struct UProjectileMovementComponent {
     pub b_is_homing_projectile: bool = false
     pub homing_target_component_object_index: i32 = 0
     pub homing_target_component_object_serial_number: i32 = 0
+    pub updated_component: u64 = 0u64
+    pub b_update_only_if_rendered: bool = false
+    pub cached_owner: u64 = 0u64
+    pub min_lifespan_to_update: f32 = 0.0f32
+    pub previous_velocity_x: f32 = 0.0f32
+    pub previous_velocity_y: f32 = 0.0f32
+    pub previous_velocity_z: f32 = 0.0f32
 }
 
 /// @derived ShooterGame.pdb UProperty
@@ -24975,6 +26868,41 @@ pub struct USceneComponent {
     pub physics_volume: u64 = 0
     pub scoped_movement_stack: Vec<u64> = []
     pub scoped_movement_stack_count: i32 = 0
+    pub b_requires_custom_location: bool = false
+    pub b_registered: bool = false
+    pub b_allow_actor_update_callback: bool = false
+    pub b_render_state_created: bool = false
+    pub b_physics_state_created: bool = false
+    pub b_replicates: bool = false
+    pub b_net_addressable: bool = false
+    pub b_render_state_dirty: bool = false
+    pub b_render_transform_dirty: bool = false
+    pub b_render_dynamic_data_dirty: bool = false
+    pub b_auto_register: bool = false
+    pub b_tick_in_editor: bool = false
+    pub b_never_needs_render_update: bool = false
+    pub b_allow_concurrent_tick: bool = false
+    pub b_created_by_construction_script: bool = false
+    pub b_auto_activate: bool = false
+    pub b_is_active: bool = false
+    pub b_wants_initialize_component: bool = false
+    pub b_has_been_created: bool = false
+    pub b_has_been_initialized: bool = false
+    pub b_always_replicate_property_conditional: bool = false
+    pub b_use_bp_on_component_tick: bool = false
+    pub b_use_bp_on_component_destroyed: bool = false
+    pub b_use_bp_on_component_created: bool = false
+    pub b_only_initial_replication: bool = false
+    pub b_absolute_translation_deprecated: bool = false
+    pub b_attached_sounds_force_high_priority: bool = false
+    pub b_should_update_physics_volume: bool = false
+    pub b_update_child_overlaps: bool = false
+    pub b_bounds_change_triggers_streaming_data_rebuild: bool = false
+    pub b_use_attach_parent_bound: bool = false
+    pub b_world_to_component_updated: bool = false
+    pub b_client_sync_always_update_physics_collision: bool = false
+    pub b_ignore_parent_transform_update: bool = false
+    pub attach_children_data: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb UScriptStruct
@@ -25384,6 +27312,7 @@ pub struct USkeletalMesh {
     pub socket_map_pairs_hash_secondary_data_data_: Vec<FSetElementId> = []
     pub socket_map_pairs_hash_size: i32 = 0
     pub b_built_socket_map: bool = false
+    pub ground_bones_chains_count: i32 = 0i32
 }
 
 /// @derived ShooterGame.pdb USkeletalMeshComponent
@@ -25484,6 +27413,71 @@ pub struct USkeletalMeshComponent {
     pub forced_blueprint_blend_cached_bones_count: i32 = 0
     pub forced_blueprint_blend_cached_bones_room: i32 = 0
     pub ignore_staggered_updates_this_tick: bool = false
+    pub b_force_mesh_object_update: bool = false
+    pub b_force_update_kinematic: bool = false
+    pub b_chart_distance_factor: bool = false
+    pub b_can_highlight_selected_sections: bool = false
+    pub anim_evaluation_context_skeletal_mesh: u64 = 0u64
+    pub b_always_force_update_kinematics_on_dedicated_server: bool = false
+    pub b_enable_update_rate_optimizations: bool = false
+    pub anim_update_rate_params_evaluation_rate: i32 = 0i32
+    pub cached_local_atoms_count: i32 = 0i32
+    pub cached_space_bases_count: i32 = 0i32
+    pub b_allow_parallel_animations: bool = false
+    pub disable_parallel_animations_time: f64 = 0.0f64
+    pub anim_evaluation_context_b_do_evaluation: bool = false
+    pub anim_update_rate_params_b_skip_evaluation: bool = false
+    pub anim_update_rate_params_b_interpolate_skipped_frames: bool = false
+    pub cached_space_bases_room: i32 = 0i32
+    pub anim_evaluation_context_anim_instance: u64 = 0u64
+    pub b_rotate_feet_to_align_with_ground: bool = false
+    pub b_enable_multi_fabrik: bool = false
+    pub b_ik_rotation_enabled: bool = false
+    pub b_enable_ik_trace_freezing: bool = false
+    pub b_dino_ik_use_leg_limits: bool = false
+    pub b_dino_ik_lerp_feet: bool = false
+    pub b_dino_ik_lerp_legs: bool = false
+    pub b_dino_ik_root_world_space_lerp_z: bool = false
+    pub b_force_disable_parallel_eval_once: bool = false
+    pub b_dino_ik_smooth_ground_plane_lerping: bool = false
+    pub b_human_ik_use_bone_modifer_leg_scalars: bool = false
+    pub b_apply_ground_bone_modifiers: bool = false
+    pub b_only_tick_when_rendered_dont_disable_on_dedicated_server: bool = false
+    pub b_init_offset: bool = false
+    pub b_always_teleport_kinematic: bool = false
+    pub b_force_disable_physics_on_dedi_server: bool = false
+    pub b_force_disable_physics_on_dedi_server_allow_ragdoll: bool = false
+    pub b_based_pawns_trigger_child_tick: bool = false
+    pub b_physics_required_on_dedi_server: bool = false
+    pub b_modify_bone_anim_node_use_current_bone_modifiers: bool = false
+    pub b_force_simple_ik: bool = false
+    pub b_freeze_ground_plane_ik: bool = false
+    pub b_rotate_to_match_walking_slope: bool = false
+    pub anim_evaluation_context_b_do_interpolation: bool = false
+    pub anim_evaluation_context_b_duplicate_to_cache_bones: bool = false
+    pub cached_local_atoms_room: i32 = 0i32
+    pub cached_local_atoms_data: u64 = 0u64
+    pub cached_space_bases_data: u64 = 0u64
+    pub b_render_state_dirty: bool = false
+    pub b_render_transform_dirty: bool = false
+    pub b_render_dynamic_data_dirty: bool = false
+    pub b_auto_register: bool = false
+    pub b_tick_in_editor: bool = false
+    pub b_never_needs_render_update: bool = false
+    pub b_allow_concurrent_tick: bool = false
+    pub b_render_state_created: bool = false
+    pub b_created_by_construction_script: bool = false
+    pub b_auto_activate: bool = false
+    pub b_is_active: bool = false
+    pub b_wants_initialize_component: bool = false
+    pub b_has_been_created: bool = false
+    pub b_has_been_initialized: bool = false
+    pub b_always_replicate_property_conditional: bool = false
+    pub b_use_bp_on_component_tick: bool = false
+    pub b_use_bp_on_component_destroyed: bool = false
+    pub b_use_bp_on_component_created: bool = false
+    pub b_only_initial_replication: bool = false
+    pub last_mesh_gameplay_relevant_time: f64 = 0.0f64
 }
 
 /// @derived ShooterGame.pdb USkeletalMeshSocket
@@ -25592,6 +27586,7 @@ pub struct USkinnedMeshComponent {
     pub anim_update_rate_params_b_interpolate_skipped_frames: bool = false
     pub anim_update_rate_params_b_skip_update: bool = false
     pub anim_update_rate_params_b_skip_evaluation: bool = false
+    pub bounds_sphere_radius: f32 = 0.0f32
 }
 
 /// @derived ShooterGame.pdb USkyLightComponent
@@ -26002,6 +27997,14 @@ pub struct UUI_HostSession {
     pub active_mod_entry_widgets: Vec<u64> = []
     pub active_mod_entry_widgets_count: i32 = 0
     pub sessions_panel: u64 = 0
+    pub last_host_widget_clicked: u64 = 0u64
+    pub host_listen_button: u64 = 0u64
+    pub host_dedicated_button: u64 = 0u64
+    pub b_is_listen_server: bool = false
+    pub password_server_password_tb: u64 = 0u64
+    pub password_text_field: u64 = 0u64
+    pub password_private_match_tb: u64 = 0u64
+    pub password_private_match_cb: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb UUI_Hub
@@ -26449,6 +28452,40 @@ pub struct UWorld {
     pub b_match_started: bool = false
     pub b_debug_pause_execution: bool = false
     pub b_debug_step_execution: bool = false
+    pub net_mode: u8 = 0u8
+    pub internal_primitive_octree: u64 = 0u64
+    pub internal_specialized_primitive_octree_0: u64 = 0u64
+    pub internal_specialized_primitive_octree_1: u64 = 0u64
+    pub internal_specialized_primitive_octree_2: u64 = 0u64
+    pub internal_specialized_primitive_octree_3: u64 = 0u64
+    pub internal_specialized_primitive_octree_4: u64 = 0u64
+    pub internal_specialized_primitive_octree_5: u64 = 0u64
+    pub internal_specialized_primitive_octree_6: u64 = 0u64
+    pub internal_specialized_primitive_octree_7: u64 = 0u64
+    pub internal_specialized_primitive_octree_8: u64 = 0u64
+    pub internal_specialized_primitive_octree_9: u64 = 0u64
+    pub internal_specialized_primitive_octree_10: u64 = 0u64
+    pub internal_specialized_primitive_octree_11: u64 = 0u64
+    pub internal_specialized_primitive_octree_12: u64 = 0u64
+    pub internal_specialized_primitive_octree_13: u64 = 0u64
+    pub internal_specialized_primitive_octree_14: u64 = 0u64
+    pub internal_specialized_primitive_octree_15: u64 = 0u64
+    pub internal_specialized_primitive_octree_16: u64 = 0u64
+    pub internal_specialized_primitive_octree_17: u64 = 0u64
+    pub internal_specialized_primitive_octree_18: u64 = 0u64
+    pub linked_proxy_meshes_pairs_hash_secondary_data_data: u64 = 0u64
+    pub linked_proxy_meshes_pairs_hash_size: i32 = 0i32
+    pub structures_decayed_this_frame: i32 = 0i32
+    pub b_allow_audio_playback: bool = false
+    pub internal_index: i32 = 0i32
+    pub b_startup: bool = false
+    pub async_trace_state_current_frame: i32 = 0i32
+    pub name: u64 = 0u64
+    pub feature_level: u32 = 0u32
+    pub navigation_system: u64 = 0u64
+    pub ai_system: u64 = 0u64
+    pub b_block_all_on_next_level_streaming_process: bool = false
+    pub force_block_load_timeout: f64 = 0.0f64
 }
 
 /// @derived ShooterGame.pdb UWorldComposition
@@ -26456,6 +28493,9 @@ pub struct UWorldComposition {
     pub tiles: Vec<FWorldCompositionTile> = []
     pub tiles_data: u64 = 0
     pub tiles_count: i32 = 0
+    pub last_contained_volumes_num: i32 = 0i32
+    pub tile_volumes_count: i32 = 0i32
+    pub last_time_switched_contained_volumes: f64 = 0.0f64
 }
 
 priv fn ark_row_AActor(items: Vec<AActor>, i: u64) -> AActor { items.get_cloned(i) ?? AActor {} }
@@ -27561,4 +29601,554 @@ priv fn ark_table_4748ae8_2_5_16(i: u64) -> u16 {
         4u64 => 0x0u16
         _ => 0u16
     }
+}
+
+pub struct AWorldSettings {
+    pub actor_lists_26_data: u64 = 0u64
+    pub actor_lists_26_room: i32 = 0i32
+    pub actor_lists_26_count: i32 = 0i32
+    pub actor_lists_23_data: u64 = 0u64
+    pub actor_lists_23_room: i32 = 0i32
+    pub actor_lists_7_data: u64 = 0u64
+    pub actor_lists_7_room: i32 = 0i32
+    pub actor_lists_23_count: i32 = 0i32
+    pub actor_lists_7_count: i32 = 0i32
+    pub b_enable_world_bounds_checks: bool = false
+    pub kill_z: f32 = 0.0f32
+    pub kill_z_damage_type_class: u64 = 0u64
+}
+
+pub struct AccumulateToLocalSpaceBoneTransforms {}
+
+pub struct ActivateMissionActors {}
+
+pub struct AddIgnoredActor {}
+
+pub struct AddIgnoredActors {}
+
+pub struct AddUninitialized {}
+
+pub struct AddZeroed {}
+
+pub struct Advance {}
+
+pub struct AdvanceToNextIntersectingElement {}
+
+pub struct AlignGroundBoneChain {}
+
+pub struct AllocateLocalPoses {}
+
+pub struct AppendDescendants {}
+
+pub struct ApplyRadialDamage {}
+
+pub struct ApplyRadialDamageWithFalloff {}
+
+pub struct BPActivateMissionActors {}
+
+pub struct BPGetExtraItemDisplay {}
+
+pub struct BPPlayDying {}
+
+pub struct BPRemoteInventoryGetMaxVisibleSlots {}
+
+pub struct BeginPlay {}
+
+pub struct CalcInputFrames {}
+
+pub struct CalculateComponentSpaceTransform {}
+
+pub struct CheckStillInWorld {}
+
+pub struct CleanUpTree {}
+
+pub struct ClientUpdateFreeCraftingMode {}
+
+pub struct CombineInternal {}
+
+pub struct ConditionalRehash {}
+
+pub struct ConfigureBufferVisualizationSettings {}
+
+pub struct Convert {}
+
+pub struct ConvertToLocalPoses {}
+
+pub struct CopyToEmpty {}
+
+pub struct CreateDynamicMaterials {}
+
+pub struct CreateGameUserSettings {}
+
+pub struct CreateNewWorldContext {}
+
+pub struct CreateUObject {}
+
+pub struct CullAgainstFoundations {}
+
+pub struct DebugGet {}
+
+pub struct Destroy {}
+
+pub struct DetachFromParent {}
+
+pub struct DisableComponentsSimulatePhysics {}
+
+pub struct DoHostListenDediPasswordBunch {}
+
+pub struct Emplace {}
+
+pub struct Empty {}
+
+pub struct EndFinalPostprocessSettings {}
+
+pub struct EnsureFailed {}
+
+pub struct FActorIteratorBase {}
+
+pub struct FActorSpawnParameters {
+    pub b_remote_owned: bool = false
+}
+
+pub struct FAnimNode_GroundBones {
+    pub node_created_time: f64 = 0.0f64
+    pub ground_bones_chains_data_pairs_hash_size: i32 = 0i32
+    pub ground_bones_chains_data_pairs_hash_secondary_data_data: u64 = 0u64
+    pub ground_bones_chains_data_pairs_elements_data_data: u64 = 0u64
+    pub ground_bones_chains_data_pairs_elements_allocation_flags_secondary_data_data: u64 = 0u64
+    pub ground_bones_chains_data_pairs_elements_data_count: i32 = 0i32
+    pub ground_bones_chains_data_pairs_elements_num_free_indices: i32 = 0i32
+    pub last_updated_actor_location_y: f32 = 0.0f32
+    pub last_updated_actor_location_x: f32 = 0.0f32
+    pub last_updated_actor_location_z: f32 = 0.0f32
+    pub last_updated_actor_time: f64 = 0.0f64
+    pub real_last_updated_actor_time: f64 = 0.0f64
+}
+
+pub struct FBoxCenterAndExtent {}
+
+pub struct FCollisionQueryParams {}
+
+pub struct FGroundBoneModifier {
+    pub bone_name: u64 = 0u64
+}
+
+pub struct FHeightfieldLightingViewInfo {}
+
+pub struct FMovieSceneObjectBindingInstance {}
+
+pub struct FNodeReference {}
+
+pub struct FPenetrationTraceHit {}
+
+pub struct FPhysXShapeAdaptor {}
+
+pub struct FSceneViewStateInterface {}
+
+pub struct FSubobjectPtr {}
+
+pub struct FTimerUnifiedDelegate {}
+
+pub struct FellOutOfWorld {}
+
+pub struct Find {}
+
+pub struct FindConsoleObjectUnfiltered {}
+
+pub struct FindFoundations {}
+
+pub struct FindFreeElement {}
+
+pub struct FindFunction {}
+
+pub struct FindFunctionChecked {}
+
+pub struct FindId {}
+
+pub struct FindIndex {}
+
+pub struct FindSaddleStructure {}
+
+pub struct FindTimer {}
+
+pub struct FindTimerInList {}
+
+pub struct FlagReachable {}
+
+pub struct Flush {}
+
+pub struct ForAnyElementType {}
+
+pub struct ForElementType {}
+
+pub struct Free {}
+
+pub struct GameContentDir {}
+
+pub struct GameSeekFreeContentDir {}
+
+pub struct Get {}
+
+pub struct GetActor {}
+
+pub struct GetActorEyesViewPoint {}
+
+pub struct GetAttachParent {}
+
+pub struct GetBaseFilename {}
+
+pub struct GetBodyInstance {}
+
+pub struct GetBoneIndex {}
+
+pub struct GetCameraLocation {}
+
+pub struct GetCleanFilename {}
+
+pub struct GetComponent {}
+
+pub struct GetComponentSpaceTransform {}
+
+pub struct GetComponents {}
+
+pub struct GetControlRotation {}
+
+pub struct GetCraftingPercent {}
+
+pub struct GetCraftingSpeed {}
+
+pub struct GetCraftingSpeedModifier {}
+
+pub struct GetCustomLocation {}
+
+pub struct GetDataListEntries {}
+
+pub struct GetDefaultObject {}
+
+pub struct GetDistanceVisibleLevels {}
+
+pub struct GetFName {}
+
+pub struct GetFeatureLevel {}
+
+pub struct GetGameDefaultMap {}
+
+pub struct GetGameUserSettings {}
+
+pub struct GetInput {}
+
+pub struct GetNetMode {}
+
+pub struct GetOption {}
+
+pub struct GetOwner {}
+
+pub struct GetOwnerController {}
+
+pub struct GetPathName {}
+
+pub struct GetPlacingGroundLocation {}
+
+pub struct GetPoseFromBlendSpace {}
+
+pub struct GetQualityLevels {}
+
+pub struct GetRemappedClass {}
+
+pub struct GetSelectedSlotButtonIndex {}
+
+pub struct GetShooterController {}
+
+pub struct GetSnapToLocation {}
+
+pub struct GetTimeSeconds {}
+
+pub struct GetTimeToCraftBlueprint {}
+
+pub struct GetUObject {}
+
+pub struct GetValidLongPackageRoots {}
+
+pub struct GetValueOnGameThread {}
+
+pub struct GetValueOnRenderThread {}
+
+pub struct GetVelocity {}
+
+pub struct GetWorld {}
+
+pub struct GetWorldContextFromWorld {}
+
+pub struct GetWorldSettings {}
+
+pub struct GetWorldTimerManager {}
+
+pub struct HasPendingElements {}
+
+pub struct IBaseDelegateInstance_NoParams {}
+
+pub struct Init {}
+
+pub struct Insert {}
+
+pub struct InternalBlendSpaceEvaluatePose {}
+
+pub struct InternalSetTimer {}
+
+pub struct InventoryCustomFilter {}
+
+pub struct IsBound {}
+
+pub struct IsBound_Internal {}
+
+pub struct IsConsoleBuild {}
+
+pub struct IsConsoleServerBuild {}
+
+pub struct IsCraftingBarVisible {}
+
+pub struct IsHMDEnabled {}
+
+pub struct IsLocal {}
+
+pub struct IsLocalController {}
+
+pub struct IsLocalToPlayer {}
+
+pub struct IsPrimalCharacter {}
+
+pub struct IsPrimalDino {}
+
+pub struct IsSafeToExecute {}
+
+pub struct IsServer {}
+
+pub struct IsShortPackageName {}
+
+pub struct IsSimulatingPhysics {}
+
+pub struct IsValid {}
+
+pub struct IsValidAdditive {}
+
+pub struct LerpTo {}
+
+pub struct LineTraceSingle {}
+
+pub struct LoadGameMedia {}
+
+pub struct LoadMap {}
+
+pub struct LoadMapRedrawViewports {}
+
+pub struct LocalBlendCSBoneTransforms {}
+
+pub struct LongPackageNameToFilename {}
+
+pub struct Malloc {}
+
+pub struct MarkComponentsRenderStateDirty {}
+
+pub struct Memcpy {}
+
+pub struct MissionType_eventBPGetMissionTargetingDesire_Parms {}
+
+pub struct MultiActivateMissionActors_Implementation {}
+
+pub struct NativeEvaluateAnimation {}
+
+pub struct Num {}
+
+pub struct OverlapMultiInternalOctree {}
+
+pub struct OverridePostProcessSettings {}
+
+pub struct Param {}
+
+pub struct PlayDying {}
+
+pub struct Printf__VA {}
+
+pub struct Process {}
+
+pub struct ProcessChildren {}
+
+pub struct ProcessDelegate {}
+
+pub struct ProcessEvent {}
+
+pub struct PushChild {}
+
+pub struct PushLUT {}
+
+pub struct Realloc {}
+
+pub struct RedrawViewports {}
+
+pub struct Rehash {}
+
+pub struct Remove {}
+
+pub struct RemoveAll {}
+
+pub struct RemoveAt {}
+
+pub struct RemoveAtUninitialized {}
+
+pub struct RemoveBasedPawns {}
+
+pub struct RemoveDelegateInstance {}
+
+pub struct RemoveStructure {}
+
+pub struct RenderDistortion {}
+
+pub struct RenderLightFunctionForMaterial {}
+
+pub struct ReprocessTree {}
+
+pub struct RequestSurface {}
+
+pub struct Reserve {}
+
+pub struct ResizeAllocation {}
+
+pub struct SafeSetCSBoneTransforms {}
+
+pub struct SaveConfig {}
+
+pub struct SaveSettings {}
+
+pub struct SaveState {}
+
+pub struct ScreenDoorFadeAway {}
+
+pub struct SearchForPackageOnDisk {}
+
+pub struct SetActorEnableCollision {}
+
+pub struct SetActorHiddenInGame {}
+
+pub struct SetEnabledPrimarySnappedStructureParent {}
+
+pub struct SetNum {}
+
+pub struct SetPasswordPanelToGameServer {}
+
+pub struct SetPasswordPanelToListenServer {}
+
+pub struct SetString {}
+
+pub struct SetVisibility {}
+
+pub struct SetupSingleton {}
+
+pub struct SetupVisibleHeightfields {}
+
+pub struct ShouldSkipUpdate {}
+
+pub struct Sprintf__VA {}
+
+pub struct Stristr {}
+
+pub struct TActorIterator {}
+
+pub struct TArray {}
+
+pub struct TAutoPtr {}
+
+pub struct TBaseDelegate_NoParams {}
+
+pub struct TBaseDynamicDelegate_NoParams {}
+
+pub struct TBaseUObjectMethodDelegateInstance_NoParams {}
+
+pub struct TBitArray {}
+
+pub struct TConstElementBoxIterator {}
+
+pub struct TConstElementBoxMaskedIterator {}
+
+pub struct TConstIterator {}
+
+pub struct TIndexedContainerIterator {}
+
+pub struct TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics {
+    pub root_node_elements_array_num: i32 = 0i32
+    pub root_node_elements_allocator_instance_secondary_data_data: u64 = 0u64
+    pub root_node_context_bounds_center_z: f32 = 0.0f32
+    pub root_node_context_child_center_offset: f32 = 0.0f32
+    pub root_node_context_child_extent: f32 = 0.0f32
+    pub root_node_context_bounds_center_y: f32 = 0.0f32
+    pub root_node_context_bounds_center_x: f32 = 0.0f32
+    pub root_node_children_0: u64 = 0u64
+    pub root_node_children_1: u64 = 0u64
+    pub root_node_children_2: u64 = 0u64
+    pub root_node_children_3: u64 = 0u64
+    pub root_node_children_4: u64 = 0u64
+    pub root_node_children_5: u64 = 0u64
+    pub root_node_children_6: u64 = 0u64
+    pub root_node_children_7: u64 = 0u64
+}
+
+pub struct TOctree_UPrimitiveComponent_FInternalPrimitiveOctreeSemantics_FNode {
+    pub inclusive_num_elements: u32 = 0u32
+}
+
+pub struct TQueue {}
+
+pub struct TScriptDelegate {}
+
+pub struct TSetElement_TPair_void_FTimerDataLink {
+    pub value_value_link_id: u32 = 0u32
+    pub value_value_timer_link: u64 = 0u64
+}
+
+pub struct TSparseArray {}
+
+pub struct TemplateAllowActorSpawn {}
+
+pub struct ThrottledTickEvent {}
+
+pub struct Tick {}
+
+pub struct TickComponent {}
+
+pub struct TimeSince {}
+
+pub struct Type {}
+
+pub struct UAnimSingleNodeInstance {
+    pub current_vertex_anim: u64 = 0u64
+    pub vertex_anims_data: u64 = 0u64
+    pub vertex_anims_room: i32 = 0i32
+    pub vertex_anims_count: i32 = 0i32
+    pub current_time: f32 = 0.0f32
+    pub required_bones_bone_indices_array_count: i32 = 0i32
+    pub current_asset: u64 = 0u64
+    pub post_evaluate_anim_event_function_name: u64 = 0u64
+    pub post_evaluate_anim_event_object_object_serial_number: i32 = 0i32
+    pub post_evaluate_anim_event_object_object_index: i32 = 0i32
+}
+
+pub struct UAnimationAsset {
+    pub class: u64 = 0u64
+}
+
+pub struct Unsigned_char {
+    pub value: u8 = 0u8
+}
+
+pub struct UpdateComponentVelocity {}
+
+pub struct UpdateEntry {}
+
+pub struct UpdateGroundClutterComponents {}
+
+pub struct UpdateSettings {}
+
+pub struct Vector {}
+
+pub struct Wchar_t {
+    pub value: u16 = 0u16
 }
