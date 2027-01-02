@@ -3528,6 +3528,8 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         return true
     }
     if cname == "JsonHelpers::ToJsonObject"
+        || cname.starts_with("FJsonObject::")
+        || cname == "UPrimalGameData::GetPerMapItemOverrideForItem"
         || cname == "GetMaxSupportedFeatureLevel"
         || cname == "UPrimalUI::UnHighlightWidget"
         || (cname == "APrimalBuff::AddBuff" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
