@@ -432,7 +432,7 @@ priv fn ArkServer.gain_affinity(mut srv: ArkServer, owner: u64, share: f32) {
 /// Whether one that is no blueprint may be used where it lies: in its holder's own bag, or from outside.
 /// @derived ShooterGameServer.pdb UPrimalItem::AllowUseInInventory (0x00819e00) bAllowUseInInventory, bAllowRemoteUseInInventory, UPrimalInventoryComponent::bForceAllowAllUseInInventory
 fn usable_in_bag(s: ClassSettings, bag: ClassSettings, from_outside: bool) -> bool {
-    (s.on("bAllowUseInInventory") || bag.on("bForceAllowAllUseInInventory")) && (!from_outside || s.on("bAllowRemoteUseInInventory"))
+    native_item_allow_use_in_inventory(s.on("bAllowUseInInventory"), s.on("bAllowRemoteUseInInventory"), bag.on("bForceAllowAllUseInInventory"), from_outside)
 }
 
 /// Survivor `pi` uses an item of `owner`'s inventory: their own, or one of a creature they opened.

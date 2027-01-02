@@ -2020,6 +2020,35 @@ pub fn native_item_cooldown_ready(wait: f32, now: f64, last_used: f64) -> bool {
     blood_ark_server_functions.UPrimalItem.is_cooldown_ready_for_use(item, actors, objs.items, levels, uobjs, mut invs, worlds, objs.program, mut heard)
 }
 
+/// Evaluates `UPrimalItem::AllowUseInInventory` directly through `LiveObjectTable`.
+pub fn native_item_allow_use_in_inventory(allow_use: bool, allow_remote: bool, force_all: bool, from_outside: bool) -> bool {
+    let objs = LiveObjectTable.new()
+    let inv_ptr = 0x2000u64
+    let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
+    let actors: Map<u64, blood_ark_server_functions.AActor> = Map.new()
+    let levels: Map<u64, blood_ark_server_functions.ULevel> = Map.new()
+    let uobjs: Map<u64, blood_ark_server_functions.UObject> = Map.new()
+    let worlds: Map<u64, blood_ark_server_functions.UWorld> = Map.new()
+    let invs: Map<u64, blood_ark_server_functions.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_server_functions.UPrimalInventoryComponent {
+        object_flags: 0u32,
+        b_has_cached_owner: true,
+        cached_owner: 0u64,
+        b_bp_allow_use_in_inventory: false,
+        b_force_allow_all_use_in_inventory: force_all,
+    })
+    let item = blood_ark_server_functions.UPrimalItem {
+        owner_inventory_object_index: inv_idx,
+        owner_inventory_object_serial_number: inv_sn,
+        b_allow_use_in_inventory: allow_use,
+        b_allow_remote_use_in_inventory: allow_remote,
+    }
+    let heard = blood_ark_server_functions.Heard { on: false }
+    blood_ark_server_functions.UPrimalItem.allow_use_in_inventory(
+        item, from_outside, 0u64, true, actors, objs.items, levels, uobjs, mut invs, worlds, objs.program, mut heard,
+    )
+}
+
 /// Evaluates `APrimalCharacter::CanIgnoreImmobilizationTrap` flags, returning `(ignores, force_trigger)`.
 pub fn native_character_can_ignore_trap(ignore_all: bool, prevent_immob: bool, force_trigger: bool, trap_pkg: str) -> Option<(bool, bool)> {
     let frame = "member|@class $trap_pkg;|F|.bIgnoreAllImmobilizationTraps=${if ignore_all { "T" } else { "F" }}|.bForceTriggerIgnoredTraps=${if force_trigger { "T" } else { "F" }}|.bPreventImmobilization=${if prevent_immob { "T" } else { "F" }}|.ImmobilizationTrapsToIgnore#num=0"
