@@ -350,6 +350,128 @@ pub fn build_play_emote_animation_rpc_bunch(emote_index: u8) -> ClientBitWriter 
     wire_send("AShooterCharacter", "PlayEmoteAnimation", [wire_whole(emote_index.to_i32())])
 }
 
+/// Encodes wire-exact Client -> Server `AShooterPlayerState` tribe, alliance, war, and dino order-group RPCs.
+pub fn build_tribe_add_rank_group_rpc_bunch(group_name: str) -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerTribeRequestAddRankGroup", [wire_text(group_name)])
+}
+
+pub fn build_tribe_remove_rank_group_rpc_bunch(rank_group_index: i32) -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerTribeRequestRemoveRankGroup", [wire_whole(rank_group_index)])
+}
+
+pub fn build_tribe_transfer_ownership_rpc_bunch(player_index_in_tribe: i32) -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerRequestTransferOwnershipInMyTribe", [wire_whole(player_index_in_tribe)])
+}
+
+pub fn build_tribe_set_member_rank_rpc_bunch(player_index_in_tribe: i32, rank_group_index: i32) -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerRequestSetTribeMemberGroupRank", [wire_whole(player_index_in_tribe), wire_whole(rank_group_index)])
+}
+
+pub fn build_tribe_remove_member_rpc_bunch(player_index_in_tribe: i32) -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerRequestRemovePlayerIndexFromMyTribe", [wire_whole(player_index_in_tribe)])
+}
+
+pub fn build_tribe_promote_member_rpc_bunch(player_index_in_tribe: i32) -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerRequestPromotePlayerInMyTribe", [wire_whole(player_index_in_tribe)])
+}
+
+pub fn build_tribe_demote_member_rpc_bunch(player_index_in_tribe: i32) -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerRequestDemotePlayerInMyTribe", [wire_whole(player_index_in_tribe)])
+}
+
+pub fn build_tribe_new_alliance_rpc_bunch(alliance_name: str) -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerTribeRequestNewAlliance", [wire_text(alliance_name)])
+}
+
+pub fn build_tribe_leave_alliance_rpc_bunch(alliance_id: u32) -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerRequestLeaveAlliance", [wire_whole(alliance_id.to_i32())])
+}
+
+pub fn build_tribe_promote_alliance_member_rpc_bunch(alliance_id: u32, member_id: u32) -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerRequestPromoteAllianceMember", [wire_whole(alliance_id.to_i32()), wire_whole(member_id.to_i32())])
+}
+
+pub fn build_tribe_remove_alliance_member_rpc_bunch(alliance_id: u32, member_id: u32) -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerRequestRemoveAllianceMember", [wire_whole(alliance_id.to_i32()), wire_whole(member_id.to_i32())])
+}
+
+pub fn build_tribe_declare_war_rpc_bunch(enemy_team_id: i32, start_day: i32, end_day: i32, start_time: f32, end_time: f32) -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerDeclareTribeWar", [wire_whole(enemy_team_id), wire_whole(start_day), wire_whole(end_day), wire_float(start_time), wire_float(end_time)])
+}
+
+pub fn build_tribe_accept_war_rpc_bunch(enemy_team_id: i32) -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerAcceptTribeWar", [wire_whole(enemy_team_id)])
+}
+
+pub fn build_tribe_reject_war_rpc_bunch(enemy_team_id: i32) -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerRejectTribeWar", [wire_whole(enemy_team_id)])
+}
+
+pub fn build_request_dino_order_groups_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerRequestDinoOrderGroups", [])
+}
+
+pub fn build_set_selected_dino_order_group_rpc_bunch(new_group: i32) -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerSetSelectedDinoOrderGroup", [wire_whole(new_group)])
+}
+
+pub fn build_set_dino_group_name_rpc_bunch(group_index: i32, group_name: str) -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerSetDinoGroupName", [wire_whole(group_index), wire_text(group_name)])
+}
+
+pub fn build_dino_order_group_clear_rpc_bunch(group_index: i32, clear_classes: bool, clear_chars: bool) -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerDinoOrderGroup_Clear", [wire_whole(group_index), wire_bit(clear_classes), wire_bit(clear_chars)])
+}
+
+pub fn build_dino_order_group_remove_entry_rpc_bunch(group_index: i32, is_class: bool, entry_index: i32) -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerDinoOrderGroup_RemoveEntryByIndex", [wire_whole(group_index), wire_bit(is_class), wire_whole(entry_index)])
+}
+
+pub fn build_dino_order_group_toggle_char_rpc_bunch(group_index: i32, dino_guid: u32, add: bool) -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerDinoOrderGroup_AddOrRemoveDinoCharacter", [wire_whole(group_index), wire_object(dino_guid), wire_bit(add)])
+}
+
+/// Encodes wire-exact Client -> Server `APlayerController` base RPCs.
+pub fn build_pc_server_pause_rpc_bunch() -> ClientBitWriter {
+    wire_send("APlayerController", "ServerPause", [])
+}
+
+pub fn build_pc_server_restart_player_rpc_bunch() -> ClientBitWriter {
+    wire_send("APlayerController", "ServerRestartPlayer", [])
+}
+
+pub fn build_pc_server_change_name_rpc_bunch(new_name: str) -> ClientBitWriter {
+    wire_send("APlayerController", "ServerChangeName", [wire_text(new_name)])
+}
+
+pub fn build_pc_server_ack_possession_rpc_bunch(pawn_guid: u32) -> ClientBitWriter {
+    wire_send("APlayerController", "ServerAcknowledgePossession", [wire_object(pawn_guid)])
+}
+
+pub fn build_pc_server_camera_rpc_bunch(mode_name: str) -> ClientBitWriter {
+    wire_send("APlayerController", "ServerCamera", [wire_name(mode_name)])
+}
+
+pub fn build_pc_server_spectator_location_rpc_bunch(x: f32, y: f32, z: f32) -> ClientBitWriter {
+    wire_send("APlayerController", "ServerSetSpectatorLocation", [wire_vector(x, y, z)])
+}
+
+pub fn build_pc_server_view_next_player_rpc_bunch() -> ClientBitWriter {
+    wire_send("APlayerController", "ServerViewNextPlayer", [])
+}
+
+pub fn build_pc_server_view_prev_player_rpc_bunch() -> ClientBitWriter {
+    wire_send("APlayerController", "ServerViewPrevPlayer", [])
+}
+
+pub fn build_pc_server_notify_loaded_world_rpc_bunch(world_pkg: str) -> ClientBitWriter {
+    wire_send("APlayerController", "ServerNotifyLoadedWorld", [wire_name(world_pkg)])
+}
+
+pub fn build_pc_server_verify_view_target_rpc_bunch() -> ClientBitWriter {
+    wire_send("APlayerController", "ServerVerifyViewTarget", [])
+}
+
 /// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerStartWeaponAltFire` (RPC 342)
 /// to trigger authoritative foliage/resource harvesting on `blood-ark-server`.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerStartWeaponAltFire_Implementation

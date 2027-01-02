@@ -731,3 +731,55 @@ test "Outgoing weapon, dino, combat, craft-queue, and character RPC builders enc
     assert atk_h.call.name == "ServerRequestAttack"
     assert atk_h.word("AttackIndex").i32() == 2i32
 }
+
+test "Outgoing tribe, alliance, war, dino order-group, and APlayerController RPC builders encode and round-trip" {
+    let bunches = [
+        build_tribe_add_rank_group_rpc_bunch("Admins"),
+        build_tribe_remove_rank_group_rpc_bunch(1i32),
+        build_tribe_transfer_ownership_rpc_bunch(0i32),
+        build_tribe_set_member_rank_rpc_bunch(1i32, 2i32),
+        build_tribe_remove_member_rpc_bunch(3i32),
+        build_tribe_promote_member_rpc_bunch(2i32),
+        build_tribe_demote_member_rpc_bunch(2i32),
+        build_tribe_new_alliance_rpc_bunch("Dawn"),
+        build_tribe_leave_alliance_rpc_bunch(7u32),
+        build_tribe_promote_alliance_member_rpc_bunch(7u32, 9u32),
+        build_tribe_remove_alliance_member_rpc_bunch(7u32, 9u32),
+        build_tribe_declare_war_rpc_bunch(100i32, 5i32, 6i32, 8.0f32, 20.0f32),
+        build_tribe_accept_war_rpc_bunch(100i32),
+        build_tribe_reject_war_rpc_bunch(100i32),
+        build_request_dino_order_groups_rpc_bunch(),
+        build_set_selected_dino_order_group_rpc_bunch(2i32),
+        build_set_dino_group_name_rpc_bunch(2i32, "BossRex"),
+        build_dino_order_group_clear_rpc_bunch(2i32, true, false),
+        build_dino_order_group_remove_entry_rpc_bunch(2i32, false, 0i32),
+        build_dino_order_group_toggle_char_rpc_bunch(2i32, 800u32, true),
+        build_pc_server_pause_rpc_bunch(),
+        build_pc_server_restart_player_rpc_bunch(),
+        build_pc_server_change_name_rpc_bunch("Bob"),
+        build_pc_server_ack_possession_rpc_bunch(42u32),
+        build_pc_server_camera_rpc_bunch("ThirdPerson"),
+        build_pc_server_spectator_location_rpc_bunch(1.0f32, 2.0f32, 3.0f32),
+        build_pc_server_view_next_player_rpc_bunch(),
+        build_pc_server_view_prev_player_rpc_bunch(),
+        build_pc_server_notify_loaded_world_rpc_bunch("TheIsland"),
+        build_pc_server_verify_view_target_rpc_bunch(),
+    ]
+    for b in bunches {
+        assert b.num_bits > 0u64
+    }
+
+    let items = WireItems.none()
+    let war = inner_actor_rpc("AShooterPlayerState", "ServerDeclareTribeWar", [wire_whole(100i32), wire_whole(5i32), wire_whole(6i32), wire_float(8.0f32), wire_float(20.0f32)])?
+    let warr = ClientBitReader.new(war.num_bits)
+    let .Some(war_h) = wire_hear("AShooterPlayerState", mut warr, war.buf.view_of(), mut items)? else { assert false; return }
+    assert war_h.call.name == "ServerDeclareTribeWar"
+    assert war_h.word("EnemyTeamID").i32() == 100i32
+    assert war_h.word("StartDayNum").i32() == 5i32
+
+    let nm = inner_actor_rpc("APlayerController", "ServerChangeName", [wire_text("Alice")])?
+    let nmr = ClientBitReader.new(nm.num_bits)
+    let .Some(nm_h) = wire_hear("APlayerController", mut nmr, nm.buf.view_of(), mut items)? else { assert false; return }
+    assert nm_h.call.name == "ServerChangeName"
+    assert nm_h.word("S").text == "Alice"
+}

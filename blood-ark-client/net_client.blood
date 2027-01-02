@@ -2252,6 +2252,26 @@ pub fn LiveUdpSession.send_add_item_to_slot_rpc(mut sess: LiveUdpSession, inv_co
     sess.send_framed_rpc(CLIENT_CH_SHOOTER_CHARACTER, build_server_add_item_to_slot_rpc_bunch(inv_comp_guid, item_id1, item_id2, slot_index))
 }
 
+pub fn LiveUdpSession.send_request_dino_order_groups_rpc(mut sess: LiveUdpSession) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_STATE, build_request_dino_order_groups_rpc_bunch())
+}
+
+pub fn LiveUdpSession.send_set_selected_dino_order_group_rpc(mut sess: LiveUdpSession, new_group: i32) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_STATE, build_set_selected_dino_order_group_rpc_bunch(new_group))
+}
+
+pub fn LiveUdpSession.send_tribe_new_alliance_rpc(mut sess: LiveUdpSession, alliance_name: str) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_STATE, build_tribe_new_alliance_rpc_bunch(alliance_name))
+}
+
+pub fn LiveUdpSession.send_pc_change_name_rpc(mut sess: LiveUdpSession, new_name: str) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_pc_server_change_name_rpc_bunch(new_name))
+}
+
+pub fn LiveUdpSession.send_pc_ack_possession_rpc(mut sess: LiveUdpSession, pawn_guid: u32) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_pc_server_ack_possession_rpc_bunch(pawn_guid))
+}
+
 /// Returns the live replicated inventory item currently assigned to 0-based hotbar `slot_idx` (`0..9`), if any.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetItemAtSlot
 pub fn LiveUdpSession.item_at_hotbar_slot(sess: LiveUdpSession, slot_idx: u32) -> Option<ReplicatedInventoryItem> {
