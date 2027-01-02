@@ -374,3 +374,16 @@ test "material sampler type, render proxy selection, and font sample texture loo
     assert material_font_sample_texture(1u64, 5i32, pages.clone()) == 0u64
     assert material_font_sample_texture(0u64, 0i32, pages) == 0u64
 }
+
+test "light_scene_info_should_render and material parameter name lookups" {
+    assert light_scene_info_should_render(0i32, true, false, false, true)
+    assert !light_scene_info_should_render(0i32, true, false, false, false)
+    assert !light_scene_info_should_render(0i32, true, true, false, true)
+    assert light_scene_info_should_render(0i32, true, true, true, true)
+
+    let names: Vec<u64> = [0x101u64, 0x202u64, 0x303u64]
+    let (ms_hit, mv_hit, ps_hit, pv_hit) = material_param_name_lookups(names.clone(), 0x202u64)
+    let (ms_miss, mv_miss, ps_miss, pv_miss) = material_param_name_lookups(names, 0x999u64)
+    assert ms_hit != ms_miss && mv_hit != mv_miss && ps_hit != ps_miss && pv_hit != pv_miss
+    assert ms_miss == 0u64 && mv_miss == 0u64 && ps_miss == 0u64 && pv_miss == 0u64
+}

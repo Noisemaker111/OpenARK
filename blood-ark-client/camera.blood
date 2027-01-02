@@ -3100,3 +3100,66 @@ pub fn material_font_sample_texture(font_ptr: u64, page: i32, pages: Vec<u64>) -
     let font = blood_ark_functions.UFont { textures_count: pages.len().to_i32(), textures__: pages.clone() }
     expr.get_referenced_texture(font)
 }
+
+/// Evaluates light visibility against a view via lifted `ShooterGame.exe`
+/// `FLightSceneInfo::ShouldRenderLight`.
+/// @derived ShooterGame.exe FLightSceneInfo::ShouldRenderLight
+pub fn light_scene_info_should_render(
+    light_id: i32,
+    light_visible: bool,
+    static_scene_only: bool,
+    static_shadowing: bool,
+    in_view_frustum: bool,
+) -> bool {
+    let vis_infos: Vec<blood_ark_functions.FVisibleLightViewInfo> = []
+    let count = if light_id >= 0i32 { light_id.to_u64() + 1u64 } else { 0u64 }
+    for i in 0u64..count {
+        vis_infos.push(blood_ark_functions.FVisibleLightViewInfo {
+            b_in_view_frustum: if i.to_i32() == light_id { in_view_frustum } else { false },
+        })
+    }
+    let view = blood_ark_functions.FViewInfo {
+        b_static_scene_only: static_scene_only,
+        visible_light_infos: vis_infos,
+    }
+    let proxy = blood_ark_functions.FLightSceneProxy { b_static_shadowing: static_shadowing }
+    let info = blood_ark_functions.FLightSceneInfo { id: light_id, b_visible: light_visible }
+    info.should_render_light(view, proxy)
+}
+
+/// Looks up scalar and vector parameter pointers in a `FMaterialInstanceResource` and
+/// `UMaterialParameterCollection` via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe UMaterialParameterCollection::GetScalarParameterByName
+pub fn material_param_name_lookups(
+    names: Vec<u64>,
+    target_name: u64,
+) -> (u64, u64, u64, u64) {
+    let mi_scalars: Vec<blood_ark_functions.FMaterialInstanceResource_TNamedParameter_float> = []
+    let mi_vecs: Vec<blood_ark_functions.FMaterialInstanceResource_TNamedParameter_FLinearColor> = []
+    let mpc_scalars: Vec<blood_ark_functions.FCollectionScalarParameter> = []
+    let mpc_vecs: Vec<blood_ark_functions.FCollectionVectorParameter> = []
+    for i in 0u64..names.len() {
+        mi_scalars.push(blood_ark_functions.FMaterialInstanceResource_TNamedParameter_float { name: names[i] })
+        mi_vecs.push(blood_ark_functions.FMaterialInstanceResource_TNamedParameter_FLinearColor { name: names[i] })
+        mpc_scalars.push(blood_ark_functions.FCollectionScalarParameter { parameter_name: names[i] })
+        mpc_vecs.push(blood_ark_functions.FCollectionVectorParameter { parameter_name: names[i] })
+    }
+    let mir = blood_ark_functions.FMaterialInstanceResource {
+        scalar_parameter_array_count: mi_scalars.len().to_i32(),
+        scalar_parameter_array: mi_scalars,
+        vector_parameter_array_count: mi_vecs.len().to_i32(),
+        vector_parameter_array: mi_vecs,
+    }
+    let mpc = blood_ark_functions.UMaterialParameterCollection {
+        scalar_parameters_count: mpc_scalars.len().to_i32(),
+        scalar_parameters: mpc_scalars,
+        vector_parameters_count: mpc_vecs.len().to_i32(),
+        vector_parameters: mpc_vecs,
+    }
+    (
+        mir.render_thread_find_parameter_by_name_float(target_name),
+        mir.render_thread_find_parameter_by_name_f_linear_color(target_name),
+        mpc.get_scalar_parameter_by_name(target_name),
+        mpc.get_vector_parameter_by_name(target_name),
+    )
+}
