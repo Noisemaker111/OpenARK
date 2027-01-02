@@ -75,6 +75,74 @@ if [ "${1:-}" = ask ]; then
   "$venv/bin/python" stock-answers/ask.py "$@"
   exit
 fi
+stock_compare_build_key() {
+  {
+    local blood_bin real_bin
+    blood_bin=$(command -v blood || true)
+    printf 'blood=%s\n' "$blood_bin"
+    if [ -n "$blood_bin" ]; then
+      real_bin=$(realpath -e -- "$blood_bin" 2>/dev/null || printf '%s' "$blood_bin")
+      stat -Lc 'bin %s %Y' -- "$real_bin" 2>/dev/null || true
+    fi
+    blood --version
+    printf 'profile=dev cc=%s tc=%s\n' "${BLOOD_CC:-}" "${BLOOD_TOOLCHAIN:-}"
+    {
+      find stock-answers blood-ark-server blood-ark-bpvm blood-ark-core blood-ark-frame blood-ark-client/mod-host \
+        -name .blood -prune -o -type f \( -name '*.blood' -o -name '*.c' -o -name '*.h' -o -name 'package.lock' \) \
+        ! -name '*_tests.blood' -print 2>/dev/null
+      for f in workspace.blood package.lock; do [ -e "$f" ] && printf '%s\n' "$f"; done
+    } | LC_ALL=C sort -u | xargs sha256sum
+  } | sha256sum | cut -c1-16
+}
+ensure_compare_bin() {
+  local out_dir=$1 log=$2 key local_dir shared_dir local_bin shared_bin tmp jobs
+  key=$(stock_compare_build_key)
+  local_dir=$out_dir/bin
+  shared_dir=${OPENARK_TOOLS_CACHE:-/insta_volume/box-cache/openark-tools}
+  local_bin=$local_dir/stock-compare-$key
+  shared_bin=$shared_dir/stock-compare-$key
+  if [ -x "$local_bin" ]; then
+    compare_bin=$local_bin
+    return 0
+  fi
+  if [ -x "$shared_bin" ]; then
+    compare_bin=$shared_bin
+    return 0
+  fi
+  jobs=${BLOOD_JOBS:-}
+  if [ -z "$jobs" ] && [ -r /proc/meminfo ]; then
+    local mem_kb
+    mem_kb=$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo)
+    if [ "${mem_kb:-0}" -gt 0 ] && [ "$mem_kb" -le 12582912 ]; then jobs=1; fi
+  fi
+  mkdir -p "$local_dir"
+  (
+    flock 9
+    if [ -x "$local_bin" ] || [ -x "$shared_bin" ]; then exit 0; fi
+    tmp=$local_bin.$$.part
+    if ! (cd stock-answers && env ${jobs:+"BLOOD_JOBS=$jobs"} blood build --dev -o "$tmp" >"$log" 2>&1); then
+      (cd stock-answers && blood pkg fetch >>"$log" 2>&1 || true)
+      if ! (cd stock-answers && env ${jobs:+"BLOOD_JOBS=$jobs"} blood build --dev -o "$tmp" >>"$log" 2>&1); then
+        rm -f "$tmp"
+        cat "$log" >&2
+        exit 1
+      fi
+    fi
+    mv -f "$tmp" "$local_bin"
+    if [ -d "$shared_dir" ] && [ -w "$shared_dir" ]; then
+      ln -f "$local_bin" "$shared_bin.$$.part" 2>/dev/null || cp -f "$local_bin" "$shared_bin.$$.part" 2>/dev/null || true
+      [ ! -e "$shared_bin.$$.part" ] || mv -f "$shared_bin.$$.part" "$shared_bin" 2>/dev/null || rm -f "$shared_bin.$$.part"
+    fi
+  ) 9>"$local_bin.lock"
+  if [ -x "$local_bin" ]; then
+    compare_bin=$local_bin
+  elif [ -x "$shared_bin" ]; then
+    compare_bin=$shared_bin
+  else
+    echo "stock-answers: failed to build $local_bin" >&2
+    exit 1
+  fi
+}
 if [ "${1:-}" = --cached ]; then
   cache_dir=$(realpath -m "${2:?usage: stock-answers.sh --cached <cache-dir> [prev-commit] [all]}")
   prev=${3:-}
@@ -90,7 +158,7 @@ for shard in json.load(open(sys.argv[1]))["shards"]:
   if [ "$shard_count" -gt 0 ] || [ ! -s "$cache_dir/replication-verdicts.tsv" ]; then
     # Replication reads cooked structures and their mod.info mappings too.
     content & fetch_pid=$!
-    (cd stock-answers && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --dev -o "$out/compare-release" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; })
+    ensure_compare_bin "$out" "$out/build.log"
     wait "$fetch_pid"
     run_rep=1
   else
@@ -99,7 +167,7 @@ for shard in json.load(open(sys.argv[1]))["shards"]:
   pids=()
   rep_pid=""
   if [ "$run_rep" = 1 ]; then
-    (cd stock-answers && "$out/compare-release" replication >"$out/replication.txt") &
+    (cd stock-answers && "$compare_bin" replication >"$out/replication.txt") &
     rep_pid=$!
   fi
   if [ "$shard_count" -gt 0 ]; then
@@ -107,7 +175,7 @@ for shard in json.load(open(sys.argv[1]))["shards"]:
       files_csv=${shard_csvs[$idx]}
       (
         cd stock-answers
-        STOCK_ANSWERS_FILES="$files_csv" STOCK_ANSWERS_PER_FILE_DIR="$cache_dir/files" "$out/compare-release" answers "$out" >"$out/shard-$idx.txt"
+        STOCK_ANSWERS_FILES="$files_csv" STOCK_ANSWERS_PER_FILE_DIR="$cache_dir/files" "$compare_bin" answers "$out" >"$out/shard-$idx.txt"
       ) &
       pids+=($!)
     done
@@ -129,15 +197,11 @@ mkdir -p "$out"
 if [ "${1:-}" = replication ] || [ "$#" = 0 ]; then
   # Overlap cooked content fetch with compiling the comparator.
   content & fetch_pid=$!
-  if [ "$#" = 0 ]; then
-    (cd stock-answers && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --dev -o "$out/compare-release" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; })
-  else
-    (cd stock-answers && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --dev -o "$out/compare" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; })
-  fi
+  ensure_compare_bin "$out" "$out/build.log"
   wait "$fetch_pid"
   if [ "$#" != 0 ]; then
     cd stock-answers
-    "$out/compare" replication
+    "$compare_bin" replication
     exit
   fi
   # Full default run: shard across available cores and run replication in parallel.
@@ -156,14 +220,14 @@ for p in files:
 for _, lst in buckets:
     if lst:
         print(",".join(sorted(lst)))' "$(nproc)")
-  (cd stock-answers && "$out/compare-release" replication >"$out/replication.txt") &
+  (cd stock-answers && "$compare_bin" replication >"$out/replication.txt") &
   rep_pid=$!
   pids=()
   for idx in "${!shard_csvs[@]}"; do
     files_csv=${shard_csvs[$idx]}
     (
       cd stock-answers
-      STOCK_ANSWERS_FILES="$files_csv" STOCK_ANSWERS_PER_FILE_DIR="$per_file" "$out/compare-release" answers "$out" >"$out/shard-$idx.txt"
+      STOCK_ANSWERS_FILES="$files_csv" STOCK_ANSWERS_PER_FILE_DIR="$per_file" "$compare_bin" answers "$out" >"$out/shard-$idx.txt"
     ) &
     pids+=($!)
   done
@@ -190,7 +254,6 @@ for out_name, header, suffix in (
             out.write((files_dir / (fname + suffix)).read_text(encoding="utf-8"))' "$per_file"
   exit
 fi
+ensure_compare_bin "$out" "$out/build.log"
 cd stock-answers
-blood pkg fetch >/dev/null 2>&1 || true
-blood build --dev -o "$out/compare" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; }
-"$out/compare" answers "$out" "$@"
+"$compare_bin" answers "$out" "$@"

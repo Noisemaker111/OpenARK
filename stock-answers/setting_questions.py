@@ -85,6 +85,21 @@ def targets(fn, kind, setting, props, layouts, a=None, identity=None):
             if isinstance(ref, str) and cooked.asset_package(ref):
                 paths[path] = (offset, base, member, _Leaf((offset + at) * 8, 64, lkind), cooked.asset(a, ref))
             continue
+        if identity == "name" and lkind == "name" and path.startswith("." + field + "."):
+            member = path[len(field) + 2:]
+            row = props[field, 0]["value"]
+            if not isinstance(row, dict) or member not in row:
+                continue
+            offset, _, _, _, decl = layouts.field(kind, field)
+            base = decl.split()[0]
+            at, size, _, _, member_type = layouts.field(base, member)
+            if not member_type.startswith("FName ") or size != 8:
+                raise image.Unanswered("name member does not match symbols")
+            ref = row[member]
+            if isinstance(ref, str) and ref and ref != "None":
+                paths[path] = (offset, base, member, _Leaf((offset + at) * 8, 64, lkind),
+                               int.from_bytes(engine_calls.name_bytes(a, ref), "little"))
+            continue
         if identity in ("asset", "name", "class") and path == "." + field + (".Class" if identity == "class" else ""):
             at, size, _, _, decl = layouts.field(kind, field)
             value = props[field, 0]["value"]

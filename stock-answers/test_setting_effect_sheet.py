@@ -11,7 +11,7 @@ class SettingEffects(unittest.TestCase):
         self.audit("setting_links", ("class", "asset", "name", "count"))
 
     def test_member_rows(self):
-        self.audit("setting_members", ("bool", "i32", "f32", "asset"))
+        self.audit("setting_members", ("bool", "i32", "f32", "asset", "name"))
 
     def audit(self, sheet, kinds):
         ans = Path(__file__).with_name("answers")

@@ -30,12 +30,12 @@ def bound_roots(bound):
 
 
 def member_paths(bound, field):
-    return sorted(path for path, kind in bound.items() if path.startswith(field + ".") and kind in ("bool", "i32", "f32", "asset"))
+    return sorted(path for path, kind in bound.items() if path.startswith(field + ".") and kind in ("bool", "i32", "f32", "asset", "name"))
 
 
 def prod_fields():
-    """Return all `(method, field)` pairs already emitted in blood-ark-server/functions/setting_inputs.blood."""
-    txt = (ROOT / "blood-ark-server/functions/setting_inputs.blood").read_text(encoding="utf-8", errors="replace")
+    """Return all `(method, field)` pairs already emitted in blood-ark-server/functions/settings_meta/setting_inputs.blood."""
+    txt = (ROOT / "blood-ark-server/functions/settings_meta/setting_inputs.blood").read_text(encoding="utf-8", errors="replace")
     pairs = set()
     # A virtual entry point also has receiver-specific arms named `Method@Native`.
     # They are read with the base method's label, so keep their fields too.

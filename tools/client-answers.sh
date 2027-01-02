@@ -21,6 +21,82 @@ if [ "${1:-}" = ask ]; then
   setup ask "$@"
   exec "$venv/bin/python" client-answers/ask.py "$@"
 fi
+# The client package and its local package dependencies (package.blood), plus the
+# workspace and root lock that pin its packages. Fetched packages live in the
+# toolchain's cache on Blood 0.0.28, so they are keyed by the lock, not .blood/pkgs.
+client_deps=(blood-ark-client blood-ark-bpvm blood-ark-core blood-ark-frame workspace.blood package.lock)
+client_build_key() {
+  # Content-addressed key (independent of worktree path, inode, device, and mtime)
+  # so identical client source across worktrees or rebases reuses the cached binary.
+  {
+    local blood_bin real_bin
+    blood_bin=$(command -v blood || true)
+    printf 'blood=%s\n' "$blood_bin"
+    if [ -n "$blood_bin" ]; then
+      real_bin=$(realpath -e -- "$blood_bin" 2>/dev/null || printf '%s' "$blood_bin")
+      stat -Lc 'bin %s %Y' -- "$real_bin" 2>/dev/null || true
+    fi
+    blood --version
+    printf 'profile=dev cc=%s tc=%s\n' "${BLOOD_CC:-}" "${BLOOD_TOOLCHAIN:-}"
+    local deps=()
+    for dep in "${client_deps[@]}"; do
+      [ -e "$dep" ] && deps+=("$dep")
+    done
+    find -L "${deps[@]}" \
+      -name .blood -prune -o -type f \( -name '*.blood' -o -name '*.c' -o -name '*.h' -o -name 'package.lock' \) \
+      ! -name '*_tests.blood' -print | LC_ALL=C sort -u | xargs sha256sum || return 1
+  } | sha256sum | cut -c1-16
+}
+ensure_client_bin() {
+  local out_dir=$1 key local_dir shared_dir local_bin shared_bin tmp log jobs
+  key=$(client_build_key)
+  local_dir=$out_dir/bin
+  shared_dir=${OPENARK_TOOLS_CACHE:-/insta_volume/box-cache/openark-tools}
+  local_bin=$local_dir/client-stock-$key
+  shared_bin=$shared_dir/client-stock-$key
+  log=$out_dir/build.log
+  if [ -x "$local_bin" ]; then
+    client_bin=$local_bin
+    return 0
+  fi
+  if [ -x "$shared_bin" ]; then
+    client_bin=$shared_bin
+    return 0
+  fi
+  jobs=${BLOOD_JOBS:-}
+  if [ -z "$jobs" ] && [ -r /proc/meminfo ]; then
+    local mem_kb
+    mem_kb=$(awk '/^MemTotal:/ {print $2; exit}' /proc/meminfo)
+    if [ "${mem_kb:-0}" -gt 0 ] && [ "$mem_kb" -le 12582912 ]; then jobs=1; fi
+  fi
+  mkdir -p "$local_dir"
+  (
+    flock 9
+    if [ -x "$local_bin" ] || [ -x "$shared_bin" ]; then exit 0; fi
+    tmp=$local_bin.$$.part
+    if ! (cd blood-ark-client && env ${jobs:+"BLOOD_JOBS=$jobs"} blood build --dev blood_ark_client_stock.main -o "$tmp" >"$log" 2>&1); then
+      (cd blood-ark-client && blood pkg fetch >>"$log" 2>&1 || true)
+      if ! (cd blood-ark-client && env ${jobs:+"BLOOD_JOBS=$jobs"} blood build --dev blood_ark_client_stock.main -o "$tmp" >>"$log" 2>&1); then
+        rm -f "$tmp"
+        cat "$log" >&2
+        exit 1
+      fi
+    fi
+    mv -f "$tmp" "$local_bin"
+    if [ -d "$shared_dir" ] && [ -w "$shared_dir" ]; then
+      ln -f "$local_bin" "$shared_bin.$$.part" 2>/dev/null || cp -f "$local_bin" "$shared_bin.$$.part" 2>/dev/null || true
+      [ ! -e "$shared_bin.$$.part" ] || mv -f "$shared_bin.$$.part" "$shared_bin" 2>/dev/null || rm -f "$shared_bin.$$.part"
+    fi
+  ) 9>"$local_bin.lock"
+  if [ -x "$local_bin" ]; then
+    client_bin=$local_bin
+  elif [ -x "$shared_bin" ]; then
+    client_bin=$shared_bin
+  else
+    echo "client-answers: failed to build $local_bin" >&2
+    exit 1
+  fi
+}
 if [ "${1:-}" = --cached ]; then
   cache_dir=$(realpath -m "${2:?usage: client-answers.sh --cached <cache-dir> [prev-commit] [all]}")
   prev=${3:-}
@@ -65,7 +141,7 @@ if [ "${1:-}" = --cached ]; then
     done
   fi
   if [ "$shard_count" -gt 0 ]; then
-    (cd blood-ark-client && { blood pkg fetch >/dev/null 2>&1 || true; } && blood build --dev blood_ark_client_stock.main -o "$out/client" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; })
+    ensure_client_bin "$out"
   fi
   fetch_fail=0
   for pid in "${fetch_pids[@]}"; do wait "$pid" || fetch_fail=1; done
@@ -76,7 +152,7 @@ if [ "${1:-}" = --cached ]; then
       files_csv=$(python3 -c 'import json,sys; print(",".join(json.load(open(sys.argv[1]))["shards"][int(sys.argv[2])]))' "$cache_dir/plan.json" "$idx")
       (
         cd blood-ark-client
-        CLIENT_ANSWERS_FILES="$files_csv" CLIENT_ANSWERS_PER_FILE_DIR="$cache_dir/files" CLIENT_ANSWERS_SKIP_OURS=1 "$out/client" stock-answers ../client-answers/answers "$out" >"$out/shard-$idx.txt"
+        CLIENT_ANSWERS_FILES="$files_csv" CLIENT_ANSWERS_PER_FILE_DIR="$cache_dir/files" CLIENT_ANSWERS_SKIP_OURS=1 "$client_bin" stock-answers ../client-answers/answers "$out" >"$out/shard-$idx.txt"
       ) &
       pids+=($!)
     done
@@ -93,42 +169,6 @@ mkdir -p "$out"
 if [ $# -eq 0 ] || [[ "${1:-}" != *"::"* ]]; then
   setup compare "$@"
 fi
-# Keep the developer executable separate from shader and release builds. Comparisons
-# in other checkouts share TMPDIR, but their binaries and build receipts must not.
-build="$out/dev-$(printf '%s' "$PWD" | sha256sum | cut -c1-24)"
-mkdir -p "$build"
-# The client package and its local package dependencies (package.blood), plus the
-# workspace and root lock that pin its packages. Fetched packages live in the
-# toolchain's cache on Blood 0.0.28, so they are keyed by the lock, not .blood/pkgs.
-client_deps=(blood-ark-client blood-ark-bpvm blood-ark-core blood-ark-frame workspace.blood package.lock)
-client_inputs() {
-  # Include removals and edits that preserve mtime, native sources, the BPVM,
-  # fetched package locks, the workspace lock and the actual compiler. Never
-  # descend into build stores.
-  {
-    local blood_bin real_bin
-    blood_bin=$(command -v blood || true)
-    printf 'blood=%s\0' "$blood_bin"
-    if [ -n "$blood_bin" ]; then
-      real_bin=$(realpath -e -- "$blood_bin" 2>/dev/null || printf '%s' "$blood_bin")
-      printf 'real=%s\0' "$real_bin"
-      stat -Lc 'bin %n %s %Y' -- "$blood_bin" "$real_bin" 2>/dev/null || true
-      sha256sum -- "$blood_bin" 2>/dev/null || true
-    fi
-    if [ -n "${BLOOD_REAL_BIN:-}" ]; then
-      printf 'env-real=%s\0' "$BLOOD_REAL_BIN"
-      [ -e "$BLOOD_REAL_BIN" ] && stat -Lc 'env %n %s %Y' -- "$BLOOD_REAL_BIN" 2>/dev/null || true
-    fi
-    blood --version
-    printf '%s\0' "$PWD" "${BLOOD_CC:-}" "${BLOOD_TOOLCHAIN:-}"
-    local deps=()
-    for dep in "${client_deps[@]}"; do
-      [ -e "$dep" ] && deps+=("$dep")
-    done
-    find -L "${deps[@]}" \
-      -name .blood -prune -o -type f -printf '%p %D %i %s %T@ %C@\0' | LC_ALL=C sort -z || return 1
-  } | sha256sum
-}
 # Expand glob patterns in CLIENT_ANSWERS_FILES against client-answers/answers/ so
 # e.g. CLIENT_ANSWERS_FILES="native-*.tsv" works without silently matching nothing.
 if [ -n "${CLIENT_ANSWERS_FILES:-}" ]; then
@@ -153,20 +193,6 @@ if [ -n "${CLIENT_ANSWERS_FILES:-}" ]; then
       ;;
   esac
 fi
-(
-  flock 9
-  current=$(client_inputs)
-  if [ ! -x "$build/client" ] || [ ! -f "$build/inputs" ] || \
-     [ "$current" != "$(<"$build/inputs")" ]; then
-    (cd blood-ark-client && blood pkg fetch) >"$build/build.log" 2>&1 || { cat "$build/build.log" >&2; exit 1; }
-    before=$(client_inputs)
-    (cd blood-ark-client && blood build --dev blood_ark_client_stock.main -o "$build/client.next") >>"$build/build.log" 2>&1 || { cat "$build/build.log" >&2; exit 1; }
-    after=$(client_inputs)
-    if [ "$before" != "$after" ]; then echo "Client inputs changed during the build" >&2; exit 1; fi
-    rm -f "$build/inputs"
-    mv "$build/client.next" "$build/client"
-    printf '%s\n' "$after" >"$build/inputs"
-  fi
-) 9>"$build/lock"
+ensure_client_bin "$out"
 cd blood-ark-client
-"$build/client" stock-answers ../client-answers/answers "$out" "$@"
+"$client_bin" stock-answers ../client-answers/answers "$out" "$@"
