@@ -39,6 +39,7 @@ pub struct ActiveTimeline {
     pub play_rate: f32
     pub looping: bool
     pub playing: bool
+    pub reverse: bool = false
     pub update_func: str
     pub finished_func: str
     pub event_tracks: Vec<TimelineEventTrack>
@@ -223,21 +224,26 @@ pub fn ArkServer.stop_actor_timelines(mut srv: ArkServer, object: blood_ark_bpvm
 }
 
 /// Advances one active timeline by `dt` seconds and returns the ordered list of callback function names to dispatch:
-/// crossed `*__EventFunc` tracks, `*__UpdateFunc`, and `*__FinishedFunc` when reaching `length`.
+/// crossed `*__EventFunc` tracks, `*__UpdateFunc`, and `*__FinishedFunc` when reaching `length` (forward) or `0.0` (reverse).
 /// @derived ShooterGameServer.pdb FTimeline::TickTimeline (0x0245e800)
 pub fn ActiveTimeline.advance(mut t: ActiveTimeline, dt: f32) -> Vec<str> {
     let fire = Vec.new<str>()
     if !t.playing || dt <= 0.0f32 { return fire }
     let prev = t.position
-    let next = prev + dt * t.play_rate
-    let finished = next >= t.length
-    let clamped = if finished { t.length } else { next }
-    // Fire any event keyframes crossed in (prev, clamped]
+    let next = if t.reverse { prev - dt * t.play_rate } else { prev + dt * t.play_rate }
+    let finished = if t.reverse { next <= 0.0f32 } else { next >= t.length }
+    let clamped = if t.reverse {
+        if finished { 0.0f32 } else { next }
+    } else {
+        if finished { t.length } else { next }
+    }
+    // Fire any event keyframes crossed in (prev, clamped] forward or [clamped, prev) in reverse
     for i in 0..t.event_tracks.len() {
         let tr = t.event_tracks[i]
         for k in 0..tr.trigger_times.len() {
             let at = tr.trigger_times[k]
-            if at > prev && at <= clamped {
+            let crossed = if t.reverse { at >= clamped && at < prev } else { at > prev && at <= clamped }
+            if crossed {
                 fire.push(tr.function_name.clone())
             }
         }
@@ -246,7 +252,7 @@ pub fn ActiveTimeline.advance(mut t: ActiveTimeline, dt: f32) -> Vec<str> {
     if !t.update_func.is_empty() { fire.push(t.update_func.clone()) }
     if finished {
         if t.looping {
-            t.position = 0.0f32
+            t.position = if t.reverse { t.length } else { 0.0f32 }
         } else {
             t.playing = false
             if !t.finished_func.is_empty() { fire.push(t.finished_func.clone()) }

@@ -59,4 +59,19 @@ test "timeline template reads TimelineGuid, length, flags, and event tracks" {
     assert step3[0] == "DoorTimeline__UpdateFunc"
     assert step3[1] == "DoorTimeline__FinishedFunc"
     assert !active.playing
+
+    // Reverse playback crosses the halfway event track and finishes at 0.0.
+    active.reverse = true
+    active.playing = true
+    let rev1 = active.advance(1.25f32)
+    assert rev1.len() == 2u64
+    assert rev1[0] == "DoorTimeline__Halfway__EventFunc"
+    assert rev1[1] == "DoorTimeline__UpdateFunc"
+    assert active.playing && active.position == 0.75f32
+
+    let rev2 = active.advance(1.0f32)
+    assert rev2.len() == 2u64
+    assert rev2[0] == "DoorTimeline__UpdateFunc"
+    assert rev2[1] == "DoorTimeline__FinishedFunc"
+    assert !active.playing && active.position == 0.0f32
 }
