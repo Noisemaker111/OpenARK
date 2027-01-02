@@ -436,6 +436,9 @@ pub fn emit_typed_fn(
             } else if (nstr == "arg4" || nstr == "arg5" || nstr == "arg6" || nstr == "arg7") && !extra_seen.contains(nstr.clone()) {
                 let _ = extra_seen.insert(nstr.clone())
                 extra_params.push((nstr, "u64"))
+            } else if nstr.starts_with("pred_") && !extra_seen.contains(nstr.clone()) {
+                let _ = extra_seen.insert(nstr.clone())
+                extra_params.push((nstr, "u64"))
             }
         }
         if arena.nodes[i].op.clone() is .Ptr { base_sym, .. } {

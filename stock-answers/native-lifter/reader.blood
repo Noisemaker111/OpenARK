@@ -3214,10 +3214,16 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         kinds.push("bool")
         kinds.push("bool")
         s.calls.push(CallRecord { cond: NODE_ONE, name: ">${cname}", args: args, arg_kinds: kinds })
-        let item_sym = r.arena.intern_sym("found_item_${r.arena.nodes.len()}")
+        let id_num = r.arena.nodes.len()
+        let item_sym = r.arena.intern_sym("found_item_${id_num}")
         if !r.base_kinds.contains(item_sym) { r.base_kinds.insert(item_sym, "UPrimalItem") }
         let item_ptr = r.arena.ptr_sym(item_sym, 0i64)
-        s.set_reg(mut r.arena, REG_RAX, item_ptr)
+        let pred_sym = r.arena.intern_sym("pred_item_found_${id_num}")
+        let found_cond = r.arena.named(pred_sym, "pred_item_found_${id_num}")
+        let found_b = r.arena.ext(found_cond, 0u32, 1u32)
+        let z64 = r.arena.const_u64(0u64, 64u32)
+        let res = r.arena.ite(found_b, item_ptr, z64)
+        s.set_reg(mut r.arena, REG_RAX, res)
         return true
     }
     if cname == "AActor::Stasis" || cname == "AActor::Unstasis" {
@@ -3391,6 +3397,18 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, z)
         return true
     }
+    if cname.starts_with("TSparseArray<") && cname.ends_with("::operator[]") {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let rdx = s.get_reg(mut r.arena, REG_RDX)
+        let args = Vec.new<u32>()
+        args.push(rcx)
+        args.push(rdx)
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let data_ptr = r.fetch_mem(pe, syms, mut pl, rcx, 8u32, s) catch { _ => r.arena.const_u64(0u64, 64u32) }
+        let elem_addr = r.arena.add(data_ptr, r.arena.mul(rdx, r.arena.const_u64(16u64, 64u32)))
+        s.set_reg(mut r.arena, REG_RAX, elem_addr)
+        return true
+    }
     if cname.starts_with("TSparseArray<") && (cname.ends_with("::TIterator") || cname.ends_with("::TConstIterator")) {
         // Exact layout from ShooterGameServer.exe 0x1401bb160 (empty-array path `edi == 0`):
         //   +0x00: Array* (rdx), +0x08: 0u32, +0x0c: 1u32, +0x10: rdx+0x10 (&AllocationFlags),
@@ -3496,6 +3514,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "FSlateColor::operator="
         || cname == "TArray<unsigned short,TSizedDefaultAllocator<32> >::~TArray<unsigned short,TSizedDefaultAllocator<32> >"
         || cname == "TArray<FString,TSizedDefaultAllocator<32> >::~TArray<FString,TSizedDefaultAllocator<32> >"
+        || (cname.starts_with("TArray<TRefCountPtr<FGraphEvent>,") && cname.contains("::~TArray"))
         || cname == "ULandscapeHeightfieldCollisionComponent::~ULandscapeHeightfieldCollisionComponent" {
         let z = r.arena.const_u64(0u64, 64u32)
         s.set_reg(mut r.arena, REG_RAX, z)

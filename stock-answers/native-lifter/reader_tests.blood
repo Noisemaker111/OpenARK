@@ -374,8 +374,15 @@ test "UPrimalInventoryComponent::FindItem returns typed UPrimalItem pointer and 
     s.set_reg(mut r.arena, REG_R9, z64)
     assert(r.try_intrinsic(pe, syms, mut pl, "UPrimalInventoryComponent::FindItem", mut s) catch { _ => false })
     let item = s.get_reg(mut r.arena, REG_RAX)
-    assert(!r.arena.is_const_val(item, 0u64))
-    let .Some(pair) = r.resolve_ptr(item) else { assert(false); return }
+    let item_ptr = match r.arena.nodes[item.to_u64()].op.clone() {
+        .Ite { t, f, .. } => {
+            assert(r.arena.is_const_val(f, 0u64))
+            t
+        }
+        _ => item
+    }
+    assert(!r.arena.is_const_val(item_ptr, 0u64))
+    let .Some(pair) = r.resolve_ptr(item_ptr) else { assert(false); return }
     assert((r.base_kinds.lookup(pair.0) ?? "") == "UPrimalItem")
 
     let cls_sym = r.arena.registered(REG_CLASS, "APrimalCharacter")
