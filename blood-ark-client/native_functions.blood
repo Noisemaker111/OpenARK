@@ -142,3 +142,85 @@ pub fn client_char_is_carried_as_passenger(is_carried: bool, dino_ptr: u64, pend
     let heard = blood_ark_functions.Heard { on: false }
     ch.character_is_carried_as_passenger(dinos, objs.items, objs.program, mut heard)
 }
+
+/// Resolves the player's inventory pointer via lifted `ShooterGame.exe`
+/// `AShooterPlayerController::GetPlayerInventory`.
+/// @derived ShooterGame.exe AShooterPlayerController::GetPlayerInventory
+pub fn client_pc_player_inventory(char_ptr: u64, inv_ptr: u64, is_dead: bool) -> u64 {
+    let objs = ClientLiveObjectTable.new()
+    let chars: Map<u64, blood_ark_functions.AShooterCharacter> = Map.new()
+    let (idx, sn) = if char_ptr != 0u64 {
+        chars.insert(char_ptr, blood_ark_functions.AShooterCharacter {
+            object_flags: 0u32,
+            b_is_dead: is_dead,
+            my_inventory_component: inv_ptr,
+        })
+        objs.register(char_ptr, 1i32)
+    } else {
+        (-1i32, 0i32)
+    }
+    let pc = blood_ark_functions.AShooterPlayerController {
+        last_controlled_player_character_object_index: idx,
+        last_controlled_player_character_object_serial_number: sn,
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    pc.get_player_inventory(chars, objs.items, objs.program, mut heard)
+}
+
+/// Checks whether a mounted player's dino is carrying something via lifted `ShooterGame.exe`
+/// `AShooterCharacter::IsCarryingSomething`.
+/// @derived ShooterGame.exe AShooterCharacter::IsCarryingSomething
+pub fn client_char_is_carrying_something(dino_ptr: u64, uses_carry_anim: bool, ignore_carrying: bool, pending_kill: bool) -> bool {
+    let objs = ClientLiveObjectTable.new()
+    let dinos: Map<u64, blood_ark_functions.APrimalDinoCharacter> = Map.new()
+    let (idx, sn) = if dino_ptr != 0u64 {
+        dinos.insert(dino_ptr, blood_ark_functions.APrimalDinoCharacter {
+            object_flags: if pending_kill { 0x100u32 } else { 0u32 },
+            b_use_player_mounted_carrying_dino_animation: uses_carry_anim,
+        })
+        objs.register(dino_ptr, 1i32)
+    } else {
+        (-1i32, 0i32)
+    }
+    let ch = blood_ark_functions.AShooterCharacter {
+        mounted_dino_object_index: idx,
+        mounted_dino_object_serial_number: sn,
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    ch.is_carrying_something(ignore_carrying, dinos, objs.items, objs.program, mut heard)
+}
+
+/// Finds the seat index holding `passenger_ptr` on a dino via lifted `ShooterGame.exe`
+/// `APrimalDinoCharacter::GetSeatIndexForPassenger`.
+/// @derived ShooterGame.exe APrimalDinoCharacter::GetSeatIndexForPassenger
+pub fn client_dino_seat_index_for_passenger(seats: Vec<u64>, passenger_ptr: u64) -> i32 {
+    let objs = ClientLiveObjectTable.new()
+    let chars: Map<u64, blood_ark_functions.APrimalCharacter> = Map.new()
+    let seat_ptrs: Vec<blood_ark_functions.TWeakObjectPtr_APrimalCharacter_FWeakObjectPtr_FIndexToObject> = []
+    let passenger_idx = -1i32
+    for i in 0..seats.len() {
+        let p = seats[i]
+        if p != 0u64 {
+            chars.insert(p, blood_ark_functions.APrimalCharacter { object_flags: 0u32 })
+            let (idx, sn) = objs.register(p, 1i32)
+            if p == passenger_ptr { passenger_idx = idx }
+            seat_ptrs.push(blood_ark_functions.TWeakObjectPtr_APrimalCharacter_FWeakObjectPtr_FIndexToObject {
+                object_index: idx,
+                object_serial_number: sn,
+            })
+        } else {
+            seat_ptrs.push(blood_ark_functions.TWeakObjectPtr_APrimalCharacter_FWeakObjectPtr_FIndexToObject {
+                object_index: -1i32,
+                object_serial_number: 0i32,
+            })
+        }
+    }
+    if passenger_ptr != 0u64 && passenger_idx < 0i32 { return -1i32 }
+    let dino = blood_ark_functions.APrimalDinoCharacter {
+        passenger_per_seat: seat_ptrs,
+        passenger_per_seat_count: seats.len().to_i32(),
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    let passenger = blood_ark_functions.APrimalCharacter { object_flags: 0u32, internal_index: passenger_idx }
+    dino.get_seat_index_for_passenger(passenger_ptr, chars, objs.items, passenger, mut objs.program, mut heard)
+}

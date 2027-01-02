@@ -20,4 +20,18 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
     assert !client_char_is_carried_as_passenger(true, 0x5000u64, true)
     assert !client_char_is_carried_as_passenger(false, 0x5000u64, false)
     assert !client_char_is_carried_as_passenger(true, 0u64, false)
+
+    assert client_pc_player_inventory(0x3000u64, 0x4000u64, false) == 0x4000u64
+    assert client_pc_player_inventory(0x3000u64, 0x4000u64, true) == 0u64
+
+    assert client_char_is_carrying_something(0x5000u64, true, true, false)
+    assert !client_char_is_carrying_something(0x5000u64, false, true, false)
+    assert !client_char_is_carrying_something(0x5000u64, true, true, true)
+    assert !client_char_is_carrying_something(0u64, true, true, false)
+
+    let seats = [0u64, 0x6001u64, 0x6002u64].to_vec()
+    assert client_dino_seat_index_for_passenger(seats.clone(), 0x6001u64) == 1i32
+    assert client_dino_seat_index_for_passenger(seats.clone(), 0x6002u64) == 2i32
+    assert client_dino_seat_index_for_passenger(seats.clone(), 0x9999u64) == -1i32
+    assert client_dino_seat_index_for_passenger(seats, 0u64) == -1i32
 }

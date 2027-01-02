@@ -1212,6 +1212,16 @@ pub fn primal_char_flags(dragging: bool, role: u8, targeting_team: i32) -> (bool
     (ch.is_dragging_character(), ch.is_simulated(), ch.is_wild_slow())
 }
 
+/// Resolves whether a mounted dino is carrying something and the seat index of a passenger
+/// through `ClientLiveObjectTable`.
+/// @derived ShooterGame.exe AShooterCharacter::IsCarryingSomething
+pub fn live_dino_passenger_state(dino_ptr: u64, seat_ptrs: Vec<u64>, passenger_ptr: u64) -> (bool, i32) {
+    (
+        client_char_is_carrying_something(dino_ptr, true, true, false),
+        client_dino_seat_index_for_passenger(seat_ptrs, passenger_ptr),
+    )
+}
+
 /// Resets a dino's current attack index to `255` via lifted `ShooterGame.exe` `APrimalDinoCharacter::ResetCurrentAttackIndex`.
 /// @derived ShooterGame.exe APrimalDinoCharacter::ResetCurrentAttackIndex
 @budget(max_heap_allocs: 0)
