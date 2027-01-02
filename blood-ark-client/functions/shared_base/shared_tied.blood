@@ -454,7 +454,7 @@ pub fn shared_tied_1(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "AController::IsInState" => {
             let this = blood_ark_client_core.AController { state_name: f.name(["this.StateName"]) }
             let arg0 = f.name(["arg0"])
-            let given = blood_ark_client_core.AController.is_in_state(this, arg0)
+            let given = a_controller__is_in_state(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
         "ADroppedItemMission::GetOwnerMission" => {
@@ -1425,13 +1425,13 @@ pub fn shared_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "APrimalCharacter::DownCallOne" => {
             let this = blood_ark_client_core.APrimalCharacter { b_is_whistle_targeting_down: f.bool(["this.bIsWhistleTargetingDown"]) }
-            blood_ark_client_core.APrimalCharacter.down_call_one(mut this)
+            a_primal_character__down_call_one(mut this)
             f.put(["this.bIsWhistleTargetingDown"], if this.b_is_whistle_targeting_down { "T" } else { "F" })
             f.give("-")
         }
         "APrimalCharacter::EndDinoPlatformDragging" => {
             let this = blood_ark_client_core.APrimalCharacter { b_is_being_dragged_by_dino: f.bool(["this.bIsBeingDraggedByDino"]) }
-            blood_ark_client_core.APrimalCharacter.end_dino_platform_dragging(mut this)
+            a_primal_character__end_dino_platform_dragging(mut this)
             f.put(["this.bIsBeingDraggedByDino"], if this.b_is_being_dragged_by_dino { "T" } else { "F" })
             f.give("-")
         }
@@ -2075,7 +2075,7 @@ pub fn shared_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "APrimalCharacter::ToggleUnderwaterWalking" => {
             let this = blood_ark_client_core.APrimalCharacter { role: f.number(["this.Role"]).to_u8(), b_underwater_walking_enabled: f.bool(["this.bUnderwaterWalkingEnabled"]), b_underwater_walking_toggled_on: f.bool(["this.bUnderwaterWalkingToggledOn"]) }
             let arg0 = f.bool(["arg0"])
-            blood_ark_client_core.APrimalCharacter.toggle_underwater_walking(mut this, arg0)
+            a_primal_character__toggle_underwater_walking(mut this, arg0)
             f.put(["this.bUnderwaterWalkingToggledOn"], if this.b_underwater_walking_toggled_on { "T" } else { "F" })
             f.give("-")
         }
@@ -3770,7 +3770,7 @@ pub fn shared_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "APrimalWorldSettings::IsEngramGroupValid" => {
             let this = blood_ark_client_core.APrimalWorldSettings { valid_engram_groups_bit_mask: f.number(["this.ValidEngramGroupsBitMask"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
-            let given = blood_ark_client_core.APrimalWorldSettings.is_engram_group_valid(this, arg0)
+            let given = a_primal_world_settings__is_engram_group_valid(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
         "AShooterCharacter::AllowBlockingWithShield" => {
@@ -3820,12 +3820,12 @@ pub fn shared_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "AShooterCharacter::CanEquipWeapons" => {
             let this = blood_ark_client_core.AShooterCharacter { b_prevent_all_weapons: f.bool(["this.bPreventAllWeapons"]) }
-            let given = blood_ark_client_core.AShooterCharacter.can_equip_weapons(this)
+            let given = a_shooter_character__can_equip_weapons(this)
             f.give(if given { "T" } else { "F" })
         }
         "AShooterCharacter::ClearSpawnAnim" => {
             let this = blood_ark_client_core.AShooterCharacter { b_play_spawn_anim: f.bool(["this.bPlaySpawnAnim"]), b_play_first_spawn_anim: f.bool(["this.bPlayFirstSpawnAnim"]) }
-            blood_ark_client_core.AShooterCharacter.clear_spawn_anim(mut this)
+            a_shooter_character__clear_spawn_anim(mut this)
             f.put(["this.bPlaySpawnAnim"], if this.b_play_spawn_anim { "T" } else { "F" })
             f.put(["this.bPlayFirstSpawnAnim"], if this.b_play_first_spawn_anim { "T" } else { "F" })
             f.give("-")
@@ -3834,7 +3834,7 @@ pub fn shared_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.AShooterCharacter { current_weapon: f.thing(["this.CurrentWeapon"]) }
             let arg0 = f.f32(["arg0"])
             let this_current_weapon = blood_ark_client_core.AShooterWeapon { override_targeting_fov: f.f32(["this.CurrentWeapon.OverrideTargetingFOV"]) }
-            let given = blood_ark_client_core.AShooterCharacter.get_actual_targeting_fov(this, arg0, this_current_weapon)
+            let given = a_shooter_character__get_actual_targeting_fov(this, arg0, this_current_weapon)
             f.give(f.heard.f32(given))
         }
         "AShooterCharacter::GetControlledTurretBallista" => {
@@ -3853,12 +3853,12 @@ pub fn shared_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "AShooterCharacter::GetCurrentVoiceMode" => {
             let this = blood_ark_client_core.AShooterCharacter { current_voice_mode: f.number(["this.CurrentVoiceMode"]).to_u32() }
-            let given = blood_ark_client_core.AShooterCharacter.get_current_voice_mode(this)
+            let given = a_shooter_character__get_current_voice_mode(this)
             f.give("${given}")
         }
         "AShooterCharacter::GetCurrentWeapon" => {
             let this = blood_ark_client_core.AShooterCharacter { current_weapon: f.thing(["this.CurrentWeapon"]) }
-            let given = blood_ark_client_core.AShooterCharacter.get_current_weapon(this)
+            let given = a_shooter_character__get_current_weapon(this)
             f.give(f.heard.thing(given))
         }
         "AShooterCharacter::GetDefaultWeapon" => {
@@ -3873,12 +3873,12 @@ pub fn shared_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "AShooterCharacter::GetFirstPersonHandsMesh" => {
             let this = blood_ark_client_core.AShooterCharacter { mesh1_p_object: f.thing(["this.Mesh1P.Object"]) }
-            let given = blood_ark_client_core.AShooterCharacter.get_first_person_hands_mesh(this)
+            let given = a_shooter_character__get_first_person_hands_mesh(this)
             f.give(f.heard.thing(given))
         }
         "AShooterCharacter::GetHeadHairColor" => {
             let this = blood_ark_client_core.AShooterCharacter { body_colors_1_r: f.f32(["this.BodyColors.1.R"]), body_colors_1_g: f.f32(["this.BodyColors.1.G"]), body_colors_1_b: f.f32(["this.BodyColors.1.B"]), body_colors_1_a: f.f32(["this.BodyColors.1.A"]) }
-            let given = blood_ark_client_core.AShooterCharacter.get_head_hair_color(this)
+            let given = a_shooter_character__get_head_hair_color(this)
             f.give("(LinearColor R=${f.heard.f32(given.r)},G=${f.heard.f32(given.g)},B=${f.heard.f32(given.b)},A=${f.heard.f32(given.a)})")
         }
         "AShooterCharacter::GetOtherActorToIgnore" => {
@@ -3936,7 +3936,7 @@ pub fn shared_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "AShooterCharacter::GetSpecifcPawnMesh" => {
             let this = blood_ark_client_core.AShooterCharacter { mesh_object: f.thing(["this.Mesh.Object"]), mesh1_p_object: f.thing(["this.Mesh1P.Object"]) }
             let arg0 = f.bool(["arg0"])
-            let given = blood_ark_client_core.AShooterCharacter.get_specifc_pawn_mesh(this, arg0)
+            let given = a_shooter_character__get_specifc_pawn_mesh(this, arg0)
             f.give(f.heard.thing(given))
         }
         "AShooterCharacter::HasAnyOtherBuffsUsingConsolidatedMultiUse" => {
@@ -4579,7 +4579,7 @@ pub fn shared_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "AShooterPlayerController::GetPawnInventoryComponent" => {
             let this = blood_ark_client_core.AShooterPlayerController { pawn: f.thing(["this.Pawn"]) }
             let this_pawn = blood_ark_client_core.APrimalCharacter { my_inventory_component: f.thing(["this.Pawn.MyInventoryComponent"]) }
-            let given = blood_ark_client_core.AShooterPlayerController.get_pawn_inventory_component(this, this_pawn)
+            let given = a_shooter_player_controller__get_pawn_inventory_component(this, this_pawn)
             f.give(f.heard.thing(given))
         }
         "AShooterPlayerController::GetPingIconForComponent" => {
@@ -4659,7 +4659,7 @@ pub fn shared_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "AShooterPlayerController::GetShooterPlayerState" => {
             let this = blood_ark_client_core.AShooterPlayerController { player_state: f.thing(["this.PlayerState"]) }
-            let given = blood_ark_client_core.AShooterPlayerController.get_shooter_player_state(this)
+            let given = a_shooter_player_controller__get_shooter_player_state(this)
             f.give(f.heard.thing(given))
         }
         "AShooterPlayerController::HasRadio" => {
@@ -4922,7 +4922,7 @@ pub fn shared_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "AShooterPlayerController::SetGodMode" => {
             let this = blood_ark_client_core.AShooterPlayerController { b_god_mode: f.bool(["this.bGodMode"]) }
             let arg0 = f.bool(["arg0"])
-            blood_ark_client_core.AShooterPlayerController.set_god_mode(mut this, arg0)
+            a_shooter_player_controller__set_god_mode(mut this, arg0)
             f.put(["this.bGodMode"], if this.b_god_mode { "T" } else { "F" })
             f.give("-")
         }
@@ -4956,13 +4956,13 @@ pub fn shared_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "AShooterPlayerController::SetMissionWaypointVisible" => {
             let this = blood_ark_client_core.AShooterPlayerController { mission_waypoint_b_waypoint_active: f.bool(["this.MissionWaypoint.bWaypointActive"]) }
             let arg0 = f.bool(["arg0"])
-            blood_ark_client_core.AShooterPlayerController.set_mission_waypoint_visible(mut this, arg0)
+            a_shooter_player_controller__set_mission_waypoint_visible(mut this, arg0)
             f.put(["this.MissionWaypoint.bWaypointActive"], if this.mission_waypoint_b_waypoint_active { "T" } else { "F" })
             f.give("-")
         }
         "AShooterPlayerController::ShouldHideGameplayUI" => {
             let this = blood_ark_client_core.AShooterPlayerController { controlling_dir_track_inst: f.thing(["this.ControllingDirTrackInst"]), b_force_hide_gameplay_ui: f.bool(["this.bForceHideGameplayUI"]) }
-            let given = blood_ark_client_core.AShooterPlayerController.should_hide_gameplay_ui(this)
+            let given = a_shooter_player_controller__should_hide_gameplay_ui(this)
             f.give(if given { "T" } else { "F" })
         }
         "AShooterPlayerController::StartArkGamepadLeftShoulder" => {
@@ -9495,7 +9495,7 @@ pub fn shared_tied_13(function: str, mut f: blood_ark_client_core.Frame) -> bool
         }
         "UActorComponent::IsActive" => {
             let this = blood_ark_client_core.UActorComponent { b_is_active: f.bool(["this.bIsActive"]) }
-            let given = blood_ark_client_core.UActorComponent.is_active(this)
+            let given = u_actor_component__is_active(this)
             f.give(if given { "T" } else { "F" })
         }
         "UActorComponent::OnComponentCreated" => {
@@ -9604,7 +9604,7 @@ pub fn shared_tied_13(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "UActorComponent::SetTickGroup" => {
             let this = blood_ark_client_core.UActorComponent { primary_component_tick_tick_group: f.number(["this.PrimaryComponentTick.TickGroup"]).to_u8() }
             let arg0 = f.number(["arg0"]).to_u32()
-            blood_ark_client_core.UActorComponent.set_tick_group(mut this, arg0)
+            u_actor_component__set_tick_group(mut this, arg0)
             f.put(["this.PrimaryComponentTick.TickGroup"], "${this.primary_component_tick_tick_group}")
             f.give("-")
         }
@@ -11187,7 +11187,7 @@ pub fn shared_tied_15(function: str, mut f: blood_ark_client_core.Frame) -> bool
             }
             let this = blood_ark_client_core.UPrimalLocalProfile { global_explorer_note_unlocks__: row1, global_explorer_note_unlocks_count: f.number(["this.GlobalExplorerNoteUnlocks#num"]).to_i32() }
             let arg0 = f.number(["arg0"]).to_i32()
-            let given = blood_ark_client_core.UPrimalLocalProfile.is_global_explorer_note_unlocked(this, arg0)
+            let given = u_primal_local_profile__is_global_explorer_note_unlocked(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
         "UPrimalLocalProfile::ShouldHandleArkTribute" => {

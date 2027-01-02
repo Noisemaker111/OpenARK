@@ -5710,7 +5710,7 @@ pub fn blood_ark_client_core.APrimalWeaponBow.bp_can_start_fire(this: blood_ark_
 }
 
 /// @derived ShooterGame.exe APrimalWeaponBow::BPSimulatedResetSetPullingTime
-pub fn blood_ark_client_core.APrimalWeaponBow.bp_simulated_reset_set_pulling_time(mut this: blood_ark_client_core.APrimalWeaponBow) {
+pub fn a_primal_weapon_bow__bp_simulated_reset_set_pulling_time(mut this: blood_ark_client_core.APrimalWeaponBow) {
     if this.role == 1u8 {
         this.pulling_time = 0.0f32
     }
@@ -9861,7 +9861,7 @@ pub fn blood_ark_client_core.APrimalWeaponGrapplingHook.get_cable_attach_compone
 }
 
 /// @derived ShooterGame.exe APrimalWeaponGrenade::ApplyWeaponConfig
-pub fn blood_ark_client_core.APrimalWeaponGrenade.apply_weapon_config(this: blood_ark_client_core.APrimalWeaponGrenade, mut arg0: blood_ark_client_core.FProjectileWeaponData) {
+pub fn a_primal_weapon_grenade__apply_weapon_config(this: blood_ark_client_core.APrimalWeaponGrenade, mut arg0: blood_ark_client_core.FProjectileWeaponData) {
     let v1 = this.max_grenade_life - this.cooking_time
     if !(this.max_grenade_life <= 0.0f32) {
         if 0.01f32 <= v1 {
@@ -9898,7 +9898,7 @@ pub fn blood_ark_client_core.APrimalWeaponGrenade.bp_get_projectile_speed(this: 
 }
 
 /// @derived ShooterGame.exe APrimalWeaponGrenade::DoFireProjectile
-pub fn blood_ark_client_core.APrimalWeaponGrenade.do_fire_projectile(mut this: blood_ark_client_core.APrimalWeaponGrenade, arg0: blood_ark_client_core.FVector, arg1: blood_ark_client_core.FVector) {
+pub fn a_primal_weapon_grenade__do_fire_projectile(mut this: blood_ark_client_core.APrimalWeaponGrenade, arg0: blood_ark_client_core.FVector, arg1: blood_ark_client_core.FVector) {
     this.projectile_origin_x = arg0.x
     this.projectile_origin_y = arg0.y
     this.projectile_origin_z = arg0.z
@@ -15477,7 +15477,7 @@ pub fn blood_ark_client_core.AShooterPlayerController.spectator_turn(mut this: b
 }
 
 /// @derived ShooterGame.exe AShooterPlayerController::ToggleGun
-pub fn blood_ark_client_core.AShooterPlayerController.toggle_gun(mut this: blood_ark_client_core.AShooterPlayerController) {
+pub fn a_shooter_player_controller__toggle_gun(mut this: blood_ark_client_core.AShooterPlayerController) {
     this.b_hide_gun = !this.b_hide_gun
 }
 
@@ -27595,7 +27595,7 @@ pub fn blood_ark_client_core.AShooterWeapon_Activated.bp_pre_fire_event(this: bl
 }
 
 /// @derived ShooterGame.exe AShooterWeapon_Activated::CanPlayFireEffects
-pub fn blood_ark_client_core.AShooterWeapon_Activated.can_play_fire_effects(this: blood_ark_client_core.AShooterWeapon_Activated) -> bool {
+pub fn a_shooter_weapon_activated__can_play_fire_effects(this: blood_ark_client_core.AShooterWeapon_Activated) -> bool {
     this.b_is_activated
 }
 
@@ -27881,7 +27881,7 @@ pub fn blood_ark_client_core.AShooterWeapon_Activated.client_handle_activation(t
 }
 
 /// @derived ShooterGame.exe AShooterWeapon_Activated::GetBeamTarget
-pub fn blood_ark_client_core.AShooterWeapon_Activated.get_beam_target(this: blood_ark_client_core.AShooterWeapon_Activated) -> blood_ark_client_core.FVector {
+pub fn a_shooter_weapon_activated__get_beam_target(this: blood_ark_client_core.AShooterWeapon_Activated) -> blood_ark_client_core.FVector {
     blood_ark_client_core.FVector { x: this.target_location_x, y: this.target_location_y, z: this.target_location_z }
 }
 
@@ -28982,7 +28982,7 @@ pub fn blood_ark_client_core.AShooterWeapon_FlameThrower.bp_spawn_harvest_effect
 }
 
 /// @derived ShooterGame.exe AShooterWeapon_FlameThrower::IsPointInCone
-pub fn blood_ark_client_core.AShooterWeapon_FlameThrower.is_point_in_cone(this: blood_ark_client_core.AShooterWeapon_FlameThrower, arg0: blood_ark_client_core.FVector, arg1: blood_ark_client_core.FVector, arg2: blood_ark_client_core.FVector) -> bool {
+pub fn a_shooter_weapon_flame_thrower__is_point_in_cone(this: blood_ark_client_core.AShooterWeapon_FlameThrower, arg0: blood_ark_client_core.FVector, arg1: blood_ark_client_core.FVector, arg2: blood_ark_client_core.FVector) -> bool {
     let v1 = (((arg0.x - arg1.x) * arg2.x) + ((arg0.y - arg1.y) * arg2.y)) + ((arg0.z - arg1.z) * arg2.z)
     let v2 = arg0.x - (arg1.x + (arg2.x * v1))
     let v3 = arg0.y - (arg1.y + (arg2.y * v1))
@@ -29102,7 +29102,7 @@ pub fn blood_ark_client_core.AShooterWeapon_Instant.clamp_trail_end_location(thi
 }
 
 /// @derived ShooterGame.exe AShooterWeapon_Instant::ComputeAmountOfHitsToProcess
-pub fn blood_ark_client_core.AShooterWeapon_Instant.compute_amount_of_hits_to_process(this: blood_ark_client_core.AShooterWeapon_Instant, arg0: u64, arg1: u64, arg0_at: blood_ark_client_core.TArray_FHitResult_TSizedDefaultAllocator_32, arg1_at: blood_ark_client_core.TArray_FVector_NetQuantizeNormal_TSizedDefaultAllocator_32) -> i32 {
+pub fn a_shooter_weapon_instant__compute_amount_of_hits_to_process(this: blood_ark_client_core.AShooterWeapon_Instant, arg0: u64, arg1: u64, arg0_at: blood_ark_client_core.TArray_FHitResult_TSizedDefaultAllocator_32, arg1_at: blood_ark_client_core.TArray_FVector_NetQuantizeNormal_TSizedDefaultAllocator_32) -> i32 {
     let v1 = if (arg1_at.count < arg0_at.count) { arg1_at.count.to_u32() } else { arg0_at.count.to_u32() }
     (if (this.num_traces_per_shot < v1.to_i32()) { this.num_traces_per_shot } else { v1.to_i32() })
 }
@@ -31071,7 +31071,7 @@ pub fn blood_ark_client_core.AShooterWeapon_InstantCharging.server_set_charging(
 }
 
 /// @derived ShooterGame.exe AShooterWeapon_InstantCharging::ServerSetCharging_Implementation
-pub fn blood_ark_client_core.AShooterWeapon_InstantCharging.server_set_charging_implementation(mut this: blood_ark_client_core.AShooterWeapon_InstantCharging, arg0: f64) {
+pub fn a_shooter_weapon_instant_charging__server_set_charging_implementation(mut this: blood_ark_client_core.AShooterWeapon_InstantCharging, arg0: f64) {
     this.charge_start_time = arg0
 }
 
@@ -31104,7 +31104,7 @@ pub fn blood_ark_client_core.AShooterWeapon_InstantPenetrating.bp_stop_penetrati
 }
 
 /// @derived ShooterGame.exe AShooterWeapon_InstantPenetrating::ComputeAmountOfHitsToProcess
-pub fn blood_ark_client_core.AShooterWeapon_InstantPenetrating.compute_amount_of_hits_to_process(this: blood_ark_client_core.AShooterWeapon_InstantPenetrating, arg0: u64, arg1: u64, arg0_at: blood_ark_client_core.TArray_FHitResult_TSizedDefaultAllocator_32) -> i32 {
+pub fn a_shooter_weapon_instant_penetrating__compute_amount_of_hits_to_process(this: blood_ark_client_core.AShooterWeapon_InstantPenetrating, arg0: u64, arg1: u64, arg0_at: blood_ark_client_core.TArray_FHitResult_TSizedDefaultAllocator_32) -> i32 {
     arg0_at.count
 }
 
@@ -31493,12 +31493,12 @@ pub fn blood_ark_client_core.AShooterWeapon_Placer.bp_secondary_action(this: blo
 }
 
 /// @derived ShooterGame.exe AShooterWeapon_Placer::RefreshLeftArmVisibility
-pub fn blood_ark_client_core.AShooterWeapon_Placer.refresh_left_arm_visibility(mut this: blood_ark_client_core.AShooterWeapon_Placer) {
+pub fn a_shooter_weapon_placer__refresh_left_arm_visibility(mut this: blood_ark_client_core.AShooterWeapon_Placer) {
     this.b_hide_left_arm_fpv = (this.b_hide_left_arm_fpv_when_no_ammo && (this.b_waiting_for_placement || (this.current_ammo_in_clip == 0i32)))
 }
 
 /// @derived ShooterGame.exe AShooterWeapon_Placer::UnHideLeftArm
-pub fn blood_ark_client_core.AShooterWeapon_Placer.un_hide_left_arm(mut this: blood_ark_client_core.AShooterWeapon_Placer) {
+pub fn a_shooter_weapon_placer__un_hide_left_arm(mut this: blood_ark_client_core.AShooterWeapon_Placer) {
     this.b_hide_left_arm_fpv = false
 }
 
@@ -36270,7 +36270,7 @@ pub fn u_primal_character_status_component__convert_int_to_character_status_enum
 }
 
 /// @derived ShooterGame.exe UPrimalCharacterStatusComponent::GetBaseLevelFromLevelUpPoints
-pub fn blood_ark_client_core.UPrimalCharacterStatusComponent.get_base_level_from_level_up_points(this: blood_ark_client_core.UPrimalCharacterStatusComponent, arg0: bool) -> i32 {
+pub fn u_primal_character_status_component__get_base_level_from_level_up_points(this: blood_ark_client_core.UPrimalCharacterStatusComponent, arg0: bool) -> i32 {
     let v1 = this.number_of_level_up_points_applied_0.to_u32().wrapping_add(this.number_of_level_up_points_applied_tamed_0.to_u32())
     let v2 = ((if arg0 { v1.to_u8() } else { this.number_of_level_up_points_applied_0 }).to_u32() | ((if arg0 { (v1 >> 8u32) } else { 0u32 }) << 8u32)).wrapping_add(this.number_of_level_up_points_applied_1.to_u32())
     let v3 = (if arg0 { v2.wrapping_add(this.number_of_level_up_points_applied_tamed_1.to_u32()) } else { v2 }).wrapping_add(this.number_of_level_up_points_applied_2.to_u32())
@@ -36643,7 +36643,7 @@ pub fn blood_ark_client_core.UPrimalCharacterStatusComponent.get_primal_characte
 
 /// @derived ShooterGame.exe UPrimalCharacterStatusComponent::GetRawStatusValueRecoveryRate
 /// Holds where a number that picks one of a row of a known length picks one that is there.
-pub fn blood_ark_client_core.UPrimalCharacterStatusComponent.get_raw_status_value_recovery_rate(this: blood_ark_client_core.UPrimalCharacterStatusComponent, arg0: u32) -> f32 {
+pub fn u_primal_character_status_component__get_raw_status_value_recovery_rate(this: blood_ark_client_core.UPrimalCharacterStatusComponent, arg0: u32) -> f32 {
     (if (arg0.to_i32().to_i64().to_u64() == 0u64) { this.recovery_rate_status_value_0 } else { (if (arg0.to_i32().to_i64().to_u64() == 1u64) { this.recovery_rate_status_value_1 } else { (if (arg0.to_i32().to_i64().to_u64() == 2u64) { this.recovery_rate_status_value_2 } else { (if (arg0.to_i32().to_i64().to_u64() == 3u64) { this.recovery_rate_status_value_3 } else { (if (arg0.to_i32().to_i64().to_u64() == 4u64) { this.recovery_rate_status_value_4 } else { (if (arg0.to_i32().to_i64().to_u64() == 5u64) { this.recovery_rate_status_value_5 } else { (if (arg0.to_i32().to_i64().to_u64() == 6u64) { this.recovery_rate_status_value_6 } else { (if (arg0.to_i32().to_i64().to_u64() == 7u64) { this.recovery_rate_status_value_7 } else { (if (arg0.to_i32().to_i64().to_u64() == 8u64) { this.recovery_rate_status_value_8 } else { (if (arg0.to_i32().to_i64().to_u64() == 9u64) { this.recovery_rate_status_value_9 } else { (if (arg0.to_i32().to_i64().to_u64() == 10u64) { this.recovery_rate_status_value_10 } else { this.recovery_rate_status_value_11 }) }) }) }) }) }) }) }) }) }) })
 }
 
@@ -56297,7 +56297,7 @@ pub fn blood_ark_client_core.UPrimalItem.get_attached_component(this: blood_ark_
 }
 
 /// @derived ShooterGame.exe UPrimalItem::GetAttachedComponentsNum
-pub fn blood_ark_client_core.UPrimalItem.get_attached_components_num(this: blood_ark_client_core.UPrimalItem, this_item_attachment_infos: blood_ark_client_core.TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32) -> i32 {
+pub fn u_primal_item__get_attached_components_num(this: blood_ark_client_core.UPrimalItem, this_item_attachment_infos: blood_ark_client_core.TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32) -> i32 {
     (if (this.item_attachment_infos == 0u64) { (-1i32) } else { this_item_attachment_infos.count })
 }
 
@@ -56661,7 +56661,7 @@ pub fn u_primal_item__get_crafting_resource_requirement(this: blood_ark_client_c
 }
 
 /// @derived ShooterGame.exe UPrimalItem::GetEggHatchTimeRemaining
-pub fn blood_ark_client_core.UPrimalItem.get_egg_hatch_time_remaining(this: blood_ark_client_core.UPrimalItem, arg0: u64, arg1: f32, arg0_at: blood_ark_client_core.UWorld, arg0_at_game_state: blood_ark_client_core.AShooterGameState) -> f32 {
+pub fn u_primal_item__get_egg_hatch_time_remaining(this: blood_ark_client_core.UPrimalItem, arg0: u64, arg1: f32, arg0_at: blood_ark_client_core.UWorld, arg0_at_game_state: blood_ark_client_core.AShooterGameState) -> f32 {
     let v1 = this.item_durability / (((this.egg_lose_durability_per_second * this.extra_egg_lose_durability_per_second_multiplier) * arg0_at_game_state.egg_hatch_speed_multiplier) * arg1)
     (if (arg0 == 0u64) { 0.0f32 } else { (if (arg0_at.game_state == 0u64) { 0.0f32 } else { (if (0.0f32 <= v1) { v1 } else { 0.0f32 }) }) })
 }
@@ -57827,7 +57827,7 @@ pub fn u_primal_item__handle_shield_damage_blocking_implementation(this: blood_a
 }
 
 /// @derived ShooterGame.exe UPrimalItem::HasCustomItemData
-pub fn blood_ark_client_core.UPrimalItem.has_custom_item_data(this: blood_ark_client_core.UPrimalItem, arg0: u64) -> bool {
+pub fn u_primal_item__has_custom_item_data(this: blood_ark_client_core.UPrimalItem, arg0: u64) -> bool {
     let x1: u32 = 0
     let way1: u8 = 0
     x1 = 0u32

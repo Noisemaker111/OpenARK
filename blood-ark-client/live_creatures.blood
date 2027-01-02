@@ -987,6 +987,79 @@ test "pack_dino_mat4x3_yaw_pitch matches yaw-only at pitch=0 and pitches flyers 
     let (gx, gy) = water_volume_grid_size(100.0f32, 50.0f32, 50.0f32)
     assert gx > 0i32 && gy > 0i32
     assert collision_object_query_valid(3i32) && !collision_object_query_valid(0i32)
+    let (base_pts, rec0, att_n, hatch_s, has_cid) = primal_status_and_item_details(3u8, 2u8, 4.5f32, 4i32, 100.0f32, 2.0f32, 777u64)
+    assert base_pts == 5i32 && std.f32.abs(rec0 - 4.5f32) < 1.0e-3f32 && att_n == 4i32 && std.f32.abs(hatch_s - 25.0f32) < 1.0e-2f32 && has_cid
+    let (in_st, whistle_d, dragged, uw_on) = character_state_and_flags(99u64, true, true)
+    assert in_st && whistle_d && !dragged && uw_on
+    let (can_eq, play_anim, fov_out, mesh_out) = shooter_char_weapon_and_fov(false, 65.0f32, 45.0f32, 123u64, 456u64)
+    assert can_eq && !play_anim && std.f32.abs(fov_out - 45.0f32) < 1.0e-3f32 && mesh_out == 123u64
+    let (ac_act, ac_tg) = actor_component_active_and_tick_group(true, 2u32)
+    assert ac_act && ac_tg == 2u8
+}
+
+/// Evaluates status level-up totals, recovery rate, and item attachment/hatch/custom-data queries via lifted `player_base`.
+pub fn primal_status_and_item_details(wild0: u8, tamed0: u8, rec0: f32, att_count: i32, durability: f32, lose_per_sec: f32, custom_name: u64) -> (i32, f32, i32, f32, bool) {
+    let sc = blood_ark_client_core.UPrimalCharacterStatusComponent {
+        number_of_level_up_points_applied_0: wild0,
+        number_of_level_up_points_applied_tamed_0: tamed0,
+        recovery_rate_status_value_0: rec0,
+    }
+    let pts = blood_ark_client_player_base.u_primal_character_status_component__get_base_level_from_level_up_points(sc, true)
+    let rr = blood_ark_client_player_base.u_primal_character_status_component__get_raw_status_value_recovery_rate(sc, 0u32)
+    let cdatas: Vec<blood_ark_client_core.FCustomItemData> = [
+        blood_ark_client_core.FCustomItemData { custom_data_name: custom_name },
+    ]
+    let item = blood_ark_client_core.UPrimalItem {
+        item_attachment_infos: 1u64,
+        item_durability: durability,
+        egg_lose_durability_per_second: lose_per_sec,
+        extra_egg_lose_durability_per_second_multiplier: 1.0f32,
+        custom_item_datas_count: 1i32,
+        custom_item_datas: cdatas,
+    }
+    let att = blood_ark_client_player_base.u_primal_item__get_attached_components_num(item, blood_ark_client_core.TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32 { count: att_count })
+    let hatch = blood_ark_client_player_base.u_primal_item__get_egg_hatch_time_remaining(
+        item, 1u64, 2.0f32,
+        blood_ark_client_core.UWorld { game_state: 1u64 },
+        blood_ark_client_core.AShooterGameState { egg_hatch_speed_multiplier: 1.0f32 },
+    )
+    let has_cid = blood_ark_client_player_base.u_primal_item__has_custom_item_data(item, custom_name)
+    (pts, rr, att, hatch, has_cid)
+}
+
+/// Checks controller state and toggles primal character whistle/drag/underwater flags via lifted `shared_base`.
+@budget(max_heap_allocs: 0)
+pub fn character_state_and_flags(state_name: u64, uw_enabled: bool, uw_toggle: bool) -> (bool, bool, bool, bool) {
+    let in_st = blood_ark_client_shared_base.a_controller__is_in_state(blood_ark_client_core.AController { state_name }, state_name)
+    let ch = blood_ark_client_core.APrimalCharacter {
+        role: 3u8, b_is_being_dragged_by_dino: true, b_underwater_walking_enabled: uw_enabled,
+    }
+    blood_ark_client_shared_base.a_primal_character__down_call_one(mut ch)
+    blood_ark_client_shared_base.a_primal_character__end_dino_platform_dragging(mut ch)
+    blood_ark_client_shared_base.a_primal_character__toggle_underwater_walking(mut ch, uw_toggle)
+    (in_st, ch.b_is_whistle_targeting_down, ch.b_is_being_dragged_by_dino, ch.b_underwater_walking_toggled_on)
+}
+
+/// Checks shooter weapon equip flag, clears spawn anim, resolves targeting FOV and pawn mesh via lifted `shared_base`.
+@budget(max_heap_allocs: 0)
+pub fn shooter_char_weapon_and_fov(prevent_wep: bool, base_fov: f32, wep_fov: f32, mesh1p: u64, mesh3p: u64) -> (bool, bool, f32, u64) {
+    let sc = blood_ark_client_core.AShooterCharacter {
+        b_prevent_all_weapons: prevent_wep, b_play_spawn_anim: true, b_play_first_spawn_anim: true,
+        current_weapon: 1u64, mesh1_p_object: mesh1p, mesh_object: mesh3p,
+    }
+    let can_eq = blood_ark_client_shared_base.a_shooter_character__can_equip_weapons(sc)
+    blood_ark_client_shared_base.a_shooter_character__clear_spawn_anim(mut sc)
+    let fov = blood_ark_client_shared_base.a_shooter_character__get_actual_targeting_fov(sc, base_fov, blood_ark_client_core.AShooterWeapon { override_targeting_fov: wep_fov })
+    let mesh = blood_ark_client_shared_base.a_shooter_character__get_specifc_pawn_mesh(sc, true)
+    (can_eq, sc.b_play_spawn_anim, fov, mesh)
+}
+
+/// Reads actor component active flag and updates tick group via lifted `shared_base`.
+@budget(max_heap_allocs: 0)
+pub fn actor_component_active_and_tick_group(active: bool, tg: u32) -> (bool, u8) {
+    let ac = blood_ark_client_core.UActorComponent { b_is_active: active }
+    blood_ark_client_shared_base.u_actor_component__set_tick_group(mut ac, tg)
+    (blood_ark_client_shared_base.u_actor_component__is_active(ac), ac.primary_component_tick_tick_group)
 }
 
 /// Applies replicated status values, global status values, and experience points via lifted `UPrimalCharacterStatusComponent::OnRep_*`.

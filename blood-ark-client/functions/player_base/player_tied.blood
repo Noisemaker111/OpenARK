@@ -1250,7 +1250,7 @@ pub fn player_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "APrimalWeaponBow::BPSimulatedResetSetPullingTime" => {
             let this = blood_ark_client_core.APrimalWeaponBow { role: f.number(["this.Role"]).to_u8(), pulling_time: f.f32(["this.PullingTime"]) }
-            blood_ark_client_core.APrimalWeaponBow.bp_simulated_reset_set_pulling_time(mut this)
+            a_primal_weapon_bow__bp_simulated_reset_set_pulling_time(mut this)
             f.put(["this.PullingTime"], f.heard.f32(this.pulling_time))
             f.give("-")
         }
@@ -1434,7 +1434,7 @@ pub fn player_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "APrimalWeaponGrenade::ApplyWeaponConfig" => {
             let this = blood_ark_client_core.APrimalWeaponGrenade { max_grenade_life: f.f32(["this.MaxGrenadeLife"]), cooking_time: f.f32(["this.CookingTime"]) }
             let arg0 = blood_ark_client_core.FProjectileWeaponData { projectile_life: f.f32(["arg0.ProjectileLife"]) }
-            blood_ark_client_core.APrimalWeaponGrenade.apply_weapon_config(this, mut arg0)
+            a_primal_weapon_grenade__apply_weapon_config(this, mut arg0)
             f.put(["arg0.ProjectileLife"], f.heard.f32(arg0.projectile_life))
             f.give("-")
         }
@@ -1451,7 +1451,7 @@ pub fn player_tied_2(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let this = blood_ark_client_core.APrimalWeaponGrenade { projectile_origin_x: f.f32(["this.ProjectileOrigin.X"]), projectile_origin_y: f.f32(["this.ProjectileOrigin.Y"]), projectile_origin_z: f.f32(["this.ProjectileOrigin.Z"]), projectile_shoot_dir_x: f.f32(["this.ProjectileShootDir.X"]), projectile_shoot_dir_y: f.f32(["this.ProjectileShootDir.Y"]), projectile_shoot_dir_z: f.f32(["this.ProjectileShootDir.Z"]) }
             let arg0 = blood_ark_client_core.FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
             let arg1 = blood_ark_client_core.FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
-            blood_ark_client_core.APrimalWeaponGrenade.do_fire_projectile(mut this, arg0, arg1)
+            a_primal_weapon_grenade__do_fire_projectile(mut this, arg0, arg1)
             f.put(["this.ProjectileOrigin.X"], f.heard.f32(this.projectile_origin_x))
             f.put(["this.ProjectileOrigin.Y"], f.heard.f32(this.projectile_origin_y))
             f.put(["this.ProjectileOrigin.Z"], f.heard.f32(this.projectile_origin_z))
@@ -2136,7 +2136,7 @@ pub fn player_tied_3(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "AShooterPlayerController::ToggleGun" => {
             let this = blood_ark_client_core.AShooterPlayerController { b_hide_gun: f.bool(["this.bHideGun"]) }
-            blood_ark_client_core.AShooterPlayerController.toggle_gun(mut this)
+            a_shooter_player_controller__toggle_gun(mut this)
             f.put(["this.bHideGun"], if this.b_hide_gun { "T" } else { "F" })
             f.give("-")
         }
@@ -3243,7 +3243,7 @@ pub fn player_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "AShooterWeapon_Activated::CanPlayFireEffects" => {
             let this = blood_ark_client_core.AShooterWeapon_Activated { b_is_activated: f.bool(["this.bIsActivated"]) }
-            let given = blood_ark_client_core.AShooterWeapon_Activated.can_play_fire_effects(this)
+            let given = a_shooter_weapon_activated__can_play_fire_effects(this)
             f.give(if given { "T" } else { "F" })
         }
         "AShooterWeapon_Activated::ClientActivateWeapon" => {
@@ -3281,7 +3281,7 @@ pub fn player_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "AShooterWeapon_Activated::GetBeamTarget" => {
             let this = blood_ark_client_core.AShooterWeapon_Activated { target_location_x: f.f32(["this.TargetLocation.X"]), target_location_y: f.f32(["this.TargetLocation.Y"]), target_location_z: f.f32(["this.TargetLocation.Z"]) }
-            let given = blood_ark_client_core.AShooterWeapon_Activated.get_beam_target(this)
+            let given = a_shooter_weapon_activated__get_beam_target(this)
             f.give("(Vector X=${f.heard.f32(given.x)},Y=${f.heard.f32(given.y)},Z=${f.heard.f32(given.z)})")
         }
         "AShooterWeapon_Activated::HandleActivation" => {
@@ -3461,7 +3461,7 @@ pub fn player_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = blood_ark_client_core.FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
             let arg1 = blood_ark_client_core.FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
             let arg2 = blood_ark_client_core.FVector { x: f.f32(["arg2.X"]), y: f.f32(["arg2.Y"]), z: f.f32(["arg2.Z"]) }
-            let given = blood_ark_client_core.AShooterWeapon_FlameThrower.is_point_in_cone(this, arg0, arg1, arg2)
+            let given = a_shooter_weapon_flame_thrower__is_point_in_cone(this, arg0, arg1, arg2)
             f.give(if given { "T" } else { "F" })
         }
         "AShooterWeapon_Instant::BPGetCurrentSpread" => {
@@ -3522,7 +3522,7 @@ pub fn player_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg1 = f.thing(["arg1"])
             let arg0_at = blood_ark_client_core.TArray_FHitResult_TSizedDefaultAllocator_32 { count: f.number(["arg0*#num"]).to_i32() }
             let arg1_at = blood_ark_client_core.TArray_FVector_NetQuantizeNormal_TSizedDefaultAllocator_32 { count: f.number(["arg1*#num"]).to_i32() }
-            let given = blood_ark_client_core.AShooterWeapon_Instant.compute_amount_of_hits_to_process(this, arg0, arg1, arg0_at, arg1_at)
+            let given = a_shooter_weapon_instant__compute_amount_of_hits_to_process(this, arg0, arg1, arg0_at, arg1_at)
             f.give("${given}")
         }
         "AShooterWeapon_Instant::GetCurrentSpread" => {
@@ -3559,7 +3559,7 @@ pub fn player_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "AShooterWeapon_InstantCharging::ServerSetCharging_Implementation" => {
             let this = blood_ark_client_core.AShooterWeapon_InstantCharging { charge_start_time: f.f64(["this.ChargeStartTime"]) }
             let arg0 = f.f64(["arg0"])
-            blood_ark_client_core.AShooterWeapon_InstantCharging.server_set_charging_implementation(mut this, arg0)
+            a_shooter_weapon_instant_charging__server_set_charging_implementation(mut this, arg0)
             f.put(["this.ChargeStartTime"], f.heard.f64(this.charge_start_time))
             f.give("-")
         }
@@ -3581,7 +3581,7 @@ pub fn player_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
             let arg0 = f.thing(["arg0"])
             let arg1 = f.thing(["arg1"])
             let arg0_at = blood_ark_client_core.TArray_FHitResult_TSizedDefaultAllocator_32 { count: f.number(["arg0*#num"]).to_i32() }
-            let given = blood_ark_client_core.AShooterWeapon_InstantPenetrating.compute_amount_of_hits_to_process(this, arg0, arg1, arg0_at)
+            let given = a_shooter_weapon_instant_penetrating__compute_amount_of_hits_to_process(this, arg0, arg1, arg0_at)
             f.give("${given}")
         }
         "AShooterWeapon_Melee::FireWeapon" => {
@@ -3646,13 +3646,13 @@ pub fn player_tied_5(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         }
         "AShooterWeapon_Placer::RefreshLeftArmVisibility" => {
             let this = blood_ark_client_core.AShooterWeapon_Placer { b_hide_left_arm_fpv: f.bool(["this.bHideLeftArmFPV"]), current_ammo_in_clip: f.number(["this.CurrentAmmoInClip"]).to_i32(), b_hide_left_arm_fpv_when_no_ammo: f.bool(["this.bHideLeftArmFPVWhenNoAmmo"]), b_waiting_for_placement: f.bool(["this.bWaitingForPlacement"]) }
-            blood_ark_client_core.AShooterWeapon_Placer.refresh_left_arm_visibility(mut this)
+            a_shooter_weapon_placer__refresh_left_arm_visibility(mut this)
             f.put(["this.bHideLeftArmFPV"], if this.b_hide_left_arm_fpv { "T" } else { "F" })
             f.give("-")
         }
         "AShooterWeapon_Placer::UnHideLeftArm" => {
             let this = blood_ark_client_core.AShooterWeapon_Placer { b_hide_left_arm_fpv: f.bool(["this.bHideLeftArmFPV"]) }
-            blood_ark_client_core.AShooterWeapon_Placer.un_hide_left_arm(mut this)
+            a_shooter_weapon_placer__un_hide_left_arm(mut this)
             f.put(["this.bHideLeftArmFPV"], if this.b_hide_left_arm_fpv { "T" } else { "F" })
             f.give("-")
         }
@@ -4352,7 +4352,7 @@ pub fn player_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "UPrimalCharacterStatusComponent::GetBaseLevelFromLevelUpPoints" => {
             let this = blood_ark_client_core.UPrimalCharacterStatusComponent { number_of_level_up_points_applied_0: f.number(["this.NumberOfLevelUpPointsApplied.0"]).to_u8(), number_of_level_up_points_applied_1: f.number(["this.NumberOfLevelUpPointsApplied.1"]).to_u8(), number_of_level_up_points_applied_2: f.number(["this.NumberOfLevelUpPointsApplied.2"]).to_u8(), number_of_level_up_points_applied_3: f.number(["this.NumberOfLevelUpPointsApplied.3"]).to_u8(), number_of_level_up_points_applied_4: f.number(["this.NumberOfLevelUpPointsApplied.4"]).to_u8(), number_of_level_up_points_applied_5: f.number(["this.NumberOfLevelUpPointsApplied.5"]).to_u8(), number_of_level_up_points_applied_6: f.number(["this.NumberOfLevelUpPointsApplied.6"]).to_u8(), number_of_level_up_points_applied_7: f.number(["this.NumberOfLevelUpPointsApplied.7"]).to_u8(), number_of_level_up_points_applied_8: f.number(["this.NumberOfLevelUpPointsApplied.8"]).to_u8(), number_of_level_up_points_applied_9: f.number(["this.NumberOfLevelUpPointsApplied.9"]).to_u8(), number_of_level_up_points_applied_10: f.number(["this.NumberOfLevelUpPointsApplied.10"]).to_u8(), number_of_level_up_points_applied_11: f.number(["this.NumberOfLevelUpPointsApplied.11"]).to_u8(), number_of_level_up_points_applied_tamed_0: f.number(["this.NumberOfLevelUpPointsAppliedTamed.0"]).to_u8(), number_of_level_up_points_applied_tamed_1: f.number(["this.NumberOfLevelUpPointsAppliedTamed.1"]).to_u8(), number_of_level_up_points_applied_tamed_2: f.number(["this.NumberOfLevelUpPointsAppliedTamed.2"]).to_u8(), number_of_level_up_points_applied_tamed_3: f.number(["this.NumberOfLevelUpPointsAppliedTamed.3"]).to_u8(), number_of_level_up_points_applied_tamed_4: f.number(["this.NumberOfLevelUpPointsAppliedTamed.4"]).to_u8(), number_of_level_up_points_applied_tamed_5: f.number(["this.NumberOfLevelUpPointsAppliedTamed.5"]).to_u8(), number_of_level_up_points_applied_tamed_6: f.number(["this.NumberOfLevelUpPointsAppliedTamed.6"]).to_u8(), number_of_level_up_points_applied_tamed_7: f.number(["this.NumberOfLevelUpPointsAppliedTamed.7"]).to_u8(), number_of_level_up_points_applied_tamed_8: f.number(["this.NumberOfLevelUpPointsAppliedTamed.8"]).to_u8(), number_of_level_up_points_applied_tamed_9: f.number(["this.NumberOfLevelUpPointsAppliedTamed.9"]).to_u8(), number_of_level_up_points_applied_tamed_10: f.number(["this.NumberOfLevelUpPointsAppliedTamed.10"]).to_u8(), number_of_level_up_points_applied_tamed_11: f.number(["this.NumberOfLevelUpPointsAppliedTamed.11"]).to_u8() }
             let arg0 = f.bool(["arg0"])
-            let given = blood_ark_client_core.UPrimalCharacterStatusComponent.get_base_level_from_level_up_points(this, arg0)
+            let given = u_primal_character_status_component__get_base_level_from_level_up_points(this, arg0)
             f.give("${given}")
         }
         "UPrimalCharacterStatusComponent::GetCharacterLevel" => {
@@ -4504,7 +4504,7 @@ pub fn player_tied_6(function: str, mut f: blood_ark_client_core.Frame) -> bool 
         "UPrimalCharacterStatusComponent::GetRawStatusValueRecoveryRate" => {
             let this = blood_ark_client_core.UPrimalCharacterStatusComponent { recovery_rate_status_value_0: f.f32(["this.RecoveryRateStatusValue.0"]), recovery_rate_status_value_1: f.f32(["this.RecoveryRateStatusValue.1"]), recovery_rate_status_value_2: f.f32(["this.RecoveryRateStatusValue.2"]), recovery_rate_status_value_3: f.f32(["this.RecoveryRateStatusValue.3"]), recovery_rate_status_value_4: f.f32(["this.RecoveryRateStatusValue.4"]), recovery_rate_status_value_5: f.f32(["this.RecoveryRateStatusValue.5"]), recovery_rate_status_value_6: f.f32(["this.RecoveryRateStatusValue.6"]), recovery_rate_status_value_7: f.f32(["this.RecoveryRateStatusValue.7"]), recovery_rate_status_value_8: f.f32(["this.RecoveryRateStatusValue.8"]), recovery_rate_status_value_9: f.f32(["this.RecoveryRateStatusValue.9"]), recovery_rate_status_value_10: f.f32(["this.RecoveryRateStatusValue.10"]), recovery_rate_status_value_11: f.f32(["this.RecoveryRateStatusValue.11"]) }
             let arg0 = f.number(["arg0"]).to_u32()
-            let given = blood_ark_client_core.UPrimalCharacterStatusComponent.get_raw_status_value_recovery_rate(this, arg0)
+            let given = u_primal_character_status_component__get_raw_status_value_recovery_rate(this, arg0)
             f.give(f.heard.f32(given))
         }
         "UPrimalCharacterStatusComponent::GetTotalStatusModifierDescriptionIndex" => {
@@ -7727,7 +7727,7 @@ pub fn player_tied_10(function: str, mut f: blood_ark_client_core.Frame) -> bool
         "UPrimalItem::GetAttachedComponentsNum" => {
             let this = blood_ark_client_core.UPrimalItem { item_attachment_infos: f.thing(["this.ItemAttachmentInfos"]) }
             let this_item_attachment_infos = blood_ark_client_core.TArray_FItemAttachmentInfo_TSizedDefaultAllocator_32 { count: f.number(["this.ItemAttachmentInfos#num"]).to_i32() }
-            let given = blood_ark_client_core.UPrimalItem.get_attached_components_num(this, this_item_attachment_infos)
+            let given = u_primal_item__get_attached_components_num(this, this_item_attachment_infos)
             f.give("${given}")
         }
         "UPrimalItem::GetComponentToAttach" => {
@@ -7864,7 +7864,7 @@ pub fn player_tied_10(function: str, mut f: blood_ark_client_core.Frame) -> bool
             let arg1 = f.f32(["arg1"])
             let arg0_at = blood_ark_client_core.UWorld { game_state: f.thing(["arg0*.GameState"]) }
             let arg0_at_game_state = blood_ark_client_core.AShooterGameState { egg_hatch_speed_multiplier: f.f32(["arg0*.GameState.EggHatchSpeedMultiplier"]) }
-            let given = blood_ark_client_core.UPrimalItem.get_egg_hatch_time_remaining(this, arg0, arg1, arg0_at, arg0_at_game_state)
+            let given = u_primal_item__get_egg_hatch_time_remaining(this, arg0, arg1, arg0_at, arg0_at_game_state)
             f.give(f.heard.f32(given))
         }
         "UPrimalItem::GetInitializeItemOwnerInventory" => {
@@ -8178,7 +8178,7 @@ pub fn player_tied_10(function: str, mut f: blood_ark_client_core.Frame) -> bool
             }
             let this = blood_ark_client_core.UPrimalItem { custom_item_datas: row1, custom_item_datas_count: f.number(["this.CustomItemDatas#num"]).to_i32() }
             let arg0 = f.name(["arg0"])
-            let given = blood_ark_client_core.UPrimalItem.has_custom_item_data(this, arg0)
+            let given = u_primal_item__has_custom_item_data(this, arg0)
             f.give(if given { "T" } else { "F" })
         }
         "UPrimalItem::IsActiveEventItem" => {

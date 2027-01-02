@@ -319,6 +319,54 @@ test "dino taming progress, saddle indicator, and cooked armor/saddle icons reso
     assert !tribe_has_war_request(42i32, 10i32, 12.0f32, 10i32, 15.0f32)
     assert std.f64.abs(world_time_seconds_safe(1u64, 321.5f64) - 321.5f64) < 1.0e-6f64
     assert std.f64.abs(world_time_seconds_safe(0u64, 321.5f64)) < 1.0e-6f64
+    let (vm, cw, hands, hair_r) = shooter_char_ui_accessors(2u32, 55u64, 66u64, 0.75f32)
+    assert vm == 2u32 && cw == 55u64 && hands == 66u64 && std.f32.abs(hair_r - 0.75f32) < 1.0e-3f32
+    let (inv_p, ps_p, god, wp, hide_ui) = shooter_pc_flags_and_refs(77u64, 88u64, true, true, true)
+    assert inv_p == 77u64 && ps_p == 88u64 && god && wp && hide_ui
+    assert world_settings_engram_group_valid(4i32, 6i32) && !world_settings_engram_group_valid(4i32, 1i32)
+    assert local_profile_explorer_note_unlocked(0b101u32, 2i32) && !local_profile_explorer_note_unlocked(0b101u32, 1i32)
+}
+
+/// Reads shooter character voice mode, weapon handle, 1P hands mesh, and hair color via lifted `shared_base`.
+@budget(max_heap_allocs: 0)
+pub fn shooter_char_ui_accessors(voice: u32, wep: u64, hands: u64, hair_r: f32) -> (u32, u64, u64, f32) {
+    let sc = blood_ark_client_core.AShooterCharacter {
+        current_voice_mode: voice, current_weapon: wep, mesh1_p_object: hands, body_colors_1_r: hair_r,
+    }
+    (
+        blood_ark_client_shared_base.a_shooter_character__get_current_voice_mode(sc),
+        blood_ark_client_shared_base.a_shooter_character__get_current_weapon(sc),
+        blood_ark_client_shared_base.a_shooter_character__get_first_person_hands_mesh(sc),
+        blood_ark_client_shared_base.a_shooter_character__get_head_hair_color(sc).r,
+    )
+}
+
+/// Updates and queries shooter player controller references and flags via lifted `shared_base`.
+@budget(max_heap_allocs: 0)
+pub fn shooter_pc_flags_and_refs(inv_ptr: u64, ps_ptr: u64, god: bool, waypoint: bool, hide_ui: bool) -> (u64, u64, bool, bool, bool) {
+    let pc = blood_ark_client_core.AShooterPlayerController { pawn: 1u64, player_state: ps_ptr, b_force_hide_gameplay_ui: hide_ui }
+    blood_ark_client_shared_base.a_shooter_player_controller__set_god_mode(mut pc, god)
+    blood_ark_client_shared_base.a_shooter_player_controller__set_mission_waypoint_visible(mut pc, waypoint)
+    let inv = blood_ark_client_shared_base.a_shooter_player_controller__get_pawn_inventory_component(pc, blood_ark_client_core.APrimalCharacter { my_inventory_component: inv_ptr })
+    let ps = blood_ark_client_shared_base.a_shooter_player_controller__get_shooter_player_state(pc)
+    let hide = blood_ark_client_shared_base.a_shooter_player_controller__should_hide_gameplay_ui(pc)
+    (inv, ps, pc.b_god_mode, pc.mission_waypoint_b_waypoint_active, hide)
+}
+
+/// Checks whether an engram group bit is valid in world settings via lifted `APrimalWorldSettings::IsEngramGroupValid`.
+@budget(max_heap_allocs: 0)
+pub fn world_settings_engram_group_valid(mask: i32, group_bit: i32) -> bool {
+    blood_ark_client_shared_base.a_primal_world_settings__is_engram_group_valid(
+        blood_ark_client_core.APrimalWorldSettings { valid_engram_groups_bit_mask: mask },
+        group_bit,
+    )
+}
+
+/// Checks whether a global explorer note index is unlocked via lifted `UPrimalLocalProfile::IsGlobalExplorerNoteUnlocked`.
+pub fn local_profile_explorer_note_unlocked(bits0: u32, note_idx: i32) -> bool {
+    let words: Vec<u32> = [bits0]
+    let prof = blood_ark_client_core.UPrimalLocalProfile { global_explorer_note_unlocks_count: 1i32, global_explorer_note_unlocks__: words }
+    blood_ark_client_shared_base.u_primal_local_profile__is_global_explorer_note_unlocked(prof, note_idx)
 }
 
 /// Toggles HUD ping widget hover state via lifted `UHUDPingWidget::OnPingHovered/Unhovered_Implementation`.

@@ -1787,7 +1787,7 @@ pub fn blood_ark_client_core.ACharacter.is_playing_root_motion(this: blood_ark_c
 }
 
 /// @derived ShooterGame.exe AController::IsInState
-pub fn blood_ark_client_core.AController.is_in_state(this: blood_ark_client_core.AController, arg0: u64) -> bool {
+pub fn a_controller__is_in_state(this: blood_ark_client_core.AController, arg0: u64) -> bool {
     ((this.state_name.to_u32() == arg0.to_u32()) && ((this.state_name >> 32u64).to_u32() == (arg0 >> 32u64).to_u32()))
 }
 
@@ -6795,12 +6795,12 @@ pub fn a_primal_character__character_is_carried_as_passenger(this: blood_ark_cli
 pub fn blood_ark_client_core.APrimalCharacter.clear_riding_dino_as_passenger(this: blood_ark_client_core.APrimalCharacter, arg0: bool) {}
 
 /// @derived ShooterGame.exe APrimalCharacter::DownCallOne
-pub fn blood_ark_client_core.APrimalCharacter.down_call_one(mut this: blood_ark_client_core.APrimalCharacter) {
+pub fn a_primal_character__down_call_one(mut this: blood_ark_client_core.APrimalCharacter) {
     this.b_is_whistle_targeting_down = true
 }
 
 /// @derived ShooterGame.exe APrimalCharacter::EndDinoPlatformDragging
-pub fn blood_ark_client_core.APrimalCharacter.end_dino_platform_dragging(mut this: blood_ark_client_core.APrimalCharacter) {
+pub fn a_primal_character__end_dino_platform_dragging(mut this: blood_ark_client_core.APrimalCharacter) {
     this.b_is_being_dragged_by_dino = false
 }
 
@@ -12351,7 +12351,7 @@ pub fn blood_ark_client_core.APrimalCharacter.server_give_default_weapon(this: b
 }
 
 /// @derived ShooterGame.exe APrimalCharacter::ToggleUnderwaterWalking
-pub fn blood_ark_client_core.APrimalCharacter.toggle_underwater_walking(mut this: blood_ark_client_core.APrimalCharacter, arg0: bool) {
+pub fn a_primal_character__toggle_underwater_walking(mut this: blood_ark_client_core.APrimalCharacter, arg0: bool) {
     if this.role == 3u8 {
         if this.b_underwater_walking_enabled {
             this.b_underwater_walking_toggled_on = arg0
@@ -21003,7 +21003,7 @@ pub fn a_primal_world_settings__is_allowed_in_level_bounds(this: blood_ark_clien
 }
 
 /// @derived ShooterGame.exe APrimalWorldSettings::IsEngramGroupValid
-pub fn blood_ark_client_core.APrimalWorldSettings.is_engram_group_valid(this: blood_ark_client_core.APrimalWorldSettings, arg0: i32) -> bool {
+pub fn a_primal_world_settings__is_engram_group_valid(this: blood_ark_client_core.APrimalWorldSettings, arg0: i32) -> bool {
     ((this.valid_engram_groups_bit_mask == 0i32) || ((arg0.to_u32() & this.valid_engram_groups_bit_mask.to_u32()) != 0u32))
 }
 
@@ -21131,18 +21131,18 @@ pub fn blood_ark_client_core.AShooterCharacter.bp_set_first_person_master_pose_c
 }
 
 /// @derived ShooterGame.exe AShooterCharacter::CanEquipWeapons
-pub fn blood_ark_client_core.AShooterCharacter.can_equip_weapons(this: blood_ark_client_core.AShooterCharacter) -> bool {
+pub fn a_shooter_character__can_equip_weapons(this: blood_ark_client_core.AShooterCharacter) -> bool {
     !this.b_prevent_all_weapons
 }
 
 /// @derived ShooterGame.exe AShooterCharacter::ClearSpawnAnim
-pub fn blood_ark_client_core.AShooterCharacter.clear_spawn_anim(mut this: blood_ark_client_core.AShooterCharacter) {
+pub fn a_shooter_character__clear_spawn_anim(mut this: blood_ark_client_core.AShooterCharacter) {
     this.b_play_spawn_anim = false
     this.b_play_first_spawn_anim = false
 }
 
 /// @derived ShooterGame.exe AShooterCharacter::GetActualTargetingFOV
-pub fn blood_ark_client_core.AShooterCharacter.get_actual_targeting_fov(this: blood_ark_client_core.AShooterCharacter, arg0: f32, this_current_weapon: blood_ark_client_core.AShooterWeapon) -> f32 {
+pub fn a_shooter_character__get_actual_targeting_fov(this: blood_ark_client_core.AShooterCharacter, arg0: f32, this_current_weapon: blood_ark_client_core.AShooterWeapon) -> f32 {
     (if (this.current_weapon == 0u64) { arg0 } else { (if (0.0f32 < this_current_weapon.override_targeting_fov) { this_current_weapon.override_targeting_fov } else { arg0 }) })
 }
 
@@ -21169,12 +21169,12 @@ pub fn blood_ark_client_core.AShooterCharacter.get_controlled_turret_ballista(th
 }
 
 /// @derived ShooterGame.exe AShooterCharacter::GetCurrentVoiceMode
-pub fn blood_ark_client_core.AShooterCharacter.get_current_voice_mode(this: blood_ark_client_core.AShooterCharacter) -> u32 {
+pub fn a_shooter_character__get_current_voice_mode(this: blood_ark_client_core.AShooterCharacter) -> u32 {
     this.current_voice_mode
 }
 
 /// @derived ShooterGame.exe AShooterCharacter::GetCurrentWeapon
-pub fn blood_ark_client_core.AShooterCharacter.get_current_weapon(this: blood_ark_client_core.AShooterCharacter) -> u64 {
+pub fn a_shooter_character__get_current_weapon(this: blood_ark_client_core.AShooterCharacter) -> u64 {
     this.current_weapon
 }
 
@@ -21197,12 +21197,12 @@ pub fn blood_ark_client_core.AShooterCharacter.get_facial_hair_color(this: blood
 }
 
 /// @derived ShooterGame.exe AShooterCharacter::GetFirstPersonHandsMesh
-pub fn blood_ark_client_core.AShooterCharacter.get_first_person_hands_mesh(this: blood_ark_client_core.AShooterCharacter) -> u64 {
+pub fn a_shooter_character__get_first_person_hands_mesh(this: blood_ark_client_core.AShooterCharacter) -> u64 {
     this.mesh1_p_object
 }
 
 /// @derived ShooterGame.exe AShooterCharacter::GetHeadHairColor
-pub fn blood_ark_client_core.AShooterCharacter.get_head_hair_color(this: blood_ark_client_core.AShooterCharacter) -> blood_ark_client_core.FLinearColor {
+pub fn a_shooter_character__get_head_hair_color(this: blood_ark_client_core.AShooterCharacter) -> blood_ark_client_core.FLinearColor {
     blood_ark_client_core.FLinearColor { r: this.body_colors_1_r, g: this.body_colors_1_g, b: this.body_colors_1_b, a: this.body_colors_1_a }
 }
 
@@ -21358,7 +21358,7 @@ pub fn blood_ark_client_core.AShooterCharacter.get_shield_item(this: blood_ark_c
 }
 
 /// @derived ShooterGame.exe AShooterCharacter::GetSpecifcPawnMesh
-pub fn blood_ark_client_core.AShooterCharacter.get_specifc_pawn_mesh(this: blood_ark_client_core.AShooterCharacter, arg0: bool) -> u64 {
+pub fn a_shooter_character__get_specifc_pawn_mesh(this: blood_ark_client_core.AShooterCharacter, arg0: bool) -> u64 {
     (if arg0 { this.mesh1_p_object } else { this.mesh_object })
 }
 
@@ -27124,7 +27124,7 @@ pub fn blood_ark_client_core.AShooterPlayerController.get_linked_player_id64(thi
 }
 
 /// @derived ShooterGame.exe AShooterPlayerController::GetPawnInventoryComponent
-pub fn blood_ark_client_core.AShooterPlayerController.get_pawn_inventory_component(this: blood_ark_client_core.AShooterPlayerController, this_pawn: blood_ark_client_core.APrimalCharacter) -> u64 {
+pub fn a_shooter_player_controller__get_pawn_inventory_component(this: blood_ark_client_core.AShooterPlayerController, this_pawn: blood_ark_client_core.APrimalCharacter) -> u64 {
     (if (this.pawn == 0u64) { 0u64 } else { this_pawn.my_inventory_component })
 }
 
@@ -27261,7 +27261,7 @@ pub fn a_shooter_player_controller__get_shooter_hud(this: blood_ark_client_core.
 }
 
 /// @derived ShooterGame.exe AShooterPlayerController::GetShooterPlayerState
-pub fn blood_ark_client_core.AShooterPlayerController.get_shooter_player_state(this: blood_ark_client_core.AShooterPlayerController) -> u64 {
+pub fn a_shooter_player_controller__get_shooter_player_state(this: blood_ark_client_core.AShooterPlayerController) -> u64 {
     this.player_state
 }
 
@@ -27979,7 +27979,7 @@ pub fn blood_ark_client_core.AShooterPlayerController.respond_to_ping(this: bloo
 }
 
 /// @derived ShooterGame.exe AShooterPlayerController::SetGodMode
-pub fn blood_ark_client_core.AShooterPlayerController.set_god_mode(mut this: blood_ark_client_core.AShooterPlayerController, arg0: bool) {
+pub fn a_shooter_player_controller__set_god_mode(mut this: blood_ark_client_core.AShooterPlayerController, arg0: bool) {
     this.b_god_mode = arg0
 }
 
@@ -28038,12 +28038,12 @@ pub fn blood_ark_client_core.AShooterPlayerController.set_mission_waypoint_info(
 }
 
 /// @derived ShooterGame.exe AShooterPlayerController::SetMissionWaypointVisible
-pub fn blood_ark_client_core.AShooterPlayerController.set_mission_waypoint_visible(mut this: blood_ark_client_core.AShooterPlayerController, arg0: bool) {
+pub fn a_shooter_player_controller__set_mission_waypoint_visible(mut this: blood_ark_client_core.AShooterPlayerController, arg0: bool) {
     this.mission_waypoint_b_waypoint_active = arg0
 }
 
 /// @derived ShooterGame.exe AShooterPlayerController::ShouldHideGameplayUI
-pub fn blood_ark_client_core.AShooterPlayerController.should_hide_gameplay_ui(this: blood_ark_client_core.AShooterPlayerController) -> bool {
+pub fn a_shooter_player_controller__should_hide_gameplay_ui(this: blood_ark_client_core.AShooterPlayerController) -> bool {
     ((this.controlling_dir_track_inst != 0u64) || this.b_force_hide_gameplay_ui)
 }
 
@@ -45233,7 +45233,7 @@ pub fn blood_ark_client_core.UActorComponent.get_scene(this: blood_ark_client_co
 }
 
 /// @derived ShooterGame.exe UActorComponent::IsActive
-pub fn blood_ark_client_core.UActorComponent.is_active(this: blood_ark_client_core.UActorComponent) -> bool {
+pub fn u_actor_component__is_active(this: blood_ark_client_core.UActorComponent) -> bool {
     this.b_is_active
 }
 
@@ -45761,7 +45761,7 @@ pub fn blood_ark_client_core.UActorComponent.set_is_replicated(mut this: blood_a
 }
 
 /// @derived ShooterGame.exe UActorComponent::SetTickGroup
-pub fn blood_ark_client_core.UActorComponent.set_tick_group(mut this: blood_ark_client_core.UActorComponent, arg0: u32) {
+pub fn u_actor_component__set_tick_group(mut this: blood_ark_client_core.UActorComponent, arg0: u32) {
     this.primary_component_tick_tick_group = arg0.to_u8()
 }
 
@@ -52746,7 +52746,7 @@ pub fn blood_ark_client_core.UPrimalLocalProfile.has_reached_tribute_player_char
 }
 
 /// @derived ShooterGame.exe UPrimalLocalProfile::IsGlobalExplorerNoteUnlocked
-pub fn blood_ark_client_core.UPrimalLocalProfile.is_global_explorer_note_unlocked(this: blood_ark_client_core.UPrimalLocalProfile, arg0: i32) -> bool {
+pub fn u_primal_local_profile__is_global_explorer_note_unlocked(this: blood_ark_client_core.UPrimalLocalProfile, arg0: i32) -> bool {
     let v1 = arg0.to_u32().wrapping_add((if (arg0 < 0i32) { -1i8 } else { 0i8 }).to_u8().to_u32())
     !((((v1 & 0x80000000u32) != 0u32) || !((((v1 >> 5u32) & 0xffffffu32) | ((((v1 >> 29u32).to_u8() << 5u8).to_i8() >> 5i8).to_u8().to_u32() << 24u32)).to_i32() < this.global_explorer_note_unlocks_count)) || (((1u32 << ((v1 & 0x1fu32).wrapping_sub((if (arg0 < 0i32) { -1i8 } else { 0i8 }).to_u8().to_u32()) & 0x1fu32)) & (this.global_explorer_note_unlocks__.get_cloned((((v1 >> 5u32) & 0xffffffu32) | ((((v1 >> 29u32).to_u8() << 5u8).to_i8() >> 5i8).to_u8().to_u32() << 24u32)).to_i32().to_i64().to_u64()) ?? 0u32)) == 0u32))
 }
