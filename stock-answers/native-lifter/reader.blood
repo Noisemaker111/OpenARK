@@ -2692,8 +2692,10 @@ pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, m
                             args.push(s.get_reg(mut r.arena, REG_R8))
                             let disp_name = if tentry.name == "GNatives" { ">FFrame::Step" } else { ">UObject::StaticCast" }
                             s.calls.push(CallRecord.simple(disp_name, args))
-                            let z = r.arena.const_u64(0u64, 64u32)
-                            s.set_reg(mut r.arena, REG_RAX, z)
+                            let rsym = r.arena.intern_sym("step_res_${r.arena.nodes.len()}")
+                            r.base_kinds.insert(rsym, if tentry.name == "GNatives" { "UProperty" } else { "UObject" })
+                            let rp = r.arena.ptr_sym(rsym, 0i64)
+                            s.set_reg(mut r.arena, REG_RAX, rp)
                             return
                         }
                     }
@@ -2915,6 +2917,24 @@ pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, m
                 s.set_reg(mut r.arena, REG_RAX, z)
                 return
             }
+        }
+        // Case C4h: UE4 polymorphic `IDelegateInstance` / `TBaseDelegate` / `TFunction` callback dispatch.
+        if slot >= 0i64 && (r.this_class.contains("DelegateInstance")
+            || r.this_class.starts_with("TBaseDelegate")
+            || r.this_class.starts_with("TMulticastDelegate")
+            || r.this_class.starts_with("UE4Function_Private::")) {
+            let args = Vec.new<u32>()
+            args.push(rcx)
+            args.push(s.get_reg(mut r.arena, REG_RDX))
+            let disp_cls = if r.this_class.starts_with("UE4Function_Private::") {
+                "UE4Function_Private::IFunction_OwnedObject"
+            } else {
+                "IDelegateInstance"
+            }
+            s.calls.push(CallRecord.simple(">${disp_cls}::vcall_${format_hex_u64(slot.to_u64())}", args))
+            let rv = r.arena.named(64u32, "pred_delegate_${slot.to_u64()}_${r.arena.nodes.len()}")
+            s.set_reg(mut r.arena, REG_RAX, rv)
+            return
         }
         // Case C5: `TAutoConsoleVariable<T>` global `.data`/`.bss` pointer dereferenced through
         // `IConsoleVariable::GetInt()` (`0x60`) or `IConsoleVariable::GetFloat()` (`0x68`).
@@ -3625,8 +3645,10 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
             args.push(s.get_reg(mut r.arena, REG_R8))
         }
         s.calls.push(CallRecord.simple(">${cname}", args))
-        let z = r.arena.const_u64(0u64, 64u32)
-        s.set_reg(mut r.arena, REG_RAX, z)
+        let rsym = r.arena.intern_sym("step_res_${r.arena.nodes.len()}")
+        r.base_kinds.insert(rsym, "UProperty")
+        let rp = r.arena.ptr_sym(rsym, 0i64)
+        s.set_reg(mut r.arena, REG_RAX, rp)
         return true
     }
     // 0e. CRT / Win32 / OpenGL import boundaries (recorded explicitly in `s.calls`).
@@ -3665,12 +3687,33 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "SetErrorMode" || cname == "BCryptOpenAlgorithmProvider"
         || cname == "GetWindowRect" || cname == "GetKeyboardLayout"
         || cname == "GetWindowInfo" || cname == "IsIconic"
-        || cname == "InternetCloseHandle" || cname == "WaitForSingleObject" {
+        || cname == "InternetCloseHandle" || cname == "WaitForSingleObject"
+        || cname == "InternetCrackUrlW" || cname == "GetUserNameW"
+        || cname == "_fpclass" || cname == "fclose" {
         let args = Vec.new<u32>()
         args.push(s.get_reg(mut r.arena, REG_RCX))
         s.calls.push(CallRecord.simple(">${cname}", args))
         let rv = r.arena.named(64u32, "pred_import_${cname}_${r.arena.nodes.len()}")
         s.set_reg(mut r.arena, REG_RAX, rv)
+        return true
+    }
+    // 0f. MSVC C++ runtime `std::exception` / `std::basic_ios` / `std::basic_iostream` import ctors/dtors.
+    if cname == "??0exception@std@@QEAA@XZ"
+        || cname == "??0?$$basic_ios@DU?$$char_traits@D@std@@@std@@IEAA@XZ"
+        || cname == "??0?$$basic_iostream@DU?$$char_traits@D@std@@@std@@QEAA@PEAV?$$basic_streambuf@DU?$$char_traits@D@std@@@1@@Z" {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let args = Vec.new<u32>()
+        args.push(rcx)
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        s.set_reg(mut r.arena, REG_RAX, rcx)
+        return true
+    }
+    if cname == "??1exception@std@@UEAA@XZ" {
+        let args = Vec.new<u32>()
+        args.push(s.get_reg(mut r.arena, REG_RCX))
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let z = r.arena.const_u64(0u64, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, z)
         return true
     }
     if cname == "GetSystemTime" || cname == "GetLocalTime" {

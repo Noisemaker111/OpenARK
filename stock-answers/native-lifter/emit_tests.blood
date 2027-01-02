@@ -203,3 +203,34 @@ test "mark_promoted_refs and rewrite_promoted_refs handle string interpolation a
     assert(out.contains("heard.thing(st.v10)"))
     assert(out.contains("this.v10"))
 }
+
+test "emit_frame_binding_full emits program ArkProgram argument and preserves f.put writes" {
+    let read_fields = Vec.new<(str, str, str)>()
+    read_fields.push(("b_initialized_item", "bool", "this.bInitializedItem"))
+    let written_fields = Vec.new<(str, str, str)>()
+    written_fields.push(("b_initialized_item", "bool", "this.bInitializedItem"))
+    let sig = FnSig.unknown(true)
+    let bind = emit_frame_binding_full(
+        "UPrimalItem::InitializeItem",
+        "UPrimalItem",
+        true,
+        "void",
+        read_fields,
+        written_fields,
+        Set.new<str>(),
+        Vec.new<(str, str)>(),
+        Map.new<str, Vec<(str, str, str)>>(),
+        Set.new<str>(),
+        Vec.new<(str, str, str)>(),
+        sig,
+        true,
+        true,
+        true,
+        Vec.new<u32>(),
+        Vec.new<(str, str)>()
+    )
+    let joined = std.text.join(bind, "\n")
+    assert(joined.contains("let program = ArkProgram {}"))
+    assert(joined.contains("u_primal_item_initialize_item(mut this, program, mut f.heard)"))
+    assert(joined.contains("f.put([\"this.bInitializedItem\"], if this.b_initialized_item { \"T\" } else { \"F\" })"))
+}

@@ -628,5 +628,52 @@ test "inlined GNatives dispatch records FFrame::Step boundary" {
     r.handle_call(pe, syms, mut pl, insn, mut s, 0u32) catch { _ => assert(false) }
     assert(s.calls.len() == 1u64)
     assert(s.calls[0u64].name == ">FFrame::Step")
-    assert(r.arena.is_const_val(s.get_reg(mut r.arena, REG_RAX), 0u64))
+    let ret_p = s.get_reg(mut r.arena, REG_RAX)
+    assert(r.resolve_ptr(ret_p) is .Some(_))
+    // Verify subsequent [rax + 0x8] read in exec* thunk does not hit null read.
+    let off8 = r.arena.const_u64(8u64, 64u32)
+    let addr8 = r.arena.add(ret_p, off8)
+    let v = r.fetch_mem(pe, syms, mut pl, addr8, 8u32, s) catch { _ => { assert(false); 0u32 } }
+    assert(r.arena.width(v) == 64u32)
+}
+
+test "handle_call dispatches IDelegateInstance virtual slots inside TBaseDelegate classes" {
+    let pe = PeImage.empty()
+    let syms = SymbolTable.from_tsv("")
+    let pl = Places.empty()
+    let r = SymReader.new()
+    r.this_class = "TBaseRawMethodDelegateInstance_OneParam<FTrueSkyPlugin,void,FPostOpaqueRenderParameters &>"
+    let s = SymState.new()
+    let insn = X86Insn {
+        addr: 0x14011fb47u64
+        len: 3u8
+        mnem: "call"
+        rep: 0u8
+        lock: false
+        pfx_u32: 0u32
+        op_count: 1u8
+        op0: op_mem(64u8, REG_NONE, REG_RAX, REG_NONE, 0u8, 0x58i64)
+        op1: op_none()
+        op2: op_none()
+    }
+    r.handle_call(pe, syms, mut pl, insn, mut s, 0u32) catch { _ => assert(false) }
+    assert(s.calls.len() == 1u64)
+    assert(s.calls[0u64].name == ">IDelegateInstance::vcall_0x58")
+}
+
+test "try_intrinsic handles v5 CRT, Win32, WinINet, and MSVC std imports" {
+    let pe = PeImage.empty()
+    let syms = SymbolTable.from_tsv("")
+    let pl = Places.empty()
+    let r = SymReader.new()
+    let s = SymState.new()
+    assert(r.try_intrinsic(pe, syms, mut pl, "_fpclass", mut s) catch { _ => false })
+    assert(r.try_intrinsic(pe, syms, mut pl, "fclose", mut s) catch { _ => false })
+    assert(r.try_intrinsic(pe, syms, mut pl, "GetUserNameW", mut s) catch { _ => false })
+    assert(r.try_intrinsic(pe, syms, mut pl, "InternetCrackUrlW", mut s) catch { _ => false })
+    assert(r.try_intrinsic(pe, syms, mut pl, "??0exception@std@@QEAA@XZ", mut s) catch { _ => false })
+    assert(r.try_intrinsic(pe, syms, mut pl, "??1exception@std@@UEAA@XZ", mut s) catch { _ => false })
+    assert(r.try_intrinsic(pe, syms, mut pl, "??0?$$basic_ios@DU?$$char_traits@D@std@@@std@@IEAA@XZ", mut s) catch { _ => false })
+    assert(r.try_intrinsic(pe, syms, mut pl, "??0?$$basic_iostream@DU?$$char_traits@D@std@@@std@@QEAA@PEAV?$$basic_streambuf@DU?$$char_traits@D@std@@@1@@Z", mut s) catch { _ => false })
+    assert(s.calls.len() == 8u64)
 }
