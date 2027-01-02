@@ -579,6 +579,89 @@ test "ClientUpdateItemDurability and ClientSwapActorItems update own items and r
     assert ev.inventory_revision > rev1
 }
 
+test "ClientSendFolderData, ClientAddFolderToInventoryComponent, ClientNotifyUnlockedEngram, ClientUsedActorItem" {
+    let cache = craft_guid_cache()
+    let ev = LiveRpcEvents.empty()
+    ev.note_own_inventory(7693u32)
+
+    // Foreign folder data (GUID 7800) must be ignored.
+    let ft = wire_type("{ServerCustomFolder}")
+    let f0 = ft.nothing()
+    f0.parts[ft.at("InventoryCompType")] = wire_whole(0i32)
+    f0.parts[ft.at("FolderName")] = wire_text("Weapons")
+    f0.parts[ft.at("CustomFolderItemIds")] = wire_group([wire_pair(65537u32, 1u32)])
+    let bad_folders = craft_rpc_payload("ClientSendFolderData", [wire_object(7800u32), wire_group([f0.clone()])], WireItems.none())?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, bad_folders)? == 1u64
+    assert ev.own_folders.is_empty() && ev.folder_updates == 0u64
+
+    // Own folder snapshot decodes all fields.
+    let ok_folders = craft_rpc_payload("ClientSendFolderData", [wire_object(7693u32), wire_group([f0])], WireItems.none())?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, ok_folders)? == 1u64
+    assert ev.own_folders.len() == 1u64
+    assert ev.own_folders[0].folder_name == "Weapons" && ev.own_folders[0].item_ids.len() == 1u64
+    assert ev.own_folders[0].item_ids[0].0 == 65537u32 && ev.own_folders[0].item_ids[0].1 == 1u32
+
+    // Incremental folder add deduplicates existing names and appends new ones.
+    let add_dup = craft_rpc_payload("ClientAddFolderToInventoryComponent", [wire_object(7693u32), wire_text("Weapons"), wire_whole(0i32)], WireItems.none())?
+    let add_new = craft_rpc_payload("ClientAddFolderToInventoryComponent", [wire_object(7693u32), wire_text("Resources"), wire_whole(0i32)], WireItems.none())?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, add_dup)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, add_new)? == 1u64
+    assert ev.own_folders.len() == 2u64 && ev.own_folders[1].folder_name == "Resources"
+
+    // Engram unlock records class GUID/path and bTekGram flag, deduplicating repeats.
+    let engram = craft_rpc_payload("ClientNotifyUnlockedEngram", [wire_object(323u32), wire_bit(true)], WireItems.none())?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, engram)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, engram)? == 1u64
+    assert ev.engrams_unlocked == 2u64 && ev.unlocked_engrams.len() == 1u64
+    assert ev.unlocked_engrams[0].class_guid == 323u32 && ev.unlocked_engrams[0].is_tek_gram
+
+    // ClientUsedActorItem rejects foreign GUID and records own item ID.
+    let bad_use = craft_rpc_payload("ClientUsedActorItem", [wire_object(7800u32), wire_pair(65537u32, 9u32)], WireItems.none())?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, bad_use)? == 1u64
+    assert ev.used_items_received == 0u64
+    let ok_use = craft_rpc_payload("ClientUsedActorItem", [wire_object(7693u32), wire_pair(65537u32, 9u32)], WireItems.none())?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, ok_use)? == 1u64
+    assert ev.used_items_received == 1u64 && ev.last_used_item.0 == 65537u32 && ev.last_used_item.1 == 9u32
+}
+
+test "ClientAddActorItemToFolder stores folder membership, ClientInsertActorItem orders, and durability seeds from ItemNetInfo" {
+    let cache = craft_guid_cache()
+    let ev = LiveRpcEvents.empty()
+    ev.note_own_inventory(7693u32)
+    let it = wire_type("{ItemNetInfo}")
+    let info_a = it.nothing()
+    info_a.parts[0] = wire_object(323u32)
+    info_a.parts[it.at("ItemID")] = wire_pair(65537u32, 10u32)
+    info_a.parts[it.at("ItemDurability")] = wire_float(55.5f32)
+    let info_b = it.nothing()
+    info_b.parts[0] = wire_object(323u32)
+    info_b.parts[it.at("ItemID")] = wire_pair(65537u32, 11u32)
+    info_b.parts[it.at("ItemDurability")] = wire_float(88.0f32)
+    let info_c = it.nothing()
+    info_c.parts[0] = wire_object(323u32)
+    info_c.parts[it.at("ItemID")] = wire_pair(65537u32, 12u32)
+    info_c.parts[it.at("ItemDurability")] = wire_float(22.25f32)
+
+    let known = WireItems { known: [WireItem { object: 323u32, rounds: 0u32, hardness: 0.0f32, scores: true }] }
+    let add_folder = craft_rpc_payload("ClientAddActorItemToFolder", [wire_object(7693u32), info_a, wire_bit(false), wire_bit(false), wire_text("Tools")], known.clone())?
+    let add_b = craft_rpc_payload("ClientAddActorItem", [wire_object(7693u32), info_b, wire_bit(false), wire_bit(false)], known.clone())?
+    let ins_c = craft_rpc_payload("ClientInsertActorItem", [wire_object(7693u32), info_c, wire_pair(65537u32, 10u32)], known)?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, add_folder)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, add_b)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, ins_c)? == 1u64
+
+    assert ev.own_folders.len() == 1u64 && ev.own_folders[0].folder_name == "Tools"
+    assert ev.own_folders[0].item_ids.len() == 1u64
+    assert ev.own_folders[0].item_ids[0].0 == 65537u32 && ev.own_folders[0].item_ids[0].1 == 10u32
+    assert ev.inventory_items.len() == 3u64
+    assert ev.inventory_items[0].item_id2 == 10u32
+    assert ev.inventory_items[1].item_id2 == 12u32
+    assert ev.inventory_items[2].item_id2 == 11u32
+    assert rep_abs_close(ev.inventory_items[0].item_durability ?? 0.0f32, 55.5f32)
+    assert rep_abs_close(ev.inventory_items[1].item_durability ?? 0.0f32, 22.25f32)
+    assert rep_abs_close(ev.inventory_items[2].item_durability ?? 0.0f32, 88.0f32)
+}
+
 @tag("game-files")
 test "frozen legacy three-field queue packets decode and live item metadata resolves from cooked client data" {
     provide { std.sys.Host } {

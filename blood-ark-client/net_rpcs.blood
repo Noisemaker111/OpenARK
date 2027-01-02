@@ -360,6 +360,7 @@ priv fn apply_replicated_add_item(
     let ammo = item.parts[t.at("WeaponClipAmmo")].n.to_u32()
     let craft_queue = item.parts[t.at("CraftQueue")].n.to_u32().to_u16()
     let next_craft = std.f64.from_bits(item.parts[t.at("NextCraftCompletionTime")].n)
+    let durability = item.parts[t.at("ItemDurability")].f32()
     let name = guid_cache.complete_item_path(class)
     let blueprint = item.parts[t.at("bIsBlueprint")].n != 0u64
     let engram = item.parts[t.at("bIsEngram")].n != 0u64
@@ -369,6 +370,7 @@ priv fn apply_replicated_add_item(
     set_replicated_item_flags(mut items, id1, id2, worn, blueprint, engram, hidden, allow_removal)
     let _ = set_replicated_item_details(mut items, id1, id2, .Some(worn), ammo, .Some(slot))
     let _ = set_replicated_item_craft(mut items, id1, id2, worn, craft_queue, next_craft)
+    let _ = set_replicated_item_durability(mut items, id1, id2, durability)
 }
 
 /// Takes in a call the server makes on the player's own controller or body: what was said, which items came, changed and went.
@@ -405,7 +407,61 @@ pub fn decode_server_client_rpc_block_with_cache(
                 events.own_sync_count += 1u64
             }
         }
-        "ClientSendFolderData" => { events.folder_updates += 1u64 }
+        "ClientSendFolderData" => {
+            let inventory = h.word("forInventory")
+            let inv_guid = inventory.n.to_u32()
+            if inv_guid == 0u32 { return 1u64 }
+            if !events.is_remote(inventory) && events.is_foreign_own_inventory(inv_guid) { return 1u64 }
+            let ft = wire_type("{ServerCustomFolder}")
+            let decoded = Vec.new<ReplicatedCustomFolder>()
+            for f in h.word("ServerCustomFolder").parts {
+                let ids = Vec.new<(u32, u32)>()
+                for id_v in f.parts[ft.at("CustomFolderItemIds")].parts {
+                    ids.push((id_v.parts[0].n.to_u32(), id_v.parts[1].n.to_u32()))
+                }
+                decoded.push(ReplicatedCustomFolder {
+                    inventory_comp_type: f.parts[ft.at("InventoryCompType")].i32(),
+                    folder_name: f.parts[ft.at("FolderName")].text.clone(),
+                    item_ids: move ids,
+                })
+            }
+            if events.is_remote(inventory) {
+                events.remote_folders = move decoded
+            } else {
+                if events.own_inventory_guid == 0u32 { events.note_own_inventory(inv_guid) }
+                events.own_folders = move decoded
+            }
+            events.folder_updates += 1u64
+            events.inventory_revision += 1u64
+        }
+        "ClientAddFolderToInventoryComponent" => {
+            let inventory = h.word("forInventory")
+            let inv_guid = inventory.n.to_u32()
+            if inv_guid == 0u32 { return 1u64 }
+            if !events.is_remote(inventory) && events.is_foreign_own_inventory(inv_guid) { return 1u64 }
+            let folder_name = h.word("NewCustomFolderName").text.clone()
+            let comp_type = h.word("InventoryCompType").i32()
+            if events.is_remote(inventory) {
+                add_replicated_folder(mut events.remote_folders, comp_type, folder_name)
+            } else {
+                if events.own_inventory_guid == 0u32 { events.note_own_inventory(inv_guid) }
+                add_replicated_folder(mut events.own_folders, comp_type, folder_name)
+            }
+            events.folder_updates += 1u64
+            events.inventory_revision += 1u64
+        }
+        "ClientUsedActorItem" => {
+            let inventory = h.word("forInventory")
+            if inventory.n == 0u64 { return 1u64 }
+            if !events.is_remote(inventory) && events.is_foreign_own_inventory(inventory.n.to_u32()) { return 1u64 }
+            let id = h.word("ItemID")
+            let (id1, id2) = (id.parts[0].n.to_u32(), id.parts[1].n.to_u32())
+            if !events.is_remote(inventory) && events.own_inventory_guid == 0u32 {
+                events.note_own_inventory(inventory.n.to_u32())
+            }
+            events.last_used_item = (id1, id2)
+            events.used_items_received += 1u64
+        }
         "ClientUpdateInventoryCraftQueue" => {
             let inv = h.word("forInventory")
             let inv_guid = inv.n.to_u32()
@@ -447,21 +503,40 @@ pub fn decode_server_client_rpc_block_with_cache(
         "ClientAddActorItem" | "ClientAddActorItemToFolder" | "ClientInsertActorItem" => {
             let t = h.call.words[h.call.at("itemInfo")].ty.clone()
             let item = h.word("itemInfo")
+            let id = item.parts[t.at("ItemID")].clone()
+            let (id1, id2) = (id.parts[0].n.to_u32(), id.parts[1].n.to_u32())
             let worn = if h.call.name == "ClientInsertActorItem" {
                 false
             } else {
                 h.word("bEquipItem").n != 0u64
             }
             let inventory = h.word("forInventory")
-            if events.is_remote(inventory) {
-                events.items_received += 1u64
-                apply_replicated_add_item(mut events.remote_inventory_items, item, worn, guid_cache, t)
-            } else {
+            let is_rem = events.is_remote(inventory)
+            if !is_rem {
                 let inv_guid = inventory.n.to_u32()
                 if events.is_foreign_own_inventory(inv_guid) { return 1u64 }
                 events.items_received += 1u64
                 if events.own_inventory_guid == 0u32 { events.note_own_inventory(inv_guid) }
                 apply_replicated_add_item(mut events.inventory_items, item, worn, guid_cache, t)
+            } else {
+                events.items_received += 1u64
+                apply_replicated_add_item(mut events.remote_inventory_items, item, worn, guid_cache, t)
+            }
+            if h.call.name == "ClientAddActorItemToFolder" {
+                let folder_name = h.word("ToFolder").text.clone()
+                if is_rem {
+                    add_item_to_replicated_folder(mut events.remote_folders, folder_name, id1, id2)
+                } else {
+                    add_item_to_replicated_folder(mut events.own_folders, folder_name, id1, id2)
+                }
+            } else if h.call.name == "ClientInsertActorItem" {
+                let after = h.word("InsertAfterItemID")
+                let (after1, after2) = (after.parts[0].n.to_u32(), after.parts[1].n.to_u32())
+                if is_rem {
+                    move_replicated_item_after(mut events.remote_inventory_items, id1, id2, after1, after2)
+                } else {
+                    move_replicated_item_after(mut events.inventory_items, id1, id2, after1, after2)
+                }
             }
         }
         "ClientUpdateItemDurability" => {
@@ -543,7 +618,26 @@ pub fn decode_server_client_rpc_block_with_cache(
             }
             events.item_qty_updates += 1u64
         }
-        "ClientNotifyUnlockedEngram" => { events.engrams_unlocked += 1u64 }
+        "ClientNotifyUnlockedEngram" => {
+            let cls_guid = h.word("ItemClass").n.to_u32()
+            let cls_path = if cls_guid != 0u32 { guid_cache.full_path(cls_guid) } else { "" }
+            let is_tek = h.word("bTekGram").n != 0u64
+            let seen = false
+            for e in events.unlocked_engrams {
+                if (cls_guid != 0u32 && e.class_guid == cls_guid) || (!cls_path.is_empty() && e.class_path == cls_path) {
+                    seen = true
+                    break
+                }
+            }
+            if !seen {
+                events.unlocked_engrams.push(ReplicatedUnlockedEngram {
+                    class_guid: cls_guid,
+                    class_path: cls_path,
+                    is_tek_gram: is_tek,
+                })
+            }
+            events.engrams_unlocked += 1u64
+        }
         "ClientSetViewTarget" => {
             events.view_target_guid = h.word("A").n.to_u32()
             events.view_target_updates += 1u64
@@ -586,6 +680,72 @@ pub fn decode_server_client_rpc_block_with_cache(
 /// Whether it is of the box or creature whose bag is open, not of the player's own.
 fn LiveRpcEvents.is_remote(e: LiveRpcEvents, inventory: WireValue) -> bool { inventory.n != 0u64 && inventory.n.to_u32() == e.remote_inventory_guid }
 
+/// One replicated custom inventory folder (`FServerCustomFolder`).
+@derive(Eq, Show)
+pub struct ReplicatedCustomFolder {
+    pub inventory_comp_type: i32
+    pub folder_name: str
+    pub item_ids: Vec<(u32, u32)>
+}
+
+/// One unlocked engram notice (`ClientNotifyUnlockedEngram`).
+@derive(Eq, Show)
+pub struct ReplicatedUnlockedEngram {
+    pub class_guid: u32
+    pub class_path: str
+    pub is_tek_gram: bool
+}
+
+priv fn add_replicated_folder(mut folders: Vec<ReplicatedCustomFolder>, comp_type: i32, folder_name: str) {
+    if folder_name.is_empty() { return }
+    for f in folders {
+        if f.inventory_comp_type == comp_type && f.folder_name == folder_name {
+            return
+        }
+    }
+    folders.push(ReplicatedCustomFolder {
+        inventory_comp_type: comp_type,
+        folder_name: folder_name.clone(),
+        item_ids: Vec.new<(u32, u32)>(),
+    })
+}
+
+priv fn add_item_to_replicated_folder(mut folders: Vec<ReplicatedCustomFolder>, folder_name: str, id1: u32, id2: u32) {
+    if folder_name.is_empty() || (id1 == 0u32 && id2 == 0u32) { return }
+    for i in 0..folders.len() {
+        if folders[i].folder_name == folder_name {
+            for existing in folders[i].item_ids {
+                if existing.0 == id1 && existing.1 == id2 { return }
+            }
+            folders[i].item_ids.push((id1, id2))
+            return
+        }
+    }
+    let ids = Vec.new<(u32, u32)>()
+    ids.push((id1, id2))
+    folders.push(ReplicatedCustomFolder {
+        inventory_comp_type: 0i32,
+        folder_name: folder_name.clone(),
+        item_ids: move ids,
+    })
+}
+
+/// Orders item `(id1, id2)` immediately after `(after1, after2)` inside `items`.
+priv fn move_replicated_item_after(mut items: Vec<ReplicatedInventoryItem>, id1: u32, id2: u32, after1: u32, after2: u32) {
+    if (id1 == 0u32 && id2 == 0u32) || (after1 == 0u32 && after2 == 0u32) { return }
+    let src_opt: Option<u64> = .None
+    let dst_opt: Option<u64> = .None
+    for i in 0..items.len() {
+        if items[i].item_id1 == id1 && items[i].item_id2 == id2 { src_opt = .Some(i) }
+        if items[i].item_id1 == after1 && items[i].item_id2 == after2 { dst_opt = .Some(i) }
+    }
+    let (.Some(src), .Some(dst)) = (src_opt, dst_opt) else { return }
+    if src == dst || src == dst + 1u64 { return }
+    let moved = items.remove(src) catch { std.NotFound { .. } => return }
+    let insert_at = if src < dst { dst } else { dst + 1u64 }
+    items.insert(insert_at, moved) catch { std.NotFound { .. } => return }
+}
+
 /// Live Server -> Client RPC telemetry collected by `LiveUdpSession` (movement, combat, harvesting, crafting, mounting, chat).
 pub struct LiveRpcEvents {
     pub harvest_anims_received: u64
@@ -618,6 +778,10 @@ pub struct LiveRpcEvents {
     pub remote_sync_active: bool
     pub remote_sync_complete: bool
     pub folder_updates: u64
+    pub own_folders: Vec<ReplicatedCustomFolder>
+    pub remote_folders: Vec<ReplicatedCustomFolder>
+    pub used_items_received: u64
+    pub last_used_item: (u32, u32)
     pub craft_queue_updates: u64
     /// Own inventory craft queue entries from `ClientUpdateInventoryCraftQueue`.
     pub craft_queue_entries: Vec<ReplicatedCraftQueueEntry>
@@ -636,6 +800,7 @@ pub struct LiveRpcEvents {
     pub unread_actors: Set<u32>
     /// `ClientNotifyUnlockedEngram` notices.
     pub engrams_unlocked: u64
+    pub unlocked_engrams: Vec<ReplicatedUnlockedEngram>
     pub held_weapon_ch: u32
     pub held_weapon_guid: u32
     pub held_weapon_arch: str
@@ -705,6 +870,10 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
         remote_sync_active: false,
         remote_sync_complete: false,
         folder_updates: 0u64,
+        own_folders: Vec.new<ReplicatedCustomFolder>(),
+        remote_folders: Vec.new<ReplicatedCustomFolder>(),
+        used_items_received: 0u64,
+        last_used_item: (0u32, 0u32),
         craft_queue_updates: 0u64,
         craft_queue_entries: Vec.new<ReplicatedCraftQueueEntry>(),
         remote_craft_queue_entries: Vec.new<ReplicatedCraftQueueEntry>(),
@@ -715,6 +884,7 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
         unread_classes: Vec.new<str>(),
         unread_actors: Set.new<u32>(),
         engrams_unlocked: 0u64,
+        unlocked_engrams: Vec.new<ReplicatedUnlockedEngram>(),
         held_weapon_ch: 0u32,
         held_weapon_guid: 0u32,
         held_weapon_arch: "",
