@@ -217,3 +217,31 @@ test "SlotAsCanvasSlot returns CanvasPanelSlot from Widget.Slot and BrainCompone
     let q2: Vec<Value> = []
     assert (host.call_native(.Some(ai), .Some("PrimalDinoAIController"), "IsLogicPaused", mut q2) catch { _ => .None }) == .Some(.Bool(false))
 }
+
+test "SpawnMissionWeapon validates item/weapon classes and spawns mission weapon" {
+    let host = ArkNativeHost.new()
+    let mission = host.memory.spawn_object("TestMission", "MissionType")
+    let player = host.memory.spawn_object("TestPlayer", "ShooterCharacter")
+
+    // Null player => null.
+    let a_null: Vec<Value> = [.Object(.None), .Class(.Some("PrimalItem_TestWeapon")), .Float(1.0f32), .Bool(false)]
+    assert (host.call_native(.Some(mission), .Some("MissionType"), "SpawnMissionWeapon", mut a_null) catch { _ => .None }) == .Some(.Object(.None))
+
+    // Non-weapon item class => null.
+    host.memory.register_class(ClassDef.new("PrimalItem_NoWeapon", .Some("PrimalItem")))
+    let a_noweap: Vec<Value> = [.Object(.Some(player)), .Class(.Some("PrimalItem_NoWeapon")), .Float(1.0f32), .Bool(false)]
+    assert (host.call_native(.Some(mission), .Some("MissionType"), "SpawnMissionWeapon", mut a_noweap) catch { _ => .None }) == .Some(.Object(.None))
+
+    // Valid item with WeaponTemplate => creates MissionInventory and spawns weapon.
+    host.memory.register_class(ClassDef.new("ShooterWeapon_TestMission", .Some("ShooterWeapon")))
+    host.memory.register_class(ClassDef.new("PrimalItem_TestMissionWeap", .Some("PrimalItem")))
+    let cdo = host.default_object("PrimalItem_TestMissionWeap")
+    host.keep(cdo, "WeaponTemplate", .Class(.Some("ShooterWeapon_TestMission")))
+    let a_ok: Vec<Value> = [.Object(.Some(player)), .Class(.Some("PrimalItem_TestMissionWeap")), .Float(1.0f32), .Bool(false)]
+    let res = host.call_native(.Some(mission), .Some("MissionType"), "SpawnMissionWeapon", mut a_ok) catch { _ => .None }
+    assert res is .Some(.Object(.Some(_)))
+    let .Some(.Object(.Some(weap))) = res else { assert false; return }
+    assert host.held(weap, "MyPawn").as_object() == .Some(player)
+    assert host.held(weap, "OwnerMission").as_object() == .Some(mission)
+    assert host.held(mission, "MissionInventory").as_object().is_some()
+}

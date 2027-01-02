@@ -98,7 +98,34 @@ fn ArkNativeHost.deed_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
         // @derived ShooterGameServer.pdb AMissionType::ClearDinoAIForcedTargetActor (0x384120)
         "cleardinoaiforcedtargetactor" => .Some(.Bool(who.is_some()))
         // @derived ShooterGameServer.pdb AMissionType::SpawnMissionWeapon
-        "spawnmissionweapon" => if who.is_none() { .Some(.Object(.None)) } else { return .None }
+        "spawnmissionweapon" => {
+            let .Some(player) = who else { return .Some(.Some(.Object(.None))) }
+            let item_class = class_arg_name(arg_at(args, 1))
+            if item_class.is_empty() || !host.class_is_child_of(item_class, "PrimalItem") { return .Some(.Some(.Object(.None))) }
+            let cdo = host.default_object(item_class)
+            let weapon_class = class_arg_name(host.held(cdo, "WeaponTemplate"))
+            if weapon_class.is_empty() || !host.class_is_child_of(weapon_class, "ShooterWeapon") { return .Some(.Some(.Object(.None))) }
+            let bag: ObjectId = match host.held(id, "MissionInventory").as_object() {
+                .Some(b) => b,
+                .None => {
+                    let b = host.memory.spawn_object("MissionInventory", "PrimalInventoryComponent")
+                    host.set_owner(b, id)
+                    host.keep(id, "MissionInventory", .Object(.Some(b)))
+                    b
+                }
+            }
+            let item_opt: Option<ObjectId> = match host.try_native(bag, "AddNewItem", [arg_at(args, 1), .Object(.Some(bag))]) {
+                .Some(v) => v.as_object(),
+                .None => .None,
+            }
+            let weapon = host.spawn_actor_at(weapon_class, host.get_actor_location(player), .Some(player))
+            host.keep(weapon, "MyPawn", .Object(.Some(player)))
+            host.keep(weapon, "OwnerMission", .Object(.Some(id)))
+            if item_opt is .Some(item) {
+                host.keep(weapon, "AssociatedPrimalItem", .Object(.Some(item)))
+            }
+            .Some(.Object(.Some(weapon)))
+        }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::CarryCharacter
         "carrycharacter" => if who.is_none() { .Some(.Bool(false)) } else { return .None }
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::BPConsumeInventoryFoodItem, ConsumeInventoryFoodItem MyDinoSettingsCDO, bIsManualFoodEat
