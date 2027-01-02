@@ -128,10 +128,36 @@ pub fn UmgDocument.remove_from_parent(mut doc: UmgDocument, id: u64) {
 pub fn UmgDocument.set_slot_padding(mut doc: UmgDocument, child: u64, m: UmgMargin) { doc.nodes[child].slot.padding = m }
 
 /// @derived UHorizontalBoxSlot::SetHorizontalAlignment, UOverlaySlot::SetHorizontalAlignment (ShooterGame.pdb)
-pub fn UmgDocument.set_slot_h_align(mut doc: UmgDocument, child: u64, a: UmgHAlign) { doc.nodes[child].slot.h_align = a }
+pub fn UmgDocument.set_slot_h_align(mut doc: UmgDocument, child: u64, a: UmgHAlign) {
+    let raw = match a { .Fill => 0u64, .Left => 1u64, .Center => 2u64, .Right => 3u64 }
+    let heard = blood_ark_functions.Heard {}
+    let out_raw = if doc.nodes[child].parent_id is .Some(p) && doc.nodes[p].class_name == "Overlay" {
+        let slot = blood_ark_functions.Nl_UOverlaySlot {}
+        blood_ark_functions.u_overlay_slot_set_horizontal_alignment(mut slot, raw, heard)
+        slot.horizontal_alignment.to_u64()
+    } else {
+        let slot = blood_ark_functions.Nl_UHorizontalBoxSlot {}
+        blood_ark_functions.u_horizontal_box_slot_set_horizontal_alignment(mut slot, raw, heard)
+        slot.horizontal_alignment.to_u64()
+    }
+    doc.nodes[child].slot.h_align = match out_raw { 1u64 => .Left, 2u64 => .Center, 3u64 => .Right, _ => .Fill }
+}
 
 /// @derived UHorizontalBoxSlot::SetVerticalAlignment, UOverlaySlot::SetVerticalAlignment (ShooterGame.pdb)
-pub fn UmgDocument.set_slot_v_align(mut doc: UmgDocument, child: u64, a: UmgVAlign) { doc.nodes[child].slot.v_align = a }
+pub fn UmgDocument.set_slot_v_align(mut doc: UmgDocument, child: u64, a: UmgVAlign) {
+    let raw = match a { .Fill => 0u64, .Top => 1u64, .Center => 2u64, .Bottom => 3u64 }
+    let heard = blood_ark_functions.Heard {}
+    let out_raw = if doc.nodes[child].parent_id is .Some(p) && doc.nodes[p].class_name == "Overlay" {
+        let slot = blood_ark_functions.Nl_UOverlaySlot {}
+        blood_ark_functions.u_overlay_slot_set_vertical_alignment(mut slot, raw, heard)
+        slot.vertical_alignment.to_u64()
+    } else {
+        let slot = blood_ark_functions.Nl_UHorizontalBoxSlot {}
+        blood_ark_functions.u_horizontal_box_slot_set_vertical_alignment(mut slot, raw, heard)
+        slot.vertical_alignment.to_u64()
+    }
+    doc.nodes[child].slot.v_align = match out_raw { 1u64 => .Top, 2u64 => .Center, 3u64 => .Bottom, _ => .Fill }
+}
 
 /// @derived UCanvasPanelSlot::SetPosition (ShooterGame.pdb)
 pub fn UmgDocument.set_position(mut doc: UmgDocument, child: u64, x: f32, y: f32) {
@@ -193,9 +219,16 @@ pub fn UmgDocument.hold_size(mut doc: UmgDocument, id: u64, kind: UmgSizeKind, s
     let box = blood_ark_functions.USizeBox {}
     let sbox = blood_ark_functions.SBox {}
     let heard = blood_ark_functions.Heard {}
+    let nbox = blood_ark_functions.Nl_USizeBox {}
     match kind {
-        .Width => doc.nodes[id].width_override = size
-        .Height => doc.nodes[id].height_override = size
+        .Width => {
+            if size is .Some(v) { blood_ark_functions.u_size_box_set_width_override(mut nbox, std.f32.to_bits(v).to_u64(), mut heard) } else { blood_ark_functions.u_size_box_clear_width_override(mut nbox, mut heard) }
+            doc.nodes[id].width_override = if nbox.b_override_width_override { .Some(nbox.width_override) } else { .None }
+        }
+        .Height => {
+            if size is .Some(v) { blood_ark_functions.u_size_box_set_height_override(mut nbox, std.f32.to_bits(v).to_u64(), mut heard) } else { blood_ark_functions.u_size_box_clear_height_override(mut nbox, mut heard) }
+            doc.nodes[id].height_override = if nbox.b_override_height_override { .Some(nbox.height_override) } else { .None }
+        }
         .MinWidth => {
             if size is .Some(v) { box.set_min_desired_width(v, mut sbox, mut heard) } else { box.clear_min_desired_width(mut sbox, mut heard) }
             doc.nodes[id].min_desired_w = if box.b_override_min_desired_width { .Some(box.min_desired_width) } else { .None }

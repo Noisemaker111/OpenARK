@@ -163,4 +163,22 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
         b_is_toggle_button: true, b_is_toggled_on: true, enabled_state_value: true,
     }
     assert cbget.get_border(mut heard) == 3u64
+
+    let nbox = blood_ark_functions.Nl_USizeBox {}
+    blood_ark_functions.u_size_box_set_width_override(mut nbox, std.f32.to_bits(120.0f32).to_u64(), mut heard)
+    assert nbox.b_override_width_override && nbox.width_override == 120.0f32
+    blood_ark_functions.u_size_box_clear_width_override(mut nbox, mut heard)
+    assert !nbox.b_override_width_override
+    blood_ark_functions.u_size_box_set_height_override(mut nbox, std.f32.to_bits(80.0f32).to_u64(), mut heard)
+    assert nbox.b_override_height_override && nbox.height_override == 80.0f32
+    blood_ark_functions.u_size_box_clear_height_override(mut nbox, mut heard)
+    assert !nbox.b_override_height_override
+    let hsl = blood_ark_functions.Nl_UHorizontalBoxSlot {}
+    blood_ark_functions.u_horizontal_box_slot_set_horizontal_alignment(mut hsl, 2u64, heard)
+    blood_ark_functions.u_horizontal_box_slot_set_vertical_alignment(mut hsl, 3u64, heard)
+    assert hsl.horizontal_alignment == 2u8 && hsl.vertical_alignment == 3u8
+    let osl = blood_ark_functions.Nl_UOverlaySlot {}
+    blood_ark_functions.u_overlay_slot_set_horizontal_alignment(mut osl, 1u64, heard)
+    blood_ark_functions.u_overlay_slot_set_vertical_alignment(mut osl, 2u64, heard)
+    assert osl.horizontal_alignment == 1u8 && osl.vertical_alignment == 2u8
 }
