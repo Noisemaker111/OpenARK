@@ -134,3 +134,19 @@ test "expr cat merges contiguous raw byte leaves into one scalar leaf" {
     let is_cat = match a.nodes[gap.to_u64()].op { .Cat { .. } => true, _ => false }
     assert(is_cat)
 }
+
+test "expr bitwise does not treat arbitrary nonzero constants as all-ones" {
+    let a = ExprArena.new()
+    let x = a.named(64u32, "x")
+    let one = a.const_u64(1u64, 64u32)
+    let neg1 = a.const_i64(-1i64, 64u32)
+    let zero = a.const_u64(0u64, 64u32)
+    let or_one = a.bitwise(BOP_OR, one, x)
+    let and_one = a.bitwise(BOP_AND, one, x)
+    assert(or_one != one)
+    assert(and_one != x)
+    assert(a.bitwise(BOP_AND, neg1, x) == x)
+    assert(a.bitwise(BOP_OR, neg1, x) == neg1)
+    assert(a.bitwise(BOP_AND, zero, x) == zero)
+    assert(a.bitwise(BOP_OR, zero, x) == x)
+}

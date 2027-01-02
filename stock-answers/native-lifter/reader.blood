@@ -2778,6 +2778,24 @@ pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, m
                 }
             }
         }
+        // Case C2a: MSVC x64 scalar deleting destructor (`call/jmp qword ptr [vtable + 0]` with `edx == 1`)
+        // when the receiver is an untyped ref-counted pointer (e.g. `TRefCountPtr<FRHI*>::~TRefCountPtr`).
+        if slot == 0i64 && insn.op0.kind == OP_MEM && insn.op0.disp == 0i64 {
+            let rdx_v = s.get_reg(mut r.arena, REG_RDX)
+            if r.arena.is_const_val(rdx_v, 1u64) {
+                if r.arena.nodes[rcx.to_u64()].op.clone() is .Ptr { base_sym, off: 0i64 } {
+                    if r.allocs.contains(base_sym) && !s.freed.contains(base_sym) {
+                        let _ = s.freed.insert(base_sym)
+                    }
+                }
+                let args = Vec.new<u32>()
+                args.push(rcx)
+                args.push(rdx_v)
+                s.calls.push(CallRecord { cond: NODE_ONE, name: ">operator delete", args: args, arg_kinds: ["thing", "u32"] })
+                s.set_reg(mut r.arena, REG_RAX, rcx)
+                return
+            }
+        }
         // Case C2: UE4 `FReferenceControllerBase::DestroyObject` (`TSharedPtr`/`TSharedRef` refcount -> 0):
         // `[lock] dec dword ptr [reg]; jne skip; mov rcx, [reg+8]; call qword ptr [reg+0x10]`
         // No C++ vtable is ever decremented at offset 0, so a written `[base+0]` with `disp==0x10` is uniquely a ref-controller destroy callback.
@@ -3322,7 +3340,12 @@ fn SymReader.try_ue4_container_intrinsic(mut r: SymReader, pe: PeImage, syms: Sy
 
     // TSizedHeapAllocator / TSizedInlineAllocator / TBitArray
     if owner.starts_with("TSizedHeapAllocator<") || owner.starts_with("TSizedInlineAllocator<") {
-        if method.starts_with("~ForElementType") || method.starts_with("ForElementType") || method == "ResizeAllocation" {
+        if method.starts_with("ForElementType") {
+            let _ = try { r.store_mem(mut pl, rcx, z64, mut s)? } catch { _ => {} }
+            s.set_reg(mut r.arena, REG_RAX, rcx)
+            return true
+        }
+        if method.starts_with("~ForElementType") || method == "ResizeAllocation" {
             s.set_reg(mut r.arena, REG_RAX, z64)
             return true
         }
@@ -3443,6 +3466,8 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "InitializeCriticalSection" || cname == "EnterCriticalSection"
         || cname == "LeaveCriticalSection" || cname == "DeleteCriticalSection"
         || cname == "InitializeCriticalSectionAndSpinCount" || cname == "SetCriticalSectionSpinCount"
+        || cname == "InitializeSRWLock" || cname == "AcquireSRWLockShared" || cname == "AcquireSRWLockExclusive"
+        || cname == "ReleaseSRWLockShared" || cname == "ReleaseSRWLockExclusive"
         || cname == "_lock" || cname == "_unlock" {
         if cname.ends_with("security_check_cookie") {
             let args = Vec.new<u32>()
@@ -3774,7 +3799,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, rcx)
         return true
     }
-    if cname == "TryEnterCriticalSection" {
+    if cname == "TryEnterCriticalSection" || cname == "TryAcquireSRWLockShared" || cname == "TryAcquireSRWLockExclusive" {
         let o = r.arena.const_u64(1u64, 64u32)
         s.set_reg(mut r.arena, REG_RAX, o)
         return true
@@ -5406,13 +5431,6 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
             rcx
         }
         s.set_reg(mut r.arena, REG_RAX, res)
-        return true
-    }
-    if cname == "FDelegateHandle::FDelegateHandle" {
-        let dst = s.get_reg(mut r.arena, REG_RCX)
-        let one64 = r.arena.const_u64(1u64, 64u32)
-        r.store_mem(mut pl, dst, one64, mut s)?
-        s.set_reg(mut r.arena, REG_RAX, dst)
         return true
     }
 

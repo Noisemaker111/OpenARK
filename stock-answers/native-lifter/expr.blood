@@ -1743,11 +1743,18 @@ pub fn ExprArena.bitwise(mut ea: ExprArena, op: u8, a_in: u32, b_in: u32) -> u32
     }
     if ea.is_const_any(a) {
         let (alo, ahi) = ea.const_u128_val(a)
-        let ones = alo != 0u64 || ahi != 0u64
-        if op == BOP_AND { return if ones { b } else { a } }
-        if op == BOP_OR { return if ones { a } else { b } }
-        if !ones { return b }
-        if w == 1u32 && !ea.is_unk(b) { return ea.no(b) }
+        let is_zero = alo == 0u64 && ahi == 0u64
+        let is_all_ones = ea.is_const_neg_one(a)
+        if op == BOP_AND {
+            if is_zero { return a }
+            if is_all_ones { return b }
+        } else if op == BOP_OR {
+            if is_zero { return b }
+            if is_all_ones { return a }
+        } else {
+            if is_zero { return b }
+            if is_all_ones && w == 1u32 && !ea.is_unk(b) { return ea.no(b) }
+        }
     }
     if op == BOP_XOR {
         let xr = 0u32
