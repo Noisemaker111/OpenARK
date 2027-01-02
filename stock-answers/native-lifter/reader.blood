@@ -3419,6 +3419,8 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
             || cname == "APrimalTargetableActor::AdjustDamage"
             || cname == "FAttachedInstancedHarvestingElement::ReceiveComponentDamage") && r.call_depth >= 2u32)
         || (cname == "APrimalTargetableActor::TakeDamage" && r.call_depth >= 1u32)
+        || (cname == "APrimalCharacter::TakeDamage" && r.call_depth >= 1u32)
+        || (cname == "UPrimalItem::InitFromNetInfo" && r.call_depth >= 1u32)
         || (cname == "UPrimalItem::IncrementItemQuantity" && r.call_depth >= 1u32)
         || (cname == "UPrimalItem::RemoveItemFromInventory" && r.call_depth >= 1u32) {
         let args = Vec.new<u32>()
@@ -3502,7 +3504,8 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         }
         return true
     }
-    if cname == "APrimalStructure::CanPickupStructureFromRecentPlacement"
+    if cname == "AShooterCharacter::SetCurrentWeapon"
+        || cname == "APrimalStructure::CanPickupStructureFromRecentPlacement"
         || cname == "AActor::GetAttachedActors"
         || cname == "FMulticastDelegateBase<FWeakObjectPtr>::AddInternal"
         || cname == "TMulticastScriptDelegate<FWeakObjectPtr>::AddInternal"
