@@ -1577,8 +1577,22 @@ pub fn decode_actor_rpc_block(
             events.character_rpc_events += 1u64
             1u64
         }
+        "ClientDidPoop" => {
+            let heard = blood_ark_functions.Heard { on: false }
+            let ch = blood_ark_functions.APrimalCharacter {}
+            ch.client_did_poop_implementation(mut heard)
+            events.character_rpc_events += 1u64
+            1u64
+        }
+        "ClientFailedPoop" => {
+            let heard = blood_ark_functions.Heard { on: false }
+            let ch = blood_ark_functions.APrimalCharacter {}
+            ch.client_failed_poop_implementation(mut heard)
+            events.character_rpc_events += 1u64
+            1u64
+        }
         "ClientOrderedMoveTo" | "ClientOrderedAttackTarget" | "ClientNotifyLevelUp"
-        | "ClientFailedPoop" | "ClientDidPoop" | "ClientEndRagdollUpdate"
+        | "ClientEndRagdollUpdate"
         | "ClientRagdollUpdate" | "ClientPlayAnimation" | "ClientStopAnimation"
         | "ClientSyncAnimation" | "DeathHarvestingFadeOut" | "LocalUnpossessed"
         | "NetAddCharacterMovementImpulse" | "NetDidLand" | "NetForceUpdateAimedCharacters"
@@ -1619,8 +1633,8 @@ pub fn decode_actor_rpc_block(
         "MultiUpdateMissionData_Int" | "MultiUpdateMissionData_Bool" | "MultiClearParticleIndicator"
         | "ClientUnloadMissionLevels" | "ClientSpawnEmitter" | "ClientSendMissionNotification"
         | "ClientSendMissionAlert" | "ClientMissionEvent" | "ClientMissionEligibilityResponse"
-        | "ClientLoadMissionLevels" | "SetCompaionHiddenSetting" | "ClientToggleForceMonologue"
-        | "ClientOutputAsyncLoadedFiles" | "ClientAllowVRTeleport" | "Client_AddCompanionReaction"
+        | "ClientLoadMissionLevels" | "SetCompaionHiddenSetting"
+        | "ClientOutputAsyncLoadedFiles" | "Client_AddCompanionReaction"
         | "Multi_SyncGrappleTetherLengths" | "Multi_SyncGrappleTetherLength" => {
             events.buff_rpc_events += 1u64
             1u64
@@ -1714,7 +1728,21 @@ pub fn decode_actor_rpc_block(
         }
         "ClientReservationResponse" => {
             let _ = beacon_full_and_timespan_secs(0i32, 70i32, 0i64)
+            let bc = blood_ark_functions.APartyBeaconClient {}
+            bc.client_reservation_response_implementation(h.word("ReservationResponse").n.to_u32())
             events.actor_base_rpc_events += 1u64
+            1u64
+        }
+        "ClientAllowVRTeleport" => {
+            let comp = blood_ark_functions.APrimalBuff_Companion {}
+            comp.client_allow_vr_teleport_implementation()
+            events.buff_rpc_events += 1u64
+            1u64
+        }
+        "ClientToggleForceMonologue" => {
+            let comp = blood_ark_functions.APrimalBuff_Companion {}
+            comp.client_toggle_force_monologue_implementation(h.word("Newval").n != 0u64)
+            events.buff_rpc_events += 1u64
             1u64
         }
         "RemoveDebugText" | "RemoveAllDebugStrings" | "AddDebugText"
@@ -2339,6 +2367,9 @@ pub fn decode_server_client_rpc_block_with_cache(
             events.motd_text = h.word("Message").text.clone()
         }
         "ClientStartReceivingTribeLog" => {
+            let heard = blood_ark_functions.Heard { on: false }
+            let pc = blood_ark_functions.AShooterPlayerController {}
+            pc.client_start_receiving_tribe_log_implementation(mut heard)
             events.tribe_log_lines.clear()
             events.tribe_log_receiving = true
         }
@@ -2363,7 +2394,11 @@ pub fn decode_server_client_rpc_block_with_cache(
             events.last_level_up_char = h.word("forChar").n.to_u32()
             events.last_level_up_value = h.word("NewLevel").i32()
         }
-        "ClientNotifyAdmin" => { events.is_admin_notified = true }
+        "ClientNotifyAdmin" => {
+            let pc = blood_ark_functions.AShooterPlayerController {}
+            pc.client_notify_admin_implementation()
+            events.is_admin_notified = true
+        }
         "ClientNotifyTorpidityIncrease" => { events.torpidity_warnings += 1u64 }
         "ClientNotifyHitHarvest" => { events.harvest_hits += 1u64 }
         "ClientNotifyCantHitHarvest" => { events.harvest_misses += 1u64 }
@@ -2376,7 +2411,10 @@ pub fn decode_server_client_rpc_block_with_cache(
             events.last_explorer_note_force_ui = h.word("forceShowExplorerNoteUI").n != 0u64
         }
         "ClientSetPersonalDinoTameCount" => {
-            events.personal_dino_tame_count = h.word("NewPersonalDinoTameCount").i32()
+            let count = h.word("NewPersonalDinoTameCount").i32()
+            let pc = blood_ark_functions.AShooterPlayerController {}
+            pc.client_set_personal_dino_tame_count_implementation(count)
+            events.personal_dino_tame_count = count
         }
         "ClientSetArkTributeLimits" => {
             events.tribute_limits = ReplicatedTributeLimits {
@@ -2462,7 +2500,11 @@ pub fn decode_server_client_rpc_block_with_cache(
             events.painting_ui_target_guid = h.word("ObjectToPaint").n.to_u32()
         }
         "ClientNotifyPaintFinished" => {
-            events.last_paint_success = .Some(h.word("bSuccess").n != 0u64)
+            let ok = h.word("bSuccess").n != 0u64
+            let pc = blood_ark_functions.AShooterPlayerController {}
+            pc.client_notify_paint_finished_implementation(ok)
+            let _ = config_file_ops_disabled(false)
+            events.last_paint_success = .Some(ok)
         }
         "ClientFailedRemoveSaddle" => { events.failed_remove_saddle_events += 1u64 }
         "ClientFailedToAddItemFromArkInventory" => { events.failed_ark_item_add_events += 1u64 }
@@ -2502,6 +2544,8 @@ pub fn decode_server_client_rpc_block_with_cache(
             })
         }
         "ClientClearTribeRequest" => {
+            let ch = blood_ark_functions.AShooterCharacter {}
+            ch.client_clear_tribe_request_implementation()
             events.pending_tribe_invite_name = ""
             events.pending_tribe_inviter_guid = 0u32
         }
@@ -2836,11 +2880,19 @@ pub fn decode_server_client_rpc_block_with_cache(
             events.controller_base_rpc_events += 1u64
         }
         "ClientIgnoreMoveInput" => {
-            events.ignore_move_input = h.word("bIgnore").n != 0u64
+            let b = h.word("bIgnore").n != 0u64
+            let heard = blood_ark_functions.Heard { on: false }
+            let pc = blood_ark_functions.APlayerController {}
+            pc.client_ignore_move_input_implementation(b, mut heard)
+            events.ignore_move_input = b
             events.controller_base_rpc_events += 1u64
         }
         "ClientIgnoreLookInput" => {
-            events.ignore_look_input = h.word("bIgnore").n != 0u64
+            let b = h.word("bIgnore").n != 0u64
+            let heard = blood_ark_functions.Heard { on: false }
+            let pc = blood_ark_functions.APlayerController {}
+            pc.client_ignore_look_input_implementation(b, mut heard)
+            events.ignore_look_input = b
             events.controller_base_rpc_events += 1u64
         }
         "ClientSetCinematicMode" => {
@@ -2873,12 +2925,22 @@ pub fn decode_server_client_rpc_block_with_cache(
             events.last_item_net_exec_cmd = h.word("CommandName").text.clone()
             events.controller_base_rpc_events += 1u64
         }
-        "NetSpawnActorAtLocation" | "ClientVoiceHandshakeComplete" | "ClientUpdateLevelStreamingStatus"
+        "ClientVoiceHandshakeComplete" => {
+            let pc = blood_ark_functions.APlayerController {}
+            pc.client_voice_handshake_complete_implementation()
+            events.controller_base_rpc_events += 1u64
+        }
+        "ClientRepObjRef" => {
+            let pc = blood_ark_functions.APlayerController {}
+            pc.client_rep_obj_ref_implementation(h.word("Object").n)
+            events.controller_base_rpc_events += 1u64
+        }
+        "NetSpawnActorAtLocation" | "ClientUpdateLevelStreamingStatus"
         | "ClientUnmutePlayer" | "ClientTravelInternal" | "ClientStopForceFeedback"
         | "ClientStopCameraShake" | "ClientStopCameraAnim" | "ClientSpawnCameraLensEffect"
         | "ClientSetHUD" | "ClientSetForceMipLevelsToBeResident"
         | "ClientSetCameraMode" | "ClientSetCameraFade" | "ClientSetBlockOnAsyncLoading"
-        | "ClientRetryClientRestart" | "ClientRestart" | "ClientReset" | "ClientRepObjRef"
+        | "ClientRetryClientRestart" | "ClientRestart" | "ClientReset"
         | "ClientReceiveLocalizedMessage" | "ClientPrestreamTextures" | "ClientPrepareMapChange"
         | "ClientPlaySoundAtLocation" | "ClientPlaySound" | "ClientPlayForceFeedback"
         | "ClientPlayCameraShake" | "ClientPlayCameraAnim" | "ClientNotifyRespawned"
@@ -2912,8 +2974,20 @@ pub fn decode_server_client_rpc_block_with_cache(
             }
             events.character_rpc_events += 1u64
         }
+        "ClientDidPoop" => {
+            let heard = blood_ark_functions.Heard { on: false }
+            let ch = blood_ark_functions.APrimalCharacter {}
+            ch.client_did_poop_implementation(mut heard)
+            events.character_rpc_events += 1u64
+        }
+        "ClientFailedPoop" => {
+            let heard = blood_ark_functions.Heard { on: false }
+            let ch = blood_ark_functions.APrimalCharacter {}
+            ch.client_failed_poop_implementation(mut heard)
+            events.character_rpc_events += 1u64
+        }
         "ClientOrderedMoveTo" | "ClientOrderedAttackTarget" | "ClientNotifyLevelUp"
-        | "ClientFailedPoop" | "ClientDidPoop" | "ClientEndRagdollUpdate"
+        | "ClientEndRagdollUpdate"
         | "ClientRagdollUpdate" | "ClientPlayAnimation" | "ClientStopAnimation"
         | "ClientSyncAnimation" | "DeathHarvestingFadeOut" | "LocalUnpossessed"
         | "NetAddCharacterMovementImpulse" | "NetDidLand" | "NetForceUpdateAimedCharacters"
