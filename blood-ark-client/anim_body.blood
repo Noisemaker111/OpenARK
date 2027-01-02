@@ -243,3 +243,96 @@ pub fn AnimBody.finish(mut b: AnimBody, book: AnimBook, dt: f32) -> Vec<(AnimTur
     }
     b.moments.play(book, dt)
 }
+
+/// Returns the active montage instance pointer and active montage handle from `AnimBody`
+/// via lifted `ShooterGame.exe` `UAnimInstance`.
+pub fn AnimBody.active_montage_handles(b: AnimBody) -> (u64, u64) {
+    let ptrs: Vec<u64> = []
+    let insts: Vec<blood_ark_functions.FAnimMontageInstance> = []
+    for i in 0..b.montages.len() {
+        let m = b.montages[i]
+        let handle = if m.of is .Some(of) { of.wrapping_add(1u64) } else { 0u64 }
+        ptrs.push(if handle != 0u64 { i.wrapping_add(1u64) } else { 0u64 })
+        insts.push(blood_ark_functions.FAnimMontageInstance { montage: handle, desired_weight: m.wish })
+    }
+    let ai = blood_ark_functions.UAnimInstance {
+        montage_instances_count: insts.len().to_i32(),
+        montage_instances_: ptrs,
+    }
+    (ai.get_active_montage_instance(insts), ai.get_current_active_montage(insts))
+}
+
+/// Initializes a transition pose evaluator node's cache frame counter via lifted `ShooterGame.exe`.
+@budget(max_heap_allocs: 0)
+pub fn anim_transition_evaluator_init(mode: u8, frames_to_cache: i32) -> i32 {
+    let ev = blood_ark_functions.FAnimNode_TransitionPoseEvaluator {
+        evaluator_mode: mode,
+        frames_to_cache_pose: frames_to_cache,
+    }
+    ev.initialize(blood_ark_functions.FAnimationInitializeContext {})
+    ev.cache_frames_remaining
+}
+
+/// Normalizes a bone transform slice's quaternions in-place via lifted `ShooterGame.exe`
+/// `FAnimationRuntime::NormalizeRotations`.
+pub fn anim_normalize_transform_rotations(mut pose: Vec<SkelTransform>) {
+    let items: Vec<blood_ark_functions.FTransform> = []
+    for i in 0..pose.len() {
+        let t = pose[i]
+        items.push(blood_ark_functions.FTransform {
+            rotation_x: t.rot_x, rotation_y: t.rot_y, rotation_z: t.rot_z, rotation_w: t.rot_w,
+            translation_x: t.pos_x, translation_y: t.pos_y, translation_z: t.pos_z,
+            scale3_d_x: t.scale_x, scale3_d_y: t.scale_y, scale3_d_z: t.scale_z,
+        })
+    }
+    let arr = blood_ark_functions.TArray_FTransform_TSizedDefaultAllocator_32 {
+        count: items.len().to_i32(),
+        items_: items,
+    }
+    blood_ark_functions.FAnimationRuntime.normalize_rotations_2(mut arr)
+    for i in 0..pose.len() {
+        pose[i].rot_x = arr.items_[i].rotation_x
+        pose[i].rot_y = arr.items_[i].rotation_y
+        pose[i].rot_z = arr.items_[i].rotation_z
+        pose[i].rot_w = arr.items_[i].rotation_w
+    }
+}
+
+/// Resolves a montage section index by FName hash via lifted `ShooterGame.exe` `UAnimMontage::GetSectionIndex`.
+pub fn anim_montage_section_index(section_names: [u64], target_name: u64) -> i32 {
+    let secs: Vec<blood_ark_functions.FCompositeSection> = []
+    for i in 0..section_names.len() {
+        secs.push(blood_ark_functions.FCompositeSection { section_name: section_names[i] })
+    }
+    let m = blood_ark_functions.UAnimMontage {
+        composite_sections_count: secs.len().to_i32(),
+        composite_sections___: secs,
+    }
+    m.get_section_index(target_name)
+}
+
+/// Looks up a montage slot animation track pointer by slot FName hash via lifted `ShooterGame.exe`.
+pub fn anim_montage_slot_track_data(slot_names: [u64], target_slot: u64) -> u64 {
+    let tracks: Vec<blood_ark_functions.FSlotAnimationTrack> = []
+    for i in 0..slot_names.len() {
+        tracks.push(blood_ark_functions.FSlotAnimationTrack { slot_name: slot_names[i] })
+    }
+    let m = blood_ark_functions.UAnimMontage {
+        slot_anim_tracks_count: tracks.len().to_i32(),
+        slot_anim_tracks_: tracks,
+    }
+    m.get_animation_data(target_slot)
+}
+
+/// Finds a float curve entry handle by UID via lifted `ShooterGame.exe` `FRawCurveTracks::GetCurveData`.
+pub fn anim_curve_data_lookup(curve_uids: [u16], target_uid: u16) -> u64 {
+    let curves: Vec<blood_ark_functions.FFloatCurve> = []
+    for i in 0..curve_uids.len() {
+        curves.push(blood_ark_functions.FFloatCurve { curve_uid: curve_uids[i] })
+    }
+    let ct = blood_ark_functions.FRawCurveTracks {
+        float_curves_count: curves.len().to_i32(),
+        float_curves: curves,
+    }
+    ct.get_curve_data(target_uid)
+}
