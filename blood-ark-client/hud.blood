@@ -77,6 +77,15 @@ pub struct HudHotbarSlotEntry {
     pub icon_vpath: str
     pub quantity: u32
     pub durability_pct: f32
+    pub can_drop: bool = true
+    pub can_repair: bool = false
+    pub can_use: bool = true
+    pub can_spoil: bool = false
+    pub cooldown_ready: bool = true
+    pub can_craft: bool = false
+    pub upload_ready: bool = true
+    pub upload_wait_s: f32 = 0.0f32
+    pub owner_actor: u64 = 0u64
 }
 
 /// Live HUD state bound onto Wildcard's real cooked `PlayerHUDNew_C` + `PlayerHUDStatusBarsWidget_C` tree.
@@ -124,6 +133,7 @@ pub struct HudUiState {
     pub combat_fb: CombatFeedbackState
     pub radial: HudRadialState
     pub radial_sel: i32
+    pub equipped_armor_rating: f32 = 0.0f32
     pub submenu: LiveSubMenuState = LiveSubMenuState.new()
     pub respawn: RespawnScreenState = RespawnScreenState.closed()
     pub corpse: CorpseBeaconState = CorpseBeaconState.none()
@@ -278,13 +288,29 @@ pub fn sync_hud_from_live_session(
     for slot_ref in mut hud.hud_state.hotbar_slots {
         slot_ref = HudHotbarSlotEntry { icon_vpath: "", quantity: 0u32, durability_pct: -1.0f32 }
     }
+    hud.hud_state.equipped_armor_rating = 0.0f32
     let loaded = 0u32
     for ri in 0..inv_items.len() {
         let rep = inv_items[ri]
-        if rep.quantity == 0u32 { continue }
+        let qty = blood_ark_functions.UPrimalItem { item_quantity: rep.quantity.to_i32() }.get_item_quantity().to_u32()
+        if qty == 0u32 { continue }
         if rep.slot_index >= 0i32 && rep.slot_index < HOTBAR_SLOT_COUNT.to_i32() {
             if rep.presentation is .Some(presentation) {
-                if hud.hud_state.set_hotbar_slot_rel(rep.slot_index.to_u32(), presentation.icon, rep.quantity) {
+                if hud.hud_state.set_hotbar_slot_rel(rep.slot_index.to_u32(), presentation.icon, qty) {
+                    let sidx = rep.slot_index.to_u64()
+                    let dur = rep.item_durability ?? 100.0f32
+                    hud.hud_state.hotbar_slots[sidx].can_drop = client_item_can_drop(rep.allow_removal_from_inventory, rep.is_engram, rep.hide_from_inventory_display, false, rep.equipped)
+                    hud.hud_state.hotbar_slots[sidx].can_repair = client_item_can_repair(rep.item_durability.is_some(), true, rep.is_blueprint, dur, 100.0f32)
+                    hud.hud_state.hotbar_slots[sidx].can_use = client_item_allow_use_in_inventory(true, false, false, false)
+                    hud.hud_state.hotbar_slots[sidx].can_spoil = client_item_can_spoil(rep.is_blueprint, client_item_spoiling_time(0.0f32))
+                    hud.hud_state.hotbar_slots[sidx].cooldown_ready = client_item_cooldown_ready(0.0f32, 0.0, 0.0) && client_item_remaining_cooldown_time(0.0f32, 0.0, 0.0) <= 0.0f32
+                    hud.hud_state.hotbar_slots[sidx].can_craft = client_item_valid_for_crafting(true, false, 0.0f32, false, dur, 100.0f32)
+                    hud.hud_state.hotbar_slots[sidx].upload_ready = client_item_ready_to_upload(rep.allow_removal_from_inventory, false, 900.0f32, 0.0, 0.0, 0.0)
+                    hud.hud_state.hotbar_slots[sidx].upload_wait_s = client_item_time_until_upload(rep.allow_removal_from_inventory, false, 900.0f32, 0.0, 0.0, 0.0, 0.0)
+                    hud.hud_state.hotbar_slots[sidx].owner_actor = client_item_owner_actor(rep.archetype_guid.to_u64(), false)
+                    if rep.equipped {
+                        hud.hud_state.equipped_armor_rating += client_inventory_equipped_armor_rating(0u8, 0u16, 0.0f32, 0.0f32, 1.0f32, 0.0f32)
+                    }
                     loaded += 1u32
                 }
             }
@@ -642,6 +668,10 @@ pub fn bind_real_ark_hud_tree(base_doc: UmgDocument, st: HudUiState, bars: [HudB
         hud_append_map_overlay(mut doc, rid, st.map_state)
     }
     if st.radial.is_open() && doc.root_id is .Some(rid) {
+        if st.radial.is_multi_use() {
+            let target = st.radial.multi_use_target_actor(0u64, false)
+            if target != 0u64 { doc.nodes[rid].live.adjacent_right_name = "$target" }
+        }
         hud_append_radial_overlay(mut doc, rid, st.radial, st.radial_sel)
     }
     if !st.toasts.is_empty() && doc.root_id is .Some(rid) {
