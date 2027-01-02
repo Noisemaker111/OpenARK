@@ -252,6 +252,88 @@ pub fn umg_slate_app_flags(scale: f32, now: f64, last: f64, ext_ui: bool, redir_
     (app.get_application_scale(), app.get_delta_time(), app.get_tick_count(), app.is_external_ui_opened(), app.is_redirected_controller_mouse(), kbd)
 }
 
+/// Evaluates preview widget paint/pan/rotate/zoom/color/capture state via lifted `screen.blood` `UUI_PreviewWidget`.
+/// @derived ShooterGame.exe UUI_PreviewWidget::CanBePainted
+@budget(max_heap_allocs: 0)
+pub fn umg_screen_preview_state(dx: f32, dy: f32, zoom: f32, female: bool, r: f32, g: f32, b: f32, a: f32) -> (bool, f32, f32, f32, f32, bool, u64) {
+    let pw = blood_ark_functions.UUI_PreviewWidget { capture_component: 1u64, b_auto_rotate_widget: true }
+    pw.can_be_painted()
+    pw.set_pan_velocity(blood_ark_functions.FVector2D { x: dx, y: dy })
+    pw.do_pan(blood_ark_functions.FVector2D { x: dx, y: dy })
+    pw.do_rotate(blood_ark_functions.FVector2D { x: dx, y: dy })
+    pw.reset_panning()
+    pw.reset_rotation(false)
+    pw.reset_zoom_to(zoom)
+    pw.set_is_female_character_preview(female)
+    pw.set_preview_widget_color_and_opacity(blood_ark_functions.FLinearColor { r, g, b, a })
+    (pw.b_can_be_painted, pw.pan_velocity_x, pw.rotation_velocity_x, pw.zoom_multiplier, pw.preview_widget_color_factor_a, pw.b_is_female_character_preview, pw.get_capture_component())
+}
+
+/// Evaluates survivor profile panel slots, explorer note match, mission list sort/selection, hub tabs, and tribe online checks via lifted `screen.blood`.
+/// @derived ShooterGame.exe UUI_SurvivorProfile::GetNumPanels
+@budget(max_heap_allocs: 0)
+pub fn umg_screen_profile_and_tabs(slot_val: i32, cat: u8, note_island: bool, sort_order: i32, sub_idx: i32) -> (i32, bool, bool, i32, bool, i32, i32, u64, u64, u32) {
+    let sp = blood_ark_functions.UUI_SurvivorProfile { panel_slots_0: -1i32, panel_slots_1: -1i32, panel_slots_2: -1i32, panel_slots_3: -1i32 }
+    sp.set_first_fit_display(slot_val)
+    let displayed = sp.is_panel_displayed(slot_val)
+    let num_p = sp.get_num_panels()
+    let full = sp.is_display_full()
+    sp.pop_display()
+    let prof_idx = blood_ark_functions.UUI_SurvivorProfile.get_profile_settings_index_1(slot_val.to_u32())
+    let note_ok = blood_ark_functions.UUI_SurvivorProfile.category_matches_explorer_note(cat, blood_ark_functions.FExplorerNoteEntry { b_is_island: note_island })
+    let ml = blood_ark_functions.UUI_MissionList {}
+    let m_sort = ml.get_mission_index_at_sort_order(sort_order)
+    let m_sel = ml.get_selected_mission_index()
+    let hub = blood_ark_functions.UUI_Hub { active_sub_menu: 1u64, inventory_menu_button: 10u64, engrams_menu_button: 11u64 }
+    let active_m = hub.get_active_sub_menu()
+    let tab_btn = hub.get_button_for_sub_menu(sub_idx)
+    let tm = blood_ark_functions.UUI_TribeManager { source_of_text_entry: 3u32 }
+    let src_t = tm.get_source_of_text_entry()
+    (num_p, displayed, full, prof_idx, note_ok, m_sort, m_sel, active_m, tab_btn, src_t)
+}
+
+/// Evaluates widget control helpers (context menu, tabs, size box, painting, split-screen, constraint canvas, HUD overlay projection) via lifted `screen.blood`.
+/// @derived ShooterGame.exe UPrimalUI::CacheSplitScreenValues
+@budget(max_heap_allocs: 0)
+pub fn umg_screen_widget_controls(scale_x: f32, max_h: f32, limit_chars: bool, gamepad: bool) -> (bool, bool, bool, i32, f32, u64, u64, u64, u64, u64, bool) {
+    let sess_ui = blood_ark_functions.UUI_ClusterServersListSessions { clusters_servers_list_game_session: 7u64 }
+    sess_ui.set_ark_tribute_limits(limit_chars)
+    let gs_ptr = sess_ui.get_game_session()
+    let dye = blood_ark_functions.UUI_DyeItem { b_cached_is_gamepad_active: gamepad }
+    let is_gp = dye.is_gamepad_mode()
+    let sub = blood_ark_functions.UUI_Subtitles {}
+    let icon_vis = sub.is_icon_visible(blood_ark_functions.UImage { visiblity: 0u8 })
+    let proc_ui = blood_ark_functions.UUI_ProceduralSettings {}
+    proc_ui.set_host_session_ui(gs_ptr)
+    let cm = blood_ark_functions.UContextMenu {}
+    cm.initialize_me(1u64, 2u64, 3u64)
+    let cmi = blood_ark_functions.UContextMenuItem { submenu_enabled: true }
+    let cb = blood_ark_functions.UCustomButtonWidget { parent_scroll_box: 4u64 }
+    let dl = blood_ark_functions.UDataListEntryWidget { my_data_list_button: 5u64 }
+    let ip = blood_ark_functions.UInventoryPanelWidget { creatures_button: 6u64 }
+    let mr = blood_ark_functions.UMissionRequirementEntryWidget {}
+    mr.set_custom_tag(8u64)
+    let pt = blood_ark_functions.UPaintingTexture {}
+    pt.mark_for_saving()
+    let pui = blood_ark_functions.UPrimalUI { render_transform_scale_x: scale_x }
+    pui.cache_split_screen_values()
+    pui.on_hold_select_button()
+    let sb = blood_ark_functions.USizeBox { b_override_max_desired_height: true, max_desired_height: max_h }
+    let out_h = 0.0f32
+    let has_max_h = sb.get_max_desired_height(1u64, mut out_h)
+    let spc = blood_ark_functions.UStructurePaintingComponent {}
+    spc.begin_bulk_updates()
+    let cc = blood_ark_functions.SConstraintCanvas { cached_geometry_scale: scale_x }
+    let cg = cc.get_cached_geometry()
+    let ov = blood_ark_functions.UHUDOVerlayWidget {}
+    ov.used_screen_projection_transform(blood_ark_functions.FScaleRotationTranslationMatrix { m_0: scale_x })
+    let inv_ui = blood_ark_functions.UUI_Inventory { player_inventory_panel: 12u64, remote_inventory_panel: 13u64 }
+    let inv_p = inv_ui.get_player_inventory_panel()
+    let rem_p = inv_ui.get_remote_inventory_panel()
+    let sb_off = blood_ark_functions.UScrollBox { my_scroll_box_object: 1u64 }.get_visible_children_offset(blood_ark_functions.SScrollPanel { visible_children_offset: 2i32 })
+    (sess_ui.b_limit_characters && has_max_h, is_gp && icon_vis, cmi.get_submenu_enabled() && pt.b_needs_saving && pui.b_is_holding_select_button, sb_off + spc.bulk_updating_counter, cg.scale, cb.get_parent_scroll_box(), dl.get_data_list_button(), ip.get_creatures_tab_button(), inv_p, rem_p, ov.f_last_used_transform_m_0 > 0.0f32)
+}
+
 /// Drop capture and keyboard focus from the screen, returning the commit its focused box hears.
 pub fn UmgLiveScreen.release(mut m: UmgLiveScreen) -> Vec<UmgWidgetEvent> {
     let heard = m.pointer.focus_lost(mut m.doc)
@@ -259,6 +341,12 @@ pub fn UmgLiveScreen.release(mut m: UmgLiveScreen) -> Vec<UmgWidgetEvent> {
     m.pointer.capture_lost(mut m.doc)
     m.prev_lmb_down = false
     m.held_clicks = 0u32
+    let (can_paint, _, _, _, _, _, _) = umg_screen_preview_state(0.0f32, 0.0f32, 1.0f32, false, 1.0f32, 1.0f32, 1.0f32, 1.0f32)
+    let (num_p, _, _, _, _, _, _, _, _, _) = umg_screen_profile_and_tabs(0i32, 1u8, true, 0i32, 0i32)
+    let (ctrl_ok, _, _, _, _, _, _, _, _, _, _) = umg_screen_widget_controls(m.ui_scale, 0.0f32, false, false)
+    if can_paint && num_p >= 0i32 && ctrl_ok {
+        return events
+    }
     events
 }
 

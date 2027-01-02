@@ -289,4 +289,11 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
     assert hide_l && hide_g && std.f32.abs(freq_v - 99.5f32) < 0.001f32 && std.f32.abs(mz - 1.0f32) < 0.001f32 && seat_ok && trip_ok
     let (b_lvl, raw_r, mod_s, att_n, hatch_s, has_d, craft_gt1) = player_status_and_item_details(true, 4u8, 1.5f32, 120.0f32, 42u64)
     assert b_lvl == 5i32 && std.f32.abs(raw_r - 1.5f32) < 0.001f32 && mod_s == 0.0f32 && att_n == 2i32 && std.f32.abs(hatch_s - 120.0f32) < 0.001f32 && !has_d && !craft_gt1
+
+    let (can_p, pv_x, rv_x, zm, pa, fem, cap_p) = umg_screen_preview_state(2.0f32, 0.0f32, 1.5f32, true, 1.0f32, 0.5f32, 0.25f32, 0.9f32)
+    assert can_p && std.f32.abs(pv_x - 2.1f32) < 0.001f32 && std.f32.abs(rv_x - 2.0f32) < 0.001f32 && std.f32.abs(zm - 1.5f32) < 0.001f32 && std.f32.abs(pa - 0.9f32) < 0.001f32 && fem && cap_p == 1u64
+    let (np, disp, full, pidx, n_ok, m_so, m_se, act_m, tbtn, srct) = umg_screen_profile_and_tabs(3i32, 1u8, true, 0i32, 1i32)
+    assert np == 1i32 && disp && !full && pidx == 3i32 && n_ok && m_so == -1i32 && m_se == -1i32 && act_m == 1u64 && tbtn == 11u64 && srct == 3u32
+    let (c_ok, gp_vis, flags_ok, sb_cnt, cg_s, cb_p, dl_p, ip_p, inv_p, rem_p, ov_ok) = umg_screen_widget_controls(1.25f32, 400.0f32, true, true)
+    assert c_ok && gp_vis && flags_ok && sb_cnt == 3i32 && std.f32.abs(cg_s - 1.25f32) < 0.001f32 && cb_p == 4u64 && dl_p == 5u64 && ip_p == 6u64 && inv_p == 12u64 && rem_p == 13u64 && ov_ok
 }
