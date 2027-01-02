@@ -145,4 +145,10 @@ test "sound_wave_duration and audio_device_has_listener match lifted UE4 audio f
     assert std.f32.abs(sound_wave_duration(3.5f32, true) - 10000.0f32) < 1.0e-2f32
     assert audio_device_has_listener(1i32)
     assert !audio_device_has_listener(0i32)
+    assert sound_cue_is_playable(1u64)
+    assert !sound_cue_is_playable(0u64)
+    assert std.f32.abs(sound_cue_volume_multiplier(0.75f32) - 0.75f32) < 1.0e-5f32
+    assert sound_wave_max_audible_distance(false, 0u8, 0.0f32, 0.0f32, 0.0f32, 0.0f32) > 100000.0f32
+    assert std.f32.abs(sound_wave_max_audible_distance(true, 0u8, 100.0f32, 0.0f32, 0.0f32, 400.0f32) - 500.0f32) < 1.0e-3f32
+    assert std.f32.abs(sound_wave_max_audible_distance(true, 1u8, 30.0f32, 40.0f32, 0.0f32, 100.0f32) - 150.0f32) < 1.0e-3f32
 }

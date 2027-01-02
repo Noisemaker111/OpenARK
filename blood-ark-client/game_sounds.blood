@@ -88,11 +88,19 @@ pub fn GameSounds.frame(mut g: GameSounds, mixer: std.sync.Mutex<SoundMixer>, to
         let .Some(i) = g.player.place(u.sound) else { continue }
         let s = g.player.sounds[i].play
         let h = s.waves[u.wave].clone()
-        let w = g.files.cues[g.player.sounds[i].cue].waves[h.wave].clone()
+        let cue = g.files.cues[g.player.sounds[i].cue]
+        if !sound_cue_is_playable(if cue.first >= 0i64 { 1u64 } else { 0u64 }) { continue }
+        let w = cue.waves[h.wave].clone()
         let loops = h.loops || sound_wave_duration(w.lasts, h.loops) >= 10000.0f32
+        let cue_gain = sound_cue_volume_multiplier(1.0f32)
+        let max_dist = sound_wave_max_audible_distance(false, 0u8, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+        let dx = s.at.x - g.head.at.x
+        let dy = s.at.y - g.head.at.y
+        let dz = s.at.z - g.head.at.z
+        if dx * dx + dy * dy + dz * dz > max_dist * max_dist { continue }
         let of = SoundChannels { count: w.channels, ogg: true }
         orders.push(SoundOrder {
-            id: u.id, wave: g.recording(to_read, w.path), how: sound_voice(h, s.at, of, g.head, card, false, 1.0f32),
+            id: u.id, wave: g.recording(to_read, w.path), how: sound_voice(h, s.at, of, g.head, card, false, cue_gain),
             loops, paused: u.paused, start: h.start,
         })
     }
@@ -335,4 +343,49 @@ pub fn audio_device_has_listener(listeners_count: i32) -> bool {
     let dev = blood_ark_functions.Nl_FAudioDevice { listeners_count }
     let h = blood_ark_functions.Heard { on: false }
     blood_ark_functions.f_audio_device_location_is_audible(dev, h)
+}
+
+/// Checks whether a sound cue has a valid root node via lifted `ShooterGame.exe`
+/// `USoundCue::IsPlayable` (`blood_ark_functions`).
+/// @derived ShooterGame.exe USoundCue::IsPlayable
+@budget(max_heap_allocs: 0)
+pub fn sound_cue_is_playable(first_node: u64) -> bool {
+    let sc = blood_ark_functions.Nl_USoundCue { first_node }
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.u_sound_cue_is_playable(sc, h)
+}
+
+/// Returns a sound cue's volume multiplier via lifted `ShooterGame.exe`
+/// `USoundCue::GetVolumeMultiplier` (`blood_ark_functions`).
+/// @derived ShooterGame.exe USoundCue::GetVolumeMultiplier
+@budget(max_heap_allocs: 0)
+pub fn sound_cue_volume_multiplier(volume_multiplier: f32) -> f32 {
+    let sc = blood_ark_functions.Nl_USoundCue { volume_multiplier }
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.u_sound_cue_get_volume_multiplier(sc, h)
+}
+
+/// Returns a sound wave's maximum audible distance via lifted `ShooterGame.exe`
+/// `USoundWave::GetMaxAudibleDistance` (`blood_ark_functions`).
+/// Shape: 0=Sphere, 1=Capsule, 2=Box, 3=Cone.
+/// @derived ShooterGame.exe USoundWave::GetMaxAudibleDistance
+@budget(max_heap_allocs: 0)
+pub fn sound_wave_max_audible_distance(
+    has_attenuation: bool,
+    shape: u8,
+    ext_x: f32,
+    ext_y: f32,
+    ext_z: f32,
+    falloff_distance: f32,
+) -> f32 {
+    let sw = blood_ark_functions.Nl_USoundWave { attenuation_settings: if has_attenuation { 1u64 } else { 0u64 } }
+    let att = blood_ark_functions.Nl_USoundAttenuation {
+        attenuation_attenuation_shape: shape,
+        attenuation_attenuation_shape_extents_x: ext_x,
+        attenuation_attenuation_shape_extents_y: ext_y,
+        attenuation_attenuation_shape_extents_z: ext_z,
+        attenuation_falloff_distance: falloff_distance,
+    }
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.u_sound_wave_get_max_audible_distance(sw, att, mut h)
 }
