@@ -480,3 +480,23 @@ test "GetPlayerController, GetNetMode, and TConsoleVariableData return typed sym
     assert(r.try_intrinsic(pe, syms, mut pl, "TConsoleVariableData<int>::GetValueOnRenderThread", mut s) catch { _ => false })
     assert(r.arena.is_const_val(s.get_reg(mut r.arena, REG_RAX), 0u64))
 }
+
+test "TRefCountPtr operator=, AddInternal, and deep IsAllowedToBuild" {
+    let r = SymReader.new()
+    let pe = PeImage.empty()
+    let syms = SymbolTable.empty()
+    let pl = Places.empty()
+    let s = SymState.new()
+    let dst = r.arena.ptr_sym(r.arena.intern_sym("ref_dst"), 0i64)
+    let src = r.arena.ptr_sym(r.arena.intern_sym("ref_src"), 0i64)
+    s.set_reg(mut r.arena, REG_RCX, dst)
+    s.set_reg(mut r.arena, REG_RDX, src)
+    assert(r.try_intrinsic(pe, syms, mut pl, "TRefCountPtr<FRHIVertexBuffer>::operator=", mut s) catch { _ => false })
+    assert(s.get_reg(mut r.arena, REG_RAX) == dst)
+    assert(r.try_intrinsic(pe, syms, mut pl, "FMulticastDelegateBase<FWeakObjectPtr>::AddInternal", mut s) catch { _ => false })
+
+    r.call_depth = 0u32
+    assert(!(r.try_intrinsic(pe, syms, mut pl, "APrimalStructure::IsAllowedToBuild", mut s) catch { _ => true }))
+    r.call_depth = 2u32
+    assert(r.try_intrinsic(pe, syms, mut pl, "APrimalStructure::IsAllowedToBuild", mut s) catch { _ => false })
+}
