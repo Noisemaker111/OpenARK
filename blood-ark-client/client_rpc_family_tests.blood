@@ -1072,3 +1072,36 @@ test "Interactive InventoryUiAction input->wire RPC encoder emits exact stock ch
     assert encode_inventory_action_rpc(.SplitItemStack { slot_idx: 0u64, amount: 2i32 }, 500u32, 0u32, .Some(it_a.clone()), .None) is .Some((ch_s, b_s)) && ch_s == CLIENT_CH_SHOOTER_CHARACTER && b_s.num_bits > 0u64
     assert encode_inventory_action_rpc(.SwapItems { slot_a: 0u64, slot_b: 1u64 }, 500u32, 0u32, .Some(it_a), .Some(it_b)) is .Some((ch_sw, b_sw)) && ch_sw == CLIENT_CH_PLAYER_CONTROLLER && b_sw.num_bits > 0u64
 }
+
+test "SocialOrOrderAction input->wire RPC encoder routes whistles, dino, folder, pin, tribe, war, order-group, and DM actions" {
+    let dch = 12u32
+    assert encode_social_action_rpc(.WhistleFollowAll, dch) is .Some((c1, b1)) && c1 == CLIENT_CH_SHOOTER_CHARACTER && b1.num_bits > 0u64
+    assert encode_social_action_rpc(.WhistleStayAll, dch) is .Some((c2, b2)) && c2 == CLIENT_CH_SHOOTER_CHARACTER && b2.num_bits > 0u64
+    assert encode_social_action_rpc(.WhistleNeutralAll, dch) is .Some((c3, b3)) && c3 == CLIENT_CH_SHOOTER_CHARACTER && b3.num_bits > 0u64
+    assert encode_social_action_rpc(.WhistlePassiveAll, dch) is .Some((c4, b4)) && c4 == CLIENT_CH_SHOOTER_CHARACTER && b4.num_bits > 0u64
+    assert encode_social_action_rpc(.WhistleAggressiveAll, dch) is .Some((c5, b5)) && c5 == CLIENT_CH_SHOOTER_CHARACTER && b5.num_bits > 0u64
+    assert encode_social_action_rpc(.WhistleAttackTarget { target_guid: 801u32 }, dch) is .Some((c6, b6)) && c6 == CLIENT_CH_SHOOTER_CHARACTER && b6.num_bits > 0u64
+    assert encode_social_action_rpc(.WhistleMoveTo { x: 1.0f32, y: 2.0f32, z: 3.0f32 }, dch) is .Some((c7, b7)) && c7 == CLIENT_CH_SHOOTER_CHARACTER && b7.num_bits > 0u64
+    assert encode_social_action_rpc(.WhistleFollowOne { dino_guid: 800u32 }, dch) is .Some((c8, b8)) && c8 == CLIENT_CH_SHOOTER_CHARACTER && b8.num_bits > 0u64
+    assert encode_social_action_rpc(.WhistleStayOne { dino_guid: 800u32 }, dch) is .Some((c9, b9)) && c9 == CLIENT_CH_SHOOTER_CHARACTER && b9.num_bits > 0u64
+    assert encode_social_action_rpc(.WhistleLandFlyerOne { dino_guid: 800u32 }, dch) is .Some((c10, b10)) && c10 == CLIENT_CH_SHOOTER_CHARACTER && b10.num_bits > 0u64
+    assert encode_social_action_rpc(.DinoAttack { attack_index: 1i32 }, dch) is .Some((c11, b11)) && c11 == dch && b11.num_bits > 0u64
+    assert encode_social_action_rpc(.DinoToggleFlight, dch) is .Some((c12, b12)) && c12 == dch && b12.num_bits > 0u64
+    assert encode_social_action_rpc(.DinoBraking { wants_brake: true }, dch) is .Some((c13, b13)) && c13 == dch && b13.num_bits > 0u64
+    assert encode_social_action_rpc(.DinoToggleCharging, dch) is .Some((c14, b14)) && c14 == dch && b14.num_bits > 0u64
+    assert encode_social_action_rpc(.FastTravel { from_id: 1i32, to_id: 2i32 }, dch) is .Some((c15, b15)) && c15 == CLIENT_CH_PLAYER_CONTROLLER && b15.num_bits > 0u64
+    assert encode_social_action_rpc(.SetPin { target_guid: 900u32, pin_value: 1234i32, is_setting: true }, dch) is .Some((c16, b16)) && c16 == CLIENT_CH_PLAYER_CONTROLLER && b16.num_bits > 0u64
+    assert encode_social_action_rpc(.AddItemToFolder { inv_guid: 500u32, folder_name: "Tools", comp_type: 0i32, id1: 65537u32, id2: 1u32 }, dch) is .Some((c17, b17)) && c17 == CLIENT_CH_PLAYER_CONTROLLER && b17.num_bits > 0u64
+    assert encode_social_action_rpc(.AddItemToFolder { inv_guid: 0u32, folder_name: "Tools", comp_type: 0i32, id1: 65537u32, id2: 1u32 }, dch) is .None
+    assert encode_social_action_rpc(.RemoveItemFromFolder { inv_guid: 500u32, folder_name: "Tools", comp_type: 0i32, id1: 65537u32, id2: 1u32 }, dch) is .Some((c18, b18)) && c18 == CLIENT_CH_PLAYER_CONTROLLER && b18.num_bits > 0u64
+    assert encode_social_action_rpc(.DeleteFolder { inv_guid: 500u32, folder_name: "Tools", comp_type: 0i32 }, dch) is .Some((c19, b19)) && c19 == CLIENT_CH_PLAYER_CONTROLLER && b19.num_bits > 0u64
+    assert encode_social_action_rpc(.TribeLog, dch) is .Some((c20, b20)) && c20 == CLIENT_CH_PLAYER_CONTROLLER && b20.num_bits > 0u64
+    assert encode_social_action_rpc(.TribeOnlineList, dch) is .Some((c21, b21)) && c21 == CLIENT_CH_PLAYER_CONTROLLER && b21.num_bits > 0u64
+    assert encode_social_action_rpc(.TribeLeave, dch) is .Some((c22, b22)) && c22 == CLIENT_CH_PLAYER_STATE && b22.num_bits > 0u64
+    assert encode_social_action_rpc(.TribeRename { new_name: "Alpha" }, dch) is .Some((c23, b23)) && c23 == CLIENT_CH_PLAYER_STATE && b23.num_bits > 0u64
+    assert encode_social_action_rpc(.TribeNewAlliance { name: "Dawn" }, dch) is .Some((c24, b24)) && c24 == CLIENT_CH_PLAYER_STATE && b24.num_bits > 0u64
+    assert encode_social_action_rpc(.TribeDeclareWar { enemy_id: 100i32, start_day: 5i32, end_day: 6i32, start_t: 8.0f32, end_t: 20.0f32 }, dch) is .Some((c25, b25)) && c25 == CLIENT_CH_PLAYER_STATE && b25.num_bits > 0u64
+    assert encode_social_action_rpc(.OrderGroupSelect { group_idx: 2i32 }, dch) is .Some((c26, b26)) && c26 == CLIENT_CH_PLAYER_STATE && b26.num_bits > 0u64
+    assert encode_social_action_rpc(.OrderGroupToggleChar { group_idx: 2i32, dino_guid: 800u32, add: true }, dch) is .Some((c27, b27)) && c27 == CLIENT_CH_PLAYER_STATE && b27.num_bits > 0u64
+    assert encode_social_action_rpc(.DirectMessage { steam_id: "76561198000000000", message: "hi" }, dch) is .Some((c28, b28)) && c28 == CLIENT_CH_PLAYER_CONTROLLER && b28.num_bits > 0u64
+}

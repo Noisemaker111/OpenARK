@@ -353,3 +353,90 @@ pub fn player_controller_ui_handles(hud: u64, pawn: u64, spectator: u64) -> (i32
     let pc = blood_ark_functions.APlayerController { my_hud: hud, pawn, spectator_pawn: spectator }
     (pc.get_current_multi_use_wheel_category(), pc.get_hud(), pc.get_pawn_or_spectator())
 }
+
+/// Interactive whistle, dino, fast-travel, folder, pin, tribe, war, order-group, and DM actions.
+pub enum SocialOrOrderAction {
+    WhistleFollowAll
+    WhistleStayAll
+    WhistleNeutralAll
+    WhistlePassiveAll
+    WhistleAggressiveAll
+    WhistleAttackTarget { target_guid: u32 }
+    WhistleMoveTo { x: f32, y: f32, z: f32 }
+    WhistleFollowOne { dino_guid: u32 }
+    WhistleStayOne { dino_guid: u32 }
+    WhistleLandFlyerOne { dino_guid: u32 }
+    DinoAttack { attack_index: i32 }
+    DinoToggleFlight
+    DinoBraking { wants_brake: bool }
+    DinoToggleCharging
+    FastTravel { from_id: i32, to_id: i32 }
+    SetPin { target_guid: u32, pin_value: i32, is_setting: bool }
+    AddItemToFolder { inv_guid: u32, folder_name: str, comp_type: i32, id1: u32, id2: u32 }
+    RemoveItemFromFolder { inv_guid: u32, folder_name: str, comp_type: i32, id1: u32, id2: u32 }
+    DeleteFolder { inv_guid: u32, folder_name: str, comp_type: i32 }
+    TribeLog
+    TribeOnlineList
+    TribeLeave
+    TribeRename { new_name: str }
+    TribeNewAlliance { name: str }
+    TribeDeclareWar { enemy_id: i32, start_day: i32, end_day: i32, start_t: f32, end_t: f32 }
+    OrderGroupSelect { group_idx: i32 }
+    OrderGroupToggleChar { group_idx: i32, dino_guid: u32, add: bool }
+    DirectMessage { steam_id: str, message: str }
+}
+
+/// Pure offline input->wire encoder mapping a `SocialOrOrderAction` to `(channel, ClientBitWriter)`.
+pub fn encode_social_action_rpc(action: SocialOrOrderAction, dino_ch: u32) -> Option<(u32, ClientBitWriter)> {
+    match action {
+        .WhistleFollowAll => .Some((CLIENT_CH_SHOOTER_CHARACTER, build_whistle_follow_all_rpc_bunch())),
+        .WhistleStayAll => .Some((CLIENT_CH_SHOOTER_CHARACTER, build_whistle_stay_all_rpc_bunch())),
+        .WhistleNeutralAll => .Some((CLIENT_CH_SHOOTER_CHARACTER, build_whistle_neutral_all_rpc_bunch())),
+        .WhistlePassiveAll => .Some((CLIENT_CH_SHOOTER_CHARACTER, build_whistle_passive_all_rpc_bunch())),
+        .WhistleAggressiveAll => .Some((CLIENT_CH_SHOOTER_CHARACTER, build_whistle_aggressive_all_rpc_bunch())),
+        .WhistleAttackTarget { target_guid } => .Some((CLIENT_CH_SHOOTER_CHARACTER, build_whistle_attack_target_rpc_bunch(target_guid))),
+        .WhistleMoveTo { x, y, z } => .Some((CLIENT_CH_SHOOTER_CHARACTER, build_whistle_move_to_rpc_bunch(x, y, z))),
+        .WhistleFollowOne { dino_guid } => .Some((CLIENT_CH_SHOOTER_CHARACTER, build_whistle_follow_one_rpc_bunch(dino_guid))),
+        .WhistleStayOne { dino_guid } => .Some((CLIENT_CH_SHOOTER_CHARACTER, build_whistle_stay_one_rpc_bunch(dino_guid))),
+        .WhistleLandFlyerOne { dino_guid } => .Some((CLIENT_CH_SHOOTER_CHARACTER, build_whistle_land_flyer_one_rpc_bunch(dino_guid))),
+        .DinoAttack { attack_index } => .Some((dino_ch, build_dino_request_attack_rpc_bunch(attack_index))),
+        .DinoToggleFlight => .Some((dino_ch, build_dino_toggle_flight_rpc_bunch())),
+        .DinoBraking { wants_brake } => .Some((dino_ch, build_dino_request_braking_rpc_bunch(wants_brake))),
+        .DinoToggleCharging => .Some((dino_ch, build_dino_toggle_charging_rpc_bunch())),
+        .FastTravel { from_id, to_id } => .Some((CLIENT_CH_PLAYER_CONTROLLER, build_server_fast_travel_rpc_bunch(from_id, to_id))),
+        .SetPin { target_guid, pin_value, is_setting } => .Some((CLIENT_CH_PLAYER_CONTROLLER, build_server_request_set_pin_rpc_bunch(target_guid, pin_value, is_setting, 0i32))),
+        .AddItemToFolder { inv_guid, folder_name, comp_type, id1, id2 } => {
+            if inv_guid == 0u32 { return .None }
+            .Some((CLIENT_CH_PLAYER_CONTROLLER, build_server_add_item_to_custom_folder_rpc_bunch(inv_guid, folder_name, comp_type, id1, id2)))
+        }
+        .RemoveItemFromFolder { inv_guid, folder_name, comp_type, id1, id2 } => {
+            if inv_guid == 0u32 { return .None }
+            .Some((CLIENT_CH_PLAYER_CONTROLLER, build_server_delete_item_from_custom_folder_rpc_bunch(inv_guid, folder_name, comp_type, id1, id2)))
+        }
+        .DeleteFolder { inv_guid, folder_name, comp_type } => {
+            if inv_guid == 0u32 { return .None }
+            .Some((CLIENT_CH_PLAYER_CONTROLLER, build_server_delete_custom_folder_rpc_bunch(inv_guid, folder_name, comp_type)))
+        }
+        .TribeLog => .Some((CLIENT_CH_PLAYER_CONTROLLER, build_server_request_tribe_log_rpc_bunch())),
+        .TribeOnlineList => .Some((CLIENT_CH_PLAYER_CONTROLLER, build_server_request_my_tribe_online_list_rpc_bunch())),
+        .TribeLeave => .Some((CLIENT_CH_PLAYER_STATE, build_server_request_leave_tribe_rpc_bunch())),
+        .TribeRename { new_name } => .Some((CLIENT_CH_PLAYER_STATE, build_server_request_rename_tribe_rpc_bunch(new_name))),
+        .TribeNewAlliance { name } => .Some((CLIENT_CH_PLAYER_STATE, build_tribe_new_alliance_rpc_bunch(name))),
+        .TribeDeclareWar { enemy_id, start_day, end_day, start_t, end_t } => .Some((CLIENT_CH_PLAYER_STATE, build_tribe_declare_war_rpc_bunch(enemy_id, start_day, end_day, start_t, end_t))),
+        .OrderGroupSelect { group_idx } => .Some((CLIENT_CH_PLAYER_STATE, build_set_selected_dino_order_group_rpc_bunch(group_idx))),
+        .OrderGroupToggleChar { group_idx, dino_guid, add } => .Some((CLIENT_CH_PLAYER_STATE, build_dino_order_group_toggle_char_rpc_bunch(group_idx, dino_guid, add))),
+        .DirectMessage { steam_id, message } => .Some((CLIENT_CH_PLAYER_CONTROLLER, build_server_send_direct_message_rpc_bunch(steam_id, message))),
+    }
+}
+
+/// Sends a `SocialOrOrderAction` over the live UDP session on its stock actor channel.
+pub fn LiveUdpSession.send_social_action(mut sess: LiveUdpSession, action: SocialOrOrderAction, dino_guid: u32) -> bool needs { std.sys.Net } {
+    let dino_ch = sess.dino_channels.lookup(dino_guid) ?? CLIENT_CH_FIRST_DINO
+    let .Some((ch, body)) = encode_social_action_rpc(action, dino_ch) else { return false }
+    if sess.stage != 4u8 { return false }
+    let pkt = sess.conn.frame_actor_rpc_packet(ch, body)
+    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
+        std.sys.IoError { .. } => 0u64
+    }
+    sent > 0u64
+}
