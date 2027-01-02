@@ -123,6 +123,29 @@ test "find_drop_ins distinguishes already_wired vs drop_in_candidate" {
     assert(drops[1u64].status == "drop_in_candidate")
 }
 
+test "emit_class_bundle_opts skips trace_alloc when requested" {
+    let src = "/// @derived ShooterGame.exe UPrimalItem::GetWeight\n"
+    src.push("pub fn UPrimalItem.get_weight(this: UPrimalItem) -> f32 {\n")
+    src.push("    this.item_weight\n")
+    src.push("}\n")
+    src.push("/// @derived ShooterGame.exe UPrimalItem::TraceHeavy\n")
+    src.push("pub fn UPrimalItem.trace_heavy(this: UPrimalItem, mut heard: Heard) -> bool {\n")
+    src.push("    heard.call(ark_symbols())\n")
+    src.push("    true\n")
+    src.push("}\n")
+    let fns = Vec.new<LiftedFn>()
+    parse_functions_source("sample.blood", src, "client", mut fns)
+    let (all_src, all_cnt, _, all_ta) = emit_class_bundle_opts("client", ["UPrimalItem"], fns.clone(), false)
+    assert(all_cnt == 2u64)
+    assert(all_ta == 1u64)
+    assert(all_src.contains("bind_u_primal_item_trace_heavy"))
+    let (safe_src, safe_cnt, _, safe_ta) = emit_class_bundle_opts("client", ["UPrimalItem"], fns, true)
+    assert(safe_cnt == 1u64)
+    assert(safe_ta == 1u64)
+    assert(!safe_src.contains("bind_u_primal_item_trace_heavy"))
+    assert(safe_src.contains("bind_u_primal_item_get_weight"))
+}
+
 test "find_drop_ins resolves one-hop helper calls as already_wired" {
     let gen_src = "/// @derived ShooterGameServer.exe UPrimalItem::CanDrop\n"
     gen_src.push("pub fn UPrimalItem.can_drop(this: UPrimalItem, program: ArkProgram, mut heard: Heard) -> bool { true }\n")

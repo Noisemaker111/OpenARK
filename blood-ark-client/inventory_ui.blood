@@ -2014,21 +2014,33 @@ pub fn PrimalInventoryRules.new(
 }
 
 @budget(max_heap_allocs: 0)
-pub fn PrimalInventoryRules.can_equip_items(inv: PrimalInventoryRules) -> bool { inv.raw.can_equip_items() }
+pub fn PrimalInventoryRules.can_equip_items(inv: PrimalInventoryRules) -> bool {
+    bind_u_primal_inventory_component_can_equip_items(inv.raw)
+}
 @budget(max_heap_allocs: 0)
-pub fn PrimalInventoryRules.can_inventory_items(inv: PrimalInventoryRules) -> bool { inv.raw.can_inventory_items() }
+pub fn PrimalInventoryRules.can_inventory_items(inv: PrimalInventoryRules) -> bool {
+    bind_u_primal_inventory_component_can_inventory_items(inv.raw)
+}
 @budget(max_heap_allocs: 0)
-pub fn PrimalInventoryRules.allow_tribute(inv: PrimalInventoryRules) -> bool { inv.raw.allow_adding_to_ark_tribute() }
+pub fn PrimalInventoryRules.allow_tribute(inv: PrimalInventoryRules) -> bool {
+    bind_u_primal_inventory_component_allow_adding_to_ark_tribute(inv.raw)
+}
 @budget(max_heap_allocs: 0)
 pub fn PrimalInventoryRules.current_item_count(inv: PrimalInventoryRules) -> i32 {
     bind_u_primal_inventory_component_get_current_num_inventory_items(inv.raw)
 }
 @budget(max_heap_allocs: 0)
-pub fn PrimalInventoryRules.max_item_count(inv: PrimalInventoryRules, for_display: bool) -> i32 { inv.raw.get_max_inventory_items(for_display) }
+pub fn PrimalInventoryRules.max_item_count(inv: PrimalInventoryRules, for_display: bool) -> i32 {
+    bind_u_primal_inventory_component_get_max_inventory_items(inv.raw, for_display)
+}
 @budget(max_heap_allocs: 0)
-pub fn PrimalInventoryRules.updated_frame(inv: PrimalInventoryRules) -> i32 { inv.raw.get_inventory_updated_frame() }
+pub fn PrimalInventoryRules.updated_frame(inv: PrimalInventoryRules) -> i32 {
+    bind_u_primal_inventory_component_get_inventory_updated_frame(inv.raw)
+}
 @budget(max_heap_allocs: 0)
-pub fn PrimalInventoryRules.is_custom_folder(inv: PrimalInventoryRules, folder_id: i32) -> bool { inv.raw.is_server_custom_folder(folder_id) }
+pub fn PrimalInventoryRules.is_custom_folder(inv: PrimalInventoryRules, folder_id: i32) -> bool {
+    bind_u_primal_inventory_component_is_server_custom_folder(inv.raw, folder_id)
+}
 
 /// Resolve a displayed entry against current replicated state by identity, not by a changed list index.
 priv fn displayed_inventory_item(ids: [(u32, u32)], slot: u64, items: [ReplicatedInventoryItem]) -> Option<ReplicatedInventoryItem> {
@@ -2058,48 +2070,64 @@ pub fn PrimalItemRules.new(id1: u32, id2: u32, qty: i32, clip_ammo: u32) -> Prim
 }
 
 @budget(max_heap_allocs: 0)
-pub fn PrimalItemRules.matches_id(it: PrimalItemRules, id1: i32, id2: i32) -> bool { it.raw.bp_matches_item_id(id1, id2) }
+pub fn PrimalItemRules.matches_id(it: PrimalItemRules, id1: i32, id2: i32) -> bool {
+    bind_u_primal_item_bp_matches_item_id(it.raw, id1, id2)
+}
 @budget(max_heap_allocs: 0)
-pub fn PrimalItemRules.quantity(it: PrimalItemRules) -> i32 { it.raw.get_item_quantity() }
+pub fn PrimalItemRules.quantity(it: PrimalItemRules) -> i32 {
+    bind_u_primal_item_get_item_quantity(it.raw)
+}
 @budget(max_heap_allocs: 0)
-pub fn PrimalItemRules.clip_ammo(it: PrimalItemRules) -> i32 { it.raw.get_weapon_clip_ammo() }
+pub fn PrimalItemRules.clip_ammo(it: PrimalItemRules) -> i32 {
+    bind_u_primal_item_get_weapon_clip_ammo(it.raw)
+}
 @budget(max_heap_allocs: 0)
-pub fn PrimalItemRules.color_id(it: PrimalItemRules, color_region: i32) -> i32 { it.raw.get_item_color_id(color_region) }
+pub fn PrimalItemRules.color_id(it: PrimalItemRules, color_region: i32) -> i32 {
+    bind_u_primal_item_get_item_color_id(it.raw, color_region)
+}
 @budget(max_heap_allocs: 0)
-pub fn PrimalItemRules.uses_color_region(it: PrimalItemRules, color_region: i32) -> bool { it.raw.does_item_use_color_region(color_region) }
+pub fn PrimalItemRules.uses_color_region(it: PrimalItemRules, color_region: i32) -> bool {
+    bind_u_primal_item_does_item_use_color_region(it.raw, color_region)
+}
 @budget(max_heap_allocs: 0)
-pub fn PrimalItemRules.stat_value(it: PrimalItemRules, idx: i32) -> i32 { it.raw.get_item_stat_values(idx) }
+pub fn PrimalItemRules.stat_value(it: PrimalItemRules, idx: i32) -> i32 {
+    bind_u_primal_item_get_item_stat_values(it.raw, idx)
+}
 @budget(max_heap_allocs: 0)
-pub fn PrimalItemRules.set_stat_value(mut it: PrimalItemRules, idx: i32, val: i32) { it.raw.set_item_stat_values(idx, val) }
+pub fn PrimalItemRules.set_stat_value(mut it: PrimalItemRules, idx: i32, val: i32) {
+    bind_u_primal_item_set_item_stat_values(mut it.raw, idx, val)
+}
 @budget(max_heap_allocs: 0)
-pub fn PrimalItemRules.clear_icon(mut it: PrimalItemRules) { it.raw.clear_item_icon() }
+pub fn PrimalItemRules.clear_icon(mut it: PrimalItemRules) {
+    bind_u_primal_item_clear_item_icon(mut it.raw)
+}
 @budget(max_heap_allocs: 0)
-pub fn PrimalItemRules.mark_engram_blueprint(mut it: PrimalItemRules) { it.raw.set_engram_blueprint() }
+pub fn PrimalItemRules.mark_engram_blueprint(mut it: PrimalItemRules) {
+    bind_u_primal_item_set_engram_blueprint(mut it.raw)
+}
 pub fn PrimalItemRules.is_broken(it: PrimalItemRules) -> bool {
     bind_u_primal_item_is_broken(it.raw)
 }
 pub fn PrimalItemRules.uses_durability(it: PrimalItemRules) -> bool {
-    let heard = blood_ark_functions.Heard { on: false }
-    it.raw.uses_durability(mut heard)
+    bind_u_primal_item_uses_durability(it.raw)
 }
 pub fn PrimalItemRules.actual_equipment_type(it: PrimalItemRules, check_skin: bool) -> u8 {
-    let heard = blood_ark_functions.Heard { on: false }
-    it.raw.get_actual_equipment_type(check_skin, mut heard)
+    bind_u_primal_item_get_actual_equipment_type(it.raw, check_skin)
 }
 pub fn PrimalItemRules.durability_percentage(it: PrimalItemRules) -> f32 {
-    let heard = blood_ark_functions.Heard { on: false }
-    it.raw.bp_get_item_durability_percentage(mut heard)
+    bind_u_primal_item_bp_get_item_durability_percentage(it.raw)
 }
 pub fn PrimalItemRules.is_valid_for_crafting(it: PrimalItemRules) -> bool {
     let heard = blood_ark_functions.Heard { on: false }
     it.raw.bp_is_valid_for_crafting(mut heard)
 }
 pub fn PrimalItemRules.max_ammo(it: PrimalItemRules) -> i32 {
-    let heard = blood_ark_functions.Heard { on: false }
-    it.raw.bp_get_max_ammo(mut heard)
+    bind_u_primal_item_bp_get_max_ammo(it.raw)
 }
 @budget(max_heap_allocs: 0)
-pub fn PrimalItemRules.crafting_resource_requirement(it: PrimalItemRules, idx: i32) -> i32 { it.raw.get_crafting_resource_requirement(idx) }
+pub fn PrimalItemRules.crafting_resource_requirement(it: PrimalItemRules, idx: i32) -> i32 {
+    bind_u_primal_item_get_crafting_resource_requirement(it.raw, idx)
+}
 
 /// Lifted `ShooterGame.exe` `AShooterPlayerController::GetShooterHUD`.
 @budget(max_heap_allocs: 0)

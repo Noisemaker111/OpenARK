@@ -59,3 +59,47 @@ test "client bridges invoke generated core-28 bundle methods on live state" {
     let sc = client_bridge_to_scene_component(0u64, interp, 1.0f32, 2.0f32, 3.0f32)
     assert(sc.component_to_world_translation_z == 30.0f32)
 }
+
+test "extended client UI/world/component bridges populate live UE4 fields" {
+    let b = ClientLiveBridge.new()
+    let player_h = b.ensure(client_bridge_ctrl_ptr(0u64))
+    let inv_h = b.ensure(client_bridge_inv_ptr(0u64))
+    let widget_h = b.ensure(client_bridge_widget_ptr(0u64))
+
+    let ui = client_bridge_to_primal_ui(0u32, player_h, true, false)
+    assert(ui.b_capture_mouse_input)
+    assert(ui.player_context_local_player_object_index == player_h.0)
+
+    let uw = client_bridge_to_user_widget(0u32, 1.25f32, true, 5i32)
+    assert(uw.dpi_scaler == 1.25f32)
+    assert(uw.viewport_z_order == 5i32)
+
+    let ui_inv = client_bridge_to_ui_inventory(player_h, inv_h, false, true)
+    assert(ui_inv.b_is_shift_down)
+    assert(ui_inv.viewing_inventory_comp_object_index == inv_h.0)
+
+    let w = client_bridge_to_widget(0u8, 12.0f32, 24.0f32, 1.0f32, 1.0f32, 15.0f32)
+    assert(w.render_transform_translation_x == 12.0f32)
+    assert(w.render_transform_angle == 15.0f32)
+
+    let sw = client_bridge_to_object_widget(widget_h)
+    assert(sw.widget_object_object_index == widget_h.0)
+
+    let sm = client_bridge_to_static_mesh_component(1u64, client_bridge_static_mesh_ptr(3u64), 100.0f32, 200.0f32, 300.0f32)
+    assert(sm.b_has_cached_owner)
+    assert(sm.static_mesh == client_bridge_static_mesh_ptr(3u64))
+    assert(sm.component_to_world_translation_z == 300.0f32)
+
+    let dc = client_bridge_to_day_cycle_manager(12.5f32, true, 5.5f32, 21.5f32)
+    assert(dc.b_is_raining)
+    assert(dc.current_time == 12.5f32)
+
+    let ac = client_bridge_to_actor_component(client_bridge_actor_ptr(0u64), true, true)
+    assert(ac.b_registered && ac.primary_component_tick_b_tick_enabled)
+
+    let turret = client_bridge_to_structure_turret(1000i32, true, 42.0)
+    assert(turret.targeting_team == 1000i32 && turret.b_powered_using_battery)
+
+    let climb = client_bridge_to_weapon_climb(0u64, 2u8, true, 88.5f32)
+    assert(climb.climbing_mode == 2u8 && climb.b_climbing_left_arm)
+}

@@ -18,6 +18,17 @@ pub const CLIENT_BRIDGE_CTRL_BASE_PTR: u64 = 0x8_0000_0000u64
 pub const CLIENT_BRIDGE_PS_BASE_PTR: u64 = 0x9_0000_0000u64
 pub const CLIENT_BRIDGE_WEAPON_BASE_PTR: u64 = 0xA_0000_0000u64
 pub const CLIENT_BRIDGE_SCENE_BASE_PTR: u64 = 0xB_0000_0000u64
+pub const CLIENT_BRIDGE_WIDGET_BASE_PTR: u64 = 0xC_0000_0000u64
+pub const CLIENT_BRIDGE_DAY_CYCLE_PTR: u64 = 0x1_0000_4000u64
+pub const CLIENT_BRIDGE_STATIC_MESH_BASE_PTR: u64 = 0xD_0000_0000u64
+
+pub fn client_bridge_widget_ptr(widget_idx: u64) -> u64 {
+    CLIENT_BRIDGE_WIDGET_BASE_PTR.wrapping_add(widget_idx.wrapping_mul(16u64))
+}
+
+pub fn client_bridge_static_mesh_ptr(mesh_idx: u64) -> u64 {
+    CLIENT_BRIDGE_STATIC_MESH_BASE_PTR.wrapping_add(mesh_idx.wrapping_mul(16u64))
+}
 
 pub fn client_bridge_actor_ptr(actor_idx: u64) -> u64 {
     CLIENT_BRIDGE_ACTOR_BASE_PTR.wrapping_add(actor_idx.wrapping_mul(16u64))
@@ -401,16 +412,136 @@ pub fn client_bridge_to_primal_buff(actor_idx: u64, start_time: f64, duration: f
     }
 }
 
-pub fn client_bridge_to_primal_ui(object_flags: u32) -> blood_ark_functions.UPrimalUI {
-    blood_ark_functions.UPrimalUI { object_flags }
+pub fn client_bridge_to_primal_ui(
+    object_flags: u32,
+    player_handle: (i32, i32),
+    capture_mouse: bool,
+    closing: bool,
+) -> blood_ark_functions.UPrimalUI {
+    blood_ark_functions.UPrimalUI {
+        object_flags,
+        player_context_local_player_object_index: player_handle.0,
+        player_context_local_player_object_serial_number: player_handle.1,
+        b_capture_mouse_input: capture_mouse,
+        b_is_closing: closing,
+    }
 }
 
-pub fn client_bridge_to_user_widget(object_flags: u32) -> blood_ark_functions.UUserWidget {
-    blood_ark_functions.UUserWidget { object_flags }
+pub fn client_bridge_to_user_widget(
+    object_flags: u32,
+    dpi_scaler: f32,
+    supports_keyboard_focus: bool,
+    z_order: i32,
+) -> blood_ark_functions.UUserWidget {
+    blood_ark_functions.UUserWidget {
+        object_flags,
+        dpi_scaler,
+        b_supports_keyboard_focus: supports_keyboard_focus,
+        viewport_z_order: z_order,
+    }
 }
 
 pub fn client_bridge_to_anim_instance(object_flags: u32) -> blood_ark_functions.UAnimInstance {
     blood_ark_functions.UAnimInstance { object_flags }
+}
+
+pub fn client_bridge_to_ui_inventory(
+    player_handle: (i32, i32),
+    viewing_inv_handle: (i32, i32),
+    dragging: bool,
+    shift_down: bool,
+) -> blood_ark_functions.UUI_Inventory {
+    blood_ark_functions.UUI_Inventory {
+        player_context_local_player_object_index: player_handle.0,
+        player_context_local_player_object_serial_number: player_handle.1,
+        viewing_inventory_comp_object_index: viewing_inv_handle.0,
+        viewing_inventory_comp_object_serial_number: viewing_inv_handle.1,
+        b_is_dragging_widget: dragging,
+        b_is_shift_down: shift_down,
+        parent_hub_ui: client_bridge_widget_ptr(0u64),
+    }
+}
+
+pub fn client_bridge_to_widget(
+    visibility: u8,
+    tx: f32,
+    ty: f32,
+    sx: f32,
+    sy: f32,
+    angle: f32,
+) -> blood_ark_functions.UWidget {
+    blood_ark_functions.UWidget {
+        visiblity: visibility,
+        render_transform_translation_x: tx,
+        render_transform_translation_y: ty,
+        render_transform_scale_x: sx,
+        render_transform_scale_y: sy,
+        render_transform_angle: angle,
+    }
+}
+
+pub fn client_bridge_to_object_widget(widget_handle: (i32, i32)) -> blood_ark_functions.SObjectWidget {
+    blood_ark_functions.SObjectWidget {
+        widget_object_object_index: widget_handle.0,
+        widget_object_object_serial_number: widget_handle.1,
+    }
+}
+
+pub fn client_bridge_to_inventory_panel_widget(inv_ui_ptr: u64, inv_list_ptr: u64, craft_list_ptr: u64) -> blood_ark_functions.UInventoryPanelWidget {
+    blood_ark_functions.UInventoryPanelWidget {
+        inventory_ui: inv_ui_ptr,
+        inventory_data_list: inv_list_ptr,
+        crafting_data_list: craft_list_ptr,
+    }
+}
+
+pub fn client_bridge_to_static_mesh_component(owner_idx: u64, mesh_ptr: u64, x: f32, y: f32, z: f32) -> blood_ark_functions.UStaticMeshComponent {
+    blood_ark_functions.UStaticMeshComponent {
+        b_has_cached_owner: true,
+        cached_owner: client_bridge_actor_ptr(owner_idx),
+        static_mesh: mesh_ptr,
+        component_to_world_translation_x: x,
+        component_to_world_translation_y: y,
+        component_to_world_translation_z: z,
+    }
+}
+
+pub fn client_bridge_to_day_cycle_manager(current_time: f32, is_raining: bool, day_start: f32, day_end: f32) -> blood_ark_functions.ADayCycleManager {
+    blood_ark_functions.ADayCycleManager {
+        current_time,
+        b_is_raining: is_raining,
+        day_time_start: day_start,
+        day_time_end: day_end,
+        day_time_length_multiplier: 1.0f32,
+    }
+}
+
+pub fn client_bridge_to_actor_component(owner_ptr: u64, registered: bool, tick_enabled: bool) -> blood_ark_functions.UActorComponent {
+    blood_ark_functions.UActorComponent {
+        outer: owner_ptr,
+        b_registered: registered,
+        primary_component_tick_b_registered: registered,
+        primary_component_tick_b_tick_enabled: tick_enabled,
+    }
+}
+
+pub fn client_bridge_to_structure_turret(team: i32, battery_powered: bool, last_activated: f64) -> blood_ark_functions.APrimalStructureTurret {
+    blood_ark_functions.APrimalStructureTurret {
+        targeting_team: team,
+        b_powered_using_battery: battery_powered,
+        last_activated_time: last_activated,
+    }
+}
+
+pub fn client_bridge_to_weapon_climb(actor_idx: u64, climbing_mode: u8, left_arm: bool, anchor_z: f32) -> blood_ark_functions.AShooterWeapon_Climb {
+    let owner = client_bridge_actor_ptr(actor_idx)
+    blood_ark_functions.AShooterWeapon_Climb {
+        owner,
+        my_pawn: owner,
+        climbing_mode,
+        b_climbing_left_arm: left_arm,
+        climbing_anchor_position_z: anchor_z,
+    }
 }
 
 // ============================================================================
