@@ -1,0 +1,1723 @@
+// Made by `stock-answers/native-lifter` (v8) from ARK's client ShooterGame.exe (part 0).
+// Do not edit: regenerate from native-lifter.
+namespace blood_ark_client_reading
+
+/// @derived pure-blood ULightMapTexture2D::Serialize
+pub fn u_light_map_texture2_d_serialize(mut this: blood_ark_client_core.Nl_ULightMapTexture2D, arg1: u64, arg1_obj: blood_ark_client_core.Nl_FArchive, mut heard: blood_ark_client_core.Heard) {
+    let (b1, b2, b3, b4) = ((arg1_obj.ar_ue4_ver < 125i32), (arg1_obj.cooking_target_platform == 0u64), !arg1_obj.ar_is_loading, !arg1_obj.ar_is_saving)
+    let (b5, b6) = (!b1, (arg1_obj.cooking_target_platform != 0u64))
+    let b7 = (b5 && b6)
+    let b8 = (b7 && b3)
+    let (b9, b10) = (((b5 && b2) || (b8 && arg1_obj.ar_is_saving)), ((b7 && arg1_obj.ar_is_loading) || (b8 && b4)))
+    let b11 = (b9 || b10)
+    let b12 = (b1 || b11)
+    let b13 = (b12 && b6)
+    let (b14, b15) = ((b13 && b3), (b13 && arg1_obj.ar_is_loading))
+    let (b16, b17) = ((b14 && arg1_obj.ar_is_saving), (b14 && b4))
+    let b18 = (b15 || b17)
+    let b19 = (b16 || b18)
+    if heard.on { heard.call(">UTexture2D::Serialize(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(arg1)})") }
+    if heard.on { heard.call(">UObject::Serialize(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${arg1})") }
+    if heard.on { heard.call(">FStripDataFlags::FStripDataFlags(${heard.thing(blood_ark_client_core.ark_place(4, -32))},${arg1})") }
+    if heard.on { heard.call(">FStripDataFlags::FStripDataFlags(${heard.thing(blood_ark_client_core.ark_place(4, -24))},${arg1})") }
+    if heard.on && (b11) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -32))},${(4u64).to_i64()})")
+    }
+    if heard.on && (b19) {
+        heard.call(">UTexture::SerializeCookedPlatformData(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(arg1)})")
+    }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, 8))},${(4u64).to_i64()})") }
+    this.lod_group = 17u8
+    this.lightmap_flags = ((if arg1_obj.ar_force_byte_swapping { (this.lightmap_flags >> 24u32).to_u8() } else { this.lightmap_flags.to_u8() }).to_u32() | ((if arg1_obj.ar_force_byte_swapping { (this.lightmap_flags >> 16u32).to_u8() } else { (this.lightmap_flags >> 8u32).to_u8() }).to_u32() << 8u32) | ((if arg1_obj.ar_force_byte_swapping { (this.lightmap_flags >> 8u32).to_u8() } else { (this.lightmap_flags >> 16u32).to_u8() }).to_u32() << 16u32) | ((if arg1_obj.ar_force_byte_swapping { this.lightmap_flags.to_u8() } else { (this.lightmap_flags >> 24u32).to_u8() }).to_u32() << 24u32))
+}
+
+
+/// @derived pure-blood ULinkerLoad::MarkScriptSerializationEnd
+pub fn u_linker_load_mark_script_serialization_end(this: blood_ark_client_core.Nl_ULinkerLoad, arg1: u64, arg1_obj: blood_ark_client_core.Nl_UObjectBaseUtility, n1_3: blood_ark_client_core.Nl_FMemoryArchive, arr_119_u64: Vec<u64>, mut heard: blood_ark_client_core.Heard) {
+    let (b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19) = ((arg1 != 0u64), ((if ((arg1_obj.internal_index.to_u32() & 0x80000000u32) != 0u32) { (arr_119_u64.get_cloned(arg1_obj.internal_index.to_i64().to_u64()) ?? 0u64) } else { 0u64 }) == blood_ark_client_core.ark_place(1, 0)), heard.is_a(this.loader, "FMessageData"), heard.is_a(this.loader, "FArrayReader"), heard.is_a(this.loader, "FSaveFileObjectWriter"), heard.is_a(this.loader, "FSaveFileObjectReader"), heard.is_a(this.loader, "FObjectWriter"), heard.is_a(this.loader, "FSaveObjectReader"), heard.is_a(this.loader, "FSaveObjectWriter"), heard.is_a(this.loader, "FObjectReader"), heard.is_a(this.loader, "FDuplicateDataWriter"), heard.is_a(this.loader, "FDuplicateDataReader"), heard.is_a(this.loader, "FSignedArchiveReader"), heard.is_a(this.loader, "FArchiveAsync"), heard.is_a(this.loader, "FArchiveFileWriterDummy"), heard.is_a(this.loader, "FArchiveFileReaderGeneric"), heard.is_a(this.loader, "FArchiveFileWriterGeneric"), heard.is_a(this.loader, "FBufferReader"), heard.is_a(this.loader, "FMemoryArchive"))
+    let (b20, b21, b22, b23, b24, b25, b26, b27, b28, b29, b30, b31, b32, b33, b34, b35, b36, b37) = (((if ((arg1_obj.internal_index.to_u32() & 0x80000000u32) != 0u32) { (arr_119_u64.get_cloned(arg1_obj.internal_index.to_i64().to_u64()) ?? 0u64) } else { 0u64 }) != blood_ark_client_core.ark_place(1, 0)), (b1 && b2), !b3, !b4, !b5, !b6, !b7, !b8, !b9, !b10, !b11, !b12, !b13, !b14, !b15, !b16, !b17, !b18)
+    let (b38, b39, b40, b41, b42, b43, b44, b45, b46, b47, b48, b49, b50, b51, b52) = ((b1 && b20), (b22 && (b23 && (b24 && (b25 && b7)))), (b23 && (b24 && (b25 && (b26 && b8)))), (b24 && (b25 && (b26 && (b27 && b9)))), (b25 && (b26 && (b27 && (b28 && b10)))), (b26 && (b27 && (b28 && (b29 && b11)))), (b27 && (b28 && (b29 && (b30 && b12)))), (b28 && (b29 && (b30 && (b31 && b13)))), (b29 && (b30 && (b31 && (b32 && b14)))), (b30 && (b31 && (b32 && (b33 && b15)))), (b31 && (b32 && (b33 && (b34 && b16)))), (b32 && (b33 && (b34 && (b35 && b17)))), (b33 && (b34 && (b35 && (b36 && b18)))), (b34 && (b35 && (b36 && (b37 && b19)))), (b34 && (b35 && (b36 && (b37 && !b19)))))
+    let (b53, b54, b55, b56, b57, b58, b59, b60, b61, b62, b63, b64, b65) = ((b22 && b40), (b23 && b41), (b24 && b42), (b25 && b43), (b26 && b44), (b27 && b45), (b28 && b46), (b29 && b47), (b30 && b48), (b31 && b49), (b32 && b50), (b33 && b51), (b33 && b52))
+    let (b66, b67, b68, b69, b70, b71, b72, b73, b74, b75, b76, b77) = ((b22 && b54), (b23 && b55), (b24 && b56), (b25 && b57), (b26 && b58), (b27 && b59), (b28 && b60), (b29 && b61), (b30 && b62), (b31 && b63), (b32 && b64), (b32 && b65))
+    let (b78, b79, b80, b81, b82, b83, b84, b85, b86, b87, b88) = ((b22 && b67), (b23 && b68), (b24 && b69), (b25 && b70), (b26 && b71), (b27 && b72), (b28 && b73), (b29 && b74), (b30 && b75), (b31 && b76), (b31 && b77))
+    let (b89, b90, b91, b92, b93, b94, b95, b96, b97, b98) = ((b22 && b79), (b23 && b80), (b24 && b81), (b25 && b82), (b26 && b83), (b27 && b84), (b28 && b85), (b29 && b86), (b30 && b87), (b30 && b88))
+    let (b99, b100, b101, b102, b103, b104, b105, b106, b107) = ((b22 && b90), (b23 && b91), (b24 && b92), (b25 && b93), (b26 && b94), (b27 && b95), (b28 && b96), (b29 && b97), (b29 && b98))
+    let (b108, b109, b110, b111, b112, b113, b114, b115) = ((b22 && b100), (b23 && b101), (b24 && b102), (b25 && b103), (b26 && b104), (b27 && b105), (b28 && b106), (b28 && b107))
+    let (b116, b117, b118, b119, b120, b121, b122) = ((b22 && b109), (b23 && b110), (b24 && b111), (b25 && b112), (b26 && b113), (b27 && b114), (b27 && b115))
+    let (b123, b124, b125, b126, b127, b128) = ((b22 && b117), (b23 && b118), (b24 && b119), (b25 && b120), (b26 && b121), (b26 && b122))
+    let (b129, b130, b131, b132, b133) = ((b22 && b124), (b23 && b125), (b24 && b126), (b25 && b127), (b25 && b128))
+    let (b134, b135, b136, b137) = ((b22 && b130), (b23 && b131), (b24 && b132), (b24 && b133))
+    let (b138, b139, b140) = ((b22 && b135), (b23 && b136), (b23 && b137))
+    let (b141, b142) = ((b22 && b139), (b22 && b140))
+    if heard.on { heard.call(">UObjectBaseUtility::GetLinker(${heard.thing(arg1)})") }
+    if heard.on { heard.call(">UObjectBaseUtility::GetLinkerIndex(${heard.thing(arg1)})") }
+    if heard.on { heard.call(">UObjectBaseUtility::GetLinkerIndex(${heard.thing(arg1)})") }
+    if heard.on { heard.call(">ULinkerLoad::Tell(${heard.thing(blood_ark_client_core.ark_place(1, 448))})") }
+    if heard.on { heard.call(">FMemoryArchive::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FMemoryArchive::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FMemoryArchive::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FSaveFileObjectReader::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FMemoryArchive::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FMemoryArchive::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FMemoryArchive::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FMemoryArchive::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FDuplicateDataWriter::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FDuplicateDataReader::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FSignedArchiveReader::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FArchiveAsync::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FArchiveFileWriterDummy::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FArchiveFileReaderGeneric::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FArchiveFileWriterGeneric::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FBufferReader::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FMemoryArchive::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FArchive::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">UObjectBaseUtility::GetLinkerIndex(${heard.thing(arg1)})") }
+    if heard.on { heard.call(">UObjectBaseUtility::GetLinkerIndex(${heard.thing(arg1)})") }
+}
+
+
+/// @derived pure-blood ULinkerLoad::MarkScriptSerializationStart
+pub fn u_linker_load_mark_script_serialization_start(this: blood_ark_client_core.Nl_ULinkerLoad, arg1: u64, arg1_obj: blood_ark_client_core.Nl_UObjectBaseUtility, n1_3: blood_ark_client_core.Nl_FMemoryArchive, arr_119_u64: Vec<u64>, mut heard: blood_ark_client_core.Heard) {
+    let (b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19) = ((arg1 != 0u64), ((if ((arg1_obj.internal_index.to_u32() & 0x80000000u32) != 0u32) { (arr_119_u64.get_cloned(arg1_obj.internal_index.to_i64().to_u64()) ?? 0u64) } else { 0u64 }) == blood_ark_client_core.ark_place(1, 0)), heard.is_a(this.loader, "FMessageData"), heard.is_a(this.loader, "FArrayReader"), heard.is_a(this.loader, "FSaveFileObjectWriter"), heard.is_a(this.loader, "FSaveFileObjectReader"), heard.is_a(this.loader, "FObjectWriter"), heard.is_a(this.loader, "FSaveObjectReader"), heard.is_a(this.loader, "FSaveObjectWriter"), heard.is_a(this.loader, "FObjectReader"), heard.is_a(this.loader, "FDuplicateDataWriter"), heard.is_a(this.loader, "FDuplicateDataReader"), heard.is_a(this.loader, "FSignedArchiveReader"), heard.is_a(this.loader, "FArchiveAsync"), heard.is_a(this.loader, "FArchiveFileWriterDummy"), heard.is_a(this.loader, "FArchiveFileReaderGeneric"), heard.is_a(this.loader, "FArchiveFileWriterGeneric"), heard.is_a(this.loader, "FBufferReader"), heard.is_a(this.loader, "FMemoryArchive"))
+    let (b20, b21, b22, b23, b24, b25, b26, b27, b28, b29, b30, b31, b32, b33, b34, b35, b36, b37) = (((if ((arg1_obj.internal_index.to_u32() & 0x80000000u32) != 0u32) { (arr_119_u64.get_cloned(arg1_obj.internal_index.to_i64().to_u64()) ?? 0u64) } else { 0u64 }) != blood_ark_client_core.ark_place(1, 0)), (b1 && b2), !b3, !b4, !b5, !b6, !b7, !b8, !b9, !b10, !b11, !b12, !b13, !b14, !b15, !b16, !b17, !b18)
+    let (b38, b39, b40, b41, b42, b43, b44, b45, b46, b47, b48, b49, b50, b51, b52) = ((b1 && b20), (b22 && (b23 && (b24 && (b25 && b7)))), (b23 && (b24 && (b25 && (b26 && b8)))), (b24 && (b25 && (b26 && (b27 && b9)))), (b25 && (b26 && (b27 && (b28 && b10)))), (b26 && (b27 && (b28 && (b29 && b11)))), (b27 && (b28 && (b29 && (b30 && b12)))), (b28 && (b29 && (b30 && (b31 && b13)))), (b29 && (b30 && (b31 && (b32 && b14)))), (b30 && (b31 && (b32 && (b33 && b15)))), (b31 && (b32 && (b33 && (b34 && b16)))), (b32 && (b33 && (b34 && (b35 && b17)))), (b33 && (b34 && (b35 && (b36 && b18)))), (b34 && (b35 && (b36 && (b37 && b19)))), (b34 && (b35 && (b36 && (b37 && !b19)))))
+    let (b53, b54, b55, b56, b57, b58, b59, b60, b61, b62, b63, b64, b65) = ((b22 && b40), (b23 && b41), (b24 && b42), (b25 && b43), (b26 && b44), (b27 && b45), (b28 && b46), (b29 && b47), (b30 && b48), (b31 && b49), (b32 && b50), (b33 && b51), (b33 && b52))
+    let (b66, b67, b68, b69, b70, b71, b72, b73, b74, b75, b76, b77) = ((b22 && b54), (b23 && b55), (b24 && b56), (b25 && b57), (b26 && b58), (b27 && b59), (b28 && b60), (b29 && b61), (b30 && b62), (b31 && b63), (b32 && b64), (b32 && b65))
+    let (b78, b79, b80, b81, b82, b83, b84, b85, b86, b87, b88) = ((b22 && b67), (b23 && b68), (b24 && b69), (b25 && b70), (b26 && b71), (b27 && b72), (b28 && b73), (b29 && b74), (b30 && b75), (b31 && b76), (b31 && b77))
+    let (b89, b90, b91, b92, b93, b94, b95, b96, b97, b98) = ((b22 && b79), (b23 && b80), (b24 && b81), (b25 && b82), (b26 && b83), (b27 && b84), (b28 && b85), (b29 && b86), (b30 && b87), (b30 && b88))
+    let (b99, b100, b101, b102, b103, b104, b105, b106, b107) = ((b22 && b90), (b23 && b91), (b24 && b92), (b25 && b93), (b26 && b94), (b27 && b95), (b28 && b96), (b29 && b97), (b29 && b98))
+    let (b108, b109, b110, b111, b112, b113, b114, b115) = ((b22 && b100), (b23 && b101), (b24 && b102), (b25 && b103), (b26 && b104), (b27 && b105), (b28 && b106), (b28 && b107))
+    let (b116, b117, b118, b119, b120, b121, b122) = ((b22 && b109), (b23 && b110), (b24 && b111), (b25 && b112), (b26 && b113), (b27 && b114), (b27 && b115))
+    let (b123, b124, b125, b126, b127, b128) = ((b22 && b117), (b23 && b118), (b24 && b119), (b25 && b120), (b26 && b121), (b26 && b122))
+    let (b129, b130, b131, b132, b133) = ((b22 && b124), (b23 && b125), (b24 && b126), (b25 && b127), (b25 && b128))
+    let (b134, b135, b136, b137) = ((b22 && b130), (b23 && b131), (b24 && b132), (b24 && b133))
+    let (b138, b139, b140) = ((b22 && b135), (b23 && b136), (b23 && b137))
+    let (b141, b142) = ((b22 && b139), (b22 && b140))
+    if heard.on { heard.call(">UObjectBaseUtility::GetLinker(${heard.thing(arg1)})") }
+    if heard.on { heard.call(">UObjectBaseUtility::GetLinkerIndex(${heard.thing(arg1)})") }
+    if heard.on { heard.call(">UObjectBaseUtility::GetLinkerIndex(${heard.thing(arg1)})") }
+    if heard.on { heard.call(">ULinkerLoad::Tell(${heard.thing(blood_ark_client_core.ark_place(1, 448))})") }
+    if heard.on { heard.call(">FMemoryArchive::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FMemoryArchive::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FMemoryArchive::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FSaveFileObjectReader::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FMemoryArchive::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FMemoryArchive::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FMemoryArchive::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FMemoryArchive::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FDuplicateDataWriter::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FDuplicateDataReader::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FSignedArchiveReader::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FArchiveAsync::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FArchiveFileWriterDummy::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FArchiveFileReaderGeneric::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FArchiveFileWriterGeneric::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FBufferReader::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FMemoryArchive::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">FArchive::Tell(${heard.thing(this.loader)})") }
+    if heard.on { heard.call(">UObjectBaseUtility::GetLinkerIndex(${heard.thing(arg1)})") }
+    if heard.on { heard.call(">UObjectBaseUtility::GetLinkerIndex(${heard.thing(arg1)})") }
+}
+
+
+/// @derived pure-blood ULinkerLoad::Precache
+pub fn u_linker_load_precache(this: blood_ark_client_core.Nl_ULinkerLoad, arg1: u64, arg2: u64, mut heard: blood_ark_client_core.Heard) -> bool {
+    if heard.on { heard.call(">FArchive::Precache(${heard.thing(this.loader)},${(arg1).to_i64()},${(arg2).to_i64()})") }
+    true
+}
+
+
+/// @derived pure-blood ULinkerLoad::Seek
+pub fn u_linker_load_seek(this: blood_ark_client_core.Nl_ULinkerLoad, arg1: u64, n1_0: blood_ark_client_core.Nl_FArchive, mut heard: blood_ark_client_core.Heard) {
+    let (b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16) = (heard.is_a(this.loader, "FMessageData"), heard.is_a(this.loader, "FArrayReader"), heard.is_a(this.loader, "FSaveFileObjectWriter"), heard.is_a(this.loader, "FSaveFileObjectReader"), heard.is_a(this.loader, "FObjectWriter"), heard.is_a(this.loader, "FSaveObjectReader"), heard.is_a(this.loader, "FSaveObjectWriter"), heard.is_a(this.loader, "FObjectReader"), heard.is_a(this.loader, "FDuplicateDataWriter"), heard.is_a(this.loader, "FDuplicateDataReader"), heard.is_a(this.loader, "FSignedArchiveReader"), heard.is_a(this.loader, "FArchiveAsync"), ((-1i64) < arg1.to_i64()), heard.is_a(this.loader, "FArchiveFileWriterDummy"), heard.is_a(this.loader, "FBufferReader"), heard.is_a(this.loader, "FMemoryArchive"))
+    let (b17, b18, b19, b20, b21, b22, b23, b24, b25, b26, b27, b28, b29, b30, b31) = (!b1, !b2, !b3, !b4, !b5, !b6, !b7, !b8, !b9, !b10, !b11, (((arg1 & 0x8000000000000000u64) != 0u64) || b13), !b12, !b14, !b15)
+    let (b32, b33, b34, b35, b36, b37, b38, b39, b40, b41, b42, b43, b44, b45, b46) = ((b17 && b2), (b17 && (b18 && (b19 && (b20 && b5)))), (b18 && (b19 && (b20 && (b21 && b6)))), (b19 && (b20 && (b21 && (b22 && b7)))), (b20 && (b21 && (b22 && (b23 && b8)))), (b21 && (b22 && (b23 && (b24 && b9)))), (b22 && (b23 && (b24 && (b25 && b10)))), (b23 && (b24 && (b25 && (b26 && b11)))), (b24 && (b25 && (b26 && (b27 && b12)))), (b27 && (b12 && (b28 && (!((arg1 & 0x8000000000000000u64) != 0u64) && b13)))), (b26 && (b27 && (b12 && !b28))), (b25 && (b26 && (b27 && (b29 && b14)))), (b26 && (b27 && (b29 && (b30 && b15)))), (b27 && (b29 && (b30 && (b31 && b16)))), (b27 && (b29 && (b30 && (b31 && !b16)))))
+    let (b47, b48, b49, b50, b51, b52, b53, b54, b55, b56, b57, b58, b59) = ((b17 && b34), (b18 && b35), (b19 && b36), (b20 && b37), (b21 && b38), (b22 && b39), (b23 && b40), (b26 && b41), (b25 && b42), (b24 && b43), (b25 && b44), (b26 && b45), (b26 && b46))
+    let (b60, b61, b62, b63, b64, b65, b66, b67, b68, b69, b70, b71) = ((b17 && b48), (b18 && b49), (b19 && b50), (b20 && b51), (b21 && b52), (b22 && b53), (b25 && b54), (b24 && b55), (b23 && b56), (b24 && b57), (b25 && b58), (b25 && b59))
+    let (b72, b73, b74, b75, b76, b77, b78, b79, b80, b81, b82) = ((b17 && b61), (b18 && b62), (b19 && b63), (b20 && b64), (b21 && b65), (b24 && b66), (b23 && b67), (b22 && b68), (b23 && b69), (b24 && b70), (b24 && b71))
+    let (b83, b84, b85, b86, b87, b88, b89, b90, b91, b92) = ((b17 && b73), (b18 && b74), (b19 && b75), (b20 && b76), (b23 && b77), (b22 && b78), (b21 && b79), (b22 && b80), (b23 && b81), (b23 && b82))
+    let (b93, b94, b95, b96, b97, b98, b99, b100, b101) = ((b17 && b84), (b18 && b85), (b19 && b86), (b22 && b87), (b21 && b88), (b20 && b89), (b21 && b90), (b22 && b91), (b22 && b92))
+    let (b102, b103, b104, b105, b106, b107, b108, b109) = ((b17 && b94), (b18 && b95), (b21 && b96), (b20 && b97), (b19 && b98), (b20 && b99), (b21 && b100), (b21 && b101))
+    let (b110, b111, b112, b113, b114, b115, b116) = ((b17 && b103), (b20 && b104), (b19 && b105), (b18 && b106), (b19 && b107), (b20 && b108), (b20 && b109))
+    let (b117, b118, b119, b120, b121, b122) = ((b19 && b111), (b18 && b112), (b17 && b113), (b18 && b114), (b19 && b115), (b19 && b116))
+    let (b123, b124, b125, b126, b127) = ((b18 && b117), (b17 && b118), (b17 && b120), (b18 && b121), (b18 && b122))
+    let (b128, b129, b130) = ((b17 && b123), (b17 && b126), (b17 && b127))
+    if heard.on && (b1) {
+        heard.call(">FMemoryArchive::Seek(${heard.thing(this.loader)},${(arg1).to_i64()})")
+    }
+    if heard.on && (b32) {
+        heard.call(">TMemoryReader<TSizedDefaultAllocator<32%3e %3e::Seek(${heard.thing(this.loader)},${(arg1).to_i64()})")
+    }
+    if heard.on && (b32) {
+        heard.call(">FMemoryArchive::Seek(${heard.thing(this.loader)},${(arg1).to_i64()})")
+    }
+    if heard.on && ((b17 && (b18 && b3))) {
+        heard.call(">FMemoryArchive::Seek(${heard.thing(this.loader)},${(arg1).to_i64()})")
+    }
+    if heard.on && ((b17 && (b18 && (b19 && b4)))) {
+        heard.call(">FSaveFileObjectReader::Seek(${heard.thing(this.loader)},${(arg1).to_i64()})")
+    }
+    if heard.on && (b33) {
+        heard.call(">FMemoryArchive::Seek(${heard.thing(this.loader)},${(arg1).to_i64()})")
+    }
+    if heard.on && (b47) {
+        heard.call(">TMemoryReader<TSizedDefaultAllocator<32%3e %3e::Seek(${heard.thing(this.loader)},${(arg1).to_i64()})")
+    }
+    if heard.on && (b47) {
+        heard.call(">FMemoryArchive::Seek(${heard.thing(this.loader)},${(arg1).to_i64()})")
+    }
+    if heard.on && (b60) {
+        heard.call(">FMemoryArchive::Seek(${heard.thing(this.loader)},${(arg1).to_i64()})")
+    }
+    if heard.on && (b72) {
+        heard.call(">TMemoryReader<TSizedDefaultAllocator<32%3e %3e::Seek(${heard.thing(this.loader)},${(arg1).to_i64()})")
+    }
+    if heard.on && (b72) {
+        heard.call(">FMemoryArchive::Seek(${heard.thing(this.loader)},${(arg1).to_i64()})")
+    }
+    if heard.on && (b83) {
+        heard.call(">FDuplicateDataWriter::Seek(${heard.thing(this.loader)},${(arg1).to_i64()})")
+    }
+    if heard.on && (b93) {
+        heard.call(">FDuplicateDataReader::Seek(${heard.thing(this.loader)},${(arg1).to_i64()})")
+    }
+    if heard.on && (b102) {
+        heard.call(">FSignedArchiveReader::Seek(${heard.thing(this.loader)},${(arg1).to_i64()})")
+    }
+    if heard.on && (b110) {
+        heard.call(">FArchiveAsync::Seek(${heard.thing(this.loader)},${(arg1).to_i64()})")
+    }
+    if heard.on && (b128) {
+        heard.call(">FArchive::TotalSize(${heard.thing(this.loader)})")
+    }
+    if heard.on && (b124) {
+        heard.call(">FArchive::TotalSize(${heard.thing(this.loader)})")
+    }
+    if heard.on && (b119) {
+        heard.call(">FArchiveFileWriterDummy::Seek(${heard.thing(this.loader)},${(arg1).to_i64()})")
+    }
+    if heard.on && (b125) {
+        heard.call(">FBufferReader::Seek(${heard.thing(this.loader)},${(arg1).to_i64()})")
+    }
+    if heard.on && (b129) {
+        heard.call(">FMemoryArchive::Seek(${heard.thing(this.loader)},${(arg1).to_i64()})")
+    }
+    if heard.on && (b130) {
+        heard.call(">FArchive::Seek(${heard.thing(this.loader)},${(arg1).to_i64()})")
+    }
+}
+
+
+/// @derived pure-blood UModel::Serialize
+pub fn u_model_serialize(mut this: blood_ark_client_core.Nl_UModel, arg1: u64, arg1_obj: blood_ark_client_core.Nl_FArchive, n1_0: blood_ark_client_core.Nl_UObject, mut heard: blood_ark_client_core.Heard) {
+    let round2_0: u64 = 0u64
+    let round1_2: u64 = 0u64
+    let round4_0: u64 = 0u64
+    let round3_2: u64 = 0u64
+    let round37_1: u64 = 0u64
+    let round36_2: u64 = 0u64
+    let round36_12: u64 = 0u64
+    let round37_11: u64 = 0u64
+    let round50_9: u64 = 0u64
+    let (b1, v2, v3, v4, v5, b6, b7, b8, v9, v10, b11, v12, v13, v14, v15, v16, v17, v18, v19, v20, b21, b22, b23, b24, v25, v26, v27, v28, v29, b30, b31, v32, v33, v34, v35, b36, b37, b38, b39) = (!arg1_obj.ar_is_loading, (if arg1_obj.ar_force_byte_swapping { (this.lightmass_settings_count.to_u32() >> 24u32).to_u8() } else { ((this.lightmass_settings_count.to_u32() >> 0u32) & 255u32).to_u8() }), (if arg1_obj.ar_force_byte_swapping { (this.lightmass_settings_count.to_u32() >> 16u32).to_u8() } else { ((this.lightmass_settings_count.to_u32() >> 8u32) & 255u32).to_u8() }), (if arg1_obj.ar_force_byte_swapping { (this.lightmass_settings_count.to_u32() >> 8u32).to_u8() } else { ((this.lightmass_settings_count.to_u32() >> 16u32) & 255u32).to_u8() }), (if arg1_obj.ar_force_byte_swapping { this.lightmass_settings_count.to_u32().to_u8() } else { ((this.lightmass_settings_count.to_u32() >> 24u32) & 255u32).to_u8() }), !arg1_obj.ar_is_saving, (arg1_obj.cooking_target_platform == 0u64), !arg1_obj.ar_force_byte_swapping, ((this.vectors_items_data_count.to_i64().to_u64() & 0x3fffffffffffffffu64).wrapping_add(((this.vectors_items_data_count.to_i64().to_u64() & 0x1fffffffffffffffu64) << 1u64)) << 2u64), ((this.vectors_items_capacity.to_i64().to_u64() & 0x3fffffffffffffffu64).wrapping_add(((this.vectors_items_capacity.to_i64().to_u64() & 0x1fffffffffffffffu64) << 1u64)) << 2u64), (arg1_obj.ar_ue4_ver < 405i32), ((this.vectors_items_data_data >> 0u64) & 255u64).to_u8(), ((if arg1_obj.ar_force_byte_swapping { 0u8 } else { 12u8 }).to_u32() | ((if arg1_obj.ar_force_byte_swapping { 12u8 } else { 0u8 }).to_u32() << 24u32)), ((this.vectors_items_data_count.to_u32() >> 24u32) & 255u32).to_u8(), ((this.points_items_data_count.to_i64().to_u64() & 0x3fffffffffffffffu64).wrapping_add(((this.points_items_data_count.to_i64().to_u64() & 0x1fffffffffffffffu64) << 1u64)) << 2u64), ((this.points_items_capacity.to_i64().to_u64() & 0x3fffffffffffffffu64).wrapping_add(((this.points_items_capacity.to_i64().to_u64() & 0x1fffffffffffffffu64) << 1u64)) << 2u64), ((this.points_items_data_data >> 0u64) & 255u64).to_u8(), ((this.points_items_data_count.to_u32() >> 24u32) & 255u32).to_u8(), ((this.nodes_items_data_count.to_i64().to_u64() & 0x3ffffffffffffffu64) << 6u64), ((this.nodes_items_capacity.to_i64().to_u64() & 0x3ffffffffffffffu64) << 6u64), ((blood_ark_client_core.ark_place(1, 112) >> 24u64).to_u8() == 0u8), ((blood_ark_client_core.ark_place(1, 112) >> 16u64).to_u8() == 0u8), ((blood_ark_client_core.ark_place(1, 112) >> 8u64).to_u8() == 0u8), (0i32 < ((if arg1_obj.ar_force_byte_swapping { (this.surfs_items_data_count.to_u32() >> 24u32).to_u8() } else { ((this.surfs_items_data_count.to_u32() >> 0u32) & 255u32).to_u8() }).to_u32() | ((if arg1_obj.ar_force_byte_swapping { (this.surfs_items_data_count.to_u32() >> 16u32).to_u8() } else { ((this.surfs_items_data_count.to_u32() >> 8u32) & 255u32).to_u8() }).to_u32() << 8u32) | ((if arg1_obj.ar_force_byte_swapping { (this.surfs_items_data_count.to_u32() >> 8u32).to_u8() } else { ((this.surfs_items_data_count.to_u32() >> 16u32) & 255u32).to_u8() }).to_u32() << 16u32) | ((if arg1_obj.ar_force_byte_swapping { this.surfs_items_data_count.to_u32().to_u8() } else { ((this.surfs_items_data_count.to_u32() >> 24u32) & 255u32).to_u8() }).to_u32() << 24u32)).to_i32()), ((this.verts_items_data_count.to_i64().to_u64() & 0x1fffffffffffffffu64).wrapping_add(((this.verts_items_data_count.to_i64().to_u64() & 0xfffffffffffffffu64) << 1u64)) << 3u64), ((this.verts_items_capacity.to_i64().to_u64() & 0x1fffffffffffffffu64).wrapping_add(((this.verts_items_capacity.to_i64().to_u64() & 0xfffffffffffffffu64) << 1u64)) << 3u64), round36_12, round37_11, ((this.verts_items_data_data >> 0u64) & 255u64).to_u8(), (this.outer == 0u64), (n1_0.class == 0u64), ((this.nodes_items_data_count.to_u32() >> 0u32) & 255u32).to_u8(), ((this.nodes_items_data_count.to_u32() >> 8u32) & 255u32).to_u8(), ((this.nodes_items_data_count.to_u32() >> 16u32) & 255u32).to_u8(), ((this.nodes_items_data_count.to_u32() >> 24u32) & 255u32).to_u8(), !(arg1_obj.ar_ue4_ver < 330i32), (this.nodes_items_data_count.to_u32().to_u8() == 0u8), (this.points_items_data_count.to_u32().to_u8() == 0u8), ((this.nodes_items_data_count.to_u32() >> 8u32).to_u8() == 0u8))
+    let (b40, b41, b42, b43, b44, v45, v46, v47) = (((this.points_items_data_count.to_u32() >> 8u32).to_u8() == 0u8), ((this.nodes_items_data_count.to_u32() >> 16u32).to_u8() == 0u8), ((this.points_items_data_count.to_u32() >> 16u32).to_u8() == 0u8), ((this.nodes_items_data_count.to_u32() >> 24u32).to_u8() == 0u8), ((this.points_items_data_count.to_u32() >> 24u32).to_u8() == 0u8), ((this.vertex_buffer_vertices_array_num.to_i64().to_u64() & 0x3fffffffffffffffu64).wrapping_add(((this.vertex_buffer_vertices_array_num.to_i64().to_u64() & 0x7ffffffffffffffu64) << 3u64)) << 2u64), ((this.vertex_buffer_vertices_array_max.to_i64().to_u64() & 0x3fffffffffffffffu64).wrapping_add(((this.vertex_buffer_vertices_array_max.to_i64().to_u64() & 0x7ffffffffffffffu64) << 3u64)) << 2u64), ((this.vertex_buffer_vertices_allocator_instance_data >> 0u64) & 255u64).to_u8())
+    let (b48, b49, b50, b51, b52, b53, b54, b55, v56, v57, v58, v59, v60, v61, b62) = ((0i32 < (v2.to_u32() | (v3.to_u32() << 8u32) | (v4.to_u32() << 16u32) | (v5.to_u32() << 24u32)).to_i32()), (b6 || (arg1_obj.cooking_target_platform != 0u64)), (arg1_obj.ar_is_saving && b7), (arg1_obj.ar_is_loading && b11), !b11, ((b1 || b11) || arg1_obj.ar_force_byte_swapping), (((((if arg1_obj.ar_force_byte_swapping { (this.vectors_items_data_count.to_u32() >> 24u32).to_u8() } else { ((this.vectors_items_data_count.to_u32() >> 0u32) & 255u32).to_u8() }) == 0u8) && ((if arg1_obj.ar_force_byte_swapping { (this.vectors_items_data_count.to_u32() >> 16u32).to_u8() } else { ((this.vectors_items_data_count.to_u32() >> 8u32) & 255u32).to_u8() }) == 0u8)) && ((if arg1_obj.ar_force_byte_swapping { (this.vectors_items_data_count.to_u32() >> 8u32).to_u8() } else { ((this.vectors_items_data_count.to_u32() >> 16u32) & 255u32).to_u8() }) == 0u8)) && ((if arg1_obj.ar_force_byte_swapping { this.vectors_items_data_count.to_u32().to_u8() } else { v14 }) == 0u8)), (((((if arg1_obj.ar_force_byte_swapping { (this.points_items_data_count.to_u32() >> 24u32).to_u8() } else { ((this.points_items_data_count.to_u32() >> 0u32) & 255u32).to_u8() }) == 0u8) && ((if arg1_obj.ar_force_byte_swapping { (this.points_items_data_count.to_u32() >> 16u32).to_u8() } else { ((this.points_items_data_count.to_u32() >> 8u32) & 255u32).to_u8() }) == 0u8)) && ((if arg1_obj.ar_force_byte_swapping { (this.points_items_data_count.to_u32() >> 8u32).to_u8() } else { ((this.points_items_data_count.to_u32() >> 16u32) & 255u32).to_u8() }) == 0u8)) && ((if arg1_obj.ar_force_byte_swapping { this.points_items_data_count.to_u32().to_u8() } else { v18 }) == 0u8)), (if b11 { (if arg1_obj.ar_force_byte_swapping { 1u32 } else { blood_ark_client_core.ark_place(4, -2272).to_u32() }) } else { (if arg1_obj.ar_force_byte_swapping { 1u32 } else { blood_ark_client_core.ark_place(4, -2280).to_u32() }) }), (if b11 { (if arg1_obj.ar_force_byte_swapping { 1u32 } else { blood_ark_client_core.ark_place(4, -2192).to_u32() }) } else { (if arg1_obj.ar_force_byte_swapping { 1u32 } else { blood_ark_client_core.ark_place(4, -2200).to_u32() }) }), (v27 >> 24u64).to_u8(), v27.to_u8(), (v27 >> 16u64).to_u8(), (v27 >> 8u64).to_u8(), (((this.outer != 0u64) && (n1_0.class != 0u64)) || (b30 || b31)))
+    let (b63, b64, b65, b66, b67, b68, b69, b70, b71, b72, b73) = ((b1 && b48), !b48, ((b49 && b8) && b1), (b50 || (b49 && arg1_obj.ar_force_byte_swapping)), (arg1_obj.ar_is_loading && b52), (b54 || (if arg1_obj.ar_force_byte_swapping { ((this.vectors_items_data_count.to_u32() & 0x80u32) != 0u32) } else { ((v14 & 0x80u8) != 0u8) })), (b55 || (if arg1_obj.ar_force_byte_swapping { ((this.points_items_data_count.to_u32() & 0x80u32) != 0u32) } else { ((v18 & 0x80u8) != 0u8) })), (b62 && arg1_obj.ar_is_loading), (b11 || (if arg1_obj.ar_force_byte_swapping { (arg1.to_u8() == 0u8) } else { ((if b50 { (arg1 >> 24u64).to_u8() } else { (blood_ark_client_core.ark_place(4, -2136) >> 24u64).to_u8() }) == 0u8) })), (b11 || (if arg1_obj.ar_force_byte_swapping { ((arg1 >> 8u64).to_u8() == 0u8) } else { ((if b50 { (arg1 >> 16u64).to_u8() } else { (blood_ark_client_core.ark_place(4, -2136) >> 16u64).to_u8() }) == 0u8) })), (arg1_obj.ar_is_loading || b48))
+    let (b74, b75, b76, b77, b78, b79, b80, b81, v82, v83, v84, v85, b86, b87, b88) = ((b1 && b64), (b65 && b6), (b67 && b8), (b67 && arg1_obj.ar_force_byte_swapping), !b66, (b65 && arg1_obj.ar_is_saving), (if b68 { (arg1_obj.ar_force_byte_swapping && ((blood_ark_client_core.ark_place(1, 98) & 0x1u64) != 0u64)) } else { ((round2_0 & 0x1u64) != 0u64) }), (if b69 { (arg1_obj.ar_force_byte_swapping && ((blood_ark_client_core.ark_place(1, 122) & 0x1u64) != 0u64)) } else { ((round4_0 & 0x1u64) != 0u64) }), (if b66 { (arg1 >> 24u64).to_u8() } else { (blood_ark_client_core.ark_place(4, -2136) >> 24u64).to_u8() }), (if b66 { arg1.to_u8() } else { blood_ark_client_core.ark_place(4, -2136).to_u8() }), (if b66 { (arg1 >> 16u64).to_u8() } else { (blood_ark_client_core.ark_place(4, -2136) >> 16u64).to_u8() }), (if b66 { (arg1 >> 8u64).to_u8() } else { (blood_ark_client_core.ark_place(4, -2136) >> 8u64).to_u8() }), (arg1_obj.ar_is_loading || b64), (b73 && b52), (b73 && b11))
+    let (v89, v90, v91, v92, b93, b94, b95, b96, b97, b98, b99, v100, v101, v102) = ((if b74 { v2 } else { 0u8 }), (if b74 { v3 } else { 0u8 }), (if b74 { v4 } else { 0u8 }), (if b74 { v5 } else { 0u8 }), (b75 || b66), ((b51 || b76) || b77), (arg1_obj.ar_is_loading && b77), !b77, !b79, (b1 && b80), (b1 && b81), (if arg1_obj.ar_force_byte_swapping { v82 } else { v83 }), (if arg1_obj.ar_force_byte_swapping { v84 } else { v85 }), (if arg1_obj.ar_force_byte_swapping { v85 } else { v84 }))
+    let (v103, b104, b105, b106, b107, b108, b109, b110) = ((if arg1_obj.ar_force_byte_swapping { v83 } else { v82 }), (v82 == 0u8), (v83 == 0u8), (v84 == 0u8), (v85 == 0u8), (b86 && b74), (b86 && b87), (b86 && b88))
+    let (v111, v112, v113, v114, b115, b116, b117, b118, b119, b120, v121, v122, v123, v124, b125, b126, b127, b128) = ((if b63 { v2 } else { v89 }), (if b63 { v3 } else { v90 }), (if b63 { v4 } else { v91 }), (if b63 { v5 } else { v92 }), (b93 && b66), (b96 && b76), (b96 && b53), !b94, (b93 && b78), !b93, (if b11 { 0u8 } else { v100 }), (if b11 { 0u8 } else { v101 }), (if b11 { 0u8 } else { v102 }), (if b11 { 0u8 } else { v103 }), (if arg1_obj.ar_force_byte_swapping { b104 } else { b105 }), (if arg1_obj.ar_force_byte_swapping { b106 } else { b107 }), (if arg1_obj.ar_force_byte_swapping { b107 } else { b106 }), (if arg1_obj.ar_force_byte_swapping { b105 } else { b104 }))
+    let (v129, b130, b131, b132, v133, b134, b135, b136, b137) = ((v111.to_u32() | (v112.to_u32() << 8u32) | (v113.to_u32() << 16u32) | (v114.to_u32() << 24u32)), (arg1_obj.ar_is_loading && b116), (arg1_obj.ar_is_loading && b117), (b120 && b97), (v121.to_u32() | (v122.to_u32() << 8u32) | (v123.to_u32() << 16u32) | (v124.to_u32() << 24u32)), (b11 || b125), (b11 || b126), (b11 || b127), (b11 || b128))
+    let b138 = (b134 && b135)
+    let (b139, b140) = ((b138 && b136), (b138 && b72))
+    let (b141, b142, b143) = ((b139 && b71), (b140 && b71), (b139 && b137))
+    let (b144, v145) = ((b141 || (b52 && (if arg1_obj.ar_force_byte_swapping { ((arg1 & 0x80u64) != 0u64) } else { (if b50 { ((arg1 & 0x80000000u64) != 0u64) } else { ((blood_ark_client_core.ark_place(4, -2136) & 0x80000000u64) != 0u64) }) }))), (if b143 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }))
+    let v146 = (if b142 { 0u64 } else { v145 })
+    let v147 = (if b144 { v146 } else { round50_9 })
+    if heard.on { heard.call(">UObject::Serialize(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${arg1})") }
+    if heard.on { heard.call(">FStripDataFlags::FStripDataFlags(${heard.thing(blood_ark_client_core.ark_place(4, -2148))},${arg1})") }
+    if heard.on { heard.call(">operator<<(${heard.thing(arg1)})") }
+    if heard.on { heard.call(">operator<<(${heard.thing(arg1)})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 1408))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 1412))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 1416))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">operator<<(${heard.thing(arg1)})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 1420))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 1424))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 1428))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 1432))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">TArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::BulkSerialize(${heard.thing(blood_ark_client_core.ark_place(1, 88))},${heard.thing(arg1)},${if (arg1_obj.ar_force_byte_swapping && ((0u64.wrapping_sub(blood_ark_client_core.ark_place(1, 1432)) & 0x1u64) != 0u64)) { "T" } else { "F" }})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2184))},${(4u64).to_i64()})") }
+    if heard.on && (b115) {
+        heard.call(">TArrayPrivateFriend::Serialize<FVector%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 88))})")
+    }
+    if heard.on && (b115) {
+        heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${v9},${v10})")
+    }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 96))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2280))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2280))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2272))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<12%2c4%3e %3e%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(blood_ark_client_core.ark_place(1, 88))})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2280))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2280))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2272))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<12%2c4%3e %3e%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(blood_ark_client_core.ark_place(1, 88))})") }
+    if heard.on && (b119) {
+        heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${v9},${v10})")
+    }
+    if heard.on && (b120) {
+        heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${v9},${v10})")
+    }
+    if heard.on && (b120) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2192))},${(4u64).to_i64()})")
+    }
+    if heard.on && (b132) {
+        heard.call(">TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<12%2c4%3e %3e%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(blood_ark_client_core.ark_place(1, 88))})")
+    }
+    if heard.on && (b132) {
+        heard.call(">folded%5bTArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+6%5d()")
+    }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(1, 88))},${(0u32).to_i32()},${(blood_ark_client_core.ark_place(1, 88).to_u32()).to_i32()},${12u64})") }
+    if heard.on && (b120) {
+        heard.call(">FArchive::Serialize()")
+    }
+    if heard.on { heard.call(">TArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::BulkSerialize()") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2184))},${(4u64).to_i64()})") }
+    if heard.on && (b115) {
+        heard.call(">TArrayPrivateFriend::Serialize<FVector%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 112))})")
+    }
+    if heard.on && (b115) {
+        heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${v15},${v16})")
+    }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 120))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2280))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2280))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2272))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<12%2c4%3e %3e%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(blood_ark_client_core.ark_place(1, 112))})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2280))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2280))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2272))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<12%2c4%3e %3e%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(blood_ark_client_core.ark_place(1, 112))})") }
+    if heard.on && (b119) {
+        heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${v15},${v16})")
+    }
+    if heard.on && (b120) {
+        heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${v15},${v16})")
+    }
+    if heard.on && (b120) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2192))},${(4u64).to_i64()})")
+    }
+    if heard.on && (b132) {
+        heard.call(">TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<12%2c4%3e %3e%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(blood_ark_client_core.ark_place(1, 112))})")
+    }
+    if heard.on && (b132) {
+        heard.call(">folded%5bTArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+6%5d()")
+    }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(1, 112))},${(0u32).to_i32()},${(blood_ark_client_core.ark_place(1, 112).to_u32()).to_i32()},${12u64})") }
+    if heard.on && (b120) {
+        heard.call(">FArchive::Serialize()")
+    }
+    if heard.on { heard.call(">TArray<FBspNode%2cTSizedDefaultAllocator<32%3e %3e::BulkSerialize()") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2184))},${(4u64).to_i64()})") }
+    if heard.on && (b115) {
+        heard.call(">TArrayPrivateFriend::Serialize<FBspNode%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 40))})")
+    }
+    if heard.on && (b115) {
+        heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${v19},${v20})")
+    }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 48))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2280))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2272))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2280))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2272))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on && (b119) {
+        heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${v19},${v20})")
+    }
+    if heard.on && (b120) {
+        heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${v19},${v20})")
+    }
+    if heard.on && (b120) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2192))},${(4u64).to_i64()})")
+    }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on && (b132) {
+        heard.call(">folded%5bTArray<FMatrix%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+2%5d()")
+    }
+    if heard.on && (b120) {
+        heard.call(">FArchive::Serialize()")
+    }
+    if heard.on { heard.call(">FArchive::operator<<(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 152))})") }
+    if heard.on { heard.call(">TArrayPrivateFriend::Serialize<FBspSurf%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 136))})") }
+    if heard.on { heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${((this.surfs_items_data_count.to_i64().to_u64() & 0xfffffffffffffffu64).wrapping_add(((this.surfs_items_data_count.to_i64().to_u64() & 0x3ffffffffffffffu64) << 2u64)) << 4u64)},${((this.surfs_items_capacity.to_i64().to_u64() & 0xfffffffffffffffu64).wrapping_add(((this.surfs_items_capacity.to_i64().to_u64() & 0x3ffffffffffffffu64) << 2u64)) << 4u64)})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 144))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2200))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2192))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2200))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2192))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">TArray<FVert%2cTSizedDefaultAllocator<32%3e %3e::BulkSerialize()") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2184))},${(4u64).to_i64()})") }
+    if heard.on && (b115) {
+        heard.call(">TArrayPrivateFriend::Serialize<FVert%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 64))})")
+    }
+    if heard.on && (b115) {
+        heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${v25},${v26})")
+    }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 72))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2280))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2272))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2280))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2272))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on && (b119) {
+        heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${v25},${v26})")
+    }
+    if heard.on && (b120) {
+        heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${v25},${v26})")
+    }
+    if heard.on && (b120) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2192))},${(4u64).to_i64()})")
+    }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on && (b132) {
+        heard.call(">folded%5bTArray<FVert%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<24%2c8%3e %3e%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized%5d()")
+    }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on && (b120) {
+        heard.call(">FArchive::Serialize()")
+    }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 1404))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2152))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::operator<<(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2144))})") }
+    if heard.on { heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::BulkSerialize()") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2184))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">operator<<<int%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2136))})") }
+    if heard.on { heard.call(">TArrayPrivateFriend::Serialize<int%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2136))})") }
+    if heard.on { heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${0u64},${0u64})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2504))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::ByteSwap(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2504))},${(4u64).to_i32()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2504))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2492))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::ByteSwap(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2492))},${(4u64).to_i32()})") }
+    if heard.on { heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(blood_ark_client_core.ark_place(4, -2136))})") }
+    if heard.on { heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::CountBytes(${heard.thing(blood_ark_client_core.ark_place(4, -2136))},${heard.thing(arg1)})") }
+    if heard.on { heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${0u64},${0u64})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2192))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(blood_ark_client_core.ark_place(4, -2136))})") }
+    if heard.on { heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+17%5d()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -2136))},${(0u32).to_i32()},${(blood_ark_client_core.ark_place(4, -2136).to_u32()).to_i32()},${4u64})") }
+    if heard.on { heard.call(">FArchive::Serialize()") }
+    if heard.on { heard.call(">TArray<FLeaf%2cTSizedDefaultAllocator<32%3e %3e::BulkSerialize()") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2184))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">TArrayPrivateFriend::Serialize<FLeaf%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2120))})") }
+    if heard.on { heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${0u64},${0u64})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2280))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2272))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -2120))},${(v56).to_i32()},${(v133).to_i32()},${4u64})") }
+    if heard.on { heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${0u64},${0u64})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2192))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">TArray<FLeaf%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">FArchive::Serialize()") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2152))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2144))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::BulkSerialize(${heard.thing(blood_ark_client_core.ark_place(4, -2136))},${heard.thing(arg1)},${if false { "T" } else { "F" }})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2184))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">operator<<<int%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2136))})") }
+    if heard.on { heard.call(">TArrayPrivateFriend::Serialize<int%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2136))})") }
+    if heard.on { heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${0u64},${0u64})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2492))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::ByteSwap(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2492))},${(4u64).to_i32()})") }
+    if heard.on { heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(blood_ark_client_core.ark_place(4, -2136))})") }
+    if heard.on { heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::CountBytes(${heard.thing(blood_ark_client_core.ark_place(4, -2136))},${heard.thing(arg1)})") }
+    if heard.on { heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${0u64},${0u64})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2192))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">TArray<int%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(blood_ark_client_core.ark_place(4, -2136))})") }
+    if heard.on { heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+17%5d()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -2136))},${(0u32).to_i32()},${(blood_ark_client_core.ark_place(4, -2136).to_u32()).to_i32()},${4u64})") }
+    if heard.on { heard.call(">FArchive::Serialize()") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 1380))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">TArray<FModelVertex%2cTAlignedHeapAllocator<0%3e %3e::BulkSerialize()") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2184))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">TArrayPrivateFriend::Serialize<FModelVertex%2cTAlignedHeapAllocator<0%3e %3e(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 320))})") }
+    if heard.on { heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${v45},${v46})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 328))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 328))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2280))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2280))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2272))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">TArray<FModelVertex%2cTAlignedHeapAllocator<0%3e %3e::Empty(${heard.thing(blood_ark_client_core.ark_place(1, 320))})") }
+    if heard.on { heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${v45},${v46})") }
+    if heard.on { heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${v45},${v46})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2192))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">TArray<FModelVertex%2cTAlignedHeapAllocator<0%3e %3e::Empty(${heard.thing(blood_ark_client_core.ark_place(1, 320))})") }
+    if heard.on { heard.call(">folded%5bTArray<FModelVertex%2cTAlignedHeapAllocator<0%3e %3e::AddUninitialized/+3%5d()") }
+    if heard.on { heard.call(">TAlignedHeapAllocator<0%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">FArchive::Serialize()") }
+    if heard.on { heard.call(">operator<<(${heard.thing(arg1)})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 1384))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 1388))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 1392))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 1396))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">TArrayPrivateFriend::Serialize<FLightmassPrimitiveSettings%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 160))})") }
+    if heard.on { heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${((this.lightmass_settings_count.to_i64().to_u64() & 0x1fffffffffffffffu64).wrapping_add(((this.lightmass_settings_count.to_i64().to_u64() & 0xfffffffffffffffu64) << 1u64)) << 3u64)},${((this.lightmass_settings_room.to_i64().to_u64() & 0x1fffffffffffffffu64).wrapping_add(((this.lightmass_settings_room.to_i64().to_u64() & 0xfffffffffffffffu64) << 1u64)) << 3u64)})") }
+    if heard.on && (b63) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 168))},${(4u64).to_i64()})")
+    }
+    if heard.on && (b108) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 168))},${(4u64).to_i64()})")
+    }
+    if heard.on && (b109) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2200))},${(4u64).to_i64()})")
+    }
+    if heard.on && (b110) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -2192))},${(4u64).to_i64()})")
+    }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+    this.lightmass_settings_count = v129.to_i32()
+    this.lighting_guid_a = ((if arg1_obj.ar_force_byte_swapping { (this.lighting_guid_a >> 24u32).to_u8() } else { ((this.lighting_guid_a >> 0u32) & 255u32).to_u8() }).to_u32() | ((if arg1_obj.ar_force_byte_swapping { (this.lighting_guid_a >> 16u32).to_u8() } else { ((this.lighting_guid_a >> 8u32) & 255u32).to_u8() }).to_u32() << 8u32) | ((if arg1_obj.ar_force_byte_swapping { (this.lighting_guid_a >> 8u32).to_u8() } else { ((this.lighting_guid_a >> 16u32) & 255u32).to_u8() }).to_u32() << 16u32) | ((if arg1_obj.ar_force_byte_swapping { this.lighting_guid_a.to_u8() } else { ((this.lighting_guid_a >> 24u32) & 255u32).to_u8() }).to_u32() << 24u32))
+    this.lighting_guid_b = ((if arg1_obj.ar_force_byte_swapping { (this.lighting_guid_b >> 24u32).to_u8() } else { ((this.lighting_guid_b >> 0u32) & 255u32).to_u8() }).to_u32() | ((if arg1_obj.ar_force_byte_swapping { (this.lighting_guid_b >> 16u32).to_u8() } else { ((this.lighting_guid_b >> 8u32) & 255u32).to_u8() }).to_u32() << 8u32) | ((if arg1_obj.ar_force_byte_swapping { (this.lighting_guid_b >> 8u32).to_u8() } else { ((this.lighting_guid_b >> 16u32) & 255u32).to_u8() }).to_u32() << 16u32) | ((if arg1_obj.ar_force_byte_swapping { this.lighting_guid_b.to_u8() } else { ((this.lighting_guid_b >> 24u32) & 255u32).to_u8() }).to_u32() << 24u32))
+    this.lighting_guid_c = ((if arg1_obj.ar_force_byte_swapping { (this.lighting_guid_c >> 24u32).to_u8() } else { ((this.lighting_guid_c >> 0u32) & 255u32).to_u8() }).to_u32() | ((if arg1_obj.ar_force_byte_swapping { (this.lighting_guid_c >> 16u32).to_u8() } else { ((this.lighting_guid_c >> 8u32) & 255u32).to_u8() }).to_u32() << 8u32) | ((if arg1_obj.ar_force_byte_swapping { (this.lighting_guid_c >> 8u32).to_u8() } else { ((this.lighting_guid_c >> 16u32) & 255u32).to_u8() }).to_u32() << 16u32) | ((if arg1_obj.ar_force_byte_swapping { this.lighting_guid_c.to_u8() } else { ((this.lighting_guid_c >> 24u32) & 255u32).to_u8() }).to_u32() << 24u32))
+    this.lighting_guid_d = ((if arg1_obj.ar_force_byte_swapping { (this.lighting_guid_d >> 24u32).to_u8() } else { ((this.lighting_guid_d >> 0u32) & 255u32).to_u8() }).to_u32() | ((if arg1_obj.ar_force_byte_swapping { (this.lighting_guid_d >> 16u32).to_u8() } else { ((this.lighting_guid_d >> 8u32) & 255u32).to_u8() }).to_u32() << 8u32) | ((if arg1_obj.ar_force_byte_swapping { (this.lighting_guid_d >> 8u32).to_u8() } else { ((this.lighting_guid_d >> 16u32) & 255u32).to_u8() }).to_u32() << 16u32) | ((if arg1_obj.ar_force_byte_swapping { this.lighting_guid_d.to_u8() } else { ((this.lighting_guid_d >> 24u32) & 255u32).to_u8() }).to_u32() << 24u32))
+    this.bounds_origin_x = std.f32.from_bits(((if arg1_obj.ar_force_byte_swapping { (std.f32.to_bits(this.bounds_origin_x) >> 24u32).to_u8() } else { ((std.f32.to_bits(this.bounds_origin_x) >> 0u32) & 255u32).to_u8() }).to_u32() | ((if arg1_obj.ar_force_byte_swapping { (std.f32.to_bits(this.bounds_origin_x) >> 16u32).to_u8() } else { ((std.f32.to_bits(this.bounds_origin_x) >> 8u32) & 255u32).to_u8() }).to_u32() << 8u32) | ((if arg1_obj.ar_force_byte_swapping { (std.f32.to_bits(this.bounds_origin_x) >> 8u32).to_u8() } else { ((std.f32.to_bits(this.bounds_origin_x) >> 16u32) & 255u32).to_u8() }).to_u32() << 16u32) | ((if arg1_obj.ar_force_byte_swapping { std.f32.to_bits(this.bounds_origin_x).to_u8() } else { ((std.f32.to_bits(this.bounds_origin_x) >> 24u32) & 255u32).to_u8() }).to_u32() << 24u32)))
+    this.bounds_origin_y = std.f32.from_bits(((if arg1_obj.ar_force_byte_swapping { (std.f32.to_bits(this.bounds_origin_y) >> 24u32).to_u8() } else { ((std.f32.to_bits(this.bounds_origin_y) >> 0u32) & 255u32).to_u8() }).to_u32() | ((if arg1_obj.ar_force_byte_swapping { (std.f32.to_bits(this.bounds_origin_y) >> 16u32).to_u8() } else { ((std.f32.to_bits(this.bounds_origin_y) >> 8u32) & 255u32).to_u8() }).to_u32() << 8u32) | ((if arg1_obj.ar_force_byte_swapping { (std.f32.to_bits(this.bounds_origin_y) >> 8u32).to_u8() } else { ((std.f32.to_bits(this.bounds_origin_y) >> 16u32) & 255u32).to_u8() }).to_u32() << 16u32) | ((if arg1_obj.ar_force_byte_swapping { std.f32.to_bits(this.bounds_origin_y).to_u8() } else { ((std.f32.to_bits(this.bounds_origin_y) >> 24u32) & 255u32).to_u8() }).to_u32() << 24u32)))
+    this.bounds_origin_z = std.f32.from_bits(((if arg1_obj.ar_force_byte_swapping { (std.f32.to_bits(this.bounds_origin_z) >> 24u32).to_u8() } else { ((std.f32.to_bits(this.bounds_origin_z) >> 0u32) & 255u32).to_u8() }).to_u32() | ((if arg1_obj.ar_force_byte_swapping { (std.f32.to_bits(this.bounds_origin_z) >> 16u32).to_u8() } else { ((std.f32.to_bits(this.bounds_origin_z) >> 8u32) & 255u32).to_u8() }).to_u32() << 8u32) | ((if arg1_obj.ar_force_byte_swapping { (std.f32.to_bits(this.bounds_origin_z) >> 8u32).to_u8() } else { ((std.f32.to_bits(this.bounds_origin_z) >> 16u32) & 255u32).to_u8() }).to_u32() << 16u32) | ((if arg1_obj.ar_force_byte_swapping { std.f32.to_bits(this.bounds_origin_z).to_u8() } else { ((std.f32.to_bits(this.bounds_origin_z) >> 24u32) & 255u32).to_u8() }).to_u32() << 24u32)))
+    this.bounds_box_extent_x = std.f32.from_bits(((if arg1_obj.ar_force_byte_swapping { (std.f32.to_bits(this.bounds_box_extent_x) >> 24u32).to_u8() } else { ((std.f32.to_bits(this.bounds_box_extent_x) >> 0u32) & 255u32).to_u8() }).to_u32() | ((if arg1_obj.ar_force_byte_swapping { (std.f32.to_bits(this.bounds_box_extent_x) >> 16u32).to_u8() } else { ((std.f32.to_bits(this.bounds_box_extent_x) >> 8u32) & 255u32).to_u8() }).to_u32() << 8u32) | ((if arg1_obj.ar_force_byte_swapping { (std.f32.to_bits(this.bounds_box_extent_x) >> 8u32).to_u8() } else { ((std.f32.to_bits(this.bounds_box_extent_x) >> 16u32) & 255u32).to_u8() }).to_u32() << 16u32) | ((if arg1_obj.ar_force_byte_swapping { std.f32.to_bits(this.bounds_box_extent_x).to_u8() } else { ((std.f32.to_bits(this.bounds_box_extent_x) >> 24u32) & 255u32).to_u8() }).to_u32() << 24u32)))
+    this.bounds_box_extent_y = std.f32.from_bits(((if arg1_obj.ar_force_byte_swapping { (std.f32.to_bits(this.bounds_box_extent_y) >> 24u32).to_u8() } else { ((std.f32.to_bits(this.bounds_box_extent_y) >> 0u32) & 255u32).to_u8() }).to_u32() | ((if arg1_obj.ar_force_byte_swapping { (std.f32.to_bits(this.bounds_box_extent_y) >> 16u32).to_u8() } else { ((std.f32.to_bits(this.bounds_box_extent_y) >> 8u32) & 255u32).to_u8() }).to_u32() << 8u32) | ((if arg1_obj.ar_force_byte_swapping { (std.f32.to_bits(this.bounds_box_extent_y) >> 8u32).to_u8() } else { ((std.f32.to_bits(this.bounds_box_extent_y) >> 16u32) & 255u32).to_u8() }).to_u32() << 16u32) | ((if arg1_obj.ar_force_byte_swapping { std.f32.to_bits(this.bounds_box_extent_y).to_u8() } else { ((std.f32.to_bits(this.bounds_box_extent_y) >> 24u32) & 255u32).to_u8() }).to_u32() << 24u32)))
+    this.bounds_box_extent_z = std.f32.from_bits(((if arg1_obj.ar_force_byte_swapping { (std.f32.to_bits(this.bounds_box_extent_z) >> 24u32).to_u8() } else { ((std.f32.to_bits(this.bounds_box_extent_z) >> 0u32) & 255u32).to_u8() }).to_u32() | ((if arg1_obj.ar_force_byte_swapping { (std.f32.to_bits(this.bounds_box_extent_z) >> 16u32).to_u8() } else { ((std.f32.to_bits(this.bounds_box_extent_z) >> 8u32) & 255u32).to_u8() }).to_u32() << 8u32) | ((if arg1_obj.ar_force_byte_swapping { (std.f32.to_bits(this.bounds_box_extent_z) >> 8u32).to_u8() } else { ((std.f32.to_bits(this.bounds_box_extent_z) >> 16u32) & 255u32).to_u8() }).to_u32() << 16u32) | ((if arg1_obj.ar_force_byte_swapping { std.f32.to_bits(this.bounds_box_extent_z).to_u8() } else { ((std.f32.to_bits(this.bounds_box_extent_z) >> 24u32) & 255u32).to_u8() }).to_u32() << 24u32)))
+    this.bounds_sphere_radius = std.f32.from_bits(((if arg1_obj.ar_force_byte_swapping { (std.f32.to_bits(this.bounds_sphere_radius) >> 24u32).to_u8() } else { ((std.f32.to_bits(this.bounds_sphere_radius) >> 0u32) & 255u32).to_u8() }).to_u32() | ((if arg1_obj.ar_force_byte_swapping { (std.f32.to_bits(this.bounds_sphere_radius) >> 16u32).to_u8() } else { ((std.f32.to_bits(this.bounds_sphere_radius) >> 8u32) & 255u32).to_u8() }).to_u32() << 8u32) | ((if arg1_obj.ar_force_byte_swapping { (std.f32.to_bits(this.bounds_sphere_radius) >> 8u32).to_u8() } else { ((std.f32.to_bits(this.bounds_sphere_radius) >> 16u32) & 255u32).to_u8() }).to_u32() << 16u32) | ((if arg1_obj.ar_force_byte_swapping { std.f32.to_bits(this.bounds_sphere_radius).to_u8() } else { ((std.f32.to_bits(this.bounds_sphere_radius) >> 24u32) & 255u32).to_u8() }).to_u32() << 24u32)))
+}
+
+
+/// @derived pure-blood UModelComponent::CommitSurfaces
+pub fn u_model_component_commit_surfaces(this: blood_ark_client_core.Nl_UModelComponent, mut heard: blood_ark_client_core.Heard) {
+    let round14_1: u64 = 0u64
+    if heard.on { heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::TBitArray<FDefaultBitArrayAllocator%3e(${heard.thing(blood_ark_client_core.ark_place(4, -120))},${if false { "T" } else { "F" }},${(0u64).to_i32()})") }
+    if heard.on { heard.call(">UModelComponent::BuildRenderData(${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
+    if heard.on { heard.call(">UModelComponent::ShrinkElements(${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
+    if heard.on { heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::~ForElementType<FSetElementId%3e(${heard.thing(blood_ark_client_core.ark_place(4, -80))},${(if (0i32 < this.elements_array_count) { round14_1 } else { 0u64 })})") }
+    if heard.on { heard.call(">TArray<TSparseArrayElementOrFreeListLink<TAlignedBytes<24%2c8%3e %3e%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(blood_ark_client_core.ark_place(4, -136))})") }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+}
+
+
+/// @derived pure-blood UStructProperty::SerializeItem
+pub fn u_struct_property_serialize_item(this: blood_ark_client_core.Nl_UStructProperty, arg1: u64, arg2: u64, arg3: u64, arg1_obj: blood_ark_client_core.Nl_FArchive, n1_3: blood_ark_client_core.Nl_UScriptStruct, arg1_obj_f_archive_proxy: blood_ark_client_core.Nl_FArchiveProxy, arg4: u64, mut heard: blood_ark_client_core.Heard) {
+    let (b1, b2, b3, b4, b5, b6, b7, b8) = (((arg1_obj.ar_is_loading || arg1_obj.ar_is_saving) && !arg1_obj.ar_want_binary_property_serialization), ((!arg1_obj.ar_is_loading && !arg1_obj.ar_is_saving) || arg1_obj.ar_want_binary_property_serialization), !((n1_3.struct_flags & 0x800u32) != 0u32), heard.is_a(arg1, "FObjectAndNameAsStringProxyArchive"), heard.is_a(arg1, "FShaderSaveArchive"), heard.is_a(this.struct_, "UUserDefinedStruct"), (arg1_obj_f_archive_proxy.ar_port_flags == 0u32), ((arg4 == 0u64) || (this.struct_ == 0u64)))
+    let (b9, b10, b11, b12) = ((b2 || (b1 && ((n1_3.struct_flags & 0x20u32) != 0u32))), (b2 || ((n1_3.struct_flags & 0x20u32) != 0u32)), !b4, !b6)
+    let (b13, b14, b15) = (((b1 && !((n1_3.struct_flags & 0x20u32) != 0u32)) || b9), (b11 && b5), (b11 && !b5))
+    let (b16, b17) = ((b13 && !b9), (b13 && b9))
+    let (b18, b19) = ((b16 && b3), (b16 && ((n1_3.struct_flags & 0x800u32) != 0u32)))
+    let b20 = (b17 || b19)
+    let b21 = (b20 && b3)
+    let (b22, b23) = ((b21 && !b10), (b21 && b10))
+    let (b24, b25, b26, b27, b28, b29) = ((b18 || b22), (b22 && b4), (b22 && b14), (b22 && b15), (b23 && arg1_obj_f_archive_proxy.ar_is_persistent), (b23 && !arg1_obj_f_archive_proxy.ar_is_persistent))
+    let (b30, b31, b32, b33, b34, b35, b36, b37, b38, b39) = ((b24 && b25), (b24 && b26), (b24 && b27), (b24 && b6), (b24 && (b6 && arg1_obj.ar_is_loading)), (b24 && b12), (b24 && (b12 && arg1_obj.ar_is_loading)), !b24, (b29 && b7), (b29 && (arg1_obj_f_archive_proxy.ar_port_flags != 0u32)))
+    let (b40, b41, b42, b43, b44) = ((b37 && b4), (b37 && b14), (b37 && b15), (b28 || b38), (b39 && ((n1_3.struct_flags & 0x10u32) != 0u32)))
+    let b45 = (b43 || b44)
+    let (b46, b47) = ((b37 && b45), !b45)
+    let (b48, b49, b50) = ((b37 && b47), (b47 && b8), (b47 && !b8))
+    let (b51, b52) = ((b37 && b49), (b37 && b50))
+    if heard.on && (b30) {
+        heard.call(">FArchiveProxy::Preload(${heard.thing(arg1)},${heard.thing(this.struct_)})")
+    }
+    if heard.on && (b30) {
+        heard.call(">FArchive::Preload(${heard.thing(arg1_obj_f_archive_proxy.inner_archive)},${heard.thing(this.struct_)})")
+    }
+    if heard.on && (b31) {
+        heard.call(">FArchiveProxy::Preload(${heard.thing(arg1)},${heard.thing(this.struct_)})")
+    }
+    if heard.on && (b31) {
+        heard.call(">FArchive::Preload(${heard.thing(arg1_obj_f_archive_proxy.inner_archive)},${heard.thing(this.struct_)})")
+    }
+    if heard.on && (b32) {
+        heard.call(">FArchive::Preload(${heard.thing(arg1)},${heard.thing(this.struct_)})")
+    }
+    if heard.on && (b33) {
+        heard.call(">UUserDefinedStruct::SerializeTaggedProperties(${heard.thing(this.struct_)},${heard.thing(arg1)},${heard.thing(arg2)},${heard.thing(this.struct_)},${heard.thing(arg4)},${heard.thing(0u64)})")
+    }
+    if heard.on && (b33) {
+        heard.call(">UStruct::SerializeTaggedProperties()")
+    }
+    if heard.on && (b34) {
+        heard.call(">operator<<(${heard.thing(arg1)})")
+    }
+    if heard.on && (b35) {
+        heard.call(">UStruct::SerializeTaggedProperties(${heard.thing(this.struct_)},${heard.thing(arg1)},${heard.thing(arg2)},${heard.thing(this.struct_)},${heard.thing(arg4)},${heard.thing(0u64)})")
+    }
+    if heard.on && (b36) {
+        heard.call(">operator<<(${heard.thing(arg1)})")
+    }
+    if heard.on && (b40) {
+        heard.call(">FArchiveProxy::Preload(${heard.thing(arg1)},${heard.thing(this.struct_)})")
+    }
+    if heard.on && (b40) {
+        heard.call(">FArchive::Preload(${heard.thing(arg1_obj_f_archive_proxy.inner_archive)},${heard.thing(this.struct_)})")
+    }
+    if heard.on && (b41) {
+        heard.call(">FArchiveProxy::Preload(${heard.thing(arg1)},${heard.thing(this.struct_)})")
+    }
+    if heard.on && (b41) {
+        heard.call(">FArchive::Preload(${heard.thing(arg1_obj_f_archive_proxy.inner_archive)},${heard.thing(this.struct_)})")
+    }
+    if heard.on && (b42) {
+        heard.call(">FArchive::Preload(${heard.thing(arg1)},${heard.thing(this.struct_)})")
+    }
+    if heard.on && (b46) {
+        heard.call(">UStruct::SerializeBin(${heard.thing(this.struct_)},${heard.thing(arg1)},${heard.thing(arg2)},${(arg3).to_i32()})")
+    }
+    if heard.on && (b48) {
+        heard.call(">UStruct::SerializeBinEx(${heard.thing(this.struct_)},${heard.thing(arg1)},${heard.thing(arg2)},${heard.thing(arg4)},${heard.thing(this.struct_)})")
+    }
+    if heard.on && (b51) {
+        heard.call(">UStruct::SerializeBin(${heard.thing(this.struct_)},${heard.thing(arg1)},${heard.thing(arg2)},${(0u64).to_i32()})")
+    }
+    if heard.on && (b52) {
+        heard.call(">TFieldIterator<UProperty%3e::TFieldIterator<UProperty%3e(${heard.thing(blood_ark_client_core.ark_place(4, -120))},${heard.thing(this.struct_)},${(1u64).to_i32()},${(1u64).to_i32()},${(0u32).to_i32()})")
+    }
+    if heard.on && (b52) {
+        heard.call(">TFieldIterator<UProperty%3e::IterateToNext(${heard.thing(blood_ark_client_core.ark_place(4, -120))})")
+    }
+}
+
+
+/// @derived pure-blood UTexture::Serialize
+pub fn u_texture_serialize(this: blood_ark_client_core.Nl_UTexture, arg1: u64, mut heard: blood_ark_client_core.Heard) {
+    if heard.on { heard.call(">UObject::Serialize(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${arg1})") }
+    if heard.on { heard.call(">FStripDataFlags::FStripDataFlags(${heard.thing(blood_ark_client_core.ark_place(4, 24))},${arg1})") }
+}
+
+
+/// @derived pure-blood UTextureRenderTarget2D::Serialize
+pub fn u_texture_render_target2_d_serialize(mut this: blood_ark_client_core.Nl_UTextureRenderTarget2D, arg1: u64, arg1_obj: blood_ark_client_core.Nl_FArchive, mut heard: blood_ark_client_core.Heard) {
+    if heard.on { heard.call(">UObject::Serialize(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${arg1})") }
+    if heard.on { heard.call(">FStripDataFlags::FStripDataFlags(${heard.thing(blood_ark_client_core.ark_place(4, 16))},${arg1})") }
+    this.render_target_format = (if (arg1_obj.ar_ue4_ver < 404i32) { (if this.b_hdr { 5u8 } else { 2u8 }) } else { ((this.render_target_format >> 0u8) & 255u8) })
+}
+
+/// @derived pure-blood FGroundClutterTileGroup::InitRHI
+pub fn f_ground_clutter_tile_group_init_rhi(mut this: blood_ark_client_core.Nl_FGroundClutterTileGroup, pred_render_thread_id_96: u64, program: blood_ark_client_core.ArkProgram, mut heard: blood_ark_client_core.Heard) {
+    let (b1, b2) = ((program.f_0x4b68578 == 0u64), (pred_render_thread_id_96.to_u32() == 0u32))
+    let b3 = (program.f_0x4b68578 != 0u64)
+    if heard.on && ((b3 && (pred_render_thread_id_96.to_u32() != 0u32))) {
+        heard.call(">FRunnableThread::GetThreadID(${heard.thing(program.f_0x4b68578)})")
+    }
+    if heard.on && (((b1 || b2) && (b3 && b2))) {
+        heard.call(">FRunnableThread::GetThreadID(${heard.thing(program.f_0x4b68578)})")
+    }
+    if heard.on { heard.call(">FRWBuffer::Initialize(${heard.thing(blood_ark_client_core.ark_place(1, 88))},${4u64})") }
+    if heard.on { heard.call(">FRWBuffer::Initialize(${heard.thing(blood_ark_client_core.ark_place(1, 56))},${16u64})") }
+    if heard.on { heard.call(">TRefCountPtr<FRHIIndexBuffer%3e::operator%3d(${heard.thing(blood_ark_client_core.ark_place(1, 168))},${heard.thing(this.clutter_output_buffer_buffer_reference)})") }
+    if heard.on { heard.call(">FRenderResource::InitResource(${heard.thing(blood_ark_client_core.ark_place(1, 120))},${heard.thing(this.clutter_output_buffer_buffer_reference)})") }
+    this.mirrored_vb_vertex_buffer_rhi_reference = this.clutter_output_buffer_buffer_reference
+}
+
+
+/// @derived pure-blood FModuleManager::FindModulePathsInDirectory
+pub fn f_module_manager_find_module_paths_in_directory(this: blood_ark_client_core.Nl_FModuleManager, arg3: u64, arg1_obj: blood_ark_client_core.Nl_FString, n2_1: blood_ark_client_core.Nl_Wchar_t, arr_7503_u16: Vec<u16>, arr_14103_u16: Vec<u16>, mut heard: blood_ark_client_core.Heard) {
+    let round0_0: u64 = 0u64
+    let round1_0: u64 = 0u64
+    let round2_0: u64 = 0u64
+    let round3_0: u64 = 0u64
+    let round5_9: u64 = 0u64
+    let round7_10: u64 = 0u64
+    let round9_11: u64 = 0u64
+    let round11_8: u64 = 0u64
+    let round12_0: u64 = 0u64
+    let round13_0: u64 = 0u64
+    let round15_9: u64 = 0u64
+    let round17_10: u64 = 0u64
+    let round19_11: u64 = 0u64
+    let round21_8: u64 = 0u64
+    let (b1, v2, b3, b4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19, v20, v21, v22) = (((arg3 == 0u64) || (0u8 == 0u16)), round0_0, (arg1_obj.count == 0i32), (arg1_obj.data == 0u64), round1_0.to_u32(), round2_0, round3_0.to_u32(), round5_9.to_u32(), round7_10.to_u32(), 0u8, 0u8, 0u8, round9_11.to_u32(), round11_8, round12_0.to_u32(), round13_0.to_u32(), round15_9.to_u32(), round17_10.to_u32(), 0u8, 0u8, round19_11.to_u32(), round21_8)
+    let (b23, v24, b25, v26, b27, b28, v29, b30, v31, b32, v33, v34, b35, b36, b37, b38, b39, b40, b41, v42, b43, v44, v45, b46, b47, b48, b49, b50, v51) = (!b1, v2.to_u32(), ((v2 & 0x80000000u64) != 0u64), (if b3 { 0x14473fcc8u64 } else { arg1_obj.data }), ((arg1_obj.count != 0i32) && b4), (b3 || (n2_1.value == 0u16)), v5.wrapping_add(1u32), (v5 == 0xffffffffu32), (if b3 { 0x4473fcc8u32 } else { arg1_obj.data.to_u32() }), (b3 || (arg1_obj.data != 0u64)), v6.to_u32(), v7.wrapping_add(1u32), (v7 == 0xffffffffu32), (v7 == 0u32), (v10 == 42u16), (v12 == 42u16), (v10 == 0u16), (v12 == 0u16), (v11 == 0u16), v14.to_u32(), (v15 == 0xffffffffu32), v15.wrapping_add(1u32), v16.wrapping_add(1u32), (v16 == 0xffffffffu32), (v19 == 42u16), (v20 == 42u16), (v19 == 0u16), (v20 == 0u16), v22.to_u32())
+    let (v52, b53, b54, v55, b56, v57, v58, b59, b60, v61, b62, v63, v64, v65, v66, v67, v68, v69, v70, b71, v72, v73, v74, v75, v76, v77) = (v24.wrapping_add(2u32), (v24 == 0xfffffffeu32), (v24 == 0u32), v24.to_i32().to_i64().to_u64(), (b27 || b28), (if b30 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), v29.to_i32().to_i64().to_u64(), !b28, (v33 == 0u32), v33.to_i32().to_i64().to_u64(), (v7 != 0xffffffffu32), (if b35 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), v34.to_i32().to_i64().to_u64(), v34.to_u8(), (v34 >> 8u32).to_u8(), (v34 >> 16u32).to_u8(), (v34 >> 24u32).to_u8(), (if b43 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), v44.to_i32().to_i64().to_u64(), (v16 != 0xffffffffu32), (if b46 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), v45.to_i32().to_i64().to_u64(), v45.to_u8(), (v45 >> 8u32).to_u8(), (v45 >> 16u32).to_u8(), (v45 >> 24u32).to_u8())
+    let (v78, b79, b80, b81, v82, v83, b84, v85, b86, v87, b88, b89, v90, b91) = ((if b53 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), (v24 != 0u32), ((v52 & 0x1u32) != 0u32), ((v52 & 0x2u32) != 0u32), (v52 >> 2u32), (if b1 { blood_ark_client_core.ark_place(6, 0).to_u32() } else { (if b54 { (if b25 { 0x4473fc10u32 } else { blood_ark_client_core.ark_place(6, 0).to_u32() }) } else { arg3.to_u32() }) }), !b56, (if b56 { 0u32 } else { v29 }), (b56 || b30), (if b56 { 0u64 } else { v57 }), ((b32 && b59) || b56), (v33 != 0u32), (if b56 { 0u32 } else { (if b30 { 0u32 } else { blood_ark_client_core.ark_place(6, 0).to_u32() }) }), (b23 && b53))
+    let (b92, b93, b94, v95, b96, b97, v98, b99, v100, v101, b102, v103, v104, b105) = ((b1 || (b54 || b81)), (b23 && b80), (b1 || b81), (if b1 { 0u32 } else { v82 }), (b1 || (b54 || !b80)), (v82 == 0u32), (if b1 { blood_ark_client_core.ark_place(6, 0) } else { v78 }), (b84 && (v5 != 0xffffffffu32)), (if b86 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), v85.to_i32().to_i64().to_u64(), (1i32 < v85.to_i32()), v85.wrapping_add(0xfffffffeu32), (if b86 { 1u8 } else { 0u8 }).to_u32(), !b86)
+    let (v106, b107, b108, v109, b110, v111, v112, v113, b114, b115, b116) = (((if (b23 && (b79 && b80)) { 1u8 } else { 0u8 }).to_u32() | ((if b92 { 1u8 } else { 0u8 }).to_u32() << 1u32) | ((if b1 { 0u32 } else { (if b54 { 0u32 } else { v82 }) }) << 2u32)), !b92, (b1 || (b54 || b97)), v101.wrapping_add(v101), (b88 && b102), v103.to_i32().to_i64().to_u64(), v104.wrapping_add(1u32), (if b105 { 1u8 } else { 0u8 }).to_u32(), ((v103 & 0x80000000u32) != 0u32), (v103.to_i32() < v85.to_i32()), !b102)
+    let (b117, b118, v119, v120, v121, v122, v123, b124, b125) = ((1i32 < v106.to_i32()), (b96 && b107), v106.wrapping_add(1u32), (v106.to_i32().to_i64().to_u64() & 0x7fffffffffffffffu64), (arr_7503_u16.get_cloned(v111) ?? 0u16), v85.wrapping_add(v112), v85.wrapping_sub(v113), !b115, (b88 && b116))
+    let (b126, b127, b128, b129, b130, b131, b132, b133, v134) = ((b118 && b97), (b118 && b108), !b117, (v121 == 47u16), (v121 == 92u16), (v122 == 0u32), (b114 || b124), (b117 || b91), (if b117 { 0u64 } else { v98 }))
+    let (v135, v136, b137, b138, b139, v140, v141, b142, b143) = ((if b126 { v119 } else { 0u32 }), (if b127 { 1u8 } else { 0u8 }).to_u32(), !b127, (v121 != 47u16), (v121 != 92u16), (if b131 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), (if b132 { 0x4473fcd0u32 } else { v90 }), (b110 && b129), !b133)
+    let (v144, v145, v146, b147, v148, b149, b150) = (v106.wrapping_add(v135), v136.wrapping_add(19u32), (if b137 { 1u8 } else { 0u8 }).to_u64(), (b110 && b138), (if b142 { v141 } else { v90 }), (b102 && b138), (b125 || b142))
+    let (v151, v152, b153, v154, b155, b156, b157) = (v144.wrapping_add(19u32), v106.wrapping_add(v145), (v144 == 0xffffffedu32), v120.wrapping_sub(v146), (b147 && b139), (b147 && b130), (b149 && b139))
+    let (b158, b159, b160, v161, b162, v163, v164, v165, b166, b167, b168, v169, b170, v171, v172, v173, v174, b175, b176) = ((((if b93 { 1u8 } else { 0u8 }).to_u32() | ((if b94 { 1u8 } else { 0u8 }).to_u32() << 1u32) | (v95 << 2u32)).to_i32() < v151.to_i32()), ((v151 & 0x1u32) != 0u32), ((v151 & 0x2u32) != 0u32), (v151 >> 2u32), (v152 == 0u32), (if b153 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), (v154 << 1u64), (v152.to_u8() & 0x3u8), ((v152 & 0x4u32) != 0u32), ((v152 & 0x8u32) != 0u32), ((v152 & 0x10u32) != 0u32), (v152 >> 5u32), (if b155 { b131 } else { b86 }), (if b155 { v122 } else { v85 }), (if b155 { v140 } else { v100 }), (if b156 { v141 } else { v148 }), (if b153 { 0u32 } else { blood_ark_client_core.ark_place(6, 0).to_u32() }), (if b157 { b131 } else { b86 }), (b150 || b156))
+    let (b177, b178, b179, v180, v181, v182, b183, b184, b185, b186, b187, v188, v189, b190, v191, v192, v193, b194, b195) = ((b117 && b158), (if b158 { b159 } else { b93 }), (if b158 { b160 } else { b94 }), (if b158 { v161 } else { v95 }), (if b162 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), (if b158 { v163 } else { v98 }), (v165 == 0u8), !b166, (b117 && b167), !b168, (v169 == 0u32), (if b170 { 1u8 } else { 0u8 }).to_u32(), (v171.to_i32().to_i64().to_u64() & 0x7fffffffffffffffu64), !b170, (if b155 { v123 } else { v173 }), (if b162 { 0u32 } else { blood_ark_client_core.ark_place(6, 0).to_u32() }), (if b158 { v174 } else { (if b1 { blood_ark_client_core.ark_place(6, 0).to_u32() } else { (if b53 { 0u32 } else { blood_ark_client_core.ark_place(6, 0).to_u32() }) }) }), (b176 || b155), (if b158 { b153 } else { b91 }))
+    let (v196, b197, b198, b199, b200, b201, v202, v203, v204, b205, b206) = (((if b178 { 1u8 } else { 0u8 }).to_u32() | ((if b179 { 1u8 } else { 0u8 }).to_u32() << 1u32) | (v180 << 2u32)), (b128 || b183), (b117 && b184), !b185, (b117 && b186), (b128 || b187), v188.wrapping_add(v33), (if b190 { 1u8 } else { 0u8 }).to_u64(), (if ((v6 & 0x80000000u64) != 0u64) { 0x4473fc10u32 } else { v191 }), (b194 && b32), (b194 && b27))
+    let (v207, b208, b209, v210, v211, b212, b213, b214) = (v196.wrapping_sub(v106), (b197 && b198), (v202 == 0u32), v171.wrapping_add(v202), v189.wrapping_sub(v203), (b205 && b59), !b205, (b205 && b28))
+    let (b215, b216, b217, b218, v219, v220, b221, v222, v223, b224, v225, b226) = ((v207 < v145), (b208 && b199), (v202 != 0u32), (v210 == 0u32), (v211 << 1u64), (if b60 { v171 } else { v210 }), (b212 && (v15 != 0xffffffffu32)), (if b212 { v31 } else { 0u32 }), (if b212 { v44 } else { 0u32 }), (b213 || b28), (if b212 { v69 } else { 0u64 }), (b206 || b214))
+    let (b227, v228, b229, b230, v231, v232, b233, v234, b235, b236, b237, v238, b239, b240, v241, b242) = ((b117 && b215), (if b215 { v181 } else { v182 }), (b216 && b200), (b89 && b217), (if b218 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), (if b215 { v192 } else { v193 }), (if b60 { b170 } else { b218 }), v220.to_i32().to_i64().to_u64(), (if b209 { b170 } else { b218 }), (if b60 { b175 } else { b218 }), (b224 || b43), v223.to_i32().to_i64().to_u64(), (b226 || b212), (1i32 < v223.to_i32()), v223.wrapping_add(0xfffffffeu32), (if b215 { b162 } else { b195 }))
+    let (v243, b244, v245, v246, v247, v248, v249, b250, v251, v252, v253, b254, v255, v256, b257, b258, b259) = (v228.wrapping_add(v164), (b229 && b201), (if b117 { v228 } else { blood_ark_client_core.ark_place(6, 0) }), (if b209 { v172 } else { v231 }), (if b117 { v232 } else { blood_ark_client_core.ark_place(6, 0).to_u32() }), (if b233 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), v234.wrapping_add(v234), (if b60 { b170 } else { b235 }), (if b233 { 0x14473fcc8u64 } else { blood_ark_client_core.ark_place(6, 0) }), (if b237 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), v238.wrapping_add(v238), (b239 && b240), v241.to_i32().to_i64().to_u64(), (if b237 { 1u8 } else { 0u8 }).to_u32(), !b237, !b233, (b117 && b242))
+    let (v260, v261, v262, v263, b264, v265, v266, b267) = ((if b244 { 0x14473fcc8u64 } else { v245 }), v246.wrapping_add(v219), (if b244 { 0x4473fcc8u32 } else { v247 }), (if b60 { v172 } else { v246 }), !b250, (arr_14103_u16.get_cloned(v255) ?? 0u16), v256.wrapping_add(1u32), !b259)
+    let v268 = (if b60 { v204 } else { v262 })
+    let (b269, b270, v271) = ((v265 == 47u16), (v265 == 92u16), v266.wrapping_add(v223))
+    let (b272, b273, b274, b275) = ((b254 && b269), (v265 != 47u16), (v265 != 92u16), (v271 == 0u32))
+    let b276 = (b254 && b273)
+    let (b277, b278) = ((b276 && b270), (b276 && b274))
+    let (b279, v280, b281) = ((b272 || b277), (if b278 { v271 } else { v223 }), (if b278 { b275 } else { b237 }))
+    let b282 = (b279 || b278)
+    let (b283, v284, b285) = ((b282 && b278), (if b282 { v280 } else { v223 }), (if b282 { b281 } else { b237 }))
+    let v286 = (if b285 { 1u8 } else { 0u8 }).to_u32()
+    let v287 = v286.wrapping_add(1u32)
+    let v288 = v284.wrapping_add(v287)
+    let (b289, v290) = ((v288 == 0u32), v288.to_i32().to_i64().to_u64())
+    let (v291, v292, v293, b294, v295) = ((if b289 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), (if b289 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), v290.wrapping_add(v290), (v288 != 0u32), (if b289 { 0x14473fcc8u64 } else { blood_ark_client_core.ark_place(6, 0) }))
+    if heard.on { heard.call(">FModuleManager::GetModuleFilenameFormat(${if ((blood_ark_client_core.ark_place(1, 0) & 0x1u64) != 0u64) { "T" } else { "F" }},${heard.thing(blood_ark_client_core.ark_place(4, -184))},${heard.thing(blood_ark_client_core.ark_place(4, -200))})") }
+    if heard.on { heard.call(">FWindowsPlatformProcess::ExecutableName(${if true { "T" } else { "F" }})") }
+    if heard.on { heard.call(">GetModuleFileNameW()") }
+    if heard.on { heard.call(">MSVCR120%21memset(${0x144bf2fe0u64},${0u8},${1024u64})") }
+    if heard.on { heard.call(">MSVCR120%21memset(${0x144bf33e0u64},${0u8},${1024u64})") }
+    if heard.on { heard.call(">FPaths::GetBaseFilename(${heard.thing(blood_ark_client_core.ark_place(4, -376))},${heard.thing(blood_ark_client_core.ark_place(4, -408))},${if true { "T" } else { "F" }})") }
+    if heard.on { heard.call(">FPaths::GetCleanFilename(${heard.thing(blood_ark_client_core.ark_place(4, -520))},${heard.thing(blood_ark_client_core.ark_place(4, -408))})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -520))},${(blood_ark_client_core.ark_place(4, -408).to_u32()).to_i32()},${(0u32).to_i32()},${2u64})") }
+    if heard.on { heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${0u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -552))},${(0u32).to_i32()},${(0u32).to_i32()},${2u64})") }
+    if heard.on { heard.call(">MSVCR120%21memcpy(${heard.thing(0u64)},${heard.thing(0u64)},${0u64})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${heard.thing(blood_ark_client_core.ark_place(4, -184))},${heard.thing(blood_ark_client_core.ark_place(4, -392))})") }
+    if heard.on { heard.call(">TCString<wchar_t%3e::Stristr(${0x14473fcc8u64},${0x1440f588cu64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -184))},${(0u32).to_i32()},${(2u32).to_i32()},${2u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -200))},${(0u32).to_i32()},${(2u32).to_i32()},${2u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -200))},${(2u32).to_i32()},${(7u32).to_i32()},${2u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -200))},${(7u32).to_i32()},${(16u32).to_i32()},${2u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -200))},${(16u32).to_i32()},${(17u32).to_i32()},${2u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -200))},${(17u32).to_i32()},${(20u32).to_i32()},${2u64})") }
+    if heard.on { heard.call(">IFileManager::Get()") }
+    if heard.on { heard.call(">operator new(${8u64})") }
+    if heard.on && (b1) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -216))},${(blood_ark_client_core.ark_place(6, 32).to_u32()).to_i32()},${(2u32).to_i32()},${2u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">MSVCR120%21memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${heard.thing(blood_ark_client_core.ark_place(6, 0))},${4u64})")
+    }
+    if heard.on && (b23) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<wchar_t%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(blood_ark_client_core.ark_place(4, -264))},${heard.thing(blood_ark_client_core.ark_place(4, -184))},${((v2 & 0xffffffffu64)).to_i32()})")
+    }
+    if heard.on && (b23) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -264))},${((if b25 { 0x4473fcd0u32 } else { blood_ark_client_core.ark_place(4, -184).to_u32() })).to_i32()},${(v52).to_i32()},${2u64})")
+    }
+    if heard.on && (b23) {
+        heard.call(">MSVCR120%21memcpy(${heard.thing(v78)},${heard.thing(blood_ark_client_core.ark_place(6, 0))},${4u64})")
+    }
+    if heard.on && ((b23 && b79)) {
+        heard.call(">MSVCR120%21memcpy(${heard.thing((if b53 { 2u64 } else { blood_ark_client_core.ark_place(6, 2) }))},${heard.thing(arg3)},${v55.wrapping_add(v55)})")
+    }
+    if heard.on && (b177) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -264))},${(v83).to_i32()},${(v151).to_i32()},${2u64})")
+    }
+    if heard.on && (b227) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -264))},${(v196).to_i32()},${(v152).to_i32()},${2u64})")
+    }
+    if heard.on && (b117) {
+        heard.call(">MSVCR120%21memcpy(${heard.thing(v243)},${heard.thing(blood_ark_client_core.ark_place(6, 0))},${38u64})")
+    }
+    if heard.on && (b128) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -216))},${(v83).to_i32()},${(20u32).to_i32()},${2u64})")
+    }
+    if heard.on && (b128) {
+        heard.call(">MSVCR120%21memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${heard.thing(blood_ark_client_core.ark_place(6, 0))},${40u64})")
+    }
+    if heard.on { heard.call(">FFileManagerGeneric::FindFilesRecursive(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -152))},${heard.thing(v26)},${heard.thing(v260)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }},${if true { "T" } else { "F" }})") }
+    if heard.on { heard.call(">TArray<FString%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(blood_ark_client_core.ark_place(4, -152))})") }
+    if heard.on { heard.call(">FFileManagerGeneric::FindFilesRecursiveInternal()") }
+    if heard.on && (b84) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_client_core.ark_place(4, -504))},${(v29.to_u64()).to_i32()})")
+    }
+    if heard.on && (b99) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -504))},${(0u32).to_i32()},${(v29).to_i32()},${2u64})")
+    }
+    if heard.on && (b84) {
+        heard.call(">MSVCR120%21memcpy(${heard.thing(v57)},${heard.thing(v26)},${v58.wrapping_add(v58)})")
+    }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -528))},${((if b56 { blood_ark_client_core.ark_place(4, -152).to_u32() } else { v31 })).to_i32()},${(v85).to_i32()},${2u64})") }
+    if heard.on { heard.call(">MSVCR120%21memcpy(${heard.thing(v100)},${heard.thing(v87)},${v109})") }
+    if heard.on && (b155) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -528))},${(v85).to_i32()},${(v122).to_i32()},${2u64})")
+    }
+    if heard.on && (b230) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -528))},${(v171).to_i32()},${(v210).to_i32()},${2u64})")
+    }
+    if heard.on && (b89) {
+        heard.call(">MSVCR120%21memcpy(${heard.thing(v261)},${heard.thing(v260)},${v61.wrapping_add(v61)})")
+    }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -400))},${(v268).to_i32()},${(v220).to_i32()},${2u64})") }
+    if heard.on { heard.call(">MSVCR120%21memcpy(${heard.thing(v248)},${heard.thing(v263)},${v249})") }
+    if heard.on && (b264) {
+        heard.call(">FMalloc::Free(${heard.thing(v263)})")
+    }
+    if heard.on && (b105) {
+        heard.call(">FMalloc::Free(${heard.thing(v87)})")
+    }
+    if heard.on { heard.call(">FFileManagerGeneric::FindFiles()") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_client_core.ark_place(4, -752))},${(v34.to_u64()).to_i32()})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -752))},${(0u32).to_i32()},${(v34).to_i32()},${2u64})") }
+    if heard.on { heard.call(">MSVCR120%21memcpy(${heard.thing(v63)},${heard.thing(v251)},${v64.wrapping_add(v64)})") }
+    if heard.on { heard.call(">FString::ReplaceInline(${heard.thing(blood_ark_client_core.ark_place(4, -752))},${0x1440f47a4u64})") }
+    if heard.on { heard.call(">FPaths::GetCleanFilename(${heard.thing(blood_ark_client_core.ark_place(4, -736))},${heard.thing(blood_ark_client_core.ark_place(4, -752))})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21wcsncpy()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">FPaths::GetCleanFilename(${heard.thing(blood_ark_client_core.ark_place(4, -736))},${heard.thing(blood_ark_client_core.ark_place(4, -848))})") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21wcsncpy()") }
+    if heard.on { heard.call(">MSVCR120%21towlower()") }
+    if heard.on { heard.call(">MSVCR120%21towlower(${42u64})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_client_core.ark_place(4, -720))},${(2u64).to_i32()})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -720))},${(0u32).to_i32()},${(2u32).to_i32()},${2u64})") }
+    if heard.on { heard.call(">MSVCR120%21towlower()") }
+    if heard.on { heard.call(">MSVCR120%21towlower(${42u64})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_client_core.ark_place(4, -720))},${(2u64).to_i32()})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -720))},${(0u32).to_i32()},${(2u32).to_i32()},${2u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">FPaths::GetPath(${heard.thing(blood_ark_client_core.ark_place(4, -720))},${heard.thing(blood_ark_client_core.ark_place(4, -752))})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21wcsncpy()") }
+    if heard.on { heard.call(">FWindowsPlatformFile::IterateDirectory()") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on && (b221) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -504))},${(0u32).to_i32()},${(v44).to_i32()},${2u64})")
+    }
+    if heard.on && (b212) {
+        heard.call(">MSVCR120%21memcpy(${heard.thing(v69)},${heard.thing(v26)},${v70.wrapping_add(v70)})")
+    }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -528))},${(v222).to_i32()},${(v223).to_i32()},${2u64})") }
+    if heard.on { heard.call(">MSVCR120%21memcpy(${heard.thing(v252)},${heard.thing(v225)},${v253})") }
+    if heard.on && (b283) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -528))},${(v223).to_i32()},${(v271).to_i32()},${2u64})")
+    }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -528))},${(v284).to_i32()},${(v288).to_i32()},${2u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -416))},${(0u32).to_i32()},${(v288).to_i32()},${2u64})") }
+    if heard.on { heard.call(">MSVCR120%21memcpy(${heard.thing(v291)},${heard.thing(v292)},${v293})") }
+    if heard.on && (b294) {
+        heard.call(">FMalloc::Free(${heard.thing(v292)})")
+    }
+    if heard.on && (b257) {
+        heard.call(">FMalloc::Free(${heard.thing(v225)})")
+    }
+    if heard.on { heard.call(">FFileManagerGeneric::FindFiles(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -448))},${heard.thing(v295)},${if false { "T" } else { "F" }},${if true { "T" } else { "F" }})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_client_core.ark_place(4, -752))},${(v45.to_u64()).to_i32()})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -752))},${(0u32).to_i32()},${(v45).to_i32()},${2u64})") }
+    if heard.on { heard.call(">MSVCR120%21memcpy(${heard.thing(v72)},${heard.thing(v295)},${v73.wrapping_add(v73)})") }
+    if heard.on { heard.call(">FString::ReplaceInline(${heard.thing(blood_ark_client_core.ark_place(4, -752))},${0x1440f47a4u64})") }
+    if heard.on { heard.call(">FPaths::GetCleanFilename(${heard.thing(blood_ark_client_core.ark_place(4, -736))},${heard.thing(blood_ark_client_core.ark_place(4, -752))})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21wcsncpy()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">FPaths::GetCleanFilename(${heard.thing(blood_ark_client_core.ark_place(4, -736))},${heard.thing(blood_ark_client_core.ark_place(4, -848))})") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21wcsncpy()") }
+    if heard.on { heard.call(">MSVCR120%21towlower()") }
+    if heard.on { heard.call(">MSVCR120%21towlower(${42u64})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_client_core.ark_place(4, -720))},${(2u64).to_i32()})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -720))},${(0u32).to_i32()},${(2u32).to_i32()},${2u64})") }
+    if heard.on { heard.call(">MSVCR120%21towlower()") }
+    if heard.on { heard.call(">MSVCR120%21towlower(${42u64})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_client_core.ark_place(4, -720))},${(2u64).to_i32()})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -720))},${(0u32).to_i32()},${(2u32).to_i32()},${2u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">FPaths::GetPath(${heard.thing(blood_ark_client_core.ark_place(4, -720))},${heard.thing(blood_ark_client_core.ark_place(4, -752))})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21wcsncpy()") }
+    if heard.on { heard.call(">FWindowsPlatformFile::IterateDirectory()") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on && (b294) {
+        heard.call(">FMalloc::Free(${heard.thing(v291)})")
+    }
+    if heard.on && (b258) {
+        heard.call(">FMalloc::Free(${heard.thing(v248)})")
+    }
+    if heard.on && (b267) {
+        heard.call(">FMalloc::Free(${heard.thing(v245)})")
+    }
+    if heard.on && (b143) {
+        heard.call(">FMalloc::Free(${heard.thing(v134)})")
+    }
+    if heard.on { heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})") }
+    if heard.on { heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})") }
+}
+
+
+/// @derived pure-blood FNameTableArchiveReader::Serialize
+pub fn f_name_table_archive_reader_serialize(this: blood_ark_client_core.Nl_FNameTableArchiveReader, arg1: u64, arg2: u64, mut heard: blood_ark_client_core.Heard) {
+    if heard.on { heard.call(">FNameTableArchiveReader::Serialize(${heard.thing(blood_ark_client_core.ark_place(1, 112))},${heard.thing(arg1)},${(arg2).to_i64()})") }
+}
+
+
+/// @derived pure-blood FPackageName::FilenameToLongPackageName
+pub fn f_package_name_filename_to_long_package_name(this: u64, arg1: u64, arg1_obj: blood_ark_client_core.Nl_FString, mut heard: blood_ark_client_core.Heard) -> u64 {
+    let round0_0: u64 = 0u64
+    let (b1, b2, v3, v4) = ((1i32 < arg1_obj.count), (arg1_obj.count == 0i32), arg1_obj.count.to_i64().to_u64(), round0_0.to_u32())
+    let (b5, v6, b7, b8, v9) = (!b1, (if b2 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), (v4 == 0u32), (v4 == 0xffffffffu32), v4.to_i32().to_i64().to_u64())
+    let (b10, v11, b12) = ((v4 != 0u32), (if b8 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), (if b1 { (b7 || b8) } else { b2 }))
+    let v13 = (if b1 { (if b7 { 0u64 } else { v11 }) } else { v6 })
+    let v14 = (if b12 { 0x14473fcc8u64 } else { v13 })
+    if heard.on { heard.call(">FPackageName::InternalFilenameToLongPackageName(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(arg1)})") }
+    if heard.on { heard.call(">FString::Replace(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -216))},${0x14410c034u64},${0x14410bf3cu64},${(1u32).to_i32()})") }
+    if heard.on && (b5) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -216))},${(blood_ark_client_core.ark_place(4, -216).to_u32()).to_i32()},${(arg1_obj.count.to_u32()).to_i32()},${2u64})")
+    }
+    if heard.on && (b5) {
+        heard.call(">MSVCR120%21memcpy(${heard.thing(v6)},${heard.thing(arg1_obj.data)},${v3.wrapping_add(v3)})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TCString<wchar_t%3e::Stristr(${heard.thing(arg1_obj.data)},${0x14410c034u64})")
+    }
+    if heard.on && ((b1 && (b10 && (v4 != 0xffffffffu32)))) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -360))},${(0u32).to_i32()},${(v4.wrapping_add(1u32)).to_i32()},${2u64})")
+    }
+    if heard.on && ((b1 && b10)) {
+        heard.call(">MSVCR120%21memcpy(${heard.thing(v11)},${heard.thing(arg1_obj.data)},${v9.wrapping_add(v9)})")
+    }
+    if heard.on { heard.call(">IFileManager::Get()") }
+    if heard.on { heard.call(">operator new(${8u64})") }
+    if heard.on { heard.call(">FFileManagerGeneric::ConvertToRelativePath(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -184))},${heard.thing(v14)})") }
+    if heard.on { heard.call(">FFileManagerGeneric::DefaultConvertToRelativePath(${heard.thing(blood_ark_client_core.ark_place(4, -184))},${v14})") }
+    if heard.on && (!b12) {
+        heard.call(">FMalloc::Free(${heard.thing(v13)})")
+    }
+    if heard.on { heard.call(">FPaths::GetBaseFilename(${heard.thing(blood_ark_client_core.ark_place(4, -184))},${heard.thing(blood_ark_client_core.ark_place(4, -216))},${if true { "T" } else { "F" }})") }
+    if heard.on { heard.call(">FPaths::GetCleanFilename(${heard.thing(blood_ark_client_core.ark_place(4, -344))},${heard.thing(blood_ark_client_core.ark_place(4, -216))})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">FPaths::GetCleanFilename(${heard.thing(blood_ark_client_core.ark_place(4, -200))},${heard.thing(blood_ark_client_core.ark_place(4, -216))})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">FString::ReplaceInline(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${0x14410be74u64})") }
+    if heard.on { heard.call(">TCString<wchar_t%3e::Stristr(${0x14473fcc8u64},${0x14410bd9cu64})") }
+    if heard.on { heard.call(">TCString<wchar_t%3e::Stristr(${0x14473fcc8u64},${0x14410bd8cu64})") }
+    if heard.on { heard.call(">TCString<wchar_t%3e::Stristr(${0x14473fcc8u64},${0x14410be1cu64})") }
+    blood_ark_client_core.ark_place(1, 0)
+}
+
+
+/// @derived pure-blood FPackageName::FindPackagesInDirectory
+pub fn f_package_name_find_packages_in_directory(this: u64, arg1_obj: blood_ark_client_core.Nl_FString, n2_1: blood_ark_client_core.Nl_Wchar_t, arr_397_u16: Vec<u16>, arr_6746_u16: Vec<u16>, mut heard: blood_ark_client_core.Heard) -> bool {
+    let round0_0: u64 = 0u64
+    let round1_0: u64 = 0u64
+    let round3_9: u64 = 0u64
+    let round5_10: u64 = 0u64
+    let round7_11: u64 = 0u64
+    let round9_7: u64 = 0u64
+    let round10_0: u64 = 0u64
+    let round11_0: u64 = 0u64
+    let round13_9: u64 = 0u64
+    let round15_10: u64 = 0u64
+    let round17_11: u64 = 0u64
+    let round19_7: u64 = 0u64
+    let (b1, b2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, v19) = ((arg1_obj.count == 0i32), (arg1_obj.data == 0u64), round0_0.to_u32(), round1_0.to_u32(), round3_9.to_u32(), round5_10.to_u32(), 0u8, 0u8, 0u8, round7_11.to_u32(), round9_7, round10_0.to_u32(), round11_0.to_u32(), round13_9.to_u32(), round15_10.to_u32(), 0u8, 0u8, round17_11.to_u32(), round19_7)
+    let (v20, b21, b22, v23, b24, v25, b26, v27, b28, b29, b30, b31, b32, b33, v34, b35, v36, v37, b38, b39, b40, b41, b42, v43) = ((if b1 { 0x14473fcc8u64 } else { arg1_obj.data }), ((arg1_obj.count != 0i32) && b2), (b1 || (n2_1.value == 0u16)), v3.wrapping_add(1u32), (v3 == 0xffffffffu32), (if b1 { 0x4473fcc8u32 } else { arg1_obj.data.to_u32() }), (b1 || (arg1_obj.data != 0u64)), v4.wrapping_add(1u32), (v4 == 0xffffffffu32), (v7 == 42u16), (v9 == 42u16), (v7 == 0u16), (v9 == 0u16), (v8 == 0u16), v11.to_u32(), (v12 == 0xffffffffu32), v12.wrapping_add(1u32), v13.wrapping_add(1u32), (v13 == 0xffffffffu32), (v16 == 42u16), (v17 == 42u16), (v16 == 0u16), (v17 == 0u16), v19.to_u32())
+    let (b44, v45, v46, b47, b48, v49, v50, v51, v52, v53, v54, v55, v56, b57, v58, v59, v60, v61, v62, v63) = ((b21 || b22), (if b24 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), v23.to_i32().to_i64().to_u64(), !b22, (v4 != 0xffffffffu32), (if b28 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), v27.to_i32().to_i64().to_u64(), v27.to_u8(), (v27 >> 8u32).to_u8(), (v27 >> 16u32).to_u8(), (v27 >> 24u32).to_u8(), (if b35 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), v36.to_i32().to_i64().to_u64(), (v13 != 0xffffffffu32), (if b38 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), v37.to_i32().to_i64().to_u64(), v37.to_u8(), (v37 >> 8u32).to_u8(), (v37 >> 16u32).to_u8(), (v37 >> 24u32).to_u8())
+    let (b64, v65, b66, v67, b68) = (!b44, (if b44 { 0u32 } else { v23 }), (b44 || b24), (if b44 { 0u64 } else { v45 }), ((b26 && b47) || b44))
+    let (b69, v70, v71, b72, v73, v74, b75) = ((b64 && (v3 != 0xffffffffu32)), (if b66 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), v65.to_i32().to_i64().to_u64(), (1i32 < v65.to_i32()), v65.wrapping_add(0xfffffffeu32), (if b66 { 1u8 } else { 0u8 }).to_u32(), !b66)
+    let (v76, b77, v78, v79, b80) = (v71.wrapping_add(v71), (b68 && b72), v73.to_i32().to_i64().to_u64(), v74.wrapping_add(1u32), !b72)
+    let (v81, v82, b83) = ((arr_397_u16.get_cloned(v78) ?? 0u16), v65.wrapping_add(v79), (b68 && b80))
+    let (b84, b85, b86) = ((v81 == 47u16), (v81 == 92u16), (v82 == 0u32))
+    let (b87, b88, b89) = ((v81 != 47u16), (v81 != 92u16), (b77 && b84))
+    let (b90, b91) = ((b77 && b87), (b83 || b89))
+    let (b92, b93) = ((b90 && b88), (b90 && b85))
+    let (v94, b95, b96) = ((if b92 { v82 } else { v65 }), (if b92 { b86 } else { b66 }), (b91 || b93))
+    let (v97, v98, b99, b100) = ((if b95 { 1u8 } else { 0u8 }).to_u32(), (v94.to_i32().to_i64().to_u64() & 0x7fffffffffffffffu64), !b95, (b96 || b92))
+    let (v101, v102, b103, b104) = (v97.wrapping_add(3u32), (if b99 { 1u8 } else { 0u8 }).to_u64(), (b100 && b26), (b100 && b21))
+    let (v105, v106, b107, b108, b109) = (v94.wrapping_add(v101), v98.wrapping_sub(v102), (b103 && b47), !b103, (b103 && b22))
+    let (b110, v111, v112, b113, v114, v115, b116, v117, b118) = ((v105 == 0u32), (v106 << 1u64), v105.to_i32().to_i64().to_u64(), (b107 && (v12 != 0xffffffffu32)), (if b107 { v25 } else { 0u32 }), (if b107 { v36 } else { 0u32 }), (b108 || b22), (if b107 { v55 } else { 0u64 }), (b104 || b109))
+    let (v119, v120, v121, b122, v123, b124, v125, b126, b127, v128) = ((if b110 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), (if b110 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), v112.wrapping_add(v112), (v105 != 0u32), (if b110 { 0x14473fcc8u64 } else { blood_ark_client_core.ark_place(6, 0) }), (b116 || b35), v115.to_i32().to_i64().to_u64(), (b118 || b107), (1i32 < v115.to_i32()), v115.wrapping_add(0xfffffffeu32))
+    let (v129, v130, v131, b132, v133, v134, b135) = (v119.wrapping_add(v111), (if b124 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), v125.wrapping_add(v125), (b126 && b127), v128.to_i32().to_i64().to_u64(), (if b124 { 1u8 } else { 0u8 }).to_u32(), !b124)
+    let (v136, v137) = ((arr_6746_u16.get_cloned(v133) ?? 0u16), v134.wrapping_add(1u32))
+    let (b138, b139, v140) = ((v136 == 47u16), (v136 == 92u16), v137.wrapping_add(v115))
+    let (b141, b142, b143, b144) = ((b132 && b138), (v136 != 47u16), (v136 != 92u16), (v140 == 0u32))
+    let b145 = (b132 && b142)
+    let (b146, b147) = ((b145 && b139), (b145 && b143))
+    let (b148, v149, b150) = ((b141 || b146), (if b147 { v140 } else { v115 }), (if b147 { b144 } else { b124 }))
+    let b151 = (b148 || b147)
+    let (b152, v153, b154) = ((b151 && b147), (if b151 { v149 } else { v115 }), (if b151 { b150 } else { b124 }))
+    let v155 = (if b154 { 1u8 } else { 0u8 }).to_u32()
+    let v156 = v155.wrapping_add(1u32)
+    let v157 = v153.wrapping_add(v156)
+    let (b158, v159) = ((v157 == 0u32), v157.to_i32().to_i64().to_u64())
+    let (v160, v161, v162, b163, v164) = ((if b158 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), (if b158 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), v159.wrapping_add(v159), (v157 != 0u32), (if b158 { 0x14473fcc8u64 } else { blood_ark_client_core.ark_place(6, 0) }))
+    if heard.on { heard.call(">IFileManager::Get()") }
+    if heard.on { heard.call(">operator new(${8u64})") }
+    if heard.on { heard.call(">FFileManagerGeneric::FindFilesRecursive(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -24))},${heard.thing(v20)},${0x144300798u64},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }},${if true { "T" } else { "F" }})") }
+    if heard.on { heard.call(">TArray<FString%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(blood_ark_client_core.ark_place(4, -24))})") }
+    if heard.on { heard.call(">FFileManagerGeneric::FindFilesRecursiveInternal()") }
+    if heard.on && (b64) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_client_core.ark_place(4, -264))},${(v23.to_u64()).to_i32()})")
+    }
+    if heard.on && (b69) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -264))},${(0u32).to_i32()},${(v23).to_i32()},${2u64})")
+    }
+    if heard.on && (b64) {
+        heard.call(">MSVCR120%21memcpy(${heard.thing(v45)},${heard.thing(v20)},${v46.wrapping_add(v46)})")
+    }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -288))},${((if b44 { blood_ark_client_core.ark_place(4, -24).to_u32() } else { v25 })).to_i32()},${(v65).to_i32()},${2u64})") }
+    if heard.on { heard.call(">MSVCR120%21memcpy(${heard.thing(v70)},${heard.thing(v67)},${v76})") }
+    if heard.on && (b92) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -288))},${(v65).to_i32()},${(v82).to_i32()},${2u64})")
+    }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -288))},${(v94).to_i32()},${(v105).to_i32()},${2u64})") }
+    if heard.on { heard.call(">MSVCR120%21memcpy(${heard.thing(v129)},${0x144300798u64},${6u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -160))},${(0x44300798u32).to_i32()},${(v105).to_i32()},${2u64})") }
+    if heard.on { heard.call(">MSVCR120%21memcpy(${heard.thing(v120)},${heard.thing(v119)},${v121})") }
+    if heard.on && (b122) {
+        heard.call(">FMalloc::Free(${heard.thing(v119)})")
+    }
+    if heard.on && (b75) {
+        heard.call(">FMalloc::Free(${heard.thing(v67)})")
+    }
+    if heard.on { heard.call(">FFileManagerGeneric::FindFiles()") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_client_core.ark_place(4, -512))},${(v27.to_u64()).to_i32()})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -512))},${(0u32).to_i32()},${(v27).to_i32()},${2u64})") }
+    if heard.on { heard.call(">MSVCR120%21memcpy(${heard.thing(v49)},${heard.thing(v123)},${v50.wrapping_add(v50)})") }
+    if heard.on { heard.call(">FString::ReplaceInline(${heard.thing(blood_ark_client_core.ark_place(4, -512))},${0x1440f47a4u64})") }
+    if heard.on { heard.call(">FPaths::GetCleanFilename(${heard.thing(blood_ark_client_core.ark_place(4, -496))},${heard.thing(blood_ark_client_core.ark_place(4, -512))})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21wcsncpy()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">FPaths::GetCleanFilename(${heard.thing(blood_ark_client_core.ark_place(4, -496))},${heard.thing(blood_ark_client_core.ark_place(4, -608))})") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21wcsncpy()") }
+    if heard.on { heard.call(">MSVCR120%21towlower()") }
+    if heard.on { heard.call(">MSVCR120%21towlower(${42u64})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_client_core.ark_place(4, -480))},${(2u64).to_i32()})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -480))},${(0u32).to_i32()},${(2u32).to_i32()},${2u64})") }
+    if heard.on { heard.call(">MSVCR120%21towlower()") }
+    if heard.on { heard.call(">MSVCR120%21towlower(${42u64})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_client_core.ark_place(4, -480))},${(2u64).to_i32()})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -480))},${(0u32).to_i32()},${(2u32).to_i32()},${2u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">FPaths::GetPath(${heard.thing(blood_ark_client_core.ark_place(4, -480))},${heard.thing(blood_ark_client_core.ark_place(4, -512))})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21wcsncpy()") }
+    if heard.on { heard.call(">FWindowsPlatformFile::IterateDirectory()") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on && (b113) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -264))},${(0u32).to_i32()},${(v36).to_i32()},${2u64})")
+    }
+    if heard.on && (b107) {
+        heard.call(">MSVCR120%21memcpy(${heard.thing(v55)},${heard.thing(v20)},${v56.wrapping_add(v56)})")
+    }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -288))},${(v114).to_i32()},${(v115).to_i32()},${2u64})") }
+    if heard.on { heard.call(">MSVCR120%21memcpy(${heard.thing(v130)},${heard.thing(v117)},${v131})") }
+    if heard.on && (b152) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -288))},${(v115).to_i32()},${(v140).to_i32()},${2u64})")
+    }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -288))},${(v153).to_i32()},${(v157).to_i32()},${2u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -176))},${(0u32).to_i32()},${(v157).to_i32()},${2u64})") }
+    if heard.on { heard.call(">MSVCR120%21memcpy(${heard.thing(v160)},${heard.thing(v161)},${v162})") }
+    if heard.on && (b163) {
+        heard.call(">FMalloc::Free(${heard.thing(v161)})")
+    }
+    if heard.on && (b135) {
+        heard.call(">FMalloc::Free(${heard.thing(v117)})")
+    }
+    if heard.on { heard.call(">FFileManagerGeneric::FindFiles(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -208))},${heard.thing(v164)},${if false { "T" } else { "F" }},${if true { "T" } else { "F" }})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_client_core.ark_place(4, -512))},${(v37.to_u64()).to_i32()})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -512))},${(0u32).to_i32()},${(v37).to_i32()},${2u64})") }
+    if heard.on { heard.call(">MSVCR120%21memcpy(${heard.thing(v58)},${heard.thing(v164)},${v59.wrapping_add(v59)})") }
+    if heard.on { heard.call(">FString::ReplaceInline(${heard.thing(blood_ark_client_core.ark_place(4, -512))},${0x1440f47a4u64})") }
+    if heard.on { heard.call(">FPaths::GetCleanFilename(${heard.thing(blood_ark_client_core.ark_place(4, -496))},${heard.thing(blood_ark_client_core.ark_place(4, -512))})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21wcsncpy()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">FPaths::GetCleanFilename(${heard.thing(blood_ark_client_core.ark_place(4, -496))},${heard.thing(blood_ark_client_core.ark_place(4, -608))})") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21wcsncpy()") }
+    if heard.on { heard.call(">MSVCR120%21towlower()") }
+    if heard.on { heard.call(">MSVCR120%21towlower(${42u64})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_client_core.ark_place(4, -480))},${(2u64).to_i32()})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -480))},${(0u32).to_i32()},${(2u32).to_i32()},${2u64})") }
+    if heard.on { heard.call(">MSVCR120%21towlower()") }
+    if heard.on { heard.call(">MSVCR120%21towlower(${42u64})") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_client_core.ark_place(4, -480))},${(2u64).to_i32()})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -480))},${(0u32).to_i32()},${(2u32).to_i32()},${2u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">FPaths::GetPath(${heard.thing(blood_ark_client_core.ark_place(4, -480))},${heard.thing(blood_ark_client_core.ark_place(4, -512))})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21wcsncpy()") }
+    if heard.on { heard.call(">FWindowsPlatformFile::IterateDirectory()") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on && (b163) {
+        heard.call(">FMalloc::Free(${heard.thing(v160)})")
+    }
+    if heard.on && (b122) {
+        heard.call(">FMalloc::Free(${heard.thing(v120)})")
+    }
+    false
+}
+
+
+/// @derived pure-blood FPackageName::InternalFilenameToLongPackageName
+pub fn f_package_name_internal_filename_to_long_package_name(this: u64, arg1: u64, arg1_obj: blood_ark_client_core.Nl_FString, mut heard: blood_ark_client_core.Heard) -> u64 {
+    let round0_0: u64 = 0u64
+    let (b1, b2, v3, v4) = ((1i32 < arg1_obj.count), (arg1_obj.count == 0i32), arg1_obj.count.to_i64().to_u64(), round0_0.to_u32())
+    let (b5, v6, b7, b8, v9) = (!b1, (if b2 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), (v4 == 0u32), (v4 == 0xffffffffu32), v4.to_i32().to_i64().to_u64())
+    let (b10, v11, b12) = ((v4 != 0u32), (if b8 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), (if b1 { (b7 || b8) } else { b2 }))
+    let v13 = (if b1 { (if b7 { 0u64 } else { v11 }) } else { v6 })
+    let v14 = (if b12 { 0x14473fcc8u64 } else { v13 })
+    if heard.on { heard.call(">FString::Replace(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -104))},${0x14410c034u64},${0x14410bf3cu64},${(1u32).to_i32()})") }
+    if heard.on && (b5) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -104))},${(blood_ark_client_core.ark_place(4, -104).to_u32()).to_i32()},${(arg1_obj.count.to_u32()).to_i32()},${2u64})")
+    }
+    if heard.on && (b5) {
+        heard.call(">MSVCR120%21memcpy(${heard.thing(v6)},${heard.thing(arg1_obj.data)},${v3.wrapping_add(v3)})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TCString<wchar_t%3e::Stristr(${heard.thing(arg1_obj.data)},${0x14410c034u64})")
+    }
+    if heard.on && ((b1 && (b10 && (v4 != 0xffffffffu32)))) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -248))},${(0u32).to_i32()},${(v4.wrapping_add(1u32)).to_i32()},${2u64})")
+    }
+    if heard.on && ((b1 && b10)) {
+        heard.call(">MSVCR120%21memcpy(${heard.thing(v11)},${heard.thing(arg1_obj.data)},${v9.wrapping_add(v9)})")
+    }
+    if heard.on { heard.call(">IFileManager::Get()") }
+    if heard.on { heard.call(">operator new(${8u64})") }
+    if heard.on { heard.call(">FFileManagerGeneric::ConvertToRelativePath(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -72))},${heard.thing(v14)})") }
+    if heard.on { heard.call(">FFileManagerGeneric::DefaultConvertToRelativePath(${heard.thing(blood_ark_client_core.ark_place(4, -72))},${v14})") }
+    if heard.on && (!b12) {
+        heard.call(">FMalloc::Free(${heard.thing(v13)})")
+    }
+    if heard.on { heard.call(">FPaths::GetBaseFilename(${heard.thing(blood_ark_client_core.ark_place(4, -72))},${heard.thing(blood_ark_client_core.ark_place(4, -104))},${if true { "T" } else { "F" }})") }
+    if heard.on { heard.call(">FPaths::GetCleanFilename(${heard.thing(blood_ark_client_core.ark_place(4, -232))},${heard.thing(blood_ark_client_core.ark_place(4, -104))})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">FPaths::GetCleanFilename(${heard.thing(blood_ark_client_core.ark_place(4, -88))},${heard.thing(blood_ark_client_core.ark_place(4, -104))})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">FString::ReplaceInline(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${0x14410be74u64})") }
+    blood_ark_client_core.ark_place(1, 0)
+}
+
+
+/// @derived pure-blood FPackageName::RegisterMountPoint
+pub fn f_package_name_register_mount_point(this: blood_ark_client_core.Nl_FPackageName, arg1: u64, arg1_obj: blood_ark_client_core.Nl_FString, arr_173_u16: Vec<u16>, mut heard: blood_ark_client_core.Heard) {
+    let (v1, b2, v3) = ((if (arg1_obj.count == 0i32) { 0x14473fcc8u64 } else { arg1_obj.data }), (this.count == 0i32), this.count.to_i64().to_u64())
+    let (v4, v5, v6) = ((if b2 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), v3.wrapping_add(v3), (if b2 { 0u32 } else { blood_ark_client_core.ark_place(6, 0).to_u32() }))
+    if heard.on { heard.call(">FLongPackagePathsSingleton::Get()") }
+    if heard.on { heard.call(">FLongPackagePathsSingleton::InsertMountPoint(${heard.thing(blood_ark_client_core.ark_place(3, 4))},${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(arg1)})") }
+    if heard.on { heard.call(">IFileManager::Get()") }
+    if heard.on { heard.call(">operator new(${8u64})") }
+    if heard.on { heard.call(">FFileManagerGeneric::ConvertToRelativePath(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -96))},${heard.thing(v1)})") }
+    if heard.on { heard.call(">FFileManagerGeneric::DefaultConvertToRelativePath(${heard.thing(blood_ark_client_core.ark_place(4, -96))},${v1})") }
+    if heard.on { heard.call(">MSVCR120%21towlower()") }
+    if heard.on { heard.call(">MSVCR120%21towlower(${47u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21towlower()") }
+    if heard.on { heard.call(">MSVCR120%21towlower(${47u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy(${heard.thing(v4)},${heard.thing(this.data)},${v5})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">TArray<FPathPair%2cTSizedDefaultAllocator<32%3e %3e::Insert()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${0x144c0b570u64},${(0u32).to_i32()},${(1u32).to_i32()},${32u64})") }
+    if heard.on { heard.call(">MSVCR120%21memmove(${heard.thing(blood_ark_client_core.ark_place(6, 32))},${heard.thing(blood_ark_client_core.ark_place(6, 0))},${0u64})") }
+    if heard.on { heard.call(">folded%5bFPathPair::FPathPair/+8%5d()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${(blood_ark_client_core.ark_place(4, -80).to_u32()).to_i32()},${(this.count.to_u32()).to_i32()},${2u64})") }
+    if heard.on { heard.call(">MSVCR120%21memcpy(${heard.thing((if b2 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }))},${heard.thing(v4)},${v5})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">TArray<FPathPair%2cTSizedDefaultAllocator<32%3e %3e::Insert()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${0x144c0b580u64},${(0u32).to_i32()},${(1u32).to_i32()},${32u64})") }
+    if heard.on { heard.call(">MSVCR120%21memmove(${heard.thing(blood_ark_client_core.ark_place(6, 32))},${heard.thing(blood_ark_client_core.ark_place(6, 0))},${0u64})") }
+    if heard.on { heard.call(">folded%5bFPathPair::FPathPair/+8%5d()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${(blood_ark_client_core.ark_place(4, -80).to_u32()).to_i32()},${(this.count.to_u32()).to_i32()},${2u64})") }
+    if heard.on { heard.call(">MSVCR120%21memcpy(${heard.thing((if b2 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }))},${heard.thing(v4)},${v5})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">folded%5bTArray<FString%2cTSizedDefaultAllocator<32%3e %3e::Emplace<FString const & __ptr64%3e/TArray<FString%2cTSizedDefaultAllocator<32%3e %3e::Emplace<const FString &%3e%5d(${0x144c0b4c0u64},${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
+    if heard.on { heard.call(">folded%5bTArray<FString%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+37%5d()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${0x144c0b4c0u64},${(0u32).to_i32()},${(0x44c0b4c0u32).to_i32()},${16u64})") }
+    if heard.on { heard.call(">operator new(${16u64})") }
+    if heard.on { heard.call(">TBaseMulticastDelegate_TwoParams<void%2cFName const & __ptr64%2cIModularFeature * __ptr64%3e::Broadcast(${0x144ba5f40u64},${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
+    if heard.on { heard.call(">FMalloc::Free(${heard.thing(v4)})") }
+}
+
+
+/// @derived pure-blood FPackageName::RegisterRedundantMountPoint
+pub fn f_package_name_register_redundant_mount_point(this: blood_ark_client_core.Nl_FPackageName, arg1: u64, arg1_obj: blood_ark_client_core.Nl_FString, arr_186_u16: Vec<u16>, mut heard: blood_ark_client_core.Heard) {
+    let (v1, b2, v3) = ((if (arg1_obj.count == 0i32) { 0x14473fcc8u64 } else { arg1_obj.data }), (this.count == 0i32), this.count.to_i64().to_u64())
+    let (v4, v5) = ((if b2 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), v3.wrapping_add(v3))
+    if heard.on { heard.call(">FLongPackagePathsSingleton::InsertRedudantMountPoint(${heard.thing(blood_ark_client_core.ark_place(3, 4))},${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(arg1)})") }
+    if heard.on { heard.call(">IFileManager::Get()") }
+    if heard.on { heard.call(">operator new(${8u64})") }
+    if heard.on { heard.call(">FFileManagerGeneric::ConvertToRelativePath(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -80))},${heard.thing(v1)})") }
+    if heard.on { heard.call(">FFileManagerGeneric::DefaultConvertToRelativePath(${heard.thing(blood_ark_client_core.ark_place(4, -80))},${v1})") }
+    if heard.on { heard.call(">MSVCR120%21towlower()") }
+    if heard.on { heard.call(">MSVCR120%21towlower(${47u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21towlower()") }
+    if heard.on { heard.call(">MSVCR120%21towlower(${47u64})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy(${heard.thing(v4)},${heard.thing(this.data)},${v5})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">TArray<FPathPair%2cTSizedDefaultAllocator<32%3e %3e::Insert()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${0x144c0b590u64},${(0u32).to_i32()},${(1u32).to_i32()},${32u64})") }
+    if heard.on { heard.call(">MSVCR120%21memmove(${heard.thing(blood_ark_client_core.ark_place(6, 32))},${heard.thing(blood_ark_client_core.ark_place(6, 0))},${0u64})") }
+    if heard.on { heard.call(">folded%5bFPathPair::FPathPair/+8%5d()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${(blood_ark_client_core.ark_place(4, -64).to_u32()).to_i32()},${(this.count.to_u32()).to_i32()},${2u64})") }
+    if heard.on { heard.call(">MSVCR120%21memcpy(${heard.thing((if b2 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }))},${heard.thing(v4)},${v5})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">FMalloc::Free(${heard.thing(v4)})") }
+}
+
+
+/// @derived pure-blood FPackageName::TryConvertFilenameToLongPackageName
+pub fn f_package_name_try_convert_filename_to_long_package_name(this: blood_ark_client_core.Nl_FPackageName, arg1: u64, mut heard: blood_ark_client_core.Heard) -> bool {
+    let round0_0: u64 = 0u64
+    let (b1, b2, v3, v4) = ((1i32 < this.count), (this.count == 0i32), this.count.to_i64().to_u64(), round0_0.to_u32())
+    let (b5, v6, b7, b8, v9) = (!b1, (if b2 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), (v4 == 0u32), (v4 == 0xffffffffu32), v4.to_i32().to_i64().to_u64())
+    let (b10, v11, b12) = ((v4 != 0u32), (if b8 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), (if b1 { (b7 || b8) } else { b2 }))
+    let v13 = (if b1 { (if b7 { 0u64 } else { v11 }) } else { v6 })
+    let v14 = (if b12 { 0x14473fcc8u64 } else { v13 })
+    if heard.on { heard.call(">FPackageName::InternalFilenameToLongPackageName(${heard.thing(blood_ark_client_core.ark_place(4, -24))},${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
+    if heard.on { heard.call(">FString::Replace(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -168))},${0x14410c034u64},${0x14410bf3cu64},${(1u32).to_i32()})") }
+    if heard.on && (b5) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -168))},${(blood_ark_client_core.ark_place(4, -168).to_u32()).to_i32()},${(this.count.to_u32()).to_i32()},${2u64})")
+    }
+    if heard.on && (b5) {
+        heard.call(">MSVCR120%21memcpy(${heard.thing(v6)},${heard.thing(this.data)},${v3.wrapping_add(v3)})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TCString<wchar_t%3e::Stristr(${heard.thing(this.data)},${0x14410c034u64})")
+    }
+    if heard.on && ((b1 && (b10 && (v4 != 0xffffffffu32)))) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -312))},${(0u32).to_i32()},${(v4.wrapping_add(1u32)).to_i32()},${2u64})")
+    }
+    if heard.on && ((b1 && b10)) {
+        heard.call(">MSVCR120%21memcpy(${heard.thing(v11)},${heard.thing(this.data)},${v9.wrapping_add(v9)})")
+    }
+    if heard.on { heard.call(">IFileManager::Get()") }
+    if heard.on { heard.call(">operator new(${8u64})") }
+    if heard.on { heard.call(">FFileManagerGeneric::ConvertToRelativePath(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -136))},${heard.thing(v14)})") }
+    if heard.on { heard.call(">FFileManagerGeneric::DefaultConvertToRelativePath(${heard.thing(blood_ark_client_core.ark_place(4, -136))},${v14})") }
+    if heard.on && (!b12) {
+        heard.call(">FMalloc::Free(${heard.thing(v13)})")
+    }
+    if heard.on { heard.call(">FPaths::GetBaseFilename(${heard.thing(blood_ark_client_core.ark_place(4, -136))},${heard.thing(blood_ark_client_core.ark_place(4, -168))},${if true { "T" } else { "F" }})") }
+    if heard.on { heard.call(">FPaths::GetCleanFilename(${heard.thing(blood_ark_client_core.ark_place(4, -296))},${heard.thing(blood_ark_client_core.ark_place(4, -168))})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">FPaths::GetCleanFilename(${heard.thing(blood_ark_client_core.ark_place(4, -152))},${heard.thing(blood_ark_client_core.ark_place(4, -168))})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation()") }
+    if heard.on { heard.call(">MSVCR120%21memcpy()") }
+    if heard.on { heard.call(">FString::ReplaceInline(${heard.thing(blood_ark_client_core.ark_place(4, -24))},${0x14410be74u64})") }
+    if heard.on { heard.call(">TCString<wchar_t%3e::Stristr()") }
+    if heard.on { heard.call(">TCString<wchar_t%3e::Stristr()") }
+    if heard.on { heard.call(">TCString<wchar_t%3e::Stristr()") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::operator%3d(${arg1},${heard.thing(blood_ark_client_core.ark_place(4, -24))})") }
+    true
+}
+
+
+/// @derived pure-blood FRuntimeMeshVertexFactory::GetStaticBatchElementVisibility
+pub fn f_runtime_mesh_vertex_factory_get_static_batch_element_visibility(this: blood_ark_client_core.Nl_FRuntimeMeshVertexFactory, arg1: u64, pred_vcall_0_84: u64, mut heard: blood_ark_client_core.Heard) -> u64 {
+    if heard.on { heard.call(">FRuntimeMeshVisibilityInterface::ShouldRender(${heard.thing(this.section_parent)},${arg1})") }
+    (pred_vcall_0_84 & 0xffu64)
+}
+
+
+/// @derived pure-blood FSignedArchiveReader::Serialize
+pub fn f_signed_archive_reader_serialize(mut this: blood_ark_client_core.Nl_FSignedArchiveReader, arg2: u64, mut heard: blood_ark_client_core.Heard) {
+    let v1 = ((this.pak_offset.to_u64().wrapping_add(((if ((this.pak_offset.to_u64() & 0x8000000000000000u64) != 0u64) { -1i32 } else { 0i32 }).to_u32() & 0x3ffffu32).to_u64()) >> 18u64).to_u32().to_i32().to_i64().to_u64() & 0x3fffffffffffu64)
+    let v2 = (v1 << 18u64)
+    let v3 = this.pak_offset.to_u64().wrapping_sub(v2)
+    let v4 = v3.wrapping_add(arg2)
+    let b5 = ((v4 & 0x8000000000000000u64) != 0u64)
+    let v6 = ((if b5 { -1i32 } else { 0i32 }).to_u32() & 0x3ffffu32)
+    let (v7, v8) = (v6.to_u64(), v6)
+    let v9 = v7.wrapping_add(v4)
+    let v10 = (v9 >> 18u64).to_u32()
+    let (b11, v12) = ((v10 == 0xffffffffu32), v10.wrapping_add(1u32))
+    let (b13, v14) = ((v10 != 0xffffffffu32), v12.to_u64())
+    let v15 = v14.wrapping_mul(40u64)
+    let b16 = (v15 == 0u64)
+    let (b17, v18) = ((b11 || b16), (if b16 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }))
+    let (b19, v20) = (!b17, (if b11 { 0u64 } else { v18 }))
+    if heard.on { heard.call(">FSignedArchiveReader::PrecacheChunks(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -88))},${(arg2).to_i64()})") }
+    if heard.on && (b13) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -88))},${(v8).to_i32()},${(v12).to_i32()},${40u64})")
+    }
+    if heard.on && (b19) {
+        heard.call(">FMalloc::Free(${heard.thing(v20)})")
+    }
+    this.pak_offset = this.pak_offset.wrapping_add(arg2.to_i64())
+}
+
+
+/// @derived pure-blood FStreamMemoryTracker::RenderThread_Update
+pub fn f_stream_memory_tracker_render_thread_update(this: blood_ark_client_core.Nl_FStreamMemoryTracker, arg1: u64, arg2: u64, arg1_obj: blood_ark_client_core.Nl_UTexture2D, mut heard: blood_ark_client_core.Heard) {
+    if heard.on { heard.call(">UTexture2D::CalcTextureMemorySize(${arg1},${arg1_obj.resident_mips.to_u32().to_u64()})") }
+    if heard.on { heard.call(">UTexture2D::CalcTextureMemorySize(${arg1},${arg1_obj.requested_mips.to_u32().to_u64()})") }
+}
+
+
+/// @derived pure-blood FTextHistory_AsDateTime::Serialize
+pub fn f_text_history_as_date_time_serialize(mut this: blood_ark_client_core.Nl_FTextHistory_AsDateTime, arg1: u64, arg1_obj: blood_ark_client_core.Nl_FArchive, n17_13: blood_ark_client_core.Nl_FCulture_FICUCultureImplementation, n18_14: blood_ark_client_core.Nl_Char, mut heard: blood_ark_client_core.Heard) {
+    let round2_0: u64 = 0u64
+    let (v1, v2, v3, b4, b5, b6, b7, v8, b9) = (this.time_zone_count.to_i64().to_u64(), this.time_zone_room.to_i64().to_u64(), this.time_zone_count.to_u32().to_u64(), (this.target_culture_object == 0u64), (n17_13.icu_locale_full_name == 0u64), (n18_14.value == 0i8), !arg1_obj.ar_is_saving, round2_0.to_u32(), (arg1_obj.ar_is_saving || !arg1_obj.ar_is_loading))
+    let (v10, v11, b12, b13, b14, b15, b16, v17) = (v1.wrapping_add(v1), v2.wrapping_add(v2), (arg1_obj.ar_is_saving && (this.target_culture_object != 0u64)), (arg1_obj.ar_is_saving && b4), (b7 && arg1_obj.ar_is_loading), (((b7 || b4) || b5) || b6), (v8 == 0xffffffffu32), v8.wrapping_add(1u32))
+    let (b18, b19, b20, b21, b22, b23, b24, v25, v26, v27, v28, v29, v30) = ((b12 && (n17_13.icu_locale_full_name != 0u64)), (b13 || (b15 || (b16 || ((blood_ark_client_core.ark_place(6, 0) >> 24u64).to_u8() == 0u8)))), (b4 || (b15 || (b16 || ((blood_ark_client_core.ark_place(6, 0) >> 32u64).to_u8() == 0u8)))), (b4 || (b15 || (b16 || ((blood_ark_client_core.ark_place(6, 0) >> 40u64).to_u8() == 0u8)))), (b4 || (b15 || (b16 || ((blood_ark_client_core.ark_place(6, 0) >> 48u64).to_u8() == 0u8)))), (b14 || (b4 || (((b7 || b5) || b6) || (b16 || ((blood_ark_client_core.ark_place(6, 0) >> 56u64).to_u8() == 0u8))))), !b13, v17.to_u64(), (if b16 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), v17.to_u8(), (v17 >> 8u32).to_u8(), (v17 >> 16u32).to_u8(), (v17 >> 24u32).to_u8())
+    let (b31, b32, b33, b34, b35, b36) = (((b12 && b5) || (b18 && b6)), (b18 && (n18_14.value != 0i8)), (b4 || b19), (b14 || b20), (b14 || b21), (b14 || b22))
+    let (b37, b38, b39, b40, v41, v42, v43, v44, v45, v46, v47, v48, v49, v50, v51, v52, v53, v54, v55, v56) = ((b31 || b32), (b14 || b33), (b24 && b32), (b32 && (v8 != 0xffffffffu32)), (if b32 { v27 } else { 0u8 }), (if b32 { v28 } else { 0u8 }), (if b32 { v29 } else { 0u8 }), (if b32 { v30 } else { 0u8 }), (if b32 { (if b16 { 0u8 } else { v27 }) } else { 0u8 }), (if b32 { (if b16 { 0u8 } else { v28 }) } else { 0u8 }), (if b32 { (if b16 { 0u8 } else { v29 }) } else { 0u8 }), (if b32 { (if b16 { 0u8 } else { v30 }) } else { 0u8 }), (if b32 { (if b16 { 0u8 } else { blood_ark_client_core.ark_place(6, 0).to_u8() }) } else { 0u8 }), (if b32 { (if b16 { 0u8 } else { (blood_ark_client_core.ark_place(6, 0) >> 8u64).to_u8() }) } else { 0u8 }), (if b32 { (if b16 { 0u8 } else { (blood_ark_client_core.ark_place(6, 0) >> 16u64).to_u8() }) } else { 0u8 }), (if b32 { (if b16 { 0u8 } else { (blood_ark_client_core.ark_place(6, 0) >> 24u64).to_u8() }) } else { 0u8 }), (if b32 { (if b16 { 0u8 } else { (blood_ark_client_core.ark_place(6, 0) >> 32u64).to_u8() }) } else { 0u8 }), (if b32 { (if b16 { 0u8 } else { (blood_ark_client_core.ark_place(6, 0) >> 40u64).to_u8() }) } else { 0u8 }), (if b32 { (if b16 { 0u8 } else { (blood_ark_client_core.ark_place(6, 0) >> 48u64).to_u8() }) } else { 0u8 }), (if b32 { (if b16 { 0u8 } else { (blood_ark_client_core.ark_place(6, 0) >> 56u64).to_u8() }) } else { 0u8 }))
+    let (b57, b58, b59) = ((b37 || b13), (b9 && b39), (b24 && b40))
+    let (b60, b61) = ((b57 || b14), (b9 && b59))
+    let b62 = !b60
+    if heard.on && (arg1_obj.ar_is_saving) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, 24))},${(1u64).to_i64()})")
+    }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 16))},${(8u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, 8))},${(1u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, 16))},${(1u64).to_i64()})") }
+    if heard.on { heard.call(">DoStringArchive(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 32))},${(arg1_obj.ar_max_serialize_size.to_u64()).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -408))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${v10},${v11})") }
+    if heard.on { heard.call(">TStringConversion<TStringConvert<wchar_t%2cchar%3e%2c128%3e::Init(${heard.thing(blood_ark_client_core.ark_place(4, -392))},${heard.thing(this.time_zone_data)},${(v3).to_i32()},${(0u64).to_i32()})") }
+    if heard.on { heard.call(">FGenericPlatformString::Convert<wchar_t%2cchar%3e()") }
+    if heard.on { heard.call(">FArchive::Serialize()") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${v10},${v11})") }
+    if heard.on { heard.call(">TStringConversion<TStringConvert<wchar_t%2cchar%3e%2c128%3e::Init(${heard.thing(blood_ark_client_core.ark_place(4, -392))},${heard.thing(this.time_zone_data)},${(v3).to_i32()},${(0u64).to_i32()})") }
+    if heard.on { heard.call(">FGenericPlatformString::Convert<wchar_t%2cchar%3e()") }
+    if heard.on { heard.call(">FArchive::Serialize()") }
+    if heard.on { heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${v10},${v11})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(this.time_zone_data)},${(v10).to_i64()})") }
+    if heard.on { heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${v10},${v11})") }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+    if heard.on { heard.call(">DoStringArchive(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -104))},${(arg1_obj.ar_max_serialize_size.to_u64()).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -408))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_client_core.ark_place(4, -120))},${(v25).to_i32()})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -120))},${(0u32).to_i32()},${(v17).to_i32()},${2u64})") }
+    if heard.on { heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e()") }
+    if heard.on { heard.call(">DoStringArchive(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -72))},${(arg1_obj.ar_max_serialize_size.to_u64()).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -408))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::CountBytes()") }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">DoStringArchive(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -104))},${(arg1_obj.ar_max_serialize_size.to_u64()).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -408))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_client_core.ark_place(4, -120))},${(v25).to_i32()})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -120))},${(0u32).to_i32()},${(v17).to_i32()},${2u64})") }
+    if heard.on { heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e()") }
+    if heard.on { heard.call(">DoStringArchive(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -72))},${(arg1_obj.ar_max_serialize_size.to_u64()).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -408))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::CountBytes()") }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+    this.source_date_time_ticks = ((if arg1_obj.ar_force_byte_swapping { (this.source_date_time_ticks.to_u64() >> 56u64).to_u8() } else { ((this.source_date_time_ticks.to_u64() >> 0u64) & 255u64).to_u8() }).to_u64() | ((if arg1_obj.ar_force_byte_swapping { (this.source_date_time_ticks.to_u64() >> 48u64).to_u8() } else { ((this.source_date_time_ticks.to_u64() >> 8u64) & 255u64).to_u8() }).to_u64() << 8u64) | ((if arg1_obj.ar_force_byte_swapping { (this.source_date_time_ticks.to_u64() >> 40u64).to_u8() } else { ((this.source_date_time_ticks.to_u64() >> 16u64) & 255u64).to_u8() }).to_u64() << 16u64) | ((if arg1_obj.ar_force_byte_swapping { (this.source_date_time_ticks.to_u64() >> 32u64).to_u8() } else { ((this.source_date_time_ticks.to_u64() >> 24u64) & 255u64).to_u8() }).to_u64() << 24u64) | ((if arg1_obj.ar_force_byte_swapping { (this.source_date_time_ticks.to_u64() >> 24u64).to_u8() } else { ((this.source_date_time_ticks.to_u64() >> 32u64) & 255u64).to_u8() }).to_u64() << 32u64) | ((if arg1_obj.ar_force_byte_swapping { (this.source_date_time_ticks.to_u64() >> 16u64).to_u8() } else { ((this.source_date_time_ticks.to_u64() >> 40u64) & 255u64).to_u8() }).to_u64() << 40u64) | ((if arg1_obj.ar_force_byte_swapping { (this.source_date_time_ticks.to_u64() >> 8u64).to_u8() } else { ((this.source_date_time_ticks.to_u64() >> 48u64) & 255u64).to_u8() }).to_u64() << 48u64) | ((if arg1_obj.ar_force_byte_swapping { this.source_date_time_ticks.to_u64().to_u8() } else { ((this.source_date_time_ticks.to_u64() >> 56u64) & 255u64).to_u8() }).to_u64() << 56u64)).to_i64()
+    this.date_style = this.date_style.to_u8().to_i8().to_i32().to_u32()
+    this.time_style = this.time_style.to_u8().to_i8().to_i32().to_u32()
+}
+
+
+/// @derived pure-blood FTextHistory_AsTime::Serialize
+pub fn f_text_history_as_time_serialize(mut this: blood_ark_client_core.Nl_FTextHistory_AsTime, arg1: u64, arg1_obj: blood_ark_client_core.Nl_FArchive, n17_12: blood_ark_client_core.Nl_FCulture_FICUCultureImplementation, n18_13: blood_ark_client_core.Nl_Char, mut heard: blood_ark_client_core.Heard) {
+    let round2_0: u64 = 0u64
+    let (v1, v2, v3, b4, b5, b6, b7, v8, b9) = (this.time_zone_count.to_i64().to_u64(), this.time_zone_room.to_i64().to_u64(), this.time_zone_count.to_u32().to_u64(), (this.target_culture_object == 0u64), (n17_12.icu_locale_full_name == 0u64), (n18_13.value == 0i8), !arg1_obj.ar_is_saving, round2_0.to_u32(), (arg1_obj.ar_is_saving || !arg1_obj.ar_is_loading))
+    let (v10, v11, b12, b13, b14, b15, b16, v17) = (v1.wrapping_add(v1), v2.wrapping_add(v2), (arg1_obj.ar_is_saving && (this.target_culture_object != 0u64)), (arg1_obj.ar_is_saving && b4), (b7 && arg1_obj.ar_is_loading), (((b7 || b4) || b5) || b6), (v8 == 0xffffffffu32), v8.wrapping_add(1u32))
+    let (b18, b19, b20, b21, b22, b23, b24, v25, v26, v27, v28, v29, v30) = ((b12 && (n17_12.icu_locale_full_name != 0u64)), (b13 || (b15 || (b16 || ((blood_ark_client_core.ark_place(6, 0) >> 24u64).to_u8() == 0u8)))), (b4 || (b15 || (b16 || ((blood_ark_client_core.ark_place(6, 0) >> 32u64).to_u8() == 0u8)))), (b4 || (b15 || (b16 || ((blood_ark_client_core.ark_place(6, 0) >> 40u64).to_u8() == 0u8)))), (b4 || (b15 || (b16 || ((blood_ark_client_core.ark_place(6, 0) >> 48u64).to_u8() == 0u8)))), (b14 || (b4 || (((b7 || b5) || b6) || (b16 || ((blood_ark_client_core.ark_place(6, 0) >> 56u64).to_u8() == 0u8))))), !b13, v17.to_u64(), (if b16 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), v17.to_u8(), (v17 >> 8u32).to_u8(), (v17 >> 16u32).to_u8(), (v17 >> 24u32).to_u8())
+    let (b31, b32, b33, b34, b35, b36) = (((b12 && b5) || (b18 && b6)), (b18 && (n18_13.value != 0i8)), (b4 || b19), (b14 || b20), (b14 || b21), (b14 || b22))
+    let (b37, b38, b39, b40, v41, v42, v43, v44, v45, v46, v47, v48, v49, v50, v51, v52, v53, v54, v55, v56) = ((b31 || b32), (b14 || b33), (b24 && b32), (b32 && (v8 != 0xffffffffu32)), (if b32 { v27 } else { 0u8 }), (if b32 { v28 } else { 0u8 }), (if b32 { v29 } else { 0u8 }), (if b32 { v30 } else { 0u8 }), (if b32 { (if b16 { 0u8 } else { v27 }) } else { 0u8 }), (if b32 { (if b16 { 0u8 } else { v28 }) } else { 0u8 }), (if b32 { (if b16 { 0u8 } else { v29 }) } else { 0u8 }), (if b32 { (if b16 { 0u8 } else { v30 }) } else { 0u8 }), (if b32 { (if b16 { 0u8 } else { blood_ark_client_core.ark_place(6, 0).to_u8() }) } else { 0u8 }), (if b32 { (if b16 { 0u8 } else { (blood_ark_client_core.ark_place(6, 0) >> 8u64).to_u8() }) } else { 0u8 }), (if b32 { (if b16 { 0u8 } else { (blood_ark_client_core.ark_place(6, 0) >> 16u64).to_u8() }) } else { 0u8 }), (if b32 { (if b16 { 0u8 } else { (blood_ark_client_core.ark_place(6, 0) >> 24u64).to_u8() }) } else { 0u8 }), (if b32 { (if b16 { 0u8 } else { (blood_ark_client_core.ark_place(6, 0) >> 32u64).to_u8() }) } else { 0u8 }), (if b32 { (if b16 { 0u8 } else { (blood_ark_client_core.ark_place(6, 0) >> 40u64).to_u8() }) } else { 0u8 }), (if b32 { (if b16 { 0u8 } else { (blood_ark_client_core.ark_place(6, 0) >> 48u64).to_u8() }) } else { 0u8 }), (if b32 { (if b16 { 0u8 } else { (blood_ark_client_core.ark_place(6, 0) >> 56u64).to_u8() }) } else { 0u8 }))
+    let (b57, b58, b59) = ((b37 || b13), (b9 && b39), (b24 && b40))
+    let (b60, b61) = ((b57 || b14), (b9 && b59))
+    let b62 = !b60
+    if heard.on && (arg1_obj.ar_is_saving) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, 16))},${(1u64).to_i64()})")
+    }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 16))},${(8u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, 8))},${(1u64).to_i64()})") }
+    if heard.on { heard.call(">DoStringArchive(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 32))},${(arg1_obj.ar_max_serialize_size.to_u64()).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -408))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${v10},${v11})") }
+    if heard.on { heard.call(">TStringConversion<TStringConvert<wchar_t%2cchar%3e%2c128%3e::Init(${heard.thing(blood_ark_client_core.ark_place(4, -392))},${heard.thing(this.time_zone_data)},${(v3).to_i32()},${(0u64).to_i32()})") }
+    if heard.on { heard.call(">FGenericPlatformString::Convert<wchar_t%2cchar%3e()") }
+    if heard.on { heard.call(">FArchive::Serialize()") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${v10},${v11})") }
+    if heard.on { heard.call(">TStringConversion<TStringConvert<wchar_t%2cchar%3e%2c128%3e::Init(${heard.thing(blood_ark_client_core.ark_place(4, -392))},${heard.thing(this.time_zone_data)},${(v3).to_i32()},${(0u64).to_i32()})") }
+    if heard.on { heard.call(">FGenericPlatformString::Convert<wchar_t%2cchar%3e()") }
+    if heard.on { heard.call(">FArchive::Serialize()") }
+    if heard.on { heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${v10},${v11})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(this.time_zone_data)},${(v10).to_i64()})") }
+    if heard.on { heard.call(">FArchive::CountBytes(${heard.thing(arg1)},${v10},${v11})") }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+    if heard.on { heard.call(">DoStringArchive(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -104))},${(arg1_obj.ar_max_serialize_size.to_u64()).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -408))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_client_core.ark_place(4, -120))},${(v25).to_i32()})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -120))},${(0u32).to_i32()},${(v17).to_i32()},${2u64})") }
+    if heard.on { heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e()") }
+    if heard.on { heard.call(">DoStringArchive(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -72))},${(arg1_obj.ar_max_serialize_size.to_u64()).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -408))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::CountBytes()") }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+    if heard.on { heard.call(">FMalloc::Free()") }
+    if heard.on { heard.call(">DoStringArchive(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -104))},${(arg1_obj.ar_max_serialize_size.to_u64()).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -408))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+    if heard.on { heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_client_core.ark_place(4, -120))},${(v25).to_i32()})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -120))},${(0u32).to_i32()},${(v17).to_i32()},${2u64})") }
+    if heard.on { heard.call(">FGenericPlatformString::Convert<char%2cwchar_t%3e()") }
+    if heard.on { heard.call(">DoStringArchive(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -72))},${(arg1_obj.ar_max_serialize_size.to_u64()).to_i64()})") }
+    if heard.on { heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -408))},${(4u64).to_i64()})") }
+    if heard.on { heard.call(">FArchive::CountBytes()") }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+    this.source_date_time_ticks = ((if arg1_obj.ar_force_byte_swapping { (this.source_date_time_ticks.to_u64() >> 56u64).to_u8() } else { ((this.source_date_time_ticks.to_u64() >> 0u64) & 255u64).to_u8() }).to_u64() | ((if arg1_obj.ar_force_byte_swapping { (this.source_date_time_ticks.to_u64() >> 48u64).to_u8() } else { ((this.source_date_time_ticks.to_u64() >> 8u64) & 255u64).to_u8() }).to_u64() << 8u64) | ((if arg1_obj.ar_force_byte_swapping { (this.source_date_time_ticks.to_u64() >> 40u64).to_u8() } else { ((this.source_date_time_ticks.to_u64() >> 16u64) & 255u64).to_u8() }).to_u64() << 16u64) | ((if arg1_obj.ar_force_byte_swapping { (this.source_date_time_ticks.to_u64() >> 32u64).to_u8() } else { ((this.source_date_time_ticks.to_u64() >> 24u64) & 255u64).to_u8() }).to_u64() << 24u64) | ((if arg1_obj.ar_force_byte_swapping { (this.source_date_time_ticks.to_u64() >> 24u64).to_u8() } else { ((this.source_date_time_ticks.to_u64() >> 32u64) & 255u64).to_u8() }).to_u64() << 32u64) | ((if arg1_obj.ar_force_byte_swapping { (this.source_date_time_ticks.to_u64() >> 16u64).to_u8() } else { ((this.source_date_time_ticks.to_u64() >> 40u64) & 255u64).to_u8() }).to_u64() << 40u64) | ((if arg1_obj.ar_force_byte_swapping { (this.source_date_time_ticks.to_u64() >> 8u64).to_u8() } else { ((this.source_date_time_ticks.to_u64() >> 48u64) & 255u64).to_u8() }).to_u64() << 48u64) | ((if arg1_obj.ar_force_byte_swapping { this.source_date_time_ticks.to_u64().to_u8() } else { ((this.source_date_time_ticks.to_u64() >> 56u64) & 255u64).to_u8() }).to_u64() << 56u64)).to_i64()
+    this.time_style = this.time_style.to_u8().to_i8().to_i32().to_u32()
+}
+
+
+/// @derived pure-blood UBodySetup::Serialize
+pub fn u_body_setup_serialize(mut this: blood_ark_client_core.Nl_UBodySetup, arg1: u64, arg1_obj: blood_ark_client_core.Nl_FArchive, mut heard: blood_ark_client_core.Heard) {
+    let (b1, b2, v3, v4, v5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, v18, b19, b20, b21, v22, b23) = (!arg1_obj.ar_is_save_data, !arg1_obj.ar_is_loading, ((this.body_setup_guid_a >> 0u32) & 255u32).to_u8(), ((this.body_setup_guid_b >> 0u32) & 255u32).to_u8(), ((this.body_setup_guid_c >> 0u32) & 255u32).to_u8(), ((this.body_setup_guid_d >> 0u32) & 255u32).to_u8(), ((this.body_setup_guid_a >> 8u32) & 255u32).to_u8(), ((this.body_setup_guid_b >> 8u32) & 255u32).to_u8(), ((this.body_setup_guid_c >> 8u32) & 255u32).to_u8(), ((this.body_setup_guid_d >> 8u32) & 255u32).to_u8(), ((this.body_setup_guid_a >> 16u32) & 255u32).to_u8(), ((this.body_setup_guid_b >> 16u32) & 255u32).to_u8(), ((this.body_setup_guid_c >> 16u32) & 255u32).to_u8(), ((this.body_setup_guid_d >> 16u32) & 255u32).to_u8(), ((this.body_setup_guid_a >> 24u32) & 255u32).to_u8(), ((this.body_setup_guid_b >> 24u32) & 255u32).to_u8(), ((this.body_setup_guid_c >> 24u32) & 255u32).to_u8(), ((this.body_setup_guid_d >> 24u32) & 255u32).to_u8(), (arg1_obj.ar_ue4_ver < 126i32), (arg1_obj.cooking_target_platform == 0u64), !arg1_obj.ar_is_saving, (if this.b_has_cooked_collision_data { 1u8 } else { 0u8 }), (arg1_obj.ar_ue4_ver < 287i32))
+    let (b24, v25, v26, v27, v28, v29, v30, v31, v32, v33, v34, v35, v36, v37, v38, v39, v40, b41, b42, b43, v44) = ((b1 && !arg1_obj.ar_is_save_game), (if arg1_obj.ar_force_byte_swapping { (this.body_setup_guid_a >> 24u32).to_u8() } else { v3 }), (if arg1_obj.ar_force_byte_swapping { (this.body_setup_guid_b >> 24u32).to_u8() } else { v4 }), (if arg1_obj.ar_force_byte_swapping { (this.body_setup_guid_c >> 24u32).to_u8() } else { v5 }), (if arg1_obj.ar_force_byte_swapping { (this.body_setup_guid_d >> 24u32).to_u8() } else { v6 }), (if arg1_obj.ar_force_byte_swapping { (this.body_setup_guid_a >> 16u32).to_u8() } else { v7 }), (if arg1_obj.ar_force_byte_swapping { (this.body_setup_guid_b >> 16u32).to_u8() } else { v8 }), (if arg1_obj.ar_force_byte_swapping { (this.body_setup_guid_c >> 16u32).to_u8() } else { v9 }), (if arg1_obj.ar_force_byte_swapping { (this.body_setup_guid_d >> 16u32).to_u8() } else { v10 }), (if arg1_obj.ar_force_byte_swapping { (this.body_setup_guid_a >> 8u32).to_u8() } else { v11 }), (if arg1_obj.ar_force_byte_swapping { (this.body_setup_guid_b >> 8u32).to_u8() } else { v12 }), (if arg1_obj.ar_force_byte_swapping { (this.body_setup_guid_c >> 8u32).to_u8() } else { v13 }), (if arg1_obj.ar_force_byte_swapping { (this.body_setup_guid_d >> 8u32).to_u8() } else { v14 }), (if arg1_obj.ar_force_byte_swapping { this.body_setup_guid_a.to_u8() } else { v15 }), (if arg1_obj.ar_force_byte_swapping { this.body_setup_guid_b.to_u8() } else { v16 }), (if arg1_obj.ar_force_byte_swapping { this.body_setup_guid_c.to_u8() } else { v17 }), (if arg1_obj.ar_force_byte_swapping { this.body_setup_guid_d.to_u8() } else { v18 }), (arg1_obj.cooking_target_platform != 0u64), ((arg1_obj.ar_force_byte_swapping || b20) && (!arg1_obj.ar_force_byte_swapping || b20)), ((v22 & 0x1u8) != 0u8), (v22 >> 1u8))
+    let (b45, b46, b47, b48, b49) = ((b24 && arg1_obj.ar_is_loading), ((v25 | (v26 | (v27 | v28))) == 0u8), ((v29 | (v30 | (v31 | v32))) == 0u8), ((v33 | (v34 | (v35 | v36))) == 0u8), ((v37 | (v38 | (v39 | v40))) == 0u8))
+    let b50 = (b46 && b47)
+    let b51 = (b50 && b48)
+    let b52 = (b51 && b49)
+    let (b53, b54) = (!b52, (b45 && b52))
+    let (b55, v56, v57, v58, v59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, b72) = ((b45 && b53), (if b54 { 0u8 } else { v25 }), (if b54 { 0u8 } else { v29 }), (if b54 { 0u8 } else { v33 }), (if b54 { 0u8 } else { v37 }), (if b54 { 0u8 } else { v26 }), (if b54 { 0u8 } else { v30 }), (if b54 { 0u8 } else { v34 }), (if b54 { 0u8 } else { v38 }), (if b54 { 0u8 } else { v27 }), (if b54 { 0u8 } else { v31 }), (if b54 { 0u8 } else { v35 }), (if b54 { 0u8 } else { v39 }), (if b54 { 0u8 } else { v28 }), (if b54 { 0u8 } else { v32 }), (if b54 { 0u8 } else { v36 }), (if b54 { 0u8 } else { v40 }), (b54 && !((this.object_flags & 0x40u32) != 0u32)))
+    let b73 = ((b24 && b2) || b55)
+    let b74 = (b73 || b54)
+    let (b75, b76) = ((b74 && !b19), (b74 && b19))
+    let (b77, b78) = ((b75 && b20), (b75 && b41))
+    let (b79, b80) = ((b78 && b2), (b78 && arg1_obj.ar_is_loading))
+    let (b81, b82) = ((b79 && arg1_obj.ar_is_saving), (b79 && b21))
+    let (b83, b84) = ((b77 || b81), (b80 || b82))
+    let b85 = (b83 || b84)
+    let (b86, b87) = ((b85 && !b42), (b85 && b42))
+    let (b88, b89, b90) = ((b86 && b41), (b86 && b20), (b76 || b87))
+    let (b91, b92, b93, b94, v95, b96, b97, b98) = ((b88 && b2), (b88 && arg1_obj.ar_is_loading), (b90 && b2), (b89 && (if b23 { b43 } else { this.b_has_cooked_collision_data })), (if b89 { (if b23 { v44 } else { 0u8 }) } else { 0u8 }), !b90, (b89 && !b23), !b89)
+    let (b99, b100, b101, v102, b103, b104) = ((b91 && arg1_obj.ar_is_saving), (b91 && b21), (if b93 { b43 } else { b94 }), (if b93 { v44 } else { v95 }), (b93 && b87), (b96 || arg1_obj.ar_is_loading))
+    let (b105, b106, b107, b108) = ((b92 || b100), (b104 && b97), (b104 && b89), (b104 && b98))
+    let b109 = (b99 || b105)
+    let b110 = (b109 || b89)
+    let b111 = (b110 || b93)
+    let (b112, b113, b114) = ((b111 && arg1_obj.ar_is_loading), (b111 && b2), !b111)
+    let (v115, v116, v117, v118, v119, v120, v121, v122, v123, v124, v125, v126, v127, v128, v129, v130, b131, v132, b133, b134, b135, b136, b137, b138, b139, b140, b141, b142, b143, b144, b145, b146, b147, b148) = ((if b113 { v56 } else { v3 }), (if b113 { v57 } else { v7 }), (if b113 { v58 } else { v11 }), (if b113 { v59 } else { v15 }), (if b113 { v60 } else { v4 }), (if b113 { v61 } else { v8 }), (if b113 { v62 } else { v12 }), (if b113 { v63 } else { v16 }), (if b113 { v64 } else { v5 }), (if b113 { v65 } else { v9 }), (if b113 { v66 } else { v13 }), (if b113 { v67 } else { v17 }), (if b113 { v68 } else { v6 }), (if b113 { v69 } else { v10 }), (if b113 { v70 } else { v14 }), (if b113 { v71 } else { v18 }), (if b113 { b101 } else { b43 }), (if b113 { v102 } else { v44 }), (b112 && b54), (b112 && b72), (b112 && b103), (b112 && b104), (b112 && b106), (b112 && b107), (b112 && b108), !b112, (b113 && b54), (b113 && b72), (b113 && b103), (b113 && b104), (b113 && b106), (b113 && b107), (b113 && b108), (b114 || arg1_obj.ar_is_loading))
+    let (v149, v150, v151, v152, v153, v154, v155, v156, v157, v158, v159, v160, v161, v162, v163, v164, b165, v166, b167, b168, b169, b170, b171, b172, b173, b174, b175) = ((if b112 { v56 } else { v115 }), (if b112 { v57 } else { v116 }), (if b112 { v58 } else { v117 }), (if b112 { v59 } else { v118 }), (if b112 { v60 } else { v119 }), (if b112 { v61 } else { v120 }), (if b112 { v62 } else { v121 }), (if b112 { v63 } else { v122 }), (if b112 { v64 } else { v123 }), (if b112 { v65 } else { v124 }), (if b112 { v66 } else { v125 }), (if b112 { v67 } else { v126 }), (if b112 { v68 } else { v127 }), (if b112 { v69 } else { v128 }), (if b112 { v70 } else { v129 }), (if b112 { v71 } else { v130 }), (if b112 { b101 } else { b131 }), (if b112 { v102 } else { v132 }), (b140 && b113), (b140 && b141), (b140 && b142), (b140 && b143), (b140 && b144), (b140 && b145), (b140 && b146), (b140 && b147), (b148 && (b1 && arg1_obj.ar_is_save_game)))
+    let (v176, v177, v178, v179, v180, b181) = ((v149.to_u32() | (v150.to_u32() << 8u32) | (v151.to_u32() << 16u32) | (v152.to_u32() << 24u32)), (v153.to_u32() | (v154.to_u32() << 8u32) | (v155.to_u32() << 16u32) | (v156.to_u32() << 24u32)), (v157.to_u32() | (v158.to_u32() << 8u32) | (v159.to_u32() << 16u32) | (v160.to_u32() << 24u32)), (v161.to_u32() | (v162.to_u32() << 8u32) | (v163.to_u32() << 16u32) | (v164.to_u32() << 24u32)), ((if b165 { 1u8 } else { 0u8 }) | (v166 << 1u8)), (b140 && b175))
+    if heard.on { heard.call(">UObject::Serialize(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${arg1})") }
+    if heard.on { heard.call(">FArchive::IsSaveData(${heard.thing(arg1)})") }
+    if heard.on && (b112) {
+        heard.call(">FArchive::IsSaveGame(${heard.thing(arg1)})")
+    }
+    if heard.on && (b112) {
+        heard.call(">operator<<(${heard.thing(arg1)})")
+    }
+    if heard.on && (b112) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 524))},${(4u64).to_i64()})")
+    }
+    if heard.on && (b112) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 528))},${(4u64).to_i64()})")
+    }
+    if heard.on && (b112) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 532))},${(4u64).to_i64()})")
+    }
+    if heard.on && (b112) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 536))},${(4u64).to_i64()})")
+    }
+    if heard.on && (b133) {
+        heard.call(">UObjectBaseUtility::MarkPackageDirty(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b134) {
+        heard.call(">folded%5bCastChecked<APawn%3e/+50%5d()")
+    }
+    if heard.on && (b134) {
+        heard.call(">TBaseMulticastDelegate_TwoParams<void%2cUPackage * __ptr64%2cbool%3e::Broadcast(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b135) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, 16))},${(4u64).to_i64()})")
+    }
+    if heard.on && (b136) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, 16))},${(4u64).to_i64()})")
+    }
+    if heard.on && (b137) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, 16))},${(4u64).to_i64()})")
+    }
+    if heard.on && (b138) {
+        heard.call(">FFormatContainer::Serialize(${heard.thing(blood_ark_client_core.ark_place(1, 544))},${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(0u64)})")
+    }
+    if heard.on && (b138) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -112))},${(4u64).to_i64()})")
+    }
+    if heard.on && (b139) {
+        heard.call(">ITargetPlatform::GetPhysicsFormat(${heard.thing(arg1_obj.cooking_target_platform)},${heard.thing(blood_ark_client_core.ark_place(4, 24))})")
+    }
+    if heard.on && (b139) {
+        heard.call(">UBodySetup::GetCookedData()")
+    }
+    if heard.on && (b139) {
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::Emplace<FName%3e/+22%5d()")
+    }
+    if heard.on && (b139) {
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+139%5d()")
+    }
+    if heard.on && (b139) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -56))},${(0u32).to_i32()},${(blood_ark_client_core.ark_place(4, -56).to_u32()).to_i32()},${8u64})")
+    }
+    if heard.on && (b139) {
+        heard.call(">operator new(${8u64})")
+    }
+    if heard.on && (b139) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, 16))},${(4u64).to_i64()})")
+    }
+    if heard.on && (b139) {
+        heard.call(">FFormatContainer::Serialize(${heard.thing(blood_ark_client_core.ark_place(1, 544))},${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -56))})")
+    }
+    if heard.on && (b139) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -112))},${(4u64).to_i64()})")
+    }
+    if heard.on && (b112) {
+        heard.call(">FKAggregateGeom::Serialize(${heard.thing(blood_ark_client_core.ark_place(1, 40))},${heard.thing(arg1)})")
+    }
+    if heard.on && (b167) {
+        heard.call(">FArchive::IsSaveGame(${heard.thing(arg1)})")
+    }
+    if heard.on && (b167) {
+        heard.call(">operator<<(${heard.thing(arg1)})")
+    }
+    if heard.on && (b167) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 524))},${(4u64).to_i64()})")
+    }
+    if heard.on && (b167) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 528))},${(4u64).to_i64()})")
+    }
+    if heard.on && (b167) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 532))},${(4u64).to_i64()})")
+    }
+    if heard.on && (b167) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 536))},${(4u64).to_i64()})")
+    }
+    if heard.on && (b168) {
+        heard.call(">UObjectBaseUtility::MarkPackageDirty(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b169) {
+        heard.call(">folded%5bCastChecked<APawn%3e/+50%5d()")
+    }
+    if heard.on && (b169) {
+        heard.call(">TBaseMulticastDelegate_TwoParams<void%2cUPackage * __ptr64%2cbool%3e::Broadcast(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b170) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, 16))},${(4u64).to_i64()})")
+    }
+    if heard.on && (b171) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, 16))},${(4u64).to_i64()})")
+    }
+    if heard.on && (b172) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, 16))},${(4u64).to_i64()})")
+    }
+    if heard.on && (b173) {
+        heard.call(">FFormatContainer::Serialize(${heard.thing(blood_ark_client_core.ark_place(1, 544))},${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(0u64)})")
+    }
+    if heard.on && (b173) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -112))},${(4u64).to_i64()})")
+    }
+    if heard.on && (b174) {
+        heard.call(">ITargetPlatform::GetPhysicsFormat(${heard.thing(arg1_obj.cooking_target_platform)},${heard.thing(blood_ark_client_core.ark_place(4, 24))})")
+    }
+    if heard.on && (b174) {
+        heard.call(">UBodySetup::GetCookedData()")
+    }
+    if heard.on && (b174) {
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::Emplace<FName%3e/+22%5d()")
+    }
+    if heard.on && (b174) {
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+139%5d()")
+    }
+    if heard.on && (b174) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -56))},${(0u32).to_i32()},${(blood_ark_client_core.ark_place(4, -56).to_u32()).to_i32()},${8u64})")
+    }
+    if heard.on && (b174) {
+        heard.call(">operator new(${8u64})")
+    }
+    if heard.on && (b174) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, 16))},${(4u64).to_i64()})")
+    }
+    if heard.on && (b174) {
+        heard.call(">FFormatContainer::Serialize(${heard.thing(blood_ark_client_core.ark_place(1, 544))},${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(4, -56))})")
+    }
+    if heard.on && (b174) {
+        heard.call(">FArchive::Serialize(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(4, -112))},${(4u64).to_i64()})")
+    }
+    if heard.on && (b181) {
+        heard.call(">FArchive::IsSaveGame(${heard.thing(arg1)})")
+    }
+    this.body_setup_guid_a = v176
+    this.body_setup_guid_b = v177
+    this.body_setup_guid_c = v178
+    this.body_setup_guid_d = v179
+    this.b_has_cooked_collision_data = b165
+}
+
+
+/// @derived pure-blood UConsole::Serialize
+pub fn u_console_serialize(this: blood_ark_client_core.Nl_UConsole, arg1: u64, arg3_obj: blood_ark_client_core.Nl_FName, program: blood_ark_client_core.ArkProgram, mut heard: blood_ark_client_core.Heard) {
+    let round0_0: u64 = 0u64
+    let round1_7: u64 = 0u64
+    let (b1, b2, b3, v4, v5, b6) = (((arg3_obj.value.to_u32() == 0u32) && ((arg3_obj.value >> 32u64).to_u32() == 1u32)), (arg1 == 0u64), (0u8 == 0u16), round0_0.to_u32(), round1_7, (program.f_0x4b68558 == 0u64))
+    let (b7, b8, v9, b10) = ((b1 && (arg1 != 0u64)), (v4 == 0xffffffffu32), v4.wrapping_add(1u32), ((!b1 || b2) || b3))
+    let (b11, b12, b13, v14, v15, v16, b17) = (((b1 && b2) || (b7 && b3)), (b7 && (0u8 != 0u16)), ((b2 || b3) || b8), v9.to_u64(), (if b8 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), v9.to_i32().to_i64().to_u64(), (b10 || b8))
+    let (b18, b19, v20, v21, v22, v23) = ((b11 || b12), (b12 && (v4 != 0xffffffffu32)), v16.wrapping_add(v16), (if b12 { v9 } else { 0u32 }), (if b17 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }), (if b12 { v15 } else { 0u64 }))
+    let (b24, v25, v26, b27, b28) = ((b18 && !b13), v21.to_i32().to_i64().to_u64(), v21.wrapping_add(0xffffffffu32), !b18, (b18 && b13))
+    let (b29, b30, v31, b32, b33, b34, b35, b36) = ((b24 && b12), (b24 && b19), v25.wrapping_add(v25), ((v26 & 0x80000000u32) != 0u32), (b27 || b13), (b28 && b12), (b28 && b19), !b28)
+    let (b37, b38, b39, b40, b41, b42) = (((v4 == 0u32) || b32), (b33 && b34), (b33 && b35), (b33 && b28), (b36 && b6), (b33 && b36))
+    let (b43, v44, b45) = (!b37, (if b37 { v22 } else { v5 }), (b33 && b41))
+    let (b46, v47) = ((b43 && (v5 == 0u64)), (if b13 { v22 } else { v44 }))
+    let b48 = (if b13 { b13 } else { b46 })
+    let b49 = !b48
+    let (b50, b51) = ((b24 && b49), (b28 && b49))
+    let b52 = (b33 && b51)
+    if heard.on && (b29) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_client_core.ark_place(4, -24))},${(v14).to_i32()})")
+    }
+    if heard.on && (b30) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -24))},${(0u32).to_i32()},${(v9).to_i32()},${2u64})")
+    }
+    if heard.on && (b29) {
+        heard.call(">MSVCR120%21memcpy(${heard.thing(v15)},${heard.thing(arg1)},${v20})")
+    }
+    if heard.on && (b24) {
+        heard.call(">UConsole::OutputText(${heard.thing(blood_ark_client_core.ark_place(1, -40))},${heard.thing(blood_ark_client_core.ark_place(4, -24))})")
+    }
+    if heard.on && (b24) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -136))},${(blood_ark_client_core.ark_place(4, -24).to_u32()).to_i32()},${(v21).to_i32()},${2u64})")
+    }
+    if heard.on && (b24) {
+        heard.call(">MSVCR120%21memcpy(${heard.thing(v22)},${heard.thing(v23)},${v31})")
+    }
+    if heard.on && (b50) {
+        heard.call(">FMalloc::Free(${heard.thing(v47)})")
+    }
+    if heard.on && (b24) {
+        heard.call(">FMalloc::Free(${heard.thing(v23)})")
+    }
+    if heard.on && (b38) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_client_core.ark_place(4, -24))},${(v14).to_i32()})")
+    }
+    if heard.on && (b39) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -24))},${(0u32).to_i32()},${(v9).to_i32()},${2u64})")
+    }
+    if heard.on && (b38) {
+        heard.call(">MSVCR120%21memcpy(${heard.thing(v15)},${heard.thing(arg1)},${v20})")
+    }
+    if heard.on && (b40) {
+        heard.call(">UConsole::OutputText(${heard.thing(blood_ark_client_core.ark_place(1, -40))},${heard.thing(blood_ark_client_core.ark_place(4, -24))})")
+    }
+    if heard.on && (b40) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -136))},${(blood_ark_client_core.ark_place(4, -24).to_u32()).to_i32()},${(v21).to_i32()},${2u64})")
+    }
+    if heard.on && (b40) {
+        heard.call(">MSVCR120%21memcpy(${heard.thing(v22)},${heard.thing(v23)},${v31})")
+    }
+    if heard.on && (b52) {
+        heard.call(">FMalloc::Free(${heard.thing(v47)})")
+    }
+    if heard.on && (b45) {
+        heard.call(">IConsoleManager::SetupSingleton()")
+    }
+    if heard.on && (b45) {
+        heard.call(">operator new(${176u64})")
+    }
+    if heard.on && (b45) {
+        heard.call(">FConsoleManager::FConsoleManager(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
+    }
+    if heard.on && (b45) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::TBitArray<FDefaultBitArrayAllocator%3e(${heard.thing(blood_ark_client_core.ark_place(6, 24))},${if false { "T" } else { "F" }},${(0u64).to_i32()})")
+    }
+    if heard.on && (b42) {
+        heard.call(">FConsoleManager::FindConsoleObjectUnfiltered(${heard.thing((if b6 { blood_ark_client_core.ark_place(6, 0) } else { program.f_0x4b68558 }))},${0x144523d88u64})")
+    }
+    if heard.on && (b42) {
+        heard.call(">TArray<wchar_t%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(blood_ark_client_core.ark_place(4, -120))},${(20u64).to_i32()})")
+    }
+    if heard.on && (b42) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -120))},${(0u32).to_i32()},${(20u32).to_i32()},${2u64})")
+    }
+    if heard.on && (b42) {
+        heard.call(">MSVCR120%21memcpy(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${0x144523d88u64},${40u64})")
+    }
+    if heard.on && (b42) {
+        heard.call(">TSet<TPair<FString%2cIConsoleObject * __ptr64%3e%2cTDefaultMapKeyFuncs<FString%2cIConsoleObject * __ptr64%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${(if b6 { blood_ark_client_core.ark_place(6, 8) } else { program.f_0x4b68558.wrapping_add(8u64) })},${heard.thing(blood_ark_client_core.ark_place(4, -72))})")
+    }
+    if heard.on && (b42) {
+        heard.call(">FMalloc::Free(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
+    }
+}
+
+
+/// @derived pure-blood UFont::GetResourceSize
+pub fn u_font_get_resource_size(this: blood_ark_client_core.Nl_UFont, arg1: u64, heard: blood_ark_client_core.Heard) -> u64 {
+    let round1_5: u64 = 0u64
+    (if (arg1.to_u32() == 0u32) { 0u64 } else { (if (0i32 < this.textures_count) { round1_5.to_u32().to_i32() } else { 0i32 }).to_i64().to_u64() })
+}

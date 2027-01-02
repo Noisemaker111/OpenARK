@@ -1,0 +1,946 @@
+// Made by `stock-answers/native-lifter` (v8) from ARK's client ShooterGame.exe (part 0).
+// Do not edit: regenerate from native-lifter.
+namespace blood_ark_client_fx_sky
+
+/// @derived pure-blood UParticleSystemComponent::ComputeTickComponent_Concurrent
+pub fn u_particle_system_component_compute_tick_component_concurrent(this: blood_ark_client_core.Nl_UParticleSystemComponent, heard: blood_ark_client_core.Heard) {
+}
+
+
+/// @derived pure-blood UParticleSystemComponent::DetermineLODLevelForLocation
+pub fn u_particle_system_component_determine_lod_level_for_location(this: blood_ark_client_core.Nl_UParticleSystemComponent, n1_0: blood_ark_client_core.Nl_UParticleSystem, world: blood_ark_client_core.Nl_UWorld, mut heard: blood_ark_client_core.Heard) -> i32 {
+    let round2_1: u64 = 0u64
+    let b1 = ((this.template != 0u64) && (1i32 < n1_0.lod_distances_count))
+    let b2 = (b1 && ((b1 && !(0i32 < world.player_controller_list_count)) && (world.view_locations_rendered_last_frame_count != 0i32)))
+    if heard.on && (b1) {
+        heard.call(">UActorComponent::GetWorld(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b2) {
+        heard.call(">MSVCR120%21memcpy(${heard.thing(blood_ark_client_core.ark_place(4, -184))},${heard.thing(world.view_locations_rendered_last_frame_data)},${((world.view_locations_rendered_last_frame_count.to_i64().to_u64() & 0x3fffffffffffffffu64).wrapping_add(((world.view_locations_rendered_last_frame_count.to_i64().to_u64() & 0x1fffffffffffffffu64) << 1u64)) << 2u64)})")
+    }
+    if heard.on && (b1) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(${heard.thing(blood_ark_client_core.ark_place(4, -88))},${round2_1})")
+    }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+    0i32
+}
+
+
+/// @derived pure-blood UScriptStruct::TCppStructOps<FParticleSystemReplayFrame>::Copy
+pub fn u_script_struct_t_cpp_struct_ops_f_particle_system_replay_frame_copy(this: blood_ark_client_core.Nl_UScriptStruct_TCppStructOps_FParticleSystemReplayFrame, heard: blood_ark_client_core.Heard) -> bool {
+    true
+}
+
+/// @derived pure-blood FExpressionInput::Compile
+pub fn f_expression_input_compile(this: blood_ark_client_core.Nl_FExpressionInput, arg1: u64, pred_vcall_24_130: u64, pred_vcall_704_205: u64, mut heard: blood_ark_client_core.Heard) -> i32 {
+    let (b1, b2) = ((this.expression == 0u64), (this.mask == 0i32))
+    let b3 = (this.expression != 0u64)
+    let b4 = (((b3 && b2) || ((b3 && (this.mask != 0i32)) && (pred_vcall_24_130.to_u32() == 0xffffffffu32))) || b1)
+    let (b5, b6) = ((b4 && b3), !b4)
+    if heard.on && (b5) {
+        heard.call(">FMaterialCompiler::CallExpression(${arg1},${heard.thing(blood_ark_client_core.ark_place(4, -24))})")
+    }
+    if heard.on && (b6) {
+        heard.call(">FMaterialCompiler::CallExpression(${arg1},${heard.thing(blood_ark_client_core.ark_place(4, -24))})")
+    }
+    if heard.on && (b6) {
+        heard.call(">FMaterialCompiler::ComponentMask(${arg1},${pred_vcall_24_130})")
+    }
+    (if b4 { (if b1 { (-1i32) } else { pred_vcall_24_130.to_u32().to_i32() }) } else { pred_vcall_704_205.to_u32().to_i32() })
+}
+
+
+/// @derived pure-blood FTrueSkyPlugin::SetRenderString
+pub fn f_true_sky_plugin_set_render_string(this: blood_ark_client_core.Nl_FTrueSkyPlugin, pred_import_WideCharToMultiByte_382: u64, mut heard: blood_ark_client_core.Heard) {
+    let b1 = (0u8 != 0u64)
+    if heard.on && (b1) {
+        heard.call(">FStringToUtf8()")
+    }
+    if heard.on && (b1) {
+        heard.call(">WideCharToMultiByte(${65001u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">operator new(${pred_import_WideCharToMultiByte_382.to_u32().to_i32().wrapping_add(1i32).to_i64().to_u64()})")
+    }
+    if heard.on && (b1) {
+        heard.call(">WideCharToMultiByte(${65001u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">std::basic_string<char%2cstd::char_traits<char%3e%2cstd::allocator<char%3e %3e::basic_string<char%2cstd::char_traits<char%3e%2cstd::allocator<char%3e %3e(${heard.thing(blood_ark_client_core.ark_place(4, -152))},${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">std::basic_string<char%2cstd::char_traits<char%3e%2cstd::allocator<char%3e %3e::_Tidy(${heard.thing(blood_ark_client_core.ark_place(4, -152))},${if false { "T" } else { "F" }},${0u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">std::basic_string<char%2cstd::char_traits<char%3e%2cstd::allocator<char%3e %3e::_Eos(${heard.thing(blood_ark_client_core.ark_place(4, -152))},${0u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">std::char_traits<char%3e::assign(${heard.thing(blood_ark_client_core.ark_place(4, -152))},${heard.thing(blood_ark_client_core.ark_place(4, -440))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">std::char_traits<char%3e::length(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">std::basic_string<char%2cstd::char_traits<char%3e%2cstd::allocator<char%3e %3e::assign()")
+    }
+    if heard.on && (b1) {
+        heard.call(">std::basic_string<char%2cstd::char_traits<char%3e%2cstd::allocator<char%3e %3e::_Inside(${heard.thing(blood_ark_client_core.ark_place(4, -152))},${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">std::basic_string<char%2cstd::char_traits<char%3e%2cstd::allocator<char%3e %3e::_Grow()")
+    }
+    if heard.on && (b1) {
+        heard.call(">operator delete(${heard.thing(blood_ark_client_core.ark_place(6, 0))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">std::basic_string<char%2cstd::char_traits<char%3e%2cstd::allocator<char%3e %3e::basic_string<char%2cstd::char_traits<char%3e%2cstd::allocator<char%3e %3e(${heard.thing(blood_ark_client_core.ark_place(4, -56))},${heard.thing(blood_ark_client_core.ark_place(4, -152))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5bAPrimalCharacter::GetOverridenMontage/+3%5d()")
+    }
+    if heard.on && (b1) {
+        heard.call(">std::_String_alloc<0%2cstd::_String_base_types<char%2cstd::allocator<char%3e %3e %3e::_String_alloc<0%2cstd::_String_base_types<char%2cstd::allocator<char%3e %3e %3e(${heard.thing(blood_ark_client_core.ark_place(4, -56))},${heard.thing(blood_ark_client_core.ark_place(4, -280))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">std::basic_string<char%2cstd::char_traits<char%3e%2cstd::allocator<char%3e %3e::_Tidy(${heard.thing(blood_ark_client_core.ark_place(4, -56))},${if false { "T" } else { "F" }},${0u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">std::basic_string<char%2cstd::char_traits<char%3e%2cstd::allocator<char%3e %3e::_Eos(${heard.thing(blood_ark_client_core.ark_place(4, -56))},${0u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">std::char_traits<char%3e::assign(${heard.thing(blood_ark_client_core.ark_place(4, -56))},${heard.thing(blood_ark_client_core.ark_place(4, -440))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">std::basic_string<char%2cstd::char_traits<char%3e%2cstd::allocator<char%3e %3e::_Assign_rv(${heard.thing(blood_ark_client_core.ark_place(4, -56))},${heard.thing(blood_ark_client_core.ark_place(4, -152))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">MSVCR120%21memmove(${heard.thing(blood_ark_client_core.ark_place(4, -56))},${heard.thing(blood_ark_client_core.ark_place(4, -152))},${1u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">std::basic_string<char%2cstd::char_traits<char%3e%2cstd::allocator<char%3e %3e::_Tidy(${heard.thing(blood_ark_client_core.ark_place(4, -152))},${if false { "T" } else { "F" }},${0u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">std::basic_string<char%2cstd::char_traits<char%3e%2cstd::allocator<char%3e %3e::_Eos(${heard.thing(blood_ark_client_core.ark_place(4, -152))},${0u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">std::char_traits<char%3e::assign(${heard.thing(blood_ark_client_core.ark_place(4, -152))},${heard.thing(blood_ark_client_core.ark_place(4, -448))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">std::basic_string<char%2cstd::char_traits<char%3e%2cstd::allocator<char%3e %3e::_Tidy(${heard.thing(blood_ark_client_core.ark_place(4, -152))},${if true { "T" } else { "F" }},${0u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">std::basic_string<char%2cstd::char_traits<char%3e%2cstd::allocator<char%3e %3e::_Eos(${heard.thing(blood_ark_client_core.ark_place(4, -152))},${0u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">std::char_traits<char%3e::assign(${heard.thing(blood_ark_client_core.ark_place(4, -152))},${heard.thing(blood_ark_client_core.ark_place(4, -392))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (b1) {
+        heard.call(">std::basic_string<char%2cstd::char_traits<char%3e%2cstd::allocator<char%3e %3e::c_str(${heard.thing(blood_ark_client_core.ark_place(4, -56))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">std::_String_val<std::_Simple_types<char%3e %3e::_Myptr(${heard.thing(blood_ark_client_core.ark_place(4, -56))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">UObject::GetWorld(${heard.thing(blood_ark_client_core.ark_place(4, -56))})")
+    }
+    if heard.on && (b1) {
+        heard.call(">std::basic_string<char%2cstd::char_traits<char%3e%2cstd::allocator<char%3e %3e::_Tidy(${heard.thing(blood_ark_client_core.ark_place(4, -56))},${if true { "T" } else { "F" }},${0u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">std::basic_string<char%2cstd::char_traits<char%3e%2cstd::allocator<char%3e %3e::_Eos(${heard.thing(blood_ark_client_core.ark_place(4, -56))},${0u64})")
+    }
+    if heard.on && (b1) {
+        heard.call(">std::char_traits<char%3e::assign(${heard.thing(blood_ark_client_core.ark_place(4, -56))},${heard.thing(blood_ark_client_core.ark_place(4, -200))})")
+    }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+}
+
+
+/// @derived pure-blood UMaterialExpressionAtmosphericFogColor::Compile
+pub fn u_material_expression_atmospheric_fog_color_compile(this: blood_ark_client_core.Nl_UMaterialExpressionAtmosphericFogColor, arg1: u64, pred_vcall_896_367: u64, pred_vcall_24_143: u64, pred_vcall_704_212: u64, mut heard: blood_ark_client_core.Heard) -> i32 {
+    let (b1, b2) = ((this.world_position_expression == 0u64), ((this.world_position_mask == 0i32) || (pred_vcall_24_143.to_u32() == 0xffffffffu32)))
+    let (b3, v4) = ((this.world_position_expression != 0u64), (if b1 { 0xffffffffu32 } else { (if b2 { pred_vcall_24_143.to_u32() } else { pred_vcall_704_212.to_u32() }) }).to_u64())
+    if heard.on && (b3) {
+        heard.call(">FExpressionInput::Compile(${heard.thing(blood_ark_client_core.ark_place(1, 120))},${heard.thing(arg1)},${(0xffffffffu64).to_i32()})")
+    }
+    if heard.on && (b3) {
+        heard.call(">FMaterialCompiler::CallExpression(${arg1},${heard.thing(blood_ark_client_core.ark_place(4, -72))})")
+    }
+    if heard.on && ((b3 && !b2)) {
+        heard.call(">FMaterialCompiler::ComponentMask(${arg1},${pred_vcall_24_143})")
+    }
+    if heard.on { heard.call(">FMaterialCompiler::AtmosphericFogColor(${arg1},${v4})") }
+    pred_vcall_896_367.to_u32().to_i32()
+}
+
+
+/// @derived pure-blood USkyLightComponent::GetComponentInstanceData
+pub fn u_sky_light_component_get_component_instance_data(this: blood_ark_client_core.Nl_USkyLightComponent, arg1: u64, mut heard: blood_ark_client_core.Heard) -> u64 {
+    let b1 = (this.cached_owner != 0u64)
+    if heard.on { heard.call(">operator new(${208u64})") }
+    if heard.on { heard.call(">FPrecomputedSkyLightInstanceData::FPrecomputedSkyLightInstanceData(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
+    if heard.on { heard.call(">FComponentInstanceDataBase::FComponentInstanceDataBase(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
+    if heard.on { heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
+    if heard.on && (b1) {
+        heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::TIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e/+30%5d()")
+    }
+    if heard.on && (b1) {
+        heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::TIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e/+30%5d()")
+    }
+    if heard.on { heard.call(">operator new(${24u64})") }
+    if heard.on { heard.call(">SharedPointerInternals::EnableSharedFromThis()") }
+    if heard.on { heard.call(">TRefCountPtr<FSkyTextureCubeResource%3e::operator%3d(${heard.thing(blood_ark_client_core.ark_place(6, 48))},${heard.thing(this.processed_sky_texture_reference)})") }
+    arg1
+}
+
+
+/// @derived pure-blood FDynamicBeam2EmitterData::BuildVertexFactory
+pub fn f_dynamic_beam2_emitter_data_build_vertex_factory(this: blood_ark_client_core.Nl_FDynamicBeam2EmitterData, arg1_obj: blood_ark_client_core.Nl_FParticleSystemSceneProxy, n2_0: blood_ark_client_core.Nl_FScene, mut heard: blood_ark_client_core.Heard) -> u64 {
+    let b1 = heard.is_a(arg1_obj.scene, "FScene")
+    if heard.on && (b1) {
+        heard.call(">FScene::GetFeatureLevel(${heard.thing(arg1_obj.scene)})")
+    }
+    if heard.on && (!b1) {
+        heard.call(">FSceneInterface::GetFeatureLevel(${heard.thing(arg1_obj.scene)})")
+    }
+    if heard.on { heard.call(">operator new(${872u64})") }
+    if heard.on { heard.call(">FParticleVertexFactoryBase::FParticleVertexFactoryBase(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${(1u64).to_i32()},${((if b1 { n2_0.feature_level } else { 3u32 }).to_u64()).to_i32()})") }
+    if heard.on { heard.call(">TLinkedList<FRenderResource * __ptr64%3e::TLinkedList<FRenderResource * __ptr64%3e(${heard.thing(blood_ark_client_core.ark_place(6, 16))})") }
+    if heard.on { heard.call(">TRefCountPtr<FRHIVertexDeclaration%3e::TRefCountPtr<FRHIVertexDeclaration%3e(${heard.thing(blood_ark_client_core.ark_place(6, 832))})") }
+    if heard.on { heard.call(">TRefCountPtr<FRHIVertexDeclaration%3e::TRefCountPtr<FRHIVertexDeclaration%3e(${heard.thing(blood_ark_client_core.ark_place(6, 840))})") }
+    if heard.on { heard.call(">folded%5bTSubclassOf<AActor%3e::TSubclassOf<AActor%3e/+7%5d(${heard.thing(blood_ark_client_core.ark_place(6, 864))})") }
+    if heard.on { heard.call(">FRenderResource::InitResource(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${0x14477adb8u64})") }
+    blood_ark_client_core.ark_place(6, 0)
+}
+
+
+/// @derived pure-blood FDynamicBeam2EmitterData::RenderDirectLine
+pub fn f_dynamic_beam2_emitter_data_render_direct_line(this: blood_ark_client_core.Nl_FDynamicBeam2EmitterData, heard: blood_ark_client_core.Heard) {
+}
+
+
+/// @derived pure-blood FDynamicBeam2EmitterData::RenderLines
+pub fn f_dynamic_beam2_emitter_data_render_lines(this: blood_ark_client_core.Nl_FDynamicBeam2EmitterData, arg1: u64, mut heard: blood_ark_client_core.Heard) {
+    let (b1, v2) = ((0i32 < this.source_active_particle_count), arg1.wrapping_add(96u64))
+    let b3 = (this.source_b_low_freq_noise_enabled && b1)
+    if heard.on && (b3) {
+        heard.call(">FMatrix::InverseFast(${heard.thing(v2)},${heard.thing(blood_ark_client_core.ark_place(4, -280))})")
+    }
+    if heard.on && ((!b3 && (this.source_b_low_freq_noise_enabled && !b1))) {
+        heard.call(">FMatrix::InverseFast(${heard.thing(v2)},${heard.thing(blood_ark_client_core.ark_place(4, -280))})")
+    }
+}
+
+
+/// @derived pure-blood FDynamicMeshEmitterData::BuildVertexFactory
+pub fn f_dynamic_mesh_emitter_data_build_vertex_factory(this: blood_ark_client_core.Nl_FDynamicMeshEmitterData, arg1_obj: blood_ark_client_core.Nl_FParticleSystemSceneProxy, n2_0: blood_ark_client_core.Nl_FScene, n1_3: blood_ark_client_core.Nl_FStaticMeshLODResources, pred_render_thread_id_2321: u64, program: blood_ark_client_core.ArkProgram, mut heard: blood_ark_client_core.Heard) -> u64 {
+    let (b1, v2, b3, b4) = (heard.is_a(arg1_obj.scene, "FScene"), blood_ark_client_core.ark_place(4, -376).wrapping_sub(blood_ark_client_core.ark_place(6, 864)), (program.f_0x4b68578 == 0u64), (pred_render_thread_id_2321.to_u32() == 0u32))
+    let (v5, b6) = ((if b1 { n2_0.feature_level } else { 3u32 }).to_u64(), (program.f_0x4b68578 != 0u64))
+    if heard.on && (b1) {
+        heard.call(">FScene::GetFeatureLevel(${heard.thing(arg1_obj.scene)})")
+    }
+    if heard.on && (!b1) {
+        heard.call(">FSceneInterface::GetFeatureLevel(${heard.thing(arg1_obj.scene)})")
+    }
+    if heard.on { heard.call(">FDynamicMeshEmitterData::GetDynamicParameterVertexStride(${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
+    if heard.on { heard.call(">FDynamicMeshEmitterData::GetDynamicVertexStride(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${(v5).to_i32()})") }
+    if heard.on { heard.call(">ConstructMeshParticleVertexFactory(${(blood_ark_client_core.ark_place(1, 0)).to_i32()},${(v5).to_i32()},${(96u64).to_i32()},${(16u64).to_i32()})") }
+    if heard.on { heard.call(">operator new(${1136u64})") }
+    if heard.on { heard.call(">FParticleVertexFactoryBase::FParticleVertexFactoryBase(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${(2u64).to_i32()},${(v5).to_i32()})") }
+    if heard.on { heard.call(">TLinkedList<FRenderResource * __ptr64%3e::TLinkedList<FRenderResource * __ptr64%3e(${heard.thing(blood_ark_client_core.ark_place(6, 16))})") }
+    if heard.on { heard.call(">TRefCountPtr<FRHIVertexDeclaration%3e::TRefCountPtr<FRHIVertexDeclaration%3e(${heard.thing(blood_ark_client_core.ark_place(6, 832))})") }
+    if heard.on { heard.call(">TRefCountPtr<FRHIVertexDeclaration%3e::TRefCountPtr<FRHIVertexDeclaration%3e(${heard.thing(blood_ark_client_core.ark_place(6, 840))})") }
+    if heard.on { heard.call(">FMeshParticleVertexFactory::DataType::DataType(${heard.thing(blood_ark_client_core.ark_place(6, 864))})") }
+    if heard.on { heard.call(">FRenderResource::InitResource(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${0x144953a18u64})") }
+    if heard.on { heard.call(">FDynamicMeshEmitterData::SetupVertexFactory(${heard.thing((if ((this.cached_lod_resources_count == 0i32) || ((this.cached_lod_resources_count.to_u32() & 0x80000000u32) != 0u32)) { 0x14473fb10u64 } else { this.cached_lod_resources_count.to_i64().to_u64() }))},${heard.thing(blood_ark_client_core.ark_place(6, 0))},${heard.thing(n1_3.value)})") }
+    if heard.on { heard.call(">FMeshParticleVertexFactory::DataType::DataType(${heard.thing(blood_ark_client_core.ark_place(4, -376))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(4, -376))},${heard.thing(blood_ark_client_core.ark_place(4, -392))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(4, -360))},${heard.thing(blood_ark_client_core.ark_place(4, -392))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(4, -344))},${heard.thing(blood_ark_client_core.ark_place(4, -392))})") }
+    if heard.on { heard.call(">folded%5bCheckVA<char%3e/+23%5d()") }
+    if heard.on { heard.call(">TFixedAllocator<4%3e::ForElementType<FVertexStreamComponent%3e::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -328))},${(0u64).to_i32()},${(0u64).to_i32()},${16u64})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(4, -256))},${heard.thing(blood_ark_client_core.ark_place(4, -392))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(4, -240))},${heard.thing(blood_ark_client_core.ark_place(4, -392))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(4, -224))},${heard.thing(blood_ark_client_core.ark_place(4, -392))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(4, -208))},${heard.thing(blood_ark_client_core.ark_place(4, -392))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(4, -192))},${heard.thing(blood_ark_client_core.ark_place(4, -392))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(4, -176))},${heard.thing(blood_ark_client_core.ark_place(4, -392))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(4, -160))},${heard.thing(blood_ark_client_core.ark_place(4, -392))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(4, -144))},${heard.thing(blood_ark_client_core.ark_place(4, -392))})") }
+    if heard.on { heard.call(">FRunnableThread::GetThreadID(${heard.thing(program.f_0x4b68578)})") }
+    if heard.on { heard.call(">FRunnableThread::GetThreadID(${heard.thing(program.f_0x4b68578)})") }
+    if heard.on { heard.call(">FMeshParticleVertexFactory::DataType::operator%3d(${heard.thing(blood_ark_client_core.ark_place(6, 864))},${heard.thing(blood_ark_client_core.ark_place(4, -376))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(6, 864))},${heard.thing(blood_ark_client_core.ark_place(4, -376))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(6, 880))},${heard.thing(v2.wrapping_add(blood_ark_client_core.ark_place(6, 880)))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(6, 896))},${heard.thing(v2.wrapping_add(blood_ark_client_core.ark_place(6, 896)))})") }
+    if heard.on { heard.call(">folded%5bCheckVA<char%3e/+23%5d()") }
+    if heard.on { heard.call(">TArray<FVertexStreamComponent%2cTFixedAllocator<4%3e %3e::CopyToEmpty<FVertexStreamComponent%2cTFixedAllocator<4%3e %3e()") }
+    if heard.on { heard.call(">TFixedAllocator<4%3e::ForElementType<FVertexStreamComponent%3e::ResizeAllocation()") }
+    if heard.on { heard.call(">folded%5bCheckVA<char%3e/+23%5d()") }
+    if heard.on { heard.call(">folded%5bCheckVA<char%3e/+23%5d()") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(6, 984))},${heard.thing(blood_ark_client_core.ark_place(4, -256))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(6, 1000))},${heard.thing(blood_ark_client_core.ark_place(4, -240))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(6, 1016))},${heard.thing(blood_ark_client_core.ark_place(6, 1016).wrapping_add(v2))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(6, 1032))},${heard.thing(blood_ark_client_core.ark_place(6, 1032).wrapping_add(v2))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(6, 1048))},${heard.thing(blood_ark_client_core.ark_place(6, 1048).wrapping_add(v2))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(6, 1064))},${heard.thing(blood_ark_client_core.ark_place(4, -176))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(6, 1080))},${heard.thing(blood_ark_client_core.ark_place(4, -160))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(6, 1096))},${heard.thing(blood_ark_client_core.ark_place(4, -144))})") }
+    if heard.on { heard.call(">FRenderResource::UpdateRHI(${heard.thing(blood_ark_client_core.ark_place(6, 0))})") }
+    if heard.on && ((b6 && (pred_render_thread_id_2321.to_u32() != 0u32))) {
+        heard.call(">FRunnableThread::GetThreadID(${heard.thing(program.f_0x4b68578)})")
+    }
+    if heard.on && (((b3 || b4) && (b6 && b4))) {
+        heard.call(">FRunnableThread::GetThreadID(${heard.thing(program.f_0x4b68578)})")
+    }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+    blood_ark_client_core.ark_place(6, 0)
+}
+
+
+/// @derived pure-blood FDynamicMeshEmitterData::SetupVertexFactory
+pub fn f_dynamic_mesh_emitter_data_setup_vertex_factory(this: blood_ark_client_core.Nl_FDynamicMeshEmitterData, arg1: u64, arg2: u64, arg2_obj: blood_ark_client_core.Nl_FStaticMeshLODResources, pred_render_thread_id_2436: u64, program: blood_ark_client_core.ArkProgram, mut heard: blood_ark_client_core.Heard) {
+    let (v1, v2, v3, v4, v5, v6, v7, b8, b9) = (arg1.wrapping_add(864u64), arg1.wrapping_add(880u64), arg1.wrapping_add(896u64), arg1.wrapping_add(912u64), arg1.wrapping_add(1016u64), arg1.wrapping_add(1032u64), arg1.wrapping_add(1048u64), (program.f_0x4b68578 == 0u64), (pred_render_thread_id_2436.to_u32() == 0u32))
+    let (v10, b11, b12) = (blood_ark_client_core.ark_place(4, -312).wrapping_sub(v1), (v4 != blood_ark_client_core.ark_place(4, -264)), (program.f_0x4b68578 != 0u64))
+    if heard.on { heard.call(">FMeshParticleVertexFactory::DataType::DataType(${heard.thing(blood_ark_client_core.ark_place(4, -312))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(4, -312))},${heard.thing(blood_ark_client_core.ark_place(4, -328))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(4, -296))},${heard.thing(blood_ark_client_core.ark_place(4, -328))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(4, -280))},${heard.thing(blood_ark_client_core.ark_place(4, -328))})") }
+    if heard.on { heard.call(">folded%5bCheckVA<char%3e/+23%5d()") }
+    if heard.on { heard.call(">TFixedAllocator<4%3e::ForElementType<FVertexStreamComponent%3e::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(4, -264))},${(0u64).to_i32()},${(0u64).to_i32()},${16u64})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(4, -192))},${heard.thing(blood_ark_client_core.ark_place(4, -328))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(4, -176))},${heard.thing(blood_ark_client_core.ark_place(4, -328))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(4, -160))},${heard.thing(blood_ark_client_core.ark_place(4, -328))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(4, -144))},${heard.thing(blood_ark_client_core.ark_place(4, -328))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(4, -128))},${heard.thing(blood_ark_client_core.ark_place(4, -328))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(4, -112))},${heard.thing(blood_ark_client_core.ark_place(4, -328))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(4, -96))},${heard.thing(blood_ark_client_core.ark_place(4, -328))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(blood_ark_client_core.ark_place(4, -80))},${heard.thing(blood_ark_client_core.ark_place(4, -328))})") }
+    if heard.on { heard.call(">FRunnableThread::GetThreadID(${heard.thing(program.f_0x4b68578)})") }
+    if heard.on { heard.call(">FRunnableThread::GetThreadID(${heard.thing(program.f_0x4b68578)})") }
+    if heard.on { heard.call(">FMeshParticleVertexFactory::DataType::operator%3d(${heard.thing(v1)},${heard.thing(blood_ark_client_core.ark_place(4, -312))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(v1)},${heard.thing(blood_ark_client_core.ark_place(4, -312))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(v2)},${heard.thing(v10.wrapping_add(v2))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(v3)},${heard.thing(v10.wrapping_add(v3))})") }
+    if heard.on && (b11) {
+        heard.call(">folded%5bCheckVA<char%3e/+23%5d()")
+    }
+    if heard.on && (b11) {
+        heard.call(">TArray<FVertexStreamComponent%2cTFixedAllocator<4%3e %3e::CopyToEmpty<FVertexStreamComponent%2cTFixedAllocator<4%3e %3e()")
+    }
+    if heard.on && (b11) {
+        heard.call(">TFixedAllocator<4%3e::ForElementType<FVertexStreamComponent%3e::ResizeAllocation()")
+    }
+    if heard.on && (b11) {
+        heard.call(">folded%5bCheckVA<char%3e/+23%5d()")
+    }
+    if heard.on && (b11) {
+        heard.call(">folded%5bCheckVA<char%3e/+23%5d()")
+    }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(arg1.wrapping_add(984u64))},${heard.thing(blood_ark_client_core.ark_place(4, -192))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(arg1.wrapping_add(1000u64))},${heard.thing(blood_ark_client_core.ark_place(4, -176))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(v5)},${heard.thing(v5.wrapping_add(v10))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(v6)},${heard.thing(v6.wrapping_add(v10))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(v7)},${heard.thing(v7.wrapping_add(v10))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(arg1.wrapping_add(1064u64))},${heard.thing(blood_ark_client_core.ark_place(4, -112))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(arg1.wrapping_add(1080u64))},${heard.thing(blood_ark_client_core.ark_place(4, -96))})") }
+    if heard.on { heard.call(">FVertexStreamComponent::operator%3d(${heard.thing(arg1.wrapping_add(1096u64))},${heard.thing(blood_ark_client_core.ark_place(4, -80))})") }
+    if heard.on { heard.call(">FRenderResource::UpdateRHI(${heard.thing(arg1)})") }
+    if heard.on && ((b12 && (pred_render_thread_id_2436.to_u32() != 0u32))) {
+        heard.call(">FRunnableThread::GetThreadID(${heard.thing(program.f_0x4b68578)})")
+    }
+    if heard.on && (((b8 || b9) && (b12 && b9))) {
+        heard.call(">FRunnableThread::GetThreadID(${heard.thing(program.f_0x4b68578)})")
+    }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+}
+
+
+/// @derived pure-blood FDynamicSpriteEmitterData::BuildVertexFactory
+pub fn f_dynamic_sprite_emitter_data_build_vertex_factory(this: blood_ark_client_core.Nl_FDynamicSpriteEmitterData, arg1_obj: blood_ark_client_core.Nl_FParticleSystemSceneProxy, n2_0: blood_ark_client_core.Nl_FScene, mut heard: blood_ark_client_core.Heard) -> u64 {
+    let b1 = heard.is_a(arg1_obj.scene, "FScene")
+    if heard.on && (b1) {
+        heard.call(">FScene::GetFeatureLevel(${heard.thing(arg1_obj.scene)})")
+    }
+    if heard.on && (!b1) {
+        heard.call(">FSceneInterface::GetFeatureLevel(${heard.thing(arg1_obj.scene)})")
+    }
+    if heard.on { heard.call(">operator new(${872u64})") }
+    if heard.on { heard.call(">FParticleVertexFactoryBase::FParticleVertexFactoryBase(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${(0u64).to_i32()},${((if b1 { n2_0.feature_level } else { 3u32 }).to_u64()).to_i32()})") }
+    if heard.on { heard.call(">TLinkedList<FRenderResource * __ptr64%3e::TLinkedList<FRenderResource * __ptr64%3e(${heard.thing(blood_ark_client_core.ark_place(6, 16))})") }
+    if heard.on { heard.call(">TRefCountPtr<FRHIVertexDeclaration%3e::TRefCountPtr<FRHIVertexDeclaration%3e(${heard.thing(blood_ark_client_core.ark_place(6, 832))})") }
+    if heard.on { heard.call(">TRefCountPtr<FRHIVertexDeclaration%3e::TRefCountPtr<FRHIVertexDeclaration%3e(${heard.thing(blood_ark_client_core.ark_place(6, 840))})") }
+    if heard.on { heard.call(">FRenderResource::InitResource(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${0x14477adb8u64})") }
+    blood_ark_client_core.ark_place(6, 0)
+}
+
+
+/// @derived pure-blood FDynamicSpriteEmitterData::ReleaseRenderThreadResources
+pub fn f_dynamic_sprite_emitter_data_release_render_thread_resources(mut this: blood_ark_client_core.Nl_FDynamicSpriteEmitterData, mut heard: blood_ark_client_core.Heard) {
+    if heard.on { heard.call(">TArray<TUniformBufferRef<FParticleBeamTrailUniformParameters%3e%2cTSizedInlineAllocator<2%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::Empty(${heard.thing(blood_ark_client_core.ark_place(1, 1008))})") }
+    this.per_view_uniform_buffers_allocator_instance_inline_data_1_padding_pad_0 = 0u8
+    this.per_view_uniform_buffers_allocator_instance_inline_data_1_padding_pad_1 = 0u8
+    this.per_view_uniform_buffers_allocator_instance_inline_data_1_padding_pad_2 = 0u8
+    this.per_view_uniform_buffers_allocator_instance_inline_data_1_padding_pad_3 = 0u8
+}
+
+
+/// @derived pure-blood FGlobalDynamicIndexBuffer::Get
+pub fn f_global_dynamic_index_buffer_get(this: u64, pred_render_thread_id_93: u64, program: blood_ark_client_core.ArkProgram, mut heard: blood_ark_client_core.Heard) -> u64 {
+    let (b1, b2) = ((program.f_0x4b68578 == 0u64), (pred_render_thread_id_93.to_u32() == 0u32))
+    let b3 = (program.f_0x4b68578 != 0u64)
+    let (b4, b5) = ((b3 && (pred_render_thread_id_93.to_u32() != 0u32)), (b3 && b2))
+    if heard.on && (b4) {
+        heard.call(">FRunnableThread::GetThreadID(${heard.thing(program.f_0x4b68578)})")
+    }
+    if heard.on && (((b1 || b2) && b5)) {
+        heard.call(">FRunnableThread::GetThreadID(${heard.thing(program.f_0x4b68578)})")
+    }
+    if heard.on { heard.call(">FGlobalDynamicIndexBuffer::FGlobalDynamicIndexBuffer(${heard.thing((if b4 { 0x1443a27e8u64 } else { (if b5 { program.f_0x4b68578 } else { blood_ark_client_core.ark_place(1, 0) }) }))})") }
+    if heard.on { heard.call(">operator new(${32u64})") }
+    if heard.on { heard.call(">operator new(${32u64})") }
+    0x144c12ce0u64
+}
+
+
+/// @derived pure-blood FGlobalDynamicVertexBuffer::Get
+pub fn f_global_dynamic_vertex_buffer_get(this: u64, pred_render_thread_id_93: u64, program: blood_ark_client_core.ArkProgram, mut heard: blood_ark_client_core.Heard) -> u64 {
+    let (b1, b2) = ((program.f_0x4b68578 == 0u64), (pred_render_thread_id_93.to_u32() == 0u32))
+    let b3 = (program.f_0x4b68578 != 0u64)
+    if heard.on && ((b3 && (pred_render_thread_id_93.to_u32() != 0u32))) {
+        heard.call(">FRunnableThread::GetThreadID(${heard.thing(program.f_0x4b68578)})")
+    }
+    if heard.on && (((b1 || b2) && (b3 && b2))) {
+        heard.call(">FRunnableThread::GetThreadID(${heard.thing(program.f_0x4b68578)})")
+    }
+    if heard.on { heard.call(">operator new(${24u64})") }
+    0x144c12cd0u64
+}
+
+
+/// @derived pure-blood UDistributionVectorUniformCurve::GetOutRange
+pub fn u_distribution_vector_uniform_curve_get_out_range(this: blood_ark_client_core.Nl_UDistributionVectorUniformCurve, n1_1: blood_ark_client_core.Nl_UClass, mut heard: blood_ark_client_core.Heard) {
+    if heard.on { heard.call(">FInterpCurve<FTwoVectors%3e::CalcBounds(${heard.thing(blood_ark_client_core.ark_place(1, 16))},${heard.thing(blood_ark_client_core.ark_place(4, -208))},${heard.thing(blood_ark_client_core.ark_place(4, -232))},${heard.thing(blood_ark_client_core.ark_place(4, -184))})") }
+    if heard.on { heard.call(">UDistributionVectorUniformCurve::LockAndMirror(${heard.thing(blood_ark_client_core.ark_place(1, -40))},${heard.thing(blood_ark_client_core.ark_place(4, -208))})") }
+    if heard.on { heard.call(">UDistributionVectorUniformCurve::LockAndMirror(${heard.thing(blood_ark_client_core.ark_place(1, -40))},${heard.thing(blood_ark_client_core.ark_place(4, -232))})") }
+}
+
+/// @derived pure-blood UParticleModuleLocationBoneSocket::Spawn
+pub fn u_particle_module_location_bone_socket_spawn(this: blood_ark_client_core.Nl_UParticleModuleLocationBoneSocket, arg1: u64, arg1_obj: blood_ark_client_core.Nl_FParticleEmitterInstance, n2_12: blood_ark_client_core.Nl_UParticleSystemComponent, n19_15: blood_ark_client_core.Nl_FParticleSysParam, mut heard: blood_ark_client_core.Heard) {
+    let (v1, b2, b3, b4, b5, b6, v7) = (arg1.wrapping_add(344u64), ((this.skel_mesh_actor_param_name.to_u32() != 0u32) || ((this.skel_mesh_actor_param_name >> 32u64).to_u32() != 0u32)), (0i32 < n2_12.instance_parameters_count), (n19_15.name.to_u32() == this.skel_mesh_actor_param_name.to_u32()), (((n19_15.name >> 32u64).to_u32() != (this.skel_mesh_actor_param_name >> 32u64).to_u32()) || (n19_15.param_type != 6u8)), (1i32 < n2_12.instance_parameters_count), blood_ark_client_core.ark_place(5, 1))
+    let (b8, b9) = ((b5 && b6), (b5 && !b6))
+    if heard.on { heard.call(">FParticleEmitterInstance::GetModuleInstanceData(${heard.thing(arg1)},${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
+    if heard.on { heard.call(">TSet<TPair<FLogCategoryBase * __ptr64%2cFName%3e%2cTDefaultMapKeyFuncs<FLogCategoryBase * __ptr64%2cFName%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${v1},${heard.thing(blood_ark_client_core.ark_place(4, -216))})") }
+    if heard.on { heard.call(">TSet<TPair<FLogCategoryBase * __ptr64%2cFName%3e%2cTDefaultMapKeyFuncs<FLogCategoryBase * __ptr64%2cFName%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${v1},${heard.thing(blood_ark_client_core.ark_place(4, -216))})") }
+    if heard.on { heard.call(">TSet<TPair<FLogCategoryBase * __ptr64%2cFName%3e%2cTDefaultMapKeyFuncs<FLogCategoryBase * __ptr64%2cFName%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${v1},${heard.thing(blood_ark_client_core.ark_place(4, -216))})") }
+    if heard.on { heard.call(">TSet<TPair<FLogCategoryBase * __ptr64%2cFName%3e%2cTDefaultMapKeyFuncs<FLogCategoryBase * __ptr64%2cFName%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${v1},${heard.thing(blood_ark_client_core.ark_place(4, -216))})") }
+    if heard.on { heard.call(">TSet<TPair<FLogCategoryBase * __ptr64%2cFName%3e%2cTDefaultMapKeyFuncs<FLogCategoryBase * __ptr64%2cFName%2c0%3e%2cFDefaultSetAllocator%3e::FindId(${v1},${heard.thing(blood_ark_client_core.ark_place(4, -216))})") }
+    if heard.on { heard.call(">FWeakObjectPtr::IsValid()") }
+    if heard.on { heard.call(">FWeakObjectPtr::IsValid()") }
+    if heard.on { heard.call(">FWeakObjectPtr::IsValid()") }
+    if heard.on { heard.call(">FWeakObjectPtr::IsValid()") }
+    if heard.on { heard.call(">UParticleSystemComponent::GetActorParameter(${heard.thing(arg1_obj.component)},${heard.name(this.skel_mesh_actor_param_name)},${heard.thing(blood_ark_client_core.ark_place(4, 16))})") }
+    if heard.on { heard.call(">Cast<ASkeletalMeshActor%3e()") }
+    if heard.on { heard.call(">AActor::FindComponentByClass<USkeletalMeshComponent%3e()") }
+    if heard.on { heard.call(">folded%5bAActor::FindComponentByClass/AActor::GetComponentByClass%5d()") }
+    if heard.on { heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::TIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e/+30%5d()") }
+    if heard.on { heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::TIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e/+30%5d()") }
+    if heard.on { heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${heard.thing(blood_ark_client_core.ark_place(4, -344))})") }
+    if heard.on { heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::operator++/+34%5d(${heard.thing(blood_ark_client_core.ark_place(4, -344))})") }
+    if heard.on { heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${heard.thing(blood_ark_client_core.ark_place(4, -344))})") }
+    if heard.on { heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::operator++/+34%5d(${heard.thing(blood_ark_client_core.ark_place(4, -344))})") }
+    if heard.on { heard.call(">FWeakObjectPtr::IsValid()") }
+    if heard.on { heard.call(">UParticleSystemComponent::GetActorParameter(${heard.thing(arg1_obj.component)},${heard.name(this.skel_mesh_actor_param_name)},${heard.thing(blood_ark_client_core.ark_place(4, 16))})") }
+    if heard.on { heard.call(">Cast<ASkeletalMeshActor%3e()") }
+    if heard.on { heard.call(">AActor::FindComponentByClass<USkeletalMeshComponent%3e()") }
+    if heard.on { heard.call(">folded%5bAActor::FindComponentByClass/AActor::GetComponentByClass%5d()") }
+    if heard.on { heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::TIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e/+30%5d()") }
+    if heard.on { heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::TIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e/+30%5d()") }
+    if heard.on { heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${heard.thing(blood_ark_client_core.ark_place(4, -344))})") }
+    if heard.on { heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::operator++/+34%5d(${heard.thing(blood_ark_client_core.ark_place(4, -344))})") }
+    if heard.on { heard.call(">folded%5bTIndexedContainerIterator<TArray<FName%2cTSizedDefaultAllocator<32%3e %3e%2cFName%2cint%3e::operator*/+81%5d(${heard.thing(blood_ark_client_core.ark_place(4, -344))})") }
+    if heard.on { heard.call(">folded%5bTIndexedContainerIterator<TArray<int%2cTSizedDefaultAllocator<32%3e %3e%2cint%2cint%3e::operator++/+34%5d(${heard.thing(blood_ark_client_core.ark_place(4, -344))})") }
+    if heard.on { heard.call(">FWeakObjectPtr::IsValid()") }
+    if heard.on { heard.call(">UParticleSystemComponent::GetActorParameter(${heard.thing(arg1_obj.component)},${heard.name(this.skel_mesh_actor_param_name)},${heard.thing(blood_ark_client_core.ark_place(4, 16))})") }
+    if heard.on { heard.call(">Cast<ASkeletalMeshActor%3e()") }
+    if heard.on { heard.call(">FWeakObjectPtr::IsValid()") }
+    if heard.on { heard.call(">UParticleSystemComponent::GetActorParameter(${heard.thing(arg1_obj.component)},${heard.name(this.skel_mesh_actor_param_name)},${heard.thing(blood_ark_client_core.ark_place(4, 16))})") }
+    if heard.on { heard.call(">FWeakObjectPtr::IsValid()") }
+}
+
+
+/// @derived pure-blood UParticleModuleLocationSkelVertSurface::GetParticleLocation
+pub fn u_particle_module_location_skel_vert_surface_get_particle_location(this: blood_ark_client_core.Nl_UParticleModuleLocationSkelVertSurface, arg2: u64, arg3: u64, arg2_obj: blood_ark_client_core.Nl_USkeletalMeshComponent, n3_1: blood_ark_client_core.Nl_USkeletalMesh, n3_0: blood_ark_client_core.Nl_FSkeletalMeshObject, arg6: u64, n33_53: blood_ark_client_core.Nl_FRawStaticIndexBuffer16or32Interface, n19_54: blood_ark_client_core.Nl_FRawStaticIndexBuffer16or32Interface, n39_61: blood_ark_client_core.Nl_UParticleModuleRequired, n2_66: blood_ark_client_core.Nl_UParticleSystemComponent, arg5: u64, n31_51: blood_ark_client_core.Nl_FStaticLODModel, n17_6: blood_ark_client_core.Nl_FStaticLODModel, n32_52: blood_ark_client_core.Nl_FStaticLODModel, n18_7: blood_ark_client_core.Nl_FStaticLODModel, e_23_19: blood_ark_client_core.Nl_USkinnedMeshComponent, n19_9: blood_ark_client_core.Nl_FSkelMeshChunk, arr_783_u64: Vec<u64>, arr_800_i32: Vec<i32>, arr_800_u64: Vec<u64>, arr_1760_u8: Vec<u8>, arr_1807_u16: Vec<u16>, arr_2078_i32: Vec<i32>, program: blood_ark_client_core.ArkProgram, mut heard: blood_ark_client_core.Heard) -> bool {
+    let (b1, b2, b3, b4, b5, v6, v7, v8, v9, v10, v11, v12, v13, v14, v15, v16, v17, b18, v19, v20, b21, b22, b23, b24, v25, b26) = ((arg2_obj.mesh_object == 0u64), (arg2_obj.skeletal_mesh == arg2_obj.mesh_object), (this.source_type == 0u8), (this.source_type == 1u8), (arg6.to_u8() == 0u8), std.f32.to_bits((std.f32.from_bits(0x0u32) * arg2_obj.component_to_world_scale3_d_w)), std.f32.to_bits((std.f32.from_bits(0x0u32) * arg2_obj.component_to_world_scale3_d_x)), std.f32.to_bits((std.f32.from_bits(0x0u32) * arg2_obj.component_to_world_scale3_d_z)), std.f32.to_bits((std.f32.from_bits(0x0u32) * arg2_obj.component_to_world_scale3_d_y)), std.f32.to_bits((arg2_obj.component_to_world_rotation_y * std.f32.from_bits(0x0u32))), std.f32.to_bits((arg2_obj.component_to_world_rotation_z * std.f32.from_bits(0x0u32))), std.f32.to_bits((arg2_obj.component_to_world_rotation_x * std.f32.from_bits(0x0u32))), std.f32.to_bits((arg2_obj.component_to_world_rotation_w * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(0x3f800000u32) * arg2_obj.component_to_world_translation_z)), std.f32.to_bits((std.f32.from_bits(0x3f800000u32) * arg2_obj.component_to_world_translation_x)), std.f32.to_bits((std.f32.from_bits(0x3f800000u32) * arg2_obj.component_to_world_translation_y)), std.f32.to_bits(((this.normal_check_tolerance * std.f32.from_bits(0x40000000u32)) - std.f32.from_bits(0x3f800000u32))), (arg2_obj.skeletal_mesh == 0u64), n3_0.skeletal_mesh_resource.wrapping_add(32u64), arg2.wrapping_add(1728u64), (0i32 < n18_7.chunks_count), (arg2_obj.master_pose_component_object_serial_number == 0i32), !((arg2_obj.master_pose_component_object_index.to_u32() & 0x80000000u32) != 0u32), (arg2_obj.master_pose_component_object_index < program.gu_object_array_obj_objects_num_elements), (if ((arg2_obj.master_pose_component_object_index.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32(), !((e_23_19.object_flags & 0x4000u32) != 0u32))
+    let (b27, b28, v29, v30, v31, v32, b33, b34, b35, v36, b37, b38, b39, b40, b41, v42) = ((arg2_obj.mesh_object != 0u64), (arg2_obj.skeletal_mesh != arg2_obj.mesh_object), std.f32.to_bits((arg2_obj.component_to_world_rotation_w * std.f32.from_bits(v7))), std.f32.to_bits((arg2_obj.component_to_world_rotation_w * std.f32.from_bits(v6))), std.f32.to_bits((arg2_obj.component_to_world_rotation_w * std.f32.from_bits(v9))), std.f32.to_bits((arg2_obj.component_to_world_rotation_w * std.f32.from_bits(v8))), (b1 && b2), !(b18 || b1), (b21 && (4i32 < 0u8.to_i32())), arg2_obj.master_pose_component_object_index.to_u32().wrapping_add(v25), (arg2_obj.master_pose_component_object_serial_number != 0i32), !b24, (b21 && (4i32 < 0u8.to_i32())), (b21 && (4i32 < 0u8.to_i32())), (b21 && (4i32 < 0u8.to_i32())), n19_9.base_vertex_index.wrapping_add((if b21 { arg3.to_u32() } else { 0u32 })).wrapping_mul(n18_7.vertex_buffer_gpu_skin_stride).to_u64().wrapping_add(8u64))
+    let (b43, b44, v45, v46, v47, v48, v49, v50, v51, v52, b53, b54, v55, v56, b57, b58, b59, b60, v61) = ((b27 || b28), (b1 && b28), std.f32.to_bits((((((std.f32.from_bits(v6) * arg2_obj.component_to_world_rotation_x) * std.f32.from_bits(0x0u32)) + std.f32.from_bits(v29)) + ((std.f32.from_bits(v8) * arg2_obj.component_to_world_rotation_y) * std.f32.from_bits(0x0u32))) + ((std.f32.from_bits(v9) * arg2_obj.component_to_world_rotation_z) * std.f32.from_bits(0x0u32)))), std.f32.to_bits((((((std.f32.from_bits(v7) * arg2_obj.component_to_world_rotation_x) * std.f32.from_bits(0x0u32)) + std.f32.from_bits(v30)) + ((std.f32.from_bits(v9) * arg2_obj.component_to_world_rotation_y) * std.f32.from_bits(0x0u32))) + ((std.f32.from_bits(v8) * arg2_obj.component_to_world_rotation_z) * std.f32.from_bits(0x0u32)))), std.f32.to_bits((((((std.f32.from_bits(v8) * arg2_obj.component_to_world_rotation_x) * std.f32.from_bits(0x0u32)) + std.f32.from_bits(v31)) + ((std.f32.from_bits(v6) * arg2_obj.component_to_world_rotation_y) * std.f32.from_bits(0x0u32))) + ((std.f32.from_bits(v7) * arg2_obj.component_to_world_rotation_z) * std.f32.from_bits(0x0u32)))), std.f32.to_bits((((((std.f32.from_bits(v9) * arg2_obj.component_to_world_rotation_x) * std.f32.from_bits(0x0u32)) + std.f32.from_bits(v32)) + ((std.f32.from_bits(v7) * arg2_obj.component_to_world_rotation_y) * std.f32.from_bits(0x0u32))) + ((std.f32.from_bits(v6) * arg2_obj.component_to_world_rotation_z) * std.f32.from_bits(0x0u32)))), std.f32.to_bits((((((arg2_obj.component_to_world_rotation_x * std.f32.from_bits(v6)) * std.f32.from_bits(0x0u32)) + std.f32.from_bits(v29)) + ((arg2_obj.component_to_world_rotation_y * std.f32.from_bits(v8)) * std.f32.from_bits(0x0u32))) + ((arg2_obj.component_to_world_rotation_z * std.f32.from_bits(v9)) * std.f32.from_bits(0x0u32)))), std.f32.to_bits((((((arg2_obj.component_to_world_rotation_x * std.f32.from_bits(v7)) * std.f32.from_bits(0x0u32)) + std.f32.from_bits(v30)) + ((arg2_obj.component_to_world_rotation_y * std.f32.from_bits(v9)) * std.f32.from_bits(0x0u32))) + ((arg2_obj.component_to_world_rotation_z * std.f32.from_bits(v8)) * std.f32.from_bits(0x0u32)))), std.f32.to_bits((((((arg2_obj.component_to_world_rotation_x * std.f32.from_bits(v8)) * std.f32.from_bits(0x0u32)) + std.f32.from_bits(v31)) + ((arg2_obj.component_to_world_rotation_y * std.f32.from_bits(v6)) * std.f32.from_bits(0x0u32))) + ((arg2_obj.component_to_world_rotation_z * std.f32.from_bits(v7)) * std.f32.from_bits(0x0u32)))), std.f32.to_bits((((((arg2_obj.component_to_world_rotation_x * std.f32.from_bits(v9)) * std.f32.from_bits(0x0u32)) + std.f32.from_bits(v32)) + ((arg2_obj.component_to_world_rotation_y * std.f32.from_bits(v7)) * std.f32.from_bits(0x0u32))) + ((arg2_obj.component_to_world_rotation_z * std.f32.from_bits(v6)) * std.f32.from_bits(0x0u32)))), ((arg2_obj.skeletal_mesh != 0u64) && b27), !b35, (v36 & 0xffffu32), (v36 >> 16u32).to_u16().to_i16().to_i64().to_u64(), (b37 && b23), !b39, !b40, !b41, (arr_1760_u8.get_cloned(v42) ?? 0u8))
+    let (v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, v74, v75, v76, v77, v78, v79, v80, v81, v82, v83, v84, v85, v86, v87, v88, v89, b90, v91, v92, b93, b94, b95, b96, b97, v98) = ((if b44 { n3_1.imported_resource_object } else { n3_0.skeletal_mesh_resource }), std.f32.to_bits((std.f32.from_bits(v45) * std.f32.from_bits(v10))), std.f32.to_bits((std.f32.from_bits(v46) * std.f32.from_bits(v11))), std.f32.to_bits((std.f32.from_bits(v47) * std.f32.from_bits(v12))), std.f32.to_bits((std.f32.from_bits(v48) * std.f32.from_bits(v13))), std.f32.to_bits((std.f32.from_bits(v49) * std.f32.from_bits(v10))), std.f32.to_bits((std.f32.from_bits(v50) * std.f32.from_bits(v11))), std.f32.to_bits((std.f32.from_bits(v51) * std.f32.from_bits(v12))), std.f32.to_bits((std.f32.from_bits(v52) * std.f32.from_bits(v13))), std.f32.to_bits((std.f32.from_bits(v45) * std.f32.from_bits(v13))), std.f32.to_bits((std.f32.from_bits(v46) * std.f32.from_bits(v12))), std.f32.to_bits((std.f32.from_bits(v47) * std.f32.from_bits(v11))), std.f32.to_bits((std.f32.from_bits(v48) * std.f32.from_bits(v10))), std.f32.to_bits((std.f32.from_bits(v49) * std.f32.from_bits(v13))), std.f32.to_bits((std.f32.from_bits(v50) * std.f32.from_bits(v12))), std.f32.to_bits((std.f32.from_bits(v51) * std.f32.from_bits(v11))), std.f32.to_bits((std.f32.from_bits(v52) * std.f32.from_bits(v10))), std.f32.to_bits((std.f32.from_bits(v45) * std.f32.from_bits(v11))), std.f32.to_bits((std.f32.from_bits(v46) * std.f32.from_bits(v10))), std.f32.to_bits((std.f32.from_bits(v47) * std.f32.from_bits(v13))), std.f32.to_bits((std.f32.from_bits(v48) * std.f32.from_bits(v12))), std.f32.to_bits((std.f32.from_bits(v49) * std.f32.from_bits(v11))), std.f32.to_bits((std.f32.from_bits(v50) * std.f32.from_bits(v10))), std.f32.to_bits((std.f32.from_bits(v51) * std.f32.from_bits(v13))), std.f32.to_bits((std.f32.from_bits(v52) * std.f32.from_bits(v12))), (if b44 { n31_51.value } else { n17_6.value }).wrapping_add(64u64), (if b44 { n32_52.multi_size_index_container_index_buffer } else { n18_7.multi_size_index_container_index_buffer }), (if b44 { n32_52.multi_size_index_container_index_buffer.to_u32() } else { n18_7.multi_size_index_container_index_buffer.to_u32() }).wrapping_add(48u32), (b53 && b54), v55.wrapping_sub(v25), (arr_783_u64.get_cloned(v56) ?? 0u64), (b57 && b38), (b57 && b24), (b53 && b58), (b53 && b59), (b53 && b60), v61.to_u64())
+    let (b99, v100, v101, v102, v103, v104, v105, v106, v107, v108, v109, v110, v111, v112, v113, v114, v115, v116, v117, v118, v119, v120, v121, v122, v123, v124) = ((v62 == 0u64), std.f32.to_bits((std.f32.from_bits(v63) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v65) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v66) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v67) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v69) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v70) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v71) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v73) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v74) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v75) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v77) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v78) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v79) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v81) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v82) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v83) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v85) * std.f32.from_bits(0x0u32))), std.f32.to_bits((std.f32.from_bits(v86) * std.f32.from_bits(0x0u32))), v62.wrapping_add(32u64), v88.wrapping_add(48u64), v89.to_u64(), (v91.to_i32().to_i64().to_u64() & 0xfffffffffffffffu64), v91.to_i32().to_i64().to_u64(), (if b21 { v89 } else { 0u32 }), (arr_1807_u16.get_cloned(v98) ?? 0u16))
+    let (b125, v126, v127, v128, v129, v130, v131, b132, b133, v134, v135, v136, v137, v138) = ((v62 != 0u64), std.f32.to_bits((std.f32.from_bits(v100) + std.f32.from_bits(v64))), std.f32.to_bits((std.f32.from_bits(v103) + std.f32.from_bits(v68))), std.f32.to_bits((std.f32.from_bits(v106) + std.f32.from_bits(v72))), std.f32.to_bits((std.f32.from_bits(v109) + std.f32.from_bits(v76))), std.f32.to_bits((std.f32.from_bits(v112) + std.f32.from_bits(v80))), std.f32.to_bits((std.f32.from_bits(v115) + std.f32.from_bits(v84))), (b43 && b99), (b33 || b99), (v121 << 4u64), (arr_800_i32.get_cloned(v122) ?? 0i32).to_u32(), (arr_800_u64.get_cloned(v122) ?? 0u64), n19_9.base_vertex_index.wrapping_add(v123), v124.to_u64())
+    let (b139, v140, v141, v142, v143, v144, v145, b146, b147, b148, v149, b150, b151, v152, v153) = ((b43 && b125), std.f32.to_bits((std.f32.from_bits(v126) + std.f32.from_bits(v101))), std.f32.to_bits((std.f32.from_bits(v127) + std.f32.from_bits(v104))), std.f32.to_bits((std.f32.from_bits(v128) + std.f32.from_bits(v107))), std.f32.to_bits((std.f32.from_bits(v129) + std.f32.from_bits(v110))), std.f32.to_bits((std.f32.from_bits(v130) + std.f32.from_bits(v113))), std.f32.to_bits((std.f32.from_bits(v131) + std.f32.from_bits(v116))), (b33 || b132), (b133 || b3), (b132 && b44), v134.wrapping_add(v92), (v135.to_i32() == arg2_obj.master_pose_component_object_serial_number), (v136 == 0u64), v137.wrapping_mul(n18_7.vertex_buffer_gpu_skin_stride), (arr_2078_i32.get_cloned(v138) ?? 0i32).to_u32())
+    let (b154, b155, v156, v157, v158, v159, v160, v161, b162, b163, b164, b165, v166, b167, v168, v169) = ((b139 && b3), (b139 && (this.source_type != 0u8)), std.f32.to_bits((std.f32.from_bits(v140) + std.f32.from_bits(v102))), std.f32.to_bits((std.f32.from_bits(v141) + std.f32.from_bits(v105))), std.f32.to_bits((std.f32.from_bits(v142) + std.f32.from_bits(v108))), std.f32.to_bits((std.f32.from_bits(v143) + std.f32.from_bits(v111))), std.f32.to_bits((std.f32.from_bits(v144) + std.f32.from_bits(v114))), std.f32.to_bits((std.f32.from_bits(v145) + std.f32.from_bits(v117))), (b147 || b4), (v149 == 0u64), (v135.to_i32() != arg2_obj.master_pose_component_object_serial_number), (v136 != 0u64), v152.to_u64(), ((v153 & 0x80000000u32) != 0u32), v153.to_u16(), (v153 >> 16u32).to_u16())
+    let (b170, v171, v172, v173, v174, v175, v176, b177, b178, b179, b180, b181, b182, v183, b184) = ((b155 && b4), std.f32.to_bits((std.f32.from_bits(v156) + std.f32.from_bits(v14))), std.f32.to_bits((std.f32.from_bits(v157) + std.f32.from_bits(v14))), std.f32.to_bits((std.f32.from_bits(v158) + std.f32.from_bits(v15))), std.f32.to_bits((std.f32.from_bits(v159) + std.f32.from_bits(v15))), std.f32.to_bits((std.f32.from_bits(v160) + std.f32.from_bits(v16))), std.f32.to_bits((std.f32.from_bits(v161) + std.f32.from_bits(v16))), (b155 && (this.source_type != 1u8)), (b162 && b148), (v149 != 0u64), (b94 && b163), (b164 || b163), ((((arg2_obj.master_pose_component_object_index.to_u32() & 0x80000000u32) != 0u32) || b38) || b163), v166.wrapping_add(8u64), !b167)
+    let (b185, v186, v187, v188, b189, b190, b191, b192, b193, b194, b195, v196) = ((b170 && this.b_enforce_normal_check), std.f32.to_bits((std.f32.from_bits(v171) - std.f32.from_bits(v172))), std.f32.to_bits((std.f32.from_bits(v173) - std.f32.from_bits(v174))), std.f32.to_bits((std.f32.from_bits(v175) - std.f32.from_bits(v176))), (b170 && !this.b_enforce_normal_check), (b146 || b177), (b177 && b44), ((b23 && b24) && b179), ((((arg2_obj.master_pose_component_object_index.to_u32() & 0x80000000u32) != 0u32) || b93) || b180), (b94 && b179), (((b37 && ((arg2_obj.master_pose_component_object_index.to_u32() & 0x80000000u32) != 0u32)) || b93) || b180), (arr_1760_u8.get_cloned(v183) ?? 0u8))
+    let (b197, v198, v199, v200, v201, v202, v203, b204, b205, b206, b207, b208, b209, b210, b211, v212) = ((b185 && (arg6.to_u8() != 0u8)), std.f32.to_bits((std.f32.from_bits(v186) * std.f32.from_bits(v187))), std.f32.to_bits((std.f32.from_bits(v187) * std.f32.from_bits(v186))), std.f32.to_bits((std.f32.from_bits(v188) * std.f32.from_bits(v186))), std.f32.to_bits((std.f32.from_bits(v186) * std.f32.from_bits(v188))), std.f32.to_bits((std.f32.from_bits(v187) * std.f32.from_bits(v188))), std.f32.to_bits((std.f32.from_bits(v188) * std.f32.from_bits(v187))), (b185 && b5), (b190 && b191), (b190 && b178), !b190, (b192 || b193), (b194 || b195), (b195 || b181), (b192 || b182), v196.to_u64())
+    let (v213, v214, v215, b216, b217, b218, b219, b220, b221, b222, v223) = (std.f32.to_bits((std.f32.from_bits(v198) - std.f32.from_bits(v199))), std.f32.to_bits((std.f32.from_bits(v200) - std.f32.from_bits(v201))), std.f32.to_bits((std.f32.from_bits(v202) - std.f32.from_bits(v203))), (b189 || b204), (b207 && b44), (b22 || b208), !b209, (b22 || b209), !b210, (b22 || b211), (arr_1807_u16.get_cloned(v212) ?? 0u16))
+    let (v224, v225, v226, b227, b228, b229, b230, v231, b232) = (std.f32.to_bits((std.f32.from_bits(v213) * std.f32.from_bits(v213))), std.f32.to_bits((std.f32.from_bits(v214) * std.f32.from_bits(v214))), std.f32.to_bits((std.f32.from_bits(v215) * std.f32.from_bits(v215))), (b207 && b216), (b216 && b34), (b219 || b210), (b209 && b221), v223.to_u64(), !b216)
+    let (v233, b234, b235, b236, b237, v238) = (std.f32.to_bits((std.f32.from_bits(v224) + std.f32.from_bits(v225))), (b207 && b228), (b218 && b229), (b220 && b230), (b222 && b229), (arr_2078_i32.get_cloned(v231) ?? 0i32).to_u32())
+    let (v239, b240, b241, b242, v243, v244) = (std.f32.to_bits((std.f32.from_bits(v233) + std.f32.from_bits(v226))), (b236 && b165), !b237, ((v238 & 0x80000000u32) != 0u32), v238.to_u16(), (v238 >> 16u32).to_u16())
+    let (b245, b246, v247, b248, b249, b250) = (std.f32.is_nan(std.f32.from_bits(v239)), (std.f32.from_bits(v239) <= std.f32.from_bits(0x322bcc77u32)), std.f32.to_bits(std.f32.sqrt(std.f32.from_bits(v239))), (b240 && ((e_23_19.object_flags & 0x100u32) != 0u32)), (b240 && !((e_23_19.object_flags & 0x100u32) != 0u32)), !b242)
+    let (b251, v252, b253, b254) = ((b245 || b246), std.f32.to_bits((std.f32.from_bits(0x3f800000u32) / std.f32.from_bits(v247))), (b235 || b248), (b249 && ((e_23_19.object_flags & 0x4000u32) != 0u32)))
+    let (v255, b256) = (std.f32.to_bits((std.f32.from_bits(v239) * std.f32.from_bits(v252))), (b253 || b254))
+    let (v257, b258, b259, b260, b261, b262, v263, v264, v265, b266, b267, b268, b269, b270, b271, b272, b273, b274, b275, v276, v277) = (std.f32.to_bits((std.f32.from_bits(v255) * std.f32.from_bits(v252))), !b256, (b90 && b256), ((b53 && b35) && b256), (b54 && b256), (b256 || b250), (if b256 { v223 } else { v243 }), (if b256 { 0u16 } else { v244 }), (if b256 { arg2_obj.space_bases_count.to_u32() } else { e_23_19.space_bases_count.to_u32() }), (b95 && b256), ((b53 && b39) && b256), (b58 && b256), (b96 && b256), ((b53 && b40) && b256), (b59 && b256), (b97 && b256), ((b53 && b41) && b256), (b60 && b256), (b256 || b184), (if b256 { v124 } else { v168 }), (if b256 { 0u16 } else { v169 }))
+    let (v278, b279, b280, b281, b282, v283, v284, b285, b286, b287, b288, b289, b290, b291, b292, b293, b294, b295, b296, v297) = (std.f32.to_bits((std.f32.from_bits(0x0u32) - std.f32.from_bits(v257))), (b90 && b258), !b259, !b260, (b54 && b258), (v263.to_u32() | (v264.to_u32() << 16u32)), v265.to_i32().to_i64().to_u64(), (b95 && b258), !b266, !b267, (b58 && b258), (b96 && b258), !b269, !b270, (b59 && b258), (b97 && b258), !b272, !b273, (b60 && b258), (v276.to_u32() | (v277.to_u32() << 16u32)))
+    let (v298, b299, b300, b301, b302, b303, b304, b305, b306, b307, b308, b309, b310, b311, b312, b313, b314) = (std.f32.to_bits((std.f32.from_bits(v252) * std.f32.from_bits(v278))), (b279 && b237), (b279 && b241), (b282 && b229), (v283.to_i32() < n3_1.ref_bases_inv_matrix_count), (v283.to_i32() < v265.to_i32()), (b285 && b237), (b285 && b241), (b288 && b229), (b289 && b237), (b289 && b241), (b292 && b229), (b293 && b237), (b293 && b241), (b296 && b229), (v297.to_i32() < n3_1.ref_bases_inv_matrix_count), (v297.to_i32() < v265.to_i32()))
+    let (v315, b316, b317, b318, b319, b320, b321, b322, b323, b324, b325, b326, b327) = (std.f32.to_bits((std.f32.from_bits(0x0u32) * std.f32.from_bits(v298))), (b300 && b24), (b300 && b38), (b262 && b302), (b262 && b303), (b305 && b24), (b305 && b38), (b308 && b24), (b308 && b38), (b311 && b24), (b311 && b38), (b275 && b313), (b275 && b314))
+    let (v328, v329, v330, b331, b332, v333, b334, b335, b336, b337, b338, b339, v340) = (std.f32.to_bits((std.f32.from_bits(v213) * std.f32.from_bits(v315))), std.f32.to_bits((std.f32.from_bits(v214) * std.f32.from_bits(v315))), std.f32.to_bits((std.f32.from_bits(v215) * std.f32.from_bits(v315))), (b316 && b179), (b316 && b163), (if b319 { v284 } else { 0x14473fcd0u64 }), (b320 && b179), (b320 && b163), (b322 && b179), (b322 && b163), (b324 && b179), (b324 && b163), (if b327 { v284 } else { 0x14473fcd0u64 }))
+    let (v341, v342, v343, b344, b345, b346, v347, b348, b349, b350, b351, b352, b353, b354, b355, b356, v357) = ((if b251 { v213 } else { v328 }), (if b251 { v214 } else { v329 }), (if b251 { v215 } else { v330 }), (b331 && b151), (b331 && b165), (b317 || b332), (if b318 { v333 } else { 0x14473fcd0u64 }), (b334 && b151), (b334 && b165), (b321 || b335), (b336 && b151), (b336 && b165), (b323 || b337), (b338 && b151), (b338 && b165), (b325 || b339), (if b326 { v340 } else { 0x14473fcd0u64 }))
+    let (v358, v359, v360, b361, b362, b363, b364, b365, b366, b367, b368) = (std.f32.to_bits((std.f32.from_bits(v341) * this.normal_to_compare_y)), std.f32.to_bits((std.f32.from_bits(v342) * this.normal_to_compare_x)), std.f32.to_bits((std.f32.from_bits(v343) * this.normal_to_compare_z)), (b345 && b26), (b345 && ((e_23_19.object_flags & 0x4000u32) != 0u32)), (b349 && b26), (b349 && ((e_23_19.object_flags & 0x4000u32) != 0u32)), (b352 && b26), (b352 && ((e_23_19.object_flags & 0x4000u32) != 0u32)), (b355 && b26), (b355 && ((e_23_19.object_flags & 0x4000u32) != 0u32)))
+    let (v369, b370, b371, b372, b373, b374, b375, b376, b377) = (std.f32.to_bits((std.f32.from_bits(v358) + std.f32.from_bits(v359))), (b344 || b361), (b346 || b362), (b348 || b363), (b350 || b364), (b351 || b365), (b353 || b366), (b354 || b367), (b356 || b368))
+    let (v378, b379, b380, b381, b382, b383, b384, b385, b386) = (std.f32.to_bits((std.f32.from_bits(v369) + std.f32.from_bits(v360))), (b299 || b370), (b301 || b370), (b304 || b372), (b306 || b372), (b307 || b374), (b309 || b374), (b310 || b376), (b312 || b376))
+    let (b387, b388, b389, b390, b391, b392, b393, b394, b395, b396) = (std.f32.is_nan(std.f32.from_bits(v378)), (std.f32.from_bits(v378) < std.f32.from_bits(v17)), (b379 || b371), (b380 || b371), (b381 || b373), (b382 || b373), (b383 || b375), (b384 || b375), (b385 || b377), (b386 || b377))
+    let (b397, b398, b399, b400, b401, b402, b403, b404, b405, b406) = ((b387 || std.f32.is_nan(std.f32.from_bits(v17))), !b388, (b389 || b259), (b390 || b261), (b391 || b266), (b392 || b268), (b393 || b269), (b394 || b271), (b395 || b272), (b396 || b274))
+    let (b407, b408, b409, b410, b411, b412, b413, b414, b415, b416, b417, b418, b419, b420, b421, b422, b423, b424, b425, b426, b427) = (!b397, (b399 && b280), (b34 && b399), !b399, (b34 && b400), !b400, (b401 && b286), (b34 && b401), !b401, (b34 && b402), !b402, (b403 && b290), (b34 && b403), !b403, (b34 && b404), !b404, (b405 && b294), (b34 && b405), !b405, (b34 && b406), !b406)
+    let (b428, b429, b430, b431, b432, b433, b434, b435, b436, b437, b438, b439, b440, b441, b442, b443, b444, b445, b446, b447, b448, b449, b450) = ((b407 && b398), (b34 && b408), (b216 && b409), (b410 && b281), (b34 && b410), (b216 && b411), (b34 && b412), (b34 && b413), (b216 && b414), (b415 && b287), (b34 && b415), (b216 && b416), (b34 && b417), (b34 && b418), (b216 && b419), (b420 && b291), (b34 && b420), (b216 && b421), (b34 && b422), (b34 && b423), (b425 && b295), (b34 && b425), (b34 && b427))
+    let (b451, b452, b453, b454, b455, b456, b457, b458, b459, b460, b461, b462, b463, b464, b465, b466, b467, b468, b469, b470) = ((b197 && b428), (b216 && b429), (b207 && b430), (b34 && b431), (b216 && b432), (b207 && b433), (b216 && b434), (b216 && b435), (b207 && b436), (b34 && b437), (b216 && b438), (b207 && b439), (b216 && b440), (b216 && b441), (b207 && b442), (b34 && b443), (b216 && b444), (b207 && b445), (b216 && b446), (b34 && b448))
+    let (b471, b472, b473, b474, b475, b476, b477, b478, b479, b480, b481, b482, b483, b484, b485, b486, b487, b488, b489, b490, b491, b492, b493, b494, b495, b496, b497, b498, b499, b500, b501, b502, b503, b504) = ((b154 || b451), (b207 && b452), (b216 && b454), (b207 && b455), (b207 && b457), (b207 && b458), (b216 && b460), (b207 && b461), (b207 && b463), (b207 && b464), (b216 && b466), (b207 && b467), (b207 && b469), (b232 && b451), (b451 && b34), (b451 && b429), (b451 && b409), (b451 && b454), (b451 && b432), (b451 && b411), (b451 && b434), (b451 && b435), (b451 && b414), (b451 && b460), (b451 && b438), (b451 && b416), (b451 && b440), (b451 && b441), (b451 && b419), (b451 && b466), (b451 && b444), (b451 && b421), (b451 && b446), !b451)
+    let (b505, b506, b507, b508, b509, b510, b511, b512, b513, b514, b515, b516, b517, b518, b519, b520, b521, b522, b523, b524, b525, b526, b527, b528, b529, b530, b531, b532, b533, b534, b535, b536) = ((b471 || b216), (b207 && b473), (b207 && b477), (b207 && b481), (b207 && b484), (b232 && b485), (b232 && b486), (b232 && b487), (b232 && b488), (b232 && b489), (b232 && b490), (b232 && b491), (b232 && b492), (b232 && b493), (b232 && b494), (b232 && b495), (b232 && b496), (b232 && b497), (b232 && b498), (b232 && b499), (b232 && b500), (b232 && b501), (b232 && b502), (b232 && b503), (b232 && b504), (b504 && b34), (b504 && b447), (b504 && b424), (b504 && b470), (b504 && b449), (b504 && b426), (b504 && b450))
+    let (b537, b538, b539, b540, b541, b542, b543, b544, b545, b546, b547, b548, b549, b550, b551, b552, b553, b554, b555, b556, b557, b558, b559, b560, b561, b562, b563, b564, b565, b566, b567, b568, b569, b570, b571, b572, b573, b574, b575, b576) = (((b505 || b190) && b205), ((b505 || b190) && b206), ((b505 || b190) && b217), ((b505 || b190) && b227), ((b505 || b190) && b234), ((b505 || b190) && b472), ((b505 || b190) && b453), ((b505 || b190) && b506), ((b505 || b190) && b474), ((b505 || b190) && b456), ((b505 || b190) && b475), ((b505 || b190) && b476), ((b505 || b190) && b459), ((b505 || b190) && b507), ((b505 || b190) && b478), ((b505 || b190) && b462), ((b505 || b190) && b479), ((b505 || b190) && b480), ((b505 || b190) && b465), ((b505 || b190) && b508), ((b505 || b190) && b482), ((b505 || b190) && b468), ((b505 || b190) && b483), ((b505 || b190) && b509), (b207 && b510), (b207 && b511), (b207 && b512), (b207 && b513), (b207 && b514), (b207 && b515), (b207 && b516), (b207 && b517), (b207 && b518), (b207 && b519), (b207 && b520), (b207 && b521), (b207 && b522), (b207 && b523), (b207 && b524), (b207 && b525))
+    let (b577, b578, b579, b580, b581, b582, b583, b584, b585, b586, b587, b588) = ((b207 && b526), (b207 && b527), (b207 && b528), (b207 && b529), (b232 && b530), (b232 && b531), (b232 && b532), (b232 && b533), (b232 && b534), (b232 && b535), (b232 && b536), !(b505 || b190))
+    let (b589, b590, b591, b592, b593, b594, b595, b596, b597, b598, b599, b600, b601, b602, b603, b604, b605, b606, b607, b608, b609, b610, b611, b612, b613, b614, b615, b616, b617, b618, b619, b620, b621, b622, b623, b624, b625, b626, b627, b628) = (((b505 || b190) && b561), ((b505 || b190) && b562), ((b505 || b190) && b563), ((b505 || b190) && b564), ((b505 || b190) && b565), ((b505 || b190) && b566), ((b505 || b190) && b567), ((b505 || b190) && b568), ((b505 || b190) && b569), ((b505 || b190) && b570), ((b505 || b190) && b571), ((b505 || b190) && b572), ((b505 || b190) && b573), ((b505 || b190) && b574), ((b505 || b190) && b575), ((b505 || b190) && b576), ((b505 || b190) && b577), ((b505 || b190) && b578), ((b505 || b190) && b579), ((b505 || b190) && b580), (b207 && b581), (b207 && b582), (b207 && b583), (b207 && b584), (b207 && b585), (b207 && b586), (b207 && b587), (b588 && b44), (b588 && b34), (b588 && b429), (b588 && b409), (b588 && b454), (b588 && b432), (b588 && b411), (b588 && b434), (b588 && b435), (b588 && b414), (b588 && b460), (b588 && b438), (b588 && b416))
+    let (b629, b630, b631, b632, b633, b634, b635) = ((b588 && b440), (b588 && b441), (b588 && b419), (b588 && b466), (b588 && b444), (b588 && b421), (b588 && b446))
+    let (b636, b637, b638, b639, b640, b641, b642) = (((b505 || b190) && b609), ((b505 || b190) && b610), ((b505 || b190) && b611), ((b505 || b190) && b612), ((b505 || b190) && b613), ((b505 || b190) && b614), ((b505 || b190) && b615))
+    if heard.on && (b537) {
+        heard.call(">UActorComponent::GetWorld(${heard.thing(arg2)})")
+    }
+    if heard.on && (b538) {
+        heard.call(">UActorComponent::GetWorld(${heard.thing(arg2)})")
+    }
+    if heard.on && (b539) {
+        heard.call(">UActorComponent::GetWorld(${heard.thing(arg2)})")
+    }
+    if heard.on && (b540) {
+        heard.call(">folded%5bTIndirectArray<FString%2cTSizedDefaultAllocator<32%3e %3e::operator%5b%5d/+5%5d(${heard.thing(v118)},${(0u64).to_i32()})")
+    }
+    if heard.on && (b540) {
+        heard.call(">FMultiSizeIndexContainer::GetIndexBuffer(${heard.thing(v87)})")
+    }
+    if heard.on && (b540) {
+        heard.call(">folded%5bFIndexBuffer::ReleaseRHI/+3%5d(${heard.thing(v88)})")
+    }
+    if heard.on && (b540) {
+        heard.call(">folded%5bTRefCountPtr<FRHITexture2D%3e::SafeRelease/+2%5d(${heard.thing(v119)})")
+    }
+    if heard.on && (b540) {
+        heard.call(">TRefCountPtr<FRHIIndexBuffer%3e::operator%3d(${v119},${0u64})")
+    }
+    if heard.on && (b540) {
+        heard.call(">FMultiSizeIndexContainer::GetIndexBuffer(${heard.thing(v87)})")
+    }
+    if heard.on && (b540) {
+        heard.call(">folded%5bFIndexBuffer::ReleaseRHI/+3%5d(${heard.thing(v88)})")
+    }
+    if heard.on && (b540) {
+        heard.call(">folded%5bTRefCountPtr<FRHITexture2D%3e::SafeRelease/+2%5d(${heard.thing(v119)})")
+    }
+    if heard.on && (b540) {
+        heard.call(">TRefCountPtr<FRHIIndexBuffer%3e::operator%3d(${v119},${0u64})")
+    }
+    if heard.on && (b540) {
+        heard.call(">FMultiSizeIndexContainer::GetIndexBuffer(${heard.thing(v87)})")
+    }
+    if heard.on && (b540) {
+        heard.call(">folded%5bFIndexBuffer::ReleaseRHI/+3%5d(${heard.thing(v88)})")
+    }
+    if heard.on && (b540) {
+        heard.call(">folded%5bTRefCountPtr<FRHITexture2D%3e::SafeRelease/+2%5d(${heard.thing(v119)})")
+    }
+    if heard.on && (b540) {
+        heard.call(">TRefCountPtr<FRHIIndexBuffer%3e::operator%3d(${v119},${0u64})")
+    }
+    if heard.on && (b540) {
+        heard.call(">USkeletalMeshComponent::GetSkinnedVertexPosition(${heard.thing(arg2)},${heard.thing(blood_ark_client_core.ark_place(4, -280))},${(v120).to_i32()})")
+    }
+    if heard.on && (b540) {
+        heard.call(">USkinnedMeshComponent::GetSkinnedVertexPosition(${heard.thing(arg2)},${heard.thing(blood_ark_client_core.ark_place(4, -280))},${(v120).to_i32()})")
+    }
+    if heard.on && (b541) {
+        heard.call(">TIndirectArray<FStaticLODModel%2cTSizedDefaultAllocator<32%3e %3e::operator%5b%5d(${heard.thing(v19)},${(0u64).to_i32()})")
+    }
+    if heard.on && (b541) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b542) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b543) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b544) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b545) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b546) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_client_core.ark_place(4, -616))},${v347})")
+    }
+    if heard.on && (b547) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_client_core.ark_place(4, -632))},${v347})")
+    }
+    if heard.on && (b540) {
+        heard.call(">USkeletalMeshComponent::GetSkinnedVertexPosition(${heard.thing(arg2)},${heard.thing(blood_ark_client_core.ark_place(4, -280))},${(v120).to_i32()})")
+    }
+    if heard.on && (b540) {
+        heard.call(">USkinnedMeshComponent::GetSkinnedVertexPosition(${heard.thing(arg2)},${heard.thing(blood_ark_client_core.ark_place(4, -280))},${(v120).to_i32()})")
+    }
+    if heard.on && (b541) {
+        heard.call(">TIndirectArray<FStaticLODModel%2cTSizedDefaultAllocator<32%3e %3e::operator%5b%5d(${heard.thing(v19)},${(0u64).to_i32()})")
+    }
+    if heard.on && (b541) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b548) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b549) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b550) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b551) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b552) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_client_core.ark_place(4, -616))},${v347})")
+    }
+    if heard.on && (b553) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_client_core.ark_place(4, -632))},${v347})")
+    }
+    if heard.on && (b540) {
+        heard.call(">USkeletalMeshComponent::GetSkinnedVertexPosition(${heard.thing(arg2)},${heard.thing(blood_ark_client_core.ark_place(4, -280))},${(v120).to_i32()})")
+    }
+    if heard.on && (b540) {
+        heard.call(">USkinnedMeshComponent::GetSkinnedVertexPosition(${heard.thing(arg2)},${heard.thing(blood_ark_client_core.ark_place(4, -280))},${(v120).to_i32()})")
+    }
+    if heard.on && (b541) {
+        heard.call(">TIndirectArray<FStaticLODModel%2cTSizedDefaultAllocator<32%3e %3e::operator%5b%5d(${heard.thing(v19)},${(0u64).to_i32()})")
+    }
+    if heard.on && (b541) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b554) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b555) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b556) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b557) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b558) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_client_core.ark_place(4, -616))},${v347})")
+    }
+    if heard.on && (b559) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_client_core.ark_place(4, -632))},${v347})")
+    }
+    if heard.on && (b560) {
+        heard.call(">folded%5bTIndirectArray<FString%2cTSizedDefaultAllocator<32%3e %3e::operator%5b%5d/+5%5d(${heard.thing(v118)},${(0u64).to_i32()})")
+    }
+    if heard.on && (b560) {
+        heard.call(">FMultiSizeIndexContainer::GetIndexBuffer(${heard.thing(v87)})")
+    }
+    if heard.on && (b560) {
+        heard.call(">folded%5bFIndexBuffer::ReleaseRHI/+3%5d(${heard.thing(v88)})")
+    }
+    if heard.on && (b560) {
+        heard.call(">folded%5bTRefCountPtr<FRHITexture2D%3e::SafeRelease/+2%5d(${heard.thing(v119)})")
+    }
+    if heard.on && (b560) {
+        heard.call(">TRefCountPtr<FRHIIndexBuffer%3e::operator%3d(${v119},${0u64})")
+    }
+    if heard.on && (b560) {
+        heard.call(">FMultiSizeIndexContainer::GetIndexBuffer(${heard.thing(v87)})")
+    }
+    if heard.on && (b560) {
+        heard.call(">folded%5bFIndexBuffer::ReleaseRHI/+3%5d(${heard.thing(v88)})")
+    }
+    if heard.on && (b560) {
+        heard.call(">folded%5bTRefCountPtr<FRHITexture2D%3e::SafeRelease/+2%5d(${heard.thing(v119)})")
+    }
+    if heard.on && (b560) {
+        heard.call(">TRefCountPtr<FRHIIndexBuffer%3e::operator%3d(${v119},${0u64})")
+    }
+    if heard.on && (b560) {
+        heard.call(">FMultiSizeIndexContainer::GetIndexBuffer(${heard.thing(v87)})")
+    }
+    if heard.on && (b560) {
+        heard.call(">folded%5bFIndexBuffer::ReleaseRHI/+3%5d(${heard.thing(v88)})")
+    }
+    if heard.on && (b560) {
+        heard.call(">folded%5bTRefCountPtr<FRHITexture2D%3e::SafeRelease/+2%5d(${heard.thing(v119)})")
+    }
+    if heard.on && (b560) {
+        heard.call(">TRefCountPtr<FRHIIndexBuffer%3e::operator%3d(${v119},${0u64})")
+    }
+    if heard.on && (b560) {
+        heard.call(">USkeletalMeshComponent::GetSkinnedVertexPosition(${heard.thing(arg2)},${heard.thing(blood_ark_client_core.ark_place(4, -280))},${(v120).to_i32()})")
+    }
+    if heard.on && (b560) {
+        heard.call(">USkinnedMeshComponent::GetSkinnedVertexPosition(${heard.thing(arg2)},${heard.thing(blood_ark_client_core.ark_place(4, -280))},${(v120).to_i32()})")
+    }
+    if heard.on && (b589) {
+        heard.call(">TIndirectArray<FStaticLODModel%2cTSizedDefaultAllocator<32%3e %3e::operator%5b%5d(${heard.thing(v19)},${(0u64).to_i32()})")
+    }
+    if heard.on && (b589) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b590) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b591) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b592) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b593) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b594) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_client_core.ark_place(4, -616))},${v347})")
+    }
+    if heard.on && (b595) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_client_core.ark_place(4, -632))},${v347})")
+    }
+    if heard.on && (b560) {
+        heard.call(">USkeletalMeshComponent::GetSkinnedVertexPosition(${heard.thing(arg2)},${heard.thing(blood_ark_client_core.ark_place(4, -280))},${(v120).to_i32()})")
+    }
+    if heard.on && (b560) {
+        heard.call(">USkinnedMeshComponent::GetSkinnedVertexPosition(${heard.thing(arg2)},${heard.thing(blood_ark_client_core.ark_place(4, -280))},${(v120).to_i32()})")
+    }
+    if heard.on && (b589) {
+        heard.call(">TIndirectArray<FStaticLODModel%2cTSizedDefaultAllocator<32%3e %3e::operator%5b%5d(${heard.thing(v19)},${(0u64).to_i32()})")
+    }
+    if heard.on && (b589) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b596) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b597) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b598) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b599) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b600) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_client_core.ark_place(4, -616))},${v347})")
+    }
+    if heard.on && (b601) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_client_core.ark_place(4, -632))},${v347})")
+    }
+    if heard.on && (b560) {
+        heard.call(">USkeletalMeshComponent::GetSkinnedVertexPosition(${heard.thing(arg2)},${heard.thing(blood_ark_client_core.ark_place(4, -280))},${(v120).to_i32()})")
+    }
+    if heard.on && (b560) {
+        heard.call(">USkinnedMeshComponent::GetSkinnedVertexPosition(${heard.thing(arg2)},${heard.thing(blood_ark_client_core.ark_place(4, -280))},${(v120).to_i32()})")
+    }
+    if heard.on && (b589) {
+        heard.call(">TIndirectArray<FStaticLODModel%2cTSizedDefaultAllocator<32%3e %3e::operator%5b%5d(${heard.thing(v19)},${(0u64).to_i32()})")
+    }
+    if heard.on && (b589) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b602) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b603) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b604) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b605) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b606) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_client_core.ark_place(4, -616))},${v347})")
+    }
+    if heard.on && (b607) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_client_core.ark_place(4, -632))},${v347})")
+    }
+    if heard.on && (b608) {
+        heard.call(">USkeletalMeshComponent::GetSkinnedVertexPosition(${heard.thing(arg2)},${heard.thing(blood_ark_client_core.ark_place(4, -280))},${(arg3).to_i32()})")
+    }
+    if heard.on && (b608) {
+        heard.call(">USkinnedMeshComponent::GetSkinnedVertexPosition(${heard.thing(arg2)},${heard.thing(blood_ark_client_core.ark_place(4, -280))},${(arg3).to_i32()})")
+    }
+    if heard.on && (b636) {
+        heard.call(">TIndirectArray<FStaticLODModel%2cTSizedDefaultAllocator<32%3e %3e::operator%5b%5d(${heard.thing(v19)},${(0u64).to_i32()})")
+    }
+    if heard.on && (b636) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b637) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b638) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b639) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b640) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b641) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_client_core.ark_place(4, -616))},${v357})")
+    }
+    if heard.on && (b642) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_client_core.ark_place(4, -632))},${v357})")
+    }
+    if heard.on && (b616) {
+        heard.call(">UActorComponent::GetWorld(${heard.thing(arg2)})")
+    }
+    if heard.on && (b588) {
+        heard.call(">folded%5bTIndirectArray<FString%2cTSizedDefaultAllocator<32%3e %3e::operator%5b%5d/+5%5d(${heard.thing(v118)},${(0u64).to_i32()})")
+    }
+    if heard.on && (b588) {
+        heard.call(">FMultiSizeIndexContainer::GetIndexBuffer(${heard.thing(v87)})")
+    }
+    if heard.on && (b588) {
+        heard.call(">folded%5bFIndexBuffer::ReleaseRHI/+3%5d(${heard.thing(v88)})")
+    }
+    if heard.on && (b588) {
+        heard.call(">folded%5bTRefCountPtr<FRHITexture2D%3e::SafeRelease/+2%5d(${heard.thing(v119)})")
+    }
+    if heard.on && (b588) {
+        heard.call(">TRefCountPtr<FRHIIndexBuffer%3e::operator%3d(${v119},${0u64})")
+    }
+    if heard.on && (b588) {
+        heard.call(">FMultiSizeIndexContainer::GetIndexBuffer(${heard.thing(v87)})")
+    }
+    if heard.on && (b588) {
+        heard.call(">folded%5bFIndexBuffer::ReleaseRHI/+3%5d(${heard.thing(v88)})")
+    }
+    if heard.on && (b588) {
+        heard.call(">folded%5bTRefCountPtr<FRHITexture2D%3e::SafeRelease/+2%5d(${heard.thing(v119)})")
+    }
+    if heard.on && (b588) {
+        heard.call(">TRefCountPtr<FRHIIndexBuffer%3e::operator%3d(${v119},${0u64})")
+    }
+    if heard.on && (b588) {
+        heard.call(">FMultiSizeIndexContainer::GetIndexBuffer(${heard.thing(v87)})")
+    }
+    if heard.on && (b588) {
+        heard.call(">folded%5bFIndexBuffer::ReleaseRHI/+3%5d(${heard.thing(v88)})")
+    }
+    if heard.on && (b588) {
+        heard.call(">folded%5bTRefCountPtr<FRHITexture2D%3e::SafeRelease/+2%5d(${heard.thing(v119)})")
+    }
+    if heard.on && (b588) {
+        heard.call(">TRefCountPtr<FRHIIndexBuffer%3e::operator%3d(${v119},${0u64})")
+    }
+    if heard.on && (b588) {
+        heard.call(">USkeletalMeshComponent::GetSkinnedVertexPosition(${heard.thing(arg2)},${heard.thing(blood_ark_client_core.ark_place(4, -280))},${(v120).to_i32()})")
+    }
+    if heard.on && (b588) {
+        heard.call(">USkinnedMeshComponent::GetSkinnedVertexPosition(${heard.thing(arg2)},${heard.thing(blood_ark_client_core.ark_place(4, -280))},${(v120).to_i32()})")
+    }
+    if heard.on && (b617) {
+        heard.call(">TIndirectArray<FStaticLODModel%2cTSizedDefaultAllocator<32%3e %3e::operator%5b%5d(${heard.thing(v19)},${(0u64).to_i32()})")
+    }
+    if heard.on && (b617) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b618) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b619) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b620) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b621) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b622) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_client_core.ark_place(4, -616))},${v347})")
+    }
+    if heard.on && (b623) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_client_core.ark_place(4, -632))},${v347})")
+    }
+    if heard.on && (b588) {
+        heard.call(">USkeletalMeshComponent::GetSkinnedVertexPosition(${heard.thing(arg2)},${heard.thing(blood_ark_client_core.ark_place(4, -280))},${(v120).to_i32()})")
+    }
+    if heard.on && (b588) {
+        heard.call(">USkinnedMeshComponent::GetSkinnedVertexPosition(${heard.thing(arg2)},${heard.thing(blood_ark_client_core.ark_place(4, -280))},${(v120).to_i32()})")
+    }
+    if heard.on && (b617) {
+        heard.call(">TIndirectArray<FStaticLODModel%2cTSizedDefaultAllocator<32%3e %3e::operator%5b%5d(${heard.thing(v19)},${(0u64).to_i32()})")
+    }
+    if heard.on && (b617) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b624) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b625) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b626) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b627) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b628) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_client_core.ark_place(4, -616))},${v347})")
+    }
+    if heard.on && (b629) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_client_core.ark_place(4, -632))},${v347})")
+    }
+    if heard.on && (b588) {
+        heard.call(">USkeletalMeshComponent::GetSkinnedVertexPosition(${heard.thing(arg2)},${heard.thing(blood_ark_client_core.ark_place(4, -280))},${(v120).to_i32()})")
+    }
+    if heard.on && (b588) {
+        heard.call(">USkinnedMeshComponent::GetSkinnedVertexPosition(${heard.thing(arg2)},${heard.thing(blood_ark_client_core.ark_place(4, -280))},${(v120).to_i32()})")
+    }
+    if heard.on && (b617) {
+        heard.call(">TIndirectArray<FStaticLODModel%2cTSizedDefaultAllocator<32%3e %3e::operator%5b%5d(${heard.thing(v19)},${(0u64).to_i32()})")
+    }
+    if heard.on && (b617) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b630) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b631) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b632) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b633) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(v20)},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b634) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_client_core.ark_place(4, -616))},${v347})")
+    }
+    if heard.on && (b635) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<float%3e::~ForElementType<float%3e(${heard.thing(blood_ark_client_core.ark_place(4, -632))},${v347})")
+    }
+    (b505 || b190)
+}

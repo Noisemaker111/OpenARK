@@ -2588,7 +2588,12 @@ priv fn cmd_native_dispatch(args: [str]) -> u8 needs { std.sys.Stdio } {
         }
         "fx_sky" => {
             if blood_ark_client_fx_sky.fx_sky_subsystem_dispatch(sym, scalar_arg, flag_arg, f_arg, i_arg, mut heard) is .Some(v) { .Some(v) }
-            else { blood_ark_client_fx_sky.fx_sky_lifted_dispatch(sym, scalar_arg, flag_arg, f_arg, i_arg, mut heard) }
+            else if blood_ark_client_fx_sky.fx_sky_lifted_dispatch(sym, scalar_arg, flag_arg, f_arg, i_arg, mut heard) is .Some(v) { .Some(v) }
+            else if blood_ark_client_fx_sky.truesky_has_function(sym) {
+                let f = blood_ark_client_core.Frame { heard: heard, parts: [], values: Map.new(), given: "", named: [], odd: false }
+                if blood_ark_client_fx_sky.truesky_answer_frame(sym, mut f) { .Some(1u64) } else { .None }
+            }
+            else { .None }
         }
         "global_shader" => global_shader_get_by_type(blood_ark_client_core.TShaderMap_FGlobalShaderType {}, sym, mut heard),
         _ => {
