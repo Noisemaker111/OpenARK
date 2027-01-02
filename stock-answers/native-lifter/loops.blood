@@ -11,9 +11,10 @@ pub struct LoopInfo {
     pub exit_addr: u64
 }
 
-/// Checks if a single-exit natural loop at `head` has a clean bounded or symbolic back-edge,
+/// Checks if a natural loop at `head` has a clean bounded or symbolic back-edge,
 /// lifts its loop-carried registers and memory slots into `ExprOp.Var { loop_id, slot }` nodes,
-/// and returns `(LoopInfo, exit_state)` for the caller to continue from `exit_addr`.
+/// and returns `(LoopInfo, exits)` where each exit is `(exit_addr, exit_cond, exit_state)`
+/// so multi-exit symbolic loops preserve and join every exit path instead of dropping any.
 pub fn lift_natural_loop(
     mut r: SymReader,
     pe: PeImage,
@@ -23,7 +24,7 @@ pub fn lift_natural_loop(
     head: u64,
     entry_state: SymState,
     depth: u32
-) -> (LoopInfo, SymState) fails { LiftError } {
+) -> (LoopInfo, Vec<(u64, u32, SymState)>) fails { LiftError } {
     if r.loop_depth >= 6u32 {
         fail .NotPlain { reason: "loop nesting too deep" }
     }
@@ -71,6 +72,7 @@ pub fn lift_natural_loop(
     r.loop_depth += 1u32
     let _ = r.active_loops.insert(head)
     let cur_s = entry_state.clone()
+    let sym_exits = Vec.new<(u64, u32, SymState)>()
     let iters = 0u32
     while iters < 32u32 {
         iters += 1u32
@@ -85,8 +87,9 @@ pub fn lift_natural_loop(
             r.loop_depth -= 1u32
             fail .NotPlain { reason: "arena node budget exceeded in loop ${format_hex_u64(head)} (cd=${r.call_depth})" }
         }
+        let iter_exits = Vec.new<(u64, u32, SymState)>()
         let (next_addr, after_s, sym_exit) = try {
-            run_loop_iteration(mut r, pe, syms, mut pl, cfg, body, exits, head, primary_exit, move cur_s, depth + 1u32)?
+            run_loop_iteration(mut r, pe, syms, mut pl, cfg, body, exits, head, primary_exit, move cur_s, mut iter_exits, depth + 1u32)?
         } catch {
             e => {
                 let _ = r.active_loops.remove(head)
@@ -94,8 +97,13 @@ pub fn lift_natural_loop(
                 fail e
             }
         }
-        if sym_exit {
+        if sym_exit || !iter_exits.is_empty() {
             cur_s = after_s
+            let iei = 0u64
+            while iei < iter_exits.len() {
+                sym_exits.push(iter_exits[iei].clone())
+                iei += 1u64
+            }
             break
         }
         if exits.contains(next_addr) || next_addr == primary_exit || !body.contains(next_addr) {
@@ -110,18 +118,14 @@ pub fn lift_natural_loop(
                 exit_conds: Vec.new<u32>()
                 exit_addr: next_addr
             }
-            return (info, after_s)
+            let out = Vec.new<(u64, u32, SymState)>()
+            out.push((next_addr, NODE_ONE, after_s))
+            return (info, out)
         }
         cur_s = after_s
     }
     let _ = r.active_loops.remove(head)
     r.loop_depth -= 1u32
-
-    // A symbolic loop can only return through its single primary exit here. Multi-exit
-    // loops need each exit's condition joined; emitting one exit silently drops the others.
-    if exits.len() > 1u64 {
-        fail .NotPlain { reason: "symbolic loop has ${exits.len()} exits; multi-exit symbolic loops are not joined" }
-    }
 
     // Symbolic loop lifting: create loop-carried Var nodes for registers modified on the first round.
     let lid = r.next_loop_id
@@ -218,20 +222,54 @@ pub fn lift_natural_loop(
             msi += chunk
         }
     }
+    let exit_conds = Vec.new<u32>()
+    let out_exits = Vec.new<(u64, u32, SymState)>()
+    if sym_exits.is_empty() {
+        out_exits.push((primary_exit, NODE_ONE, sym_state))
+    } else {
+        // Group exits by target address, joining states for exits that share a target.
+        let by_addr = Map.new<u64, (u32, SymState)>()
+        let sei = 0u64
+        while sei < sym_exits.len() {
+            let (eaddr, econd, estate) = sym_exits[sei].clone()
+            sei += 1u64
+            exit_conds.push(econd)
+            // Keep loop-carried state synced onto the exit state only where untouched?
+            // Actually `estate` already holds the exact register/stack state at that exit edge.
+            match by_addr.lookup(eaddr) {
+                .None => by_addr.insert(eaddr, (econd, estate))
+                .Some((old_c, old_s)) => {
+                    let joined_s = join_states(mut r.arena, econd, estate, old_s)
+                    let joined_c = r.arena.either(old_c, econd)
+                    by_addr.insert(eaddr, (joined_c, joined_s))
+                }
+            }
+        }
+        let eks = by_addr.keys_view()
+        let eki = 0u64
+        while eki < eks.len() {
+            let ea = eks[eki]
+            eki += 1u64
+            if by_addr.lookup(ea) is .Some((ec, es)) {
+                out_exits.push((ea, ec, es))
+            }
+        }
+    }
     let info = LoopInfo {
         loop_id: lid
         head: head
         var_ids: var_ids
         first: first
         next: next_map
-        exit_conds: Vec.new<u32>()
+        exit_conds: exit_conds
         exit_addr: primary_exit
     }
     r.loops.push(info.clone())
-    (info, sym_state)
+    (info, out_exits)
 }
 
 /// Runs one iteration starting at `head` until control returns to `head` or leaves the loop body.
+/// Records each symbolic exit `(exit_addr, exit_cond, exit_state)` into `sym_exits`.
 fn run_loop_iteration(
     mut r: SymReader,
     pe: PeImage,
@@ -243,10 +281,12 @@ fn run_loop_iteration(
     head: u64,
     primary_exit: u64,
     move s: SymState,
+    mut sym_exits: Vec<(u64, u32, SymState)>,
     depth: u32
 ) -> (u64, SymState, bool) fails { LiftError } {
     let at = head
     let first_block = true
+    let path_cond = NODE_ONE
     let steps = 0u32
     while steps < 256u32 {
         steps += 1u32
@@ -264,8 +304,18 @@ fn run_loop_iteration(
             if r.active_loops.contains(at) {
                 return (at, s, false)
             }
-            let (inner_info, after_inner) = lift_natural_loop(mut r, pe, syms, mut pl, cfg, at, s, depth + 1u32)?
-            s = after_inner
+            let (inner_info, inner_exits) = lift_natural_loop(mut r, pe, syms, mut pl, cfg, at, s, depth + 1u32)?
+            if !inner_exits.is_empty() {
+                let (_, _, first_es) = inner_exits[0u64].clone()
+                let merged_inner = first_es
+                let iei = 1u64
+                while iei < inner_exits.len() {
+                    let (_, ec, es) = inner_exits[iei].clone()
+                    merged_inner = join_states(mut r.arena, ec, es, merged_inner)
+                    iei += 1u64
+                }
+                s = merged_inner
+            }
             if inner_info.exit_addr == 0u64 {
                 return (primary_exit, s, false)
             }

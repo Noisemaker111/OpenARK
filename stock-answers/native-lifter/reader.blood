@@ -3562,7 +3562,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, res)
         return true
     }
-    if cname == "FWeakObjectPtr::operator=" {
+    if cname == "FWeakObjectPtr::operator=" || cname == "FRotationMatrix::FRotationMatrix" {
         let rcx = s.get_reg(mut r.arena, REG_RCX)
         let rdx = s.get_reg(mut r.arena, REG_RDX)
         let args = Vec.new<u32>()
@@ -3596,6 +3596,83 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "FText::Rebuild"
         || cname == "FText::FText"
         || cname == "UPrimalRichTextBlock::SetText"
+        || cname == "FHUDNotification::FHUDNotification"
+        || cname == "UCanvas::DrawText"
+        || cname == "UPrimitiveComponent::GetPhysicsLinearVelocity"
+        || cname == "FTextToken::FTextToken"
+        || cname == "FTimerManager::AllocateTimer"
+        || cname == "FArchive::UsingCustomVersion"
+        || cname == "USceneComponent::GetRelativeTransform"
+        || cname == "FMulticastDelegateBase<FWeakObjectPtr>::IsBound"
+        || cname == "UPrimalGameData::GetXPMax"
+        || cname == "UShooterGameViewportClient::GetFirstLocalPlayer"
+        || (cname == "APrimalCharacter::OnDetachedFromCharacter" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "APrimalRift::FindMainDamagingTeam" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "AShooterCharacter::PossessedBy" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || cname == "UStaticMeshComponent::SetStaticMesh"
+        || cname == "physx::PxVehicleWheels::computeForwardSpeed"
+        || (cname == "ACharacter::SetBase" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || cname == "FindVertexAnim"
+        || (cname == "AGameMode::HandleMatchHasStarted" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || cname == "UMaterialInstance::InitResources"
+        || cname == "APrimalDinoCharacter::GetDinoDescriptiveName"
+        || cname.starts_with("TArray<FInputActionBinding,")
+        || cname == "UGameViewportClient::GetMousePosition"
+        || (cname == "UPrimalItem::AddToInventory" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || cname == "TRefCountPtr<FRHIRenderQuery>::GetRefCount"
+        || cname == "FSystemTextures::InitializeTextures"
+        || cname.starts_with("TStaticStateRHI<")
+        || cname.starts_with("FSceneTextureShaderParameters::Set<")
+        || cname == "FRenderResource::InitResourceFromPossiblyParallelRendering"
+        || cname == "FDynamicMeshEmitterData::GetInstanceData"
+        || cname == "FConvexVolume::Init"
+        || cname == "FRCPassPostProcessInput::FRCPassPostProcessInput"
+        || cname == "FProjectedShadowInfo::RenderRayTracedDistanceFieldProjection"
+        || cname.starts_with("FLockFreeVoidPointerListBase::PopAllAndClose<")
+        || cname == "FSubsurfaceProfileTexture::CreateTexture"
+        || cname == "UTexture2D::CalcTextureMemorySize"
+        || cname == "SWidget::Construct"
+        || cname == "AActor::MulticastDrawDebugPoint_Implementation"
+        || cname == "UVictoryCore::SimpleCurveEval"
+        || cname == "FText::FromName"
+        || cname == "FText::AsCultureInvariant"
+        || cname == "MakeUniqueObjectName"
+        || cname == "FBitWriter::WriteIntWrapped"
+        || cname == "ComputeLookupTableError"
+        || cname == "FParticleEmitterInstance::UpdateOrbitData"
+        || (cname == "UPrimalInventoryComponent::NotifyClientsItemStatus" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || cname == "FStripDataFlags::FStripDataFlags"
+        || cname == "UEditableTextBox::SetText"
+        || cname == "UUI_PreviewWidget::SetPreviewMesh"
+        || cname == "UDataListPanel::RefreshDataList"
+        || cname == "UModel::ReleaseVertices"
+        || (cname == "APrimalStructure::GetDefaultVariant" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || cname == "CreatePackage"
+        || cname == "UCanvas::DrawTextCentered"
+        || cname == "USkinnedMeshComponent::UpdateActiveVertexAnims"
+        || cname == "IsMobileHDR"
+        || (cname == "UPrimalInventoryComponent::IsLocalInventoryViewer" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || cname == "UPrimitiveComponent::GetPhysicsAngularVelocity"
+        || cname == "FUObjectToken::FUObjectToken"
+        || cname == "UActorComponent::ExecuteRegisterEvents"
+        || (cname == "UPrimalCharacterStatusComponent::AdjustStatusValueModification" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "UPrimalInventoryComponent::InitializeInventory" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "AShooterCharacter::GiveDefaultWeapon" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || cname == "UShooterGameInstance::AddVivoxMapping"
+        || cname == "AHUD::GetHitBoxAtCoordinates"
+        || cname == "UActorComponent::RegisterComponentWithWorld"
+        || (cname == "AShooterWeapon::GetMuzzleLocation" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || cname == "FRenderQueryPool::ReleaseQuery"
+        || cname.starts_with("SetUniformBufferParameterImmediate<")
+        || cname == "SetGlobalBoundShaderState"
+        || cname == "FGlobalDynamicVertexBuffer::Allocate"
+        || cname == "FLockFreeVoidPointerListBase::IsClosed"
+        || cname == "FFormatArgumentValue::FFormatArgumentValue"
+        || cname == "appBitsCpy"
+        || cname.starts_with("SComboBox<")
+        || cname == "UUI_Spawn::UpdateCharacterPreviewImage"
+        || cname.starts_with("SListView<")
+        || cname == "ULevel::IncrementalUpdateComponents"
         || cname == "USceneComponent::GetSocketRotation"
         || cname == "USceneComponent::GetSocketLocation"
         || cname == "FAudioDevice::AddNewActiveSound"
@@ -5208,16 +5285,22 @@ pub fn SymReader.run_cfg_with_syms(mut r: SymReader, pe: PeImage, syms: SymbolTa
                 ri += 1u64
                 continue
             }
-            let (linfo, after_s) = lift_natural_loop(mut r, pe, syms, mut pl, cfg, at, s, depth)?
-            if linfo.exit_addr == 0u64 {
-                done = .Some(merge_opt_state(mut r.arena, done, pcond, move after_s))
-            } else if rpo_pos.lookup(linfo.exit_addr) is .Some(eidx) {
-                if eidx <= ri {
-                    fail .NotPlain { reason: "irreducible loop" }
+            let (linfo, loop_exits) = lift_natural_loop(mut r, pe, syms, mut pl, cfg, at, s, depth)?
+            let lei = 0u64
+            while lei < loop_exits.len() {
+                let (eaddr, econd, estate) = loop_exits[lei].clone()
+                lei += 1u64
+                let eff_c = if econd == NODE_ONE { pcond } else { r.arena.both(pcond, econd) }
+                if eaddr == 0u64 {
+                    done = .Some(merge_opt_state(mut r.arena, done, eff_c, move estate))
+                } else if rpo_pos.lookup(eaddr) is .Some(eidx) {
+                    if eidx <= ri {
+                        fail .NotPlain { reason: "irreducible loop" }
+                    }
+                    pending[eidx] = .Some(merge_opt_state(mut r.arena, pending[eidx].clone(), eff_c, move estate))
+                } else {
+                    done = .Some(merge_opt_state(mut r.arena, done, eff_c, move estate))
                 }
-                pending[eidx] = .Some(merge_opt_state(mut r.arena, pending[eidx].clone(), pcond, move after_s))
-            } else {
-                done = .Some(merge_opt_state(mut r.arena, done, pcond, move after_s))
             }
             ri += 1u64
             continue
