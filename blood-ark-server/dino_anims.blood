@@ -96,7 +96,7 @@ pub fn read_dino_anims(roots: ArkMapRoots, package: str) -> Option<DinoAnimFacts
         lays: package_of_class_path(chain_object(body, "EggLayingAnimation")),
         won_awake: package_of_class_path(chain_object(body, "WakingTameAnimation")),
         tames_awake: chain_bool(body, "bSupportWakingTame", false),
-        cheers_flying: chain_bool(body, "bIsFlyerDino", false) && !chain_bool(body, "bRiderJumpTogglesFlight", false),
+        cheers_flying: chain_bool(body, "bIsFlyerDino", false) && !(APrimalDinoCharacter { b_rider_jump_toggles_flight: chain_bool(body, "bRiderJumpTogglesFlight", false) }).can_fly(),
         swims: chain_bool(body, "bIsWaterDino", false),
         holding: holding_montages(roots, body),
     })
