@@ -96,19 +96,34 @@ fn SlateClip.both(a: SlateClip, b: SlateClip) -> SlateClip {
 /// Where an element would be if nothing turned it, cut in by its padding.
 /// @derived FGeometry::GetClippingRect, FSlateRect::InsetBy (ShooterGame.pdb)
 fn SlateGeo.clip(g: SlateGeo, pad: UmgMargin) -> SlateClip {
-    let (x1, y1) = (g.x + g.scale * g.w, g.y + g.scale * g.h)
+    let geo = blood_ark_functions.FGeometry {
+        absolute_position_x: g.x, absolute_position_y: g.y,
+        size_x: g.w, size_y: g.h, scale: g.scale,
+    }
+    let heard = blood_ark_functions.Heard {}
+    let r = geo.get_clipping_rect(mut heard)
     SlateClip {
-        left: std.f32.min(g.x, x1) + pad.left * g.scale, top: std.f32.min(g.y, y1) + pad.top * g.scale,
-        right: std.f32.max(g.x, x1) - pad.right * g.scale, bottom: std.f32.max(g.y, y1) - pad.bottom * g.scale,
+        left: r.left + pad.left * g.scale, top: r.top + pad.top * g.scale,
+        right: r.right - pad.right * g.scale, bottom: r.bottom - pad.bottom * g.scale,
     }
 }
 
 /// The same with all that moves it: its first and its last corner.
 /// @derived FGeometry::GetClippingRectWithRenderTransform (ShooterGame.pdb)
 fn SlateGeo.seen(g: SlateGeo, pad: UmgMargin) -> SlateClip {
+    let geo = blood_ark_functions.FGeometry {
+        size_x: g.w, size_y: g.h, scale: g.scale,
+        accumulated_render_transform_m_m_0: g.m00,
+        accumulated_render_transform_m_m_1: g.m01,
+        accumulated_render_transform_m_m_2: g.m10,
+        accumulated_render_transform_m_m_3: g.m11,
+        accumulated_render_transform_trans_x: g.tx,
+        accumulated_render_transform_trans_y: g.ty,
+    }
+    let r = geo.get_clipping_rect_with_render_transform()
     SlateClip {
-        left: g.tx + pad.left * g.scale, top: g.ty + pad.top * g.scale,
-        right: g.h * g.m10 + g.w * g.m00 + g.tx - pad.right * g.scale, bottom: g.h * g.m11 + g.w * g.m01 + g.ty - pad.bottom * g.scale,
+        left: r.left + pad.left * g.scale, top: r.top + pad.top * g.scale,
+        right: r.right - pad.right * g.scale, bottom: r.bottom - pad.bottom * g.scale,
     }
 }
 
@@ -374,7 +389,11 @@ fn slate_codes(text: str) -> Vec<u32> {
 
 /// The dimmed look, unless the element or something around it cannot be used.
 /// @derived SWidget::ShouldBeEnabled (ShooterGame.pdb)
-fn slate_enabled(n: UmgWidgetNode, around: bool) -> bool { around && !n.is_disabled }
+fn slate_enabled(n: UmgWidgetNode, around: bool) -> bool {
+    let sw = blood_ark_functions.SWidget { enabled_state_value: !n.is_disabled }
+    let heard = blood_ark_functions.Heard {}
+    sw.should_be_enabled(around, mut heard)
+}
 
 fn SlatePaint.add(mut p: SlatePaint, node: u64, layer: i32, at: SlateGeo, clip: SlateClip, brush: UmgBrush, tint: UmgColor, enabled: bool) {
     p.drawn.push(SlateDrawn { kind: .Box, layer, at, clip, tint, disabled: !enabled, brush: brush.clone(), text: "", font: UmgFontInfo.default_ark(), unclipped: false, node, seen: clip })
@@ -657,7 +676,10 @@ fn SlatePaint.scroll_bar(mut p: SlatePaint, n: UmgWidgetNode, bar: SlateGeo, cli
     let thumb_brush = st.bar_thumb(n.live.bar_hovered, n.live.bar_dragged)
     // A border colours what is inside it once itself and once more as every element with one child does.
     let faint = UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, UMG_SCROLL_THUMB_FAINT * UMG_SCROLL_THUMB_FAINT)
-    let held = if n.live.bar_hovered || n.live.bar_dragged { 1.0f32 } else { UMG_SCROLL_THUMB_FAINT * UMG_SCROLL_THUMB_FAINT }
+    let sbar = blood_ark_functions.SScrollBar { b_is_hovered: n.live.bar_hovered, b_dragging_thumb: n.live.bar_dragged }
+    let heard = blood_ark_functions.Heard {}
+    let op = sbar.get_thumb_opacity(mut heard).a
+    let held = op * op
     let clear_thumb = UmgColor.rgba(1.0f32, 1.0f32, 1.0f32, held)
     for behind in [false, true] {
         let at = if behind { track.along(st.sideways, from + thumb, long - from - thumb) } else { track.along(st.sideways, 0.0f32, from) }
@@ -682,15 +704,23 @@ fn SlatePaint.arrange_scrolled(p: SlatePaint, doc: UmgDocument, n: UmgWidgetNode
     let along = -gone
     let (w, h, px, py) = (n.data_list_item_w, n.data_list_item_h, n.data_list_pad_x, n.data_list_pad_y)
     let m = if n.data_list_use_pad_as_margin { UmgMargin { left: px, top: py, right: px, bottom: py } } else { n.data_list_margin }
-    let across = std.num.min(shown.len(), cols).to_f32()
-    let (left, down) = (0.0f32, 0.0f32)
-    if !sideways {
-        let rest = g.w - (across * w + m.left + m.right + std.f32.max(across - 1.0f32, 0.0f32) * px)
-        if rest > 0.0f32 { left = match n.data_list_h_align { .Fill | .Center => rest * 0.5f32, .Right => rest, .Left => 0.0f32 } }
-    } else {
-        let rest = g.h - (across * h + m.top + m.bottom + std.f32.max(across - 1.0f32, 0.0f32) * py)
-        if rest > 0.0f32 { down = match n.data_list_v_align { .Fill | .Center => rest * 0.5f32, .Bottom => rest, .Top => 0.0f32 } }
+    let spanel = blood_ark_functions.SScrollPanel {
+        orientation: if sideways { 0u32 } else { 1u32 },
+        num_widgets_before_wrapping: cols.to_i32(),
+        widget_size_x: w,
+        widget_size_y: h,
+        widget_padding_x: px,
+        widget_padding_y: py,
+        use_widget_padding_as_margin: n.data_list_use_pad_as_margin,
+        widget_margin_left: m.left,
+        widget_margin_top: m.top,
+        widget_margin_right: m.right,
+        widget_margin_bottom: m.bottom,
+        widget_horizontal_alignment: match n.data_list_h_align { .Fill => 0u32, .Left => 1u32, .Center => 2u32, .Right => 3u32 },
+        widget_vertical_alignment: match n.data_list_v_align { .Fill => 0u32, .Top => 1u32, .Center => 2u32, .Bottom => 3u32 },
     }
+    let wrap_off = spanel.calculate_wrapping_alignment(blood_ark_functions.FVector2D { x: g.w, y: g.h }, shown.len().to_i32())
+    let (left, down) = (wrap_off.x, wrap_off.y)
     for i in 0u64..shown.len() {
         let id = shown[i]
         let c = doc.nodes[id]

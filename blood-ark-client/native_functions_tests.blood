@@ -215,4 +215,23 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
     let ch_col = blood_ark_functions.SWidget { visibility_value_value: 2u32, desired_size_x: 20.0f32, desired_size_y: 80.0f32 }
     let csz = sbox_d.compute_desired_size(ch_col, mut heard)
     assert csz.x == 0.0f32 && csz.y == 0.0f32
+
+    let gclip = blood_ark_functions.FGeometry {
+        absolute_position_x: 10.0f32, absolute_position_y: 20.0f32,
+        size_x: 100.0f32, size_y: 50.0f32, scale: 2.0f32,
+        accumulated_render_transform_m_m_0: 2.0f32, accumulated_render_transform_m_m_3: 2.0f32,
+        accumulated_render_transform_trans_x: 10.0f32, accumulated_render_transform_trans_y: 20.0f32,
+    }
+    let cr = gclip.get_clipping_rect(mut heard)
+    assert cr.left == 10.0f32 && cr.top == 20.0f32 && cr.right == 210.0f32 && cr.bottom == 120.0f32
+    let sr = gclip.get_clipping_rect_with_render_transform()
+    assert sr.left == 10.0f32 && sr.top == 20.0f32 && sr.right == 210.0f32 && sr.bottom == 120.0f32
+    assert (blood_ark_functions.SWidget { enabled_state_value: true }).should_be_enabled(true, mut heard)
+    assert !(blood_ark_functions.SWidget { enabled_state_value: false }).should_be_enabled(true, mut heard)
+    let sp = blood_ark_functions.SScrollPanel {
+        orientation: 1u32, num_widgets_before_wrapping: 2i32,
+        widget_size_x: 50.0f32, widget_size_y: 50.0f32, widget_horizontal_alignment: 2u32,
+    }
+    let woff = sp.calculate_wrapping_alignment(blood_ark_functions.FVector2D { x: 200.0f32, y: 100.0f32 }, 4i32)
+    assert std.f32.abs(woff.x - 50.0f32) < 0.001f32 && woff.y == 0.0f32
 }
