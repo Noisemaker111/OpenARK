@@ -91,6 +91,24 @@ pub fn day_cycle_is_daytime(current_time: f32, day_start: f32, day_end: f32, len
     dcm.is_daytime()
 }
 
+/// Computes skylight brightness using the lifted `ShooterGame.exe`
+/// `USkyLightComponent::ComputeLightBrightness` function (`blood_ark_functions`).
+/// @derived ShooterGame.exe USkyLightComponent::ComputeLightBrightness
+@budget(max_heap_allocs: 0)
+pub fn sky_light_component_brightness(intensity: f32, extra_intensity: f32) -> f32 {
+    let slc = blood_ark_functions.Nl_USkyLightComponent {
+        intensity,
+        extra_intensity,
+    }
+    let world = blood_ark_functions.Nl_UWorld {
+        searched_for_true_sky_actor_state: 1i32,
+        persistent_level: 0u64,
+    }
+    let actor = blood_ark_functions.Nl_AActor {}
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.u_sky_light_component_compute_light_brightness(slc, world, actor, mut h)
+}
+
 /// @derived ShooterGame.pdb FInterpCurve<float>::Eval
 @budget(max_heap_allocs: 0)
 pub fn eval_curve_f32(keys: [CurveKeyF32], t: f32) -> Option<f32> {

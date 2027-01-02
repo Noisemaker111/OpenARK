@@ -101,3 +101,56 @@ test "fx_proxy_custom_occlusion_bounds and fx_mesh_and_ribbon_flags match UE4 ma
     let (off1, act1, pre1) = fx_mesh_and_ribbon_flags(0i32, false, 2u8)
     assert off1 == 0i32 && !act1 && pre1
 }
+
+test "spot_light_cone_params, bounds_and_priority, and point_light_is_inverse_squared match UE4 math" {
+    assert point_light_is_inverse_squared(true)
+    assert !point_light_is_inverse_squared(false)
+
+    let (oa, cs, icd) = spot_light_cone_params(35.0f32, 0.8f32, 2.5f32)
+    assert std.f32.abs(oa - 35.0f32) < 1.0e-5f32
+    assert std.f32.abs(cs - 0.8f32) < 1.0e-5f32
+    assert std.f32.abs(icd - 2.5f32) < 1.0e-5f32
+
+    let (center, sp_r, hit_in, prio_in) = spot_light_bounds_and_priority(
+        math.Vec3.new(0.0f32, 0.0f32, 0.0f32),
+        math.Vec3.new(1.0f32, 0.0f32, 0.0f32),
+        10.0f32,
+        0.5f32,
+        0.8660254f32,
+        math.Vec3.new(5.0f32, 0.0f32, 0.0f32),
+        2.0f32,
+    )
+    assert std.f32.abs(center.x - 5.0f32) < 1.0e-4f32
+    assert sp_r > 8.6f32 && sp_r < 8.7f32
+    assert hit_in
+    assert prio_in > 0.0f32
+
+    let (_, _, hit_out, _) = spot_light_bounds_and_priority(
+        math.Vec3.new(0.0f32, 0.0f32, 0.0f32),
+        math.Vec3.new(1.0f32, 0.0f32, 0.0f32),
+        10.0f32,
+        0.5f32,
+        0.8660254f32,
+        math.Vec3.new(-20.0f32, 0.0f32, 0.0f32),
+        2.0f32,
+    )
+    assert !hit_out
+}
+
+test "static_mesh_proxy_flags, scene_renderer_should_render_translucency, ao_pass, and sky_light brightness" {
+    let (occ, over_lim, land_info, want_lim) = static_mesh_proxy_flags(false, 100.0f32, 121.0f32, true, true)
+    assert occ && over_lim && land_info && want_lim
+    let (occ2, over_lim2, land_info2, want_lim2) = static_mesh_proxy_flags(true, 100.0f32, 64.0f32, false, false)
+    assert !occ2 && !over_lim2 && !land_info2 && !want_lim2
+
+    assert !scene_renderer_should_render_translucency(0i32, 0i32, false)
+    assert scene_renderer_should_render_translucency(3i32, 0i32, false)
+    assert scene_renderer_should_render_translucency(0i32, 1i32, false)
+    assert scene_renderer_should_render_translucency(0i32, 0i32, true)
+
+    let (clear_bind, arr_sz, samples) = ao_pass_output_clear_binding(0u32)
+    assert clear_bind == 1u32 && arr_sz == 1u32 && samples == 1u16
+
+    assert std.f32.abs(sky_light_component_brightness(2.5f32, 4.0f32) - 10.0f32) < 1.0e-4f32
+    assert sky_light_component_brightness(0.0f32, 4.0f32) == 0.0f32
+}

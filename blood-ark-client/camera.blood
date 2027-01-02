@@ -2441,3 +2441,116 @@ pub fn material_needs_scene_textures(shader_map_ptr: u64, needs_textures: bool) 
     }
     mat.needs_scene_textures(sm)
 }
+
+/// Checks whether a point light uses inverse-squared falloff via lifted `ShooterGame.exe`
+/// `FPointLightSceneProxyBase::IsInverseSquared`.
+/// @derived ShooterGame.exe FPointLightSceneProxyBase::IsInverseSquared
+@budget(max_heap_allocs: 0)
+pub fn point_light_is_inverse_squared(inverse_squared: bool) -> bool {
+    blood_ark_functions.FPointLightSceneProxyBase { b_inverse_squared: inverse_squared }.is_inverse_squared()
+}
+
+/// Queries a spotlight's outer cone angle and light-shaft cone params via lifted `ShooterGame.exe`
+/// `FSpotLightSceneProxy`.
+/// @derived ShooterGame.exe FSpotLightSceneProxy::GetOuterConeAngle
+@budget(max_heap_allocs: 0)
+pub fn spot_light_cone_params(outer_angle: f32, cos_shaft: f32, inv_cos_diff: f32) -> (f32, f32, f32) {
+    let sl = blood_ark_functions.FSpotLightSceneProxy {
+        outer_cone_angle: outer_angle,
+        cos_light_shaft_cone_angle: cos_shaft,
+        inv_cos_light_shaft_cone_difference: inv_cos_diff,
+    }
+    let shaft = sl.get_light_shaft_cone_params()
+    (sl.get_outer_cone_angle(), shaft.x, shaft.y)
+}
+
+/// Computes a spotlight's bounding sphere and checks bounds intersection/priority via lifted `ShooterGame.exe`
+/// `FSpotLightSceneProxy`.
+/// @derived ShooterGame.exe FSpotLightSceneProxy::GetBoundingSphere
+@budget(max_heap_allocs: 0)
+pub fn spot_light_bounds_and_priority(
+    light_pos: math.Vec3,
+    forward: math.Vec3,
+    radius: f32,
+    cos_outer: f32,
+    sin_outer: f32,
+    bounds_origin: math.Vec3,
+    bounds_radius: f32,
+) -> (math.Vec3, f32, bool, f32) {
+    let sl = blood_ark_functions.FSpotLightSceneProxy {
+        radius,
+        cos_outer_cone: cos_outer,
+        sin_outer_cone: sin_outer,
+        light_to_world_m_12: light_pos.x,
+        light_to_world_m_13: light_pos.y,
+        light_to_world_m_14: light_pos.z,
+        world_to_light_m_0: forward.x,
+        world_to_light_m_4: forward.y,
+        world_to_light_m_8: forward.z,
+    }
+    let sp = sl.get_bounding_sphere()
+    let bsb = blood_ark_functions.FBoxSphereBounds {
+        origin_x: bounds_origin.x,
+        origin_y: bounds_origin.y,
+        origin_z: bounds_origin.z,
+        sphere_radius: bounds_radius,
+    }
+    let ref_v = blood_ark_functions.FVector { x: bounds_origin.x, y: bounds_origin.y, z: bounds_origin.z }
+    (math.Vec3.new(sp.center_x, sp.center_y, sp.center_z), sp.w, sl.affects_bounds(bsb), sl.get_sort_priority(ref_v))
+}
+
+/// Queries static mesh proxy occlusion, shadow distance limit, and landscape-info flags via lifted
+/// `ShooterGame.exe` `FStaticMeshSceneProxy`.
+/// @derived ShooterGame.exe FStaticMeshSceneProxy::IsOverDirectionalShadowDistanceLimit
+@budget(max_heap_allocs: 0)
+pub fn static_mesh_proxy_flags(
+    disable_depth_test: bool,
+    limit_sq: f32,
+    dist_sq: f32,
+    render_landscape_info: bool,
+    use_dir_limit: bool,
+) -> (bool, bool, bool, bool) {
+    let sm = blood_ark_functions.FStaticMeshSceneProxy {
+        material_relevance_b_disable_depth_test: disable_depth_test,
+        directional_shadow_distance_limit_squared: limit_sq,
+        b_render_landscape_info: render_landscape_info,
+        b_use_directional_shadow_distance_limit: use_dir_limit,
+    }
+    (
+        sm.can_be_occluded(),
+        sm.is_over_directional_shadow_distance_limit(dist_sq),
+        sm.supports_landscape_info_drawing(),
+        sm.wants_directional_shadow_distance_limit(),
+    )
+}
+
+/// Checks whether a scene renderer needs to run translucency passes via lifted `ShooterGame.exe`
+/// `FSceneRenderer::ShouldRenderTranslucency`.
+/// @derived ShooterGame.exe FSceneRenderer::ShouldRenderTranslucency
+pub fn scene_renderer_should_render_translucency(
+    sorted_prims: i32,
+    separate_prims: i32,
+    has_view_mesh_elements: bool,
+) -> bool {
+    let views: Vec<blood_ark_functions.FViewInfo> = [
+        blood_ark_functions.FViewInfo {
+            translucent_prim_set_sorted_prims_count: sorted_prims,
+            translucent_prim_set_sorted_separate_translucency_prims_count: separate_prims,
+            b_has_translucent_view_mesh_elements: has_view_mesh_elements,
+        },
+    ]
+    let sr = blood_ark_functions.FSceneRenderer {
+        views_count: views.len().to_i32(),
+        views,
+    }
+    sr.should_render_translucency()
+}
+
+/// Queries the ambient occlusion post-process output descriptor defaults via lifted `ShooterGame.exe`
+/// `FRCPassPostProcessAmbientOcclusion::ComputeOutputDesc`.
+/// @derived ShooterGame.exe FRCPassPostProcessAmbientOcclusion::ComputeOutputDesc
+@budget(max_heap_allocs: 0)
+pub fn ao_pass_output_clear_binding(input_idx: u32) -> (u32, u32, u16) {
+    let desc = blood_ark_functions.FRCPassPostProcessAmbientOcclusion {}.compute_output_desc(input_idx)
+    (desc.clear_value_color_binding, desc.array_size, desc.num_samples)
+}
