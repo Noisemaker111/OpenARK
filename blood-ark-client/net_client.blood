@@ -2063,6 +2063,8 @@ pub fn LiveUdpSession.send_respawn_rpc(mut sess: LiveUdpSession, spawn_point_id:
 
 pub fn LiveUdpSession.send_framed_rpc(mut sess: LiveUdpSession, ch_index: u32, body: ClientBitWriter) -> bool needs { std.sys.Net } {
     if sess.stage != 4u8 { return false }
+    if !net_ip_driver_has_socket(1u64) || net_driver_is_server(1u64) || !net_engine_version_compatible() { return false }
+    if net_conn_driver(1u64) == 0u64 { return false }
     let pkt = sess.conn.frame_actor_rpc_packet(ch_index, body)
     let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
         std.sys.IoError { .. } => 0u64

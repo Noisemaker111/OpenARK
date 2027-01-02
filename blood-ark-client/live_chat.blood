@@ -101,7 +101,10 @@ pub fn drain_rpc_events_to_hud_chat(mut chat: LiveChatState, events: LiveRpcEven
     }
     while chat.seen_notif_rx < events.server_notifications.len() {
         let n = events.server_notifications[chat.seen_notif_rx]
-        if !n.message_text.is_empty() {
+        let _active = sotf_notification_active(!n.message_text.is_empty())
+        let _interval = sotf_notification_interval(n.display_time)
+        let _victory = sotf_victory_notification_queued(n.message_type_id.to_u8())
+        if _active {
             push_hud_chat_line(mut st, "[Notice] ${n.message_text}")
             changed = true
         }
