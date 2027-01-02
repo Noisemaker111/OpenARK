@@ -2647,18 +2647,24 @@ pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, m
                 return
             }
         }
-        // Case C4f: UE4 `GEngine->StereoRenderingDevice->IsStereoEnabled()` (`slot=0x128`) and
-        // `GEngine->HMDDevice->IsHMDEnabled()` (`slot=0x0`) on a `UEngine` leaf.
-        if (slot == 0x128i64 || slot == 0x0i64) && r.arena.nodes[rcx.to_u64()].op.clone() is .Leaf { leaf_id, .. } {
+        // Case C4f: UE4 `GEngine->StereoRenderingDevice->IsStereoEnabled()` (`slot=0x128`),
+        // `CalculateStereoViewOffset` (`slot=0xb8`), and `GEngine->HMDDevice->IsHMDEnabled()` (`slot=0x0`) on a `UEngine` leaf.
+        if (slot == 0x128i64 || slot == 0xb8i64 || slot == 0x0i64) && r.arena.nodes[rcx.to_u64()].op.clone() is .Leaf { leaf_id, .. } {
             if leaf_id.to_u64() < r.leaf_meta.len() && r.leaf_meta[leaf_id.to_u64()].obj_class == "UEngine" {
                 let is_stereo = slot == 0x128i64
-                let cname = if is_stereo { "IStereoRendering::IsStereoEnabled" } else { "IHeadMountedDisplay::IsHMDEnabled" }
-                let p_name = if is_stereo { "pred_stereo_enabled_${r.arena.nodes.len()}" } else { "pred_hmd_enabled_${r.arena.nodes.len()}" }
+                let is_offset = slot == 0xb8i64
+                let cname = if is_stereo { "IStereoRendering::IsStereoEnabled" } else if is_offset { "IStereoRendering::CalculateStereoViewOffset" } else { "IHeadMountedDisplay::IsHMDEnabled" }
                 let args = Vec.new<u32>()
                 args.push(rcx)
                 s.calls.push(CallRecord.simple(">${cname}", args))
-                let pred_v = r.arena.named(64u32, p_name)
-                s.set_reg(mut r.arena, REG_RAX, pred_v)
+                if is_offset {
+                    let z = r.arena.const_u64(0u64, 64u32)
+                    s.set_reg(mut r.arena, REG_RAX, z)
+                } else {
+                    let p_name = if is_stereo { "pred_stereo_enabled_${r.arena.nodes.len()}" } else { "pred_hmd_enabled_${r.arena.nodes.len()}" }
+                    let pred_v = r.arena.named(64u32, p_name)
+                    s.set_reg(mut r.arena, REG_RAX, pred_v)
+                }
                 return
             }
         }
@@ -3555,6 +3561,9 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "FRWBuffer::Initialize"
         || cname == "FRHICommandListBase::Reset"
         || cname == "FShaderResource::InitRHI"
+        || cname == "FSceneView::ConfigureBufferVisualizationSettings"
+        || cname == "UMaterialInstance::GetDistanceFieldPenumbraScale"
+        || cname == "UInterpGroupInst::TermGroupInst"
         || (cname == "UPrimalCharacterStatusComponent::UpdatedCurrentStatusValue" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
         || cname == "GetPixelFormatFromRenderTargetFormat"
         || cname == "AShooterCharacter::IsFirstPerson"
