@@ -1345,7 +1345,7 @@ pub fn ArkNativeHost.get_actor_rotation(host: ArkNativeHost, id: ObjectId) -> Ro
 }
 
 pub fn ArkNativeHost.set_actor_rotation(mut host: ArkNativeHost, id: ObjectId, rot: Rotator) {
-    let q = if rot.pitch == 0.0f32 && rot.yaw == 0.0f32 && rot.roll == 0.0f32 { Quat.identity() } else { rotator_to_quat(rot) }
+    let q = rotator_to_quat(rot)
     let tf = match host.transforms.remove(id.id) {
         .Some(cur) => Transform { rotation: q, translation: cur.translation, scale3d: cur.scale3d }
         .None => Transform { rotation: q, translation: Vec3.zero(), scale3d: Vec3.one() }
@@ -1387,11 +1387,7 @@ pub fn ArkNativeHost.get_actor_transform(host: ArkNativeHost, id: ObjectId) -> T
                 }
             }
             if has_rel {
-                let q = if rel_rot.pitch == 0.0f32 && rel_rot.yaw == 0.0f32 && rel_rot.roll == 0.0f32 {
-                    Quat.new(0.0f32, 0.0f32, 0.0f32, 1.0f32)
-                } else {
-                    rotator_to_quat(rel_rot)
-                }
+                let q = rotator_to_quat(rel_rot)
                 let own = Transform { rotation: q, translation: rel_loc, scale3d: rel_scale }
                 return compose_transforms(own, parent_tf)
             }

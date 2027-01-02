@@ -643,6 +643,7 @@ fn ArkNativeHost.world_answer(mut host: ArkNativeHost, target: Option<ObjectId>,
                 host.keep(shot, "DamageCauser", .Object(.Some(by)))
             }
             host.init_shot_velocity(shot, vel, 0.0f32)
+            let _ = host.begin_life(shot)
             .None
         }
         // @derived ShooterGameServer.pdb UVictoryCore::CalculateGPSCoordinates (0x12ecbf0)
