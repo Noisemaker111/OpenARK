@@ -53,7 +53,7 @@ fn AskedHunters.answer(mut h: AskedHunters, mut d: AskedDamage, roots: ArkMapRoo
     ai.traits.weighs_anger = q.inputs[5] != "0"
     let worth = if name == "Player" { TargetTraits.plain() } else if player { TargetTraits { desirability: LOGGED_OUT_DESIRABILITY, ..TargetTraits.plain() } } else { h.of(roots, prey).traits }
     if !player && name != "itself" {
-        if d.prey_desirability(roots, prey, hunter) is .Some(bp_d) {
+        if d.prey_desirability(roots, prey, hunter, answer_f32(q.inputs[4])) is .Some(bp_d) {
             if bp_d < 0.0f32 { return [bp_d] }
             worth.desirability = bp_d
         }

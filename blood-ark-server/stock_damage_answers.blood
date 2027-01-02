@@ -181,7 +181,7 @@ fn AskedDamage.override_wander(mut d: AskedDamage, roots: ArkMapRoots, pkg: str,
 }
 
 /// Runs `APrimalDinoCharacter::BPGetTargetingDesirability(Attacker)` via `blood-ark-bpvm` when `bUseBPGetTargetingDesirability` is set on `prey`.
-fn AskedDamage.prey_desirability(mut d: AskedDamage, roots: ArkMapRoots, prey: str, hunter: str) -> Option<f32> needs { std.sys.Fs } {
+fn AskedDamage.prey_desirability(mut d: AskedDamage, roots: ArkMapRoots, prey: str, hunter: str, anger: f32) -> Option<f32> needs { std.sys.Fs } {
     if prey.is_empty() { return .None }
     let has = match d.desir_has_bp_cache.lookup(prey) {
         .Some(v) => v
@@ -202,10 +202,16 @@ fn AskedDamage.prey_desirability(mut d: AskedDamage, roots: ArkMapRoots, prey: s
     let victim = rt.spawn_bp_actor(class_name_of(prey), Vec3.zero(), .None)
     let by_class = if !hunter.is_empty() && rt.host.memory.classes.contains(ascii_lower_str(class_name_of(hunter))) { class_name_of(hunter) } else { "PrimalDinoCharacter" }
     let attacker = rt.spawn_bp_actor(by_class, Vec3.zero(), .None)
+    let ctrl = rt.spawn_bp_actor("PrimalDinoAIController", Vec3.zero(), .None)
+    rt.host.keep(attacker, "Controller", .Object(.Some(ctrl)))
+    let mind = blood_ark_bpvm.AiControllerState.new()
+    if anger > 0.0f32 { mind.aggro.push((victim.id, anger)) }
+    rt.host.ai_controllers.insert(ctrl.id, move mind)
     let out: Option<f32> = match rt.host.raise_if(victim, "bUseBPGetTargetingDesirability", "BPGetTargetingDesirability", [.Object(.Some(attacker))]) {
         .Some(v) => .Some(v.as_f32())
         .None => .None
     }
+    rt.host.destroy_actor(ctrl)
     rt.host.destroy_actor(attacker)
     rt.host.destroy_actor(victim)
     let _ = rt.host.flush_pending_kill()
