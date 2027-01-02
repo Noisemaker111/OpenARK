@@ -2997,7 +2997,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         return true
     }
     if cname == "_vsnwprintf" || cname == "_vsnprintf" || cname == "_vswprintf_c_l" || cname == "DecodePointer"
-        || cname == "QueryPerformanceCounter" || cname == "GetCurrentThreadId" || cname == "GetCurrentProcessId" || cname == "TlsAlloc" || cname == "GetLastError" || cname == "Sleep" || cname == "MessageBoxW" || cname == "MessageBoxA"
+        || cname == "QueryPerformanceCounter" || cname == "GetCurrentThreadId" || cname == "GetCurrentProcessId" || cname == "TlsAlloc" || cname == "GetLastError" || cname == "Sleep" || cname == "MessageBoxW" || cname == "MessageBoxA" || cname == "PostQuitMessage"
         || cname == "atexit" || cname == "_onexit" || cname == "IsDebuggerPresent"
         || cname.starts_with("ucln_")
         || cname.starts_with("icu_53::")
@@ -3572,6 +3572,14 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "FRWBuffer::Initialize"
         || cname == "FRHICommandListBase::Reset"
         || cname == "FShaderResource::InitRHI"
+        || cname == "FGlobalBoundShaderStateResource::GetInitializedRHI"
+        || cname == "FFileManagerGeneric::DefaultConvertToRelativePath"
+        || cname == "UShooterGameViewportClient::GetOpenedScenes"
+        || cname == "UMaterialInstance::GetSubsurfaceProfile_Internal"
+        || (cname == "UPrimalItem::GetItemStatModifier" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "UPrimalCharacterStatusComponent::UpdateWeightStat" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "UPrimalItem::AddAttachments" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "APrimalDinoCharacter::ClearMountCharacter" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
         || cname == "FSceneView::ConfigureBufferVisualizationSettings"
         || cname == "UMaterialInstance::GetDistanceFieldPenumbraScale"
         || cname == "UInterpGroupInst::TermGroupInst"
