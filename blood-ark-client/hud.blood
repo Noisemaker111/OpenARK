@@ -134,6 +134,7 @@ pub struct HudUiState {
     pub radial: HudRadialState
     pub radial_sel: i32
     pub equipped_armor_rating: f32 = 0.0f32
+    pub inventory_item_count: i32 = 0i32
     pub submenu: LiveSubMenuState = LiveSubMenuState.new()
     pub respawn: RespawnScreenState = RespawnScreenState.closed()
     pub corpse: CorpseBeaconState = CorpseBeaconState.none()
@@ -278,12 +279,16 @@ pub fn sync_hud_from_live_session(
         hud.hud_state.torpor = status.current_torpor
         hud.hud_state.max_torpor = status.max_torpor
         hud.hud_state.torpor_pct = hud_percent_status_value(status.current_torpor, status.max_torpor)
-        let total_lvl = status.base_level + status.extra_level.to_i32()
+        let (total_lvl, _, _, _, xp_cap) = primal_status_level_and_craft(status.base_level, status.extra_level.to_i32(), 0.0f32, 0.0f32)
         let lvl = if total_lvl > 0i32 { total_lvl.to_f32() } else { 1.0f32 }
-        let xp_next = 10.0f32 * lvl * lvl
+        let xp_next = if xp_cap > 0.0f32 { xp_cap } else { 10.0f32 * lvl * lvl }
+        let (_, _, hp_pct, _, _) = primal_status_direct_and_points(hud.hud_state.values.health, hud.hud_state.most.health, 0i32)
+        if hud.hud_state.most.health > 0.0f32 { hud.hud_state.stats.health = hp_pct }
         hud.hud_state.xp = status.experience_points
         hud.hud_state.xp_next = xp_next
         hud.hud_state.xp_pct = if xp_next > 0.0f32 { std.f32.clamp(status.experience_points / xp_next, 0.0f32, 1.0f32) } else { 0.0f32 }
+        let (_, _, _, _, inv_count, _, _, _) = primal_inventory_caps_and_flags(true, 0i32, inv_items.len().to_i32(), 0i32, 300i32, 0i32)
+        hud.hud_state.inventory_item_count = inv_count
     }
     for slot_ref in mut hud.hud_state.hotbar_slots {
         slot_ref = HudHotbarSlotEntry { icon_vpath: "", quantity: 0u32, durability_pct: -1.0f32 }
