@@ -3788,6 +3788,31 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "UUI_Hub::RemoveFromViewport"
         || cname == "USkinnedMeshComponent::GetSocketTransform"
         || cname == "UImage::SetBrushFromTexture"
+        || cname == "UImage::SetBrushFromMaterial"
+        || cname == "SWidget::SetVisibility"
+        || cname == "FWindowsPlatformFile::IterateDirectory"
+        || cname == "FWindowsPlatformFile::DeleteDirectory"
+        || cname == "ResetLoaders"
+        || cname == "SScrollBox::RemoveSlot"
+        || cname == "SBoxPanel::RemoveSlot"
+        || cname == "FString::ToUpper"
+        || cname == "FICUBreakIteratorManager::CreateLineBreakIterator"
+        || cname == "USlider::GetValue"
+        || (cname == "UPrimalUI::HandleGamepadReleased" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "APrimalDinoCharacter::SetBabyAge" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "UUI_ListSessions::ClickedButton" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "UUI_ListSessions::AddSessionEntry" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "AShooterPlayerState::HasEngram" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "UCharacterMovementComponent::ShouldJumpOutOfWater" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "APlayerController::IsSplitscreenPlayer" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "UUI_Inventory::OnFolderNameCommited" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "AShooterPlayerController::UnlockExplorerNote" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname.starts_with("TSet<") && cname.contains("::FindId") && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname.starts_with("FDataStore<") && cname.contains("::SaveDataToStore"))
+        || (cname == "APrimalCharacter::IsRunning" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "APrimalDinoCharacter::GetBabyCuddleFood" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "APrimalDinoCharacter::GetCurrentDinoName" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "AShooterPlayerController::SetupInputComponent" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
         || cname == "UScrollBox::ScrollBy"
         || cname == "UPrimalInventoryComponent::GetIndirectTorpidityIncreaseMultiplierScale"
         || cname == "UStatWidget::Refresh"
@@ -3828,6 +3853,29 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "AActor::MulticastDrawDebugCapsule_Implementation"
         || (cname.starts_with("TAttribute<") && cname.contains("::TAttribute<"))
         || cname == "UE4Function_Private::FFunctionStorage::GetBoundObject"
+        || (cname.starts_with("TSizedInlineAllocator<") && cname.contains("::~ForElementType<"))
+        || (cname.starts_with("std::map<") && cname.contains("::operator[]"))
+        || cname == "FWindowsPlatformFile::NormalizeDirectory"
+        || cname == "FParse::Line"
+        || cname == "FCanvas::DrawTile"
+        || cname == "GetGlobalShaderMap"
+        || cname == "SProgressBar::SetFillColorAndOpacity"
+        || cname == "UMaterialInstance::SetVectorParameterValueInternal"
+        || cname == "UMaterialInstance::SetScalarParameterValueInternal"
+        || (cname == "FBPNetExecParams::operator=" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "APlayerController::GetActorEyesViewPoint" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "APlayerController::ProcessForceFeedback" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "AActor::GetComponents" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "APrimalCharacter::InitRagdollReplication" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "USkeletalMeshComponent::UpdateRBJointMotors" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "UUI_DepthOfFieldMenu::GetNumericValue" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "UUI_DyeItem::GetTargetPaintingComponent" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "UUI_DyeItem::GetTargetCanBePainted" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "UUI_DyeItem::RemoveFromViewport" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "AShooterGameMode::GetSaveDirectoryName" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "UUI_ListSessions::AddToViewport" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "AShooterCharacter::ClearRidingDino" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "UPrimalItem::UsesDurability" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
         || (cname == "USkeletalMeshComponent::FillSpaceBases" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
         || cname == "AShooterGameMode::IsTribeWar"
         || cname == "LegacyShaderPlatformToShaderFormat"

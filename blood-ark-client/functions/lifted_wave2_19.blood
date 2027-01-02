@@ -1,0 +1,1666 @@
+/// Made by `stock-answers/native-lifter` from the machine code of ARK's own client (wave 2).
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_functions
+
+priv struct NlS_a_shooter_weapon_flame_thrower_tick_shoot_fx_implementation {
+    pub b16: bool = false
+    pub v71: u64 = 0u64
+    pub v72: u64 = 0u64
+    pub v73: u64 = 0u64
+    pub b74: bool = false
+    pub v76: u32 = 0u32
+    pub v78: u64 = 0u64
+    pub v83: u64 = 0u64
+    pub v84: u64 = 0u64
+    pub b88: bool = false
+    pub v114: u64 = 0u64
+    pub b141: bool = false
+    pub v142: u64 = 0u64
+    pub v150: u64 = 0u64
+    pub v169: u64 = 0u64
+    pub b170: bool = false
+    pub v214: u64 = 0u64
+    pub v961: u64 = 0u64
+    pub v963: u64 = 0u64
+    pub v1127: u64 = 0u64
+    pub v1197: u64 = 0u64
+    pub v1199: u64 = 0u64
+    pub v1201: u64 = 0u64
+    pub b1281: bool = false
+    pub b1433: bool = false
+    pub b1434: bool = false
+    pub b1435: bool = false
+    pub b1436: bool = false
+    pub b1437: bool = false
+    pub b1438: bool = false
+    pub b1439: bool = false
+    pub b1440: bool = false
+    pub b1441: bool = false
+    pub b1442: bool = false
+    pub b1443: bool = false
+    pub b1444: bool = false
+    pub b1445: bool = false
+    pub b1446: bool = false
+    pub b1447: bool = false
+    pub b1448: bool = false
+    pub b1449: bool = false
+    pub b1450: bool = false
+    pub b1451: bool = false
+    pub b1452: bool = false
+    pub b1453: bool = false
+    pub b1454: bool = false
+    pub b1455: bool = false
+    pub b1456: bool = false
+    pub b1457: bool = false
+    pub b1458: bool = false
+    pub b1459: bool = false
+    pub b1460: bool = false
+    pub b1461: bool = false
+    pub b1462: bool = false
+    pub b1463: bool = false
+    pub b1464: bool = false
+    pub b1465: bool = false
+    pub b1466: bool = false
+    pub b1467: bool = false
+    pub b1468: bool = false
+    pub b1469: bool = false
+    pub b1470: bool = false
+    pub b1471: bool = false
+    pub b1472: bool = false
+    pub b1473: bool = false
+    pub b1474: bool = false
+    pub b1475: bool = false
+    pub b1476: bool = false
+    pub b1477: bool = false
+    pub b1478: bool = false
+    pub b1479: bool = false
+    pub b1480: bool = false
+    pub b1481: bool = false
+    pub b1482: bool = false
+    pub b1483: bool = false
+    pub b1484: bool = false
+    pub b1485: bool = false
+    pub b1486: bool = false
+    pub b1487: bool = false
+    pub b1488: bool = false
+    pub b1489: bool = false
+    pub b1490: bool = false
+    pub b1491: bool = false
+    pub b1492: bool = false
+    pub b1493: bool = false
+    pub b1494: bool = false
+    pub b1495: bool = false
+    pub b1496: bool = false
+    pub b1497: bool = false
+    pub b1498: bool = false
+    pub b1499: bool = false
+    pub b1500: bool = false
+    pub b1501: bool = false
+    pub b1502: bool = false
+    pub b1503: bool = false
+    pub b1504: bool = false
+    pub b1505: bool = false
+    pub b1506: bool = false
+    pub b1507: bool = false
+    pub b1508: bool = false
+    pub b1509: bool = false
+    pub b1510: bool = false
+    pub b1511: bool = false
+    pub b1512: bool = false
+    pub b1513: bool = false
+    pub b1514: bool = false
+    pub b1515: bool = false
+    pub b1516: bool = false
+    pub b1517: bool = false
+    pub b1518: bool = false
+    pub b1519: bool = false
+    pub b1520: bool = false
+    pub b1521: bool = false
+    pub b1522: bool = false
+    pub b1523: bool = false
+    pub b1524: bool = false
+    pub b1525: bool = false
+    pub b1526: bool = false
+    pub b1527: bool = false
+    pub b1528: bool = false
+    pub b1529: bool = false
+    pub b1530: bool = false
+    pub b1531: bool = false
+    pub b1532: bool = false
+    pub b1533: bool = false
+    pub b1534: bool = false
+    pub b1535: bool = false
+    pub b1536: bool = false
+    pub b1537: bool = false
+    pub b1538: bool = false
+    pub b1539: bool = false
+    pub b1540: bool = false
+    pub b1541: bool = false
+    pub b1542: bool = false
+    pub b1543: bool = false
+    pub b1544: bool = false
+    pub b1545: bool = false
+    pub b1546: bool = false
+    pub b1547: bool = false
+    pub b1548: bool = false
+    pub b1549: bool = false
+    pub b1550: bool = false
+    pub b1551: bool = false
+    pub b1552: bool = false
+    pub b1553: bool = false
+    pub b1554: bool = false
+    pub b1555: bool = false
+    pub b1556: bool = false
+    pub b1557: bool = false
+    pub b1558: bool = false
+    pub b1559: bool = false
+    pub b1560: bool = false
+    pub b1561: bool = false
+    pub b1562: bool = false
+    pub v1639: u64 = 0u64
+    pub v1640: u32 = 0u32
+    pub v1641: u64 = 0u64
+    pub b1642: bool = false
+    pub b1643: bool = false
+    pub b1644: bool = false
+    pub b1645: bool = false
+    pub b1646: bool = false
+    pub b1647: bool = false
+    pub b1648: bool = false
+    pub b1649: bool = false
+    pub b1650: bool = false
+    pub b1651: bool = false
+    pub b1652: bool = false
+    pub b1653: bool = false
+    pub b1654: bool = false
+    pub b1655: bool = false
+    pub b1656: bool = false
+    pub b1657: bool = false
+    pub b1658: bool = false
+    pub b1659: bool = false
+    pub b1660: bool = false
+    pub b1661: bool = false
+    pub b1662: bool = false
+    pub b1663: bool = false
+    pub b1664: bool = false
+    pub b1665: bool = false
+    pub b1666: bool = false
+    pub b1667: bool = false
+    pub b1668: bool = false
+    pub b1669: bool = false
+    pub b1670: bool = false
+    pub b1671: bool = false
+    pub b1672: bool = false
+    pub b1673: bool = false
+    pub b1674: bool = false
+    pub b1675: bool = false
+    pub b1676: bool = false
+    pub b1677: bool = false
+    pub b1678: bool = false
+    pub b1679: bool = false
+    pub b1680: bool = false
+    pub b1681: bool = false
+    pub b1682: bool = false
+    pub b1683: bool = false
+    pub b1684: bool = false
+    pub b1685: bool = false
+    pub b1686: bool = false
+    pub b1687: bool = false
+    pub b1688: bool = false
+    pub b1689: bool = false
+    pub b1690: bool = false
+    pub b1691: bool = false
+    pub b1692: bool = false
+    pub b1693: bool = false
+    pub b1694: bool = false
+    pub b1695: bool = false
+    pub b1696: bool = false
+    pub b1697: bool = false
+    pub b1698: bool = false
+    pub b1699: bool = false
+    pub b1700: bool = false
+    pub b1701: bool = false
+    pub b1702: bool = false
+    pub b1703: bool = false
+    pub b1704: bool = false
+    pub b1705: bool = false
+    pub b1706: bool = false
+    pub b1707: bool = false
+    pub b1708: bool = false
+    pub b1709: bool = false
+    pub b1710: bool = false
+    pub b1711: bool = false
+    pub b1712: bool = false
+    pub b1713: bool = false
+    pub b1714: bool = false
+    pub b1715: bool = false
+    pub b1716: bool = false
+    pub b1717: bool = false
+}
+
+priv fn a_shooter_weapon_flame_thrower_tick_shoot_fx_implementation_s0(this: AShooterWeapon_FlameThrower, n1_38: UPrimalItem, n1_16: AShooterCharacter, world: UWorld, n14_17: AController, n1_40: Double, e_37_96: APrimalDinoCharacter, n14_17_a_shooter_player_controller: AShooterPlayerController, pred_is_local_39332: u64, n1_0: APawn, n26_44: AShooterPlayerController, n27_45: AShooterPlayerCameraManager, e_33_66: APrimalCharacter, n26_70: USceneComponent, n15_104: APrimalCharacter, n40_105: USceneComponent, n16_129: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics, n43_142: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_145: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_148: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_151: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_154: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_157: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_160: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_163: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n16_309: UNetDriver, arr_6334_u64: Vec<u64>, arr_17666_i32: Vec<i32>, arr_17666_u64: Vec<u64>, arr_6339_i32: Vec<i32>, arr_6339_u64: Vec<u64>, world_ptr: u64, engine_ptr: u64, program: ArkProgram, round2_15: u64, round3_84: u64, round2_14: u64, round3_77: u64, round3_80: u64, round3_83: u64, mut st: NlS_a_shooter_weapon_flame_thrower_tick_shoot_fx_implementation, heard: Heard) {
+    let (b1, v2, b3, b4, b5, b6, b7, b8, b9, b10, b11, v12, b13, b14, b15, b16, b17, b18, b19, v20, b21, b22, b23, b24, b25, v26, v27, v28, v29, v30, v31, v32, v33, v34, v35, v36, v37, v38, v39, v40) = ((this.instigator == 0u64), ((this.melee_swing_hurt_list_data >> 0u64) & 255u64).to_u8(), (this.my_pawn == 0u64), (n1_16.controller == 0u64), (world.net_mode != 0u8), (world.net_mode == 3u8), (n14_17.remote_role == 2u8), (n14_17.role == 3u8), (this.role == 3u8), (0i32 < this.current_ammo_in_clip), (world.net_mode == 1u8), (if (0i32 < this.cached_shots_count) { std.f64.to_bits(n1_40.value) } else { 0u64 }), (this.cached_shots_count == 0i32), (ark_place(4, -2176) < this.cached_shots_data), (ark_place(4, -2176) < this.cached_shots_data.wrapping_add(((this.cached_shots_room.to_i64().to_u64() & 0x1fffffffffffffffu64) << 3u64))), (ark_place(4, -3224).to_u32() == 0u32), (n1_16.riding_dino_object_serial_number == 0i32), !((n1_16.riding_dino_object_index.to_u32() & 0x80000000u32) != 0u32), (n1_16.riding_dino_object_index < program.gu_object_array_obj_objects_num_elements), (if ((n1_16.riding_dino_object_index.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32(), (n14_17_a_shooter_player_controller.pawn == 0u64), heard.is_a(n14_17_a_shooter_player_controller.pawn, "APrimalCharacter"), (world.internal_simple_octree == 0u64), (pred_is_local_39332.to_u8() == 0u8), (this.melee_swing_hurt_list_room == 0i32), ((this.melee_swing_hurt_list_data >> 8u64) & 255u64).to_u8(), ((this.melee_swing_hurt_list_data >> 16u64) & 255u64).to_u8(), ((this.melee_swing_hurt_list_data >> 24u64) & 255u64).to_u8(), ((this.melee_swing_hurt_list_data >> 32u64) & 255u64).to_u8(), ((this.melee_swing_hurt_list_data >> 40u64) & 255u64).to_u8(), ((this.melee_swing_hurt_list_data >> 48u64) & 255u64).to_u8(), ((this.melee_swing_hurt_list_data >> 56u64) & 255u64).to_u8(), ((this.melee_swing_hurt_list_count.to_u32() >> 0u32) & 255u32).to_u8(), ((this.melee_swing_hurt_list_count.to_u32() >> 8u32) & 255u32).to_u8(), ((this.melee_swing_hurt_list_count.to_u32() >> 16u32) & 255u32).to_u8(), ((this.melee_swing_hurt_list_count.to_u32() >> 24u32) & 255u32).to_u8(), ((std.f64.to_bits(n1_40.value) >> 0u64) & 255u64).to_u8(), std.f64.to_bits((n1_40.value - this.weapon_config_time_between_shots.to_f64())), ((std.f64.to_bits(n1_40.value) >> 8u64) & 255u64).to_u8(), ((std.f64.to_bits(n1_40.value) >> 16u64) & 255u64).to_u8())
+    let (v41, v42, v43, v44, v45, v46, b47, b48, b49, b50, b51, b52, b53, b54, b55, b56, b57, v58, b59, v60, v61, v62, v63, v64, v65, v66, v67, v68, v69, v70, v71, v72, v73, b74, b75, v76, v77, v78, v79, v80) = (((std.f64.to_bits(n1_40.value) >> 24u64) & 255u64).to_u8(), ((std.f64.to_bits(n1_40.value) >> 32u64) & 255u64).to_u8(), ((std.f64.to_bits(n1_40.value) >> 40u64) & 255u64).to_u8(), ((std.f64.to_bits(n1_40.value) >> 48u64) & 255u64).to_u8(), ((std.f64.to_bits(n1_40.value) >> 56u64) & 255u64).to_u8(), ((std.f32.to_bits(n26_44.default_actor_location_x) >> 0u32) & 255u32).to_u8(), (n1_0.controller == 0u64), heard.is_a(n1_0.controller, "AShooterPlayerController"), (n26_44.player_camera_manager == 0u64), (n27_45.camera_style.to_u32() != 0u32), ((n27_45.camera_style >> 32u64).to_u32() == 1u32), (n26_44.pawn == 0u64), (n26_44.state_name.to_u32() == 322u32), ((n26_44.state_name >> 32u64).to_u32() == 0u32), (n26_44.last_death_primal_character_object_serial_number == 0i32), !((n26_44.last_death_primal_character_object_index.to_u32() & 0x80000000u32) != 0u32), (n26_44.last_death_primal_character_object_index < program.gu_object_array_obj_objects_num_elements), (if ((n26_44.last_death_primal_character_object_index.to_u32() & 0x80000000u32) != 0u32) { -1i16 } else { 0i16 }).to_u16().to_u32(), !((e_33_66.object_flags & 0x4000u32) != 0u32), ((std.f32.to_bits(n26_44.default_actor_location_x) >> 8u32) & 255u32).to_u8(), ((std.f32.to_bits(n26_44.default_actor_location_x) >> 16u32) & 255u32).to_u8(), ((std.f32.to_bits(n26_44.default_actor_location_x) >> 24u32) & 255u32).to_u8(), ((std.f32.to_bits(n26_44.default_actor_location_y) >> 0u32) & 255u32).to_u8(), ((std.f32.to_bits(n26_44.default_actor_location_y) >> 8u32) & 255u32).to_u8(), ((std.f32.to_bits(n26_44.default_actor_location_y) >> 16u32) & 255u32).to_u8(), ((std.f32.to_bits(n26_44.default_actor_location_y) >> 24u32) & 255u32).to_u8(), ((std.f32.to_bits(n26_44.default_actor_location_z) >> 0u32) & 255u32).to_u8(), ((std.f32.to_bits(n26_44.default_actor_location_z) >> 8u32) & 255u32).to_u8(), ((std.f32.to_bits(n26_44.default_actor_location_z) >> 16u32) & 255u32).to_u8(), ((std.f32.to_bits(n26_44.default_actor_location_z) >> 24u32) & 255u32).to_u8(), n1_16.controller.wrapping_add(149u64), ark_place(3, 3), this.current_ammo_in_clip.to_u32().to_u64(), (ark_place(4, -3224).to_u32() == 1u32), (n1_0.root_component != 0u64), std.f32.to_bits((n26_70.component_to_world_rotation_y * n26_70.component_to_world_rotation_y)), std.f32.to_bits(((n26_70.component_to_world_rotation_x * n26_70.component_to_world_rotation_z) - (n26_70.component_to_world_rotation_y * n26_70.component_to_world_rotation_w))), n1_0.controller.wrapping_add(2552u64), std.f32.to_bits((n27_45.camera_cache_pov_rotation_pitch * std.f32.from_bits(0x3c8efa35u32))), std.f32.to_bits((n27_45.camera_cache_pov_rotation_yaw * std.f32.from_bits(0x3c8efa35u32))))
+    let (v81, v82, v83, v84, b85, b86, b87, b88, b89, b90, b91, b92, b93, b94, b95, b96, b97, b98, b99, b100, b101, v102, v103, v104, v105, b106) = (std.f32.to_bits((n27_45.camera_cache_pov_aim_rotation_pitch * std.f32.from_bits(0x3c8efa35u32))), std.f32.to_bits((n27_45.camera_cache_pov_aim_rotation_yaw * std.f32.from_bits(0x3c8efa35u32))), n26_44.player_camera_manager.wrapping_add(1280u64), n26_44.player_camera_manager.wrapping_add(1268u64), !this.b_use_bp_override_aim_direction, std.f32.is_nan(this.damage_test_box_extent_side), (std.f32.from_bits(0x0u32) == this.damage_test_box_extent_side), (std.f32.from_bits(0x38d1b717u32) < this.damage_test_box_extent_side), (n15_104.root_component == 0u64), (n16_129.root_node_children_0 == 0u64), (n43_142.inclusive_num_elements == 0u32), ((n16_129.root_node_children_1 != 0u64) && (n43_145.inclusive_num_elements != 0u32)), (n16_129.root_node_children_2 == 0u64), (n43_148.inclusive_num_elements == 0u32), ((n16_129.root_node_children_3 != 0u64) && (n43_151.inclusive_num_elements != 0u32)), (n16_129.root_node_children_4 == 0u64), (n43_154.inclusive_num_elements == 0u32), ((n16_129.root_node_children_5 != 0u64) && (n43_157.inclusive_num_elements != 0u32)), (n16_129.root_node_children_6 == 0u64), (n43_160.inclusive_num_elements == 0u32), ((n16_129.root_node_children_7 != 0u64) && (n43_163.inclusive_num_elements != 0u32)), round2_14, round3_77, round3_80, round3_83, (world.net_driver == 0u64))
+    let (b107, b108, b109, b110, b111, b112, b113, v114, b115, v116, b117, b118, b119, b120, b121, b122, b123, b124, b125, b126, v127, b128, v129, b130, b131, b132, b133, b134, b135, b136, v137, v138, v139, v140, b141, v142, v143, v144, v145, b146) = ((b1 || this.b_unequipping), (((this.instigator != 0u64) && !this.b_unequipping) && (this.current_state == 1u32)), ((b5 && b6) && (n14_17.role != world.net_mode.to_u32().wrapping_add(0xffffffffu32).to_u8())), (this.role != 3u8), (world.net_mode != 1u8), std.f64.is_nan(std.f64.from_bits(v12)), (std.f64.from_bits(v12) < std.f64.from_bits(0x0u64)), (if b16 { 0u64 } else { ark_place(6, 0) }), (this.my_pawn != 0u64), n1_16.riding_dino_object_index.to_u32().wrapping_add(v20), !b19, (n1_16.riding_dino_object_serial_number != 0i32), (b3 || b4), (b21 || !b22), (0i32 < (if b23 { 0u8 } else { round2_15.to_u8() }).to_u32().to_i32()), ((n14_17_a_shooter_player_controller.pawn != 0u64) && b22), (b4 || b24), (this.melee_swing_hurt_list_room != 0i32), (b47 || !b48), (((n26_44.class == 0u64) || b49) || ((b50 || ((n27_45.camera_style >> 32u64).to_u32() != 1u32)) && b50)), (if b52 { n1_0.controller } else { n26_44.pawn }), ((n26_44.state_name.to_u32() != 322u32) || ((n26_44.state_name >> 32u64).to_u32() != 0u32)), n26_44.last_death_primal_character_object_index.to_u32().wrapping_add(v58), !b57, (n26_44.last_death_primal_character_object_serial_number != 0i32), (b53 && b54), (n1_16.controller != 0u64), (n1_0.controller != 0u64), ((!std.f32.is_nan(std.f32.from_bits(v77)) && !(std.f32.from_bits(v77) < std.f32.from_bits(0xbeffffefu32))) && (std.f32.from_bits(v77) <= std.f32.from_bits(0x3effffefu32))), (n26_44.pawn != 0u64), std.f32.to_bits((std.f32.from_bits(v79) * std.f32.from_bits(0x3e22f983u32))), std.f32.to_bits((std.f32.from_bits(v80) * std.f32.from_bits(0x3e22f983u32))), std.f32.to_bits((std.f32.from_bits(v81) * std.f32.from_bits(0x3e22f983u32))), std.f32.to_bits((std.f32.from_bits(v82) * std.f32.from_bits(0x3e22f983u32))), (!b86 && !b87), (if b3 { 0u64 } else { n1_16.controller }), (if b89 { std.f32.to_bits(n15_104.default_actor_location_z) } else { std.f32.to_bits(n40_105.component_to_world_translation_z) }), (if b89 { std.f32.to_bits(n15_104.default_actor_location_y) } else { std.f32.to_bits(n40_105.component_to_world_translation_y) }), (if b89 { std.f32.to_bits(n15_104.default_actor_location_x) } else { std.f32.to_bits(n40_105.component_to_world_translation_x) }), ((n16_129.root_node_children_0 != 0u64) && (n43_142.inclusive_num_elements != 0u32)))
+    let (b147, b148, b149, v150, b151) = (((n16_129.root_node_children_2 != 0u64) && (n43_148.inclusive_num_elements != 0u32)), ((n16_129.root_node_children_4 != 0u64) && (n43_154.inclusive_num_elements != 0u32)), ((n16_129.root_node_children_6 != 0u64) && (n43_160.inclusive_num_elements != 0u32)), (if b23 { 0u64 } else { v102 }), (b106 || (n16_309.server_connection == 0u64)))
+    let (b152, b153, b154, v155, v156, b157, b158, v159, b160, b161, b162, b163, b164, v165, v166, b167, b168, v169, b170, b171, b172, b173, v174, v175, v176, v177, b178, b179, v180, b181, b182, b183, v184, v185, v186, b187, b188, b189) = (((b5 && (world.net_mode != 3u8)) || b109), (ark_place(4, -2136) < v114), (ark_place(4, -2136) < v114.wrapping_add(((ark_place(4, -3224).to_u32().to_i32().to_i64().to_u64() & 0x1fffffffffffffffu64) << 3u64))), (v116 & 0xffffu32), (v116 >> 16u32).to_u16().to_i16().to_i64().to_u64(), (b118 && b18), !b119, (if b121 { round3_84.to_u8() } else { 0u8 }).to_u32(), (b3 || b123), ((((b124 || (((this.melee_swing_hurt_list_room.to_u32() >> 0u32) & 255u32).to_u8() == 0u8)) && (b124 || (((this.melee_swing_hurt_list_room.to_u32() >> 8u32) & 255u32).to_u8() == 0u8))) && (b124 || (((this.melee_swing_hurt_list_room.to_u32() >> 16u32) & 255u32).to_u8() == 0u8))) && (b124 || (((this.melee_swing_hurt_list_room.to_u32() >> 24u32) & 255u32).to_u8() == 0u8))), !b126, (v127 == 0u64), heard.is_a(v127, "APlayerController"), (v129 & 0xffffu32), (v129 >> 16u32).to_u16().to_i16().to_i64().to_u64(), (b131 && b56), (b131 && ((n26_44.last_death_primal_character_object_index.to_u32() & 0x80000000u32) != 0u32)), (if b125 { 0u64 } else { n1_0.controller }), !b107, (b75 && b135), !b135, (b134 && b48), std.f32.to_bits(ark_whole_32_32((if (std.f32.is_nan(std.f32.from_bits(v79)) || (std.f32.from_bits(v79) < std.f32.from_bits(0x0u32))) { (std.f32.from_bits(v137) - std.f32.from_bits(0x3f000000u32)) } else { (std.f32.from_bits(v137) + std.f32.from_bits(0x3f000000u32)) })).to_f32()), std.f32.to_bits(ark_whole_32_32((if (std.f32.is_nan(std.f32.from_bits(v80)) || (std.f32.from_bits(v80) < std.f32.from_bits(0x0u32))) { (std.f32.from_bits(v138) - std.f32.from_bits(0x3f000000u32)) } else { (std.f32.from_bits(v138) + std.f32.from_bits(0x3f000000u32)) })).to_f32()), std.f32.to_bits(ark_whole_32_32((if (std.f32.is_nan(std.f32.from_bits(v81)) || (std.f32.from_bits(v81) < std.f32.from_bits(0x0u32))) { (std.f32.from_bits(v139) - std.f32.from_bits(0x3f000000u32)) } else { (std.f32.from_bits(v139) + std.f32.from_bits(0x3f000000u32)) })).to_f32()), std.f32.to_bits(ark_whole_32_32((if (std.f32.is_nan(std.f32.from_bits(v82)) || (std.f32.from_bits(v82) < std.f32.from_bits(0x0u32))) { (std.f32.from_bits(v140) - std.f32.from_bits(0x3f000000u32)) } else { (std.f32.from_bits(v140) + std.f32.from_bits(0x3f000000u32)) })).to_f32()), (b85 && b115), (b122 && ((n15_104.root_component != 0u64) && n40_105.b_requires_custom_location)), (if !(((n16_129.root_node_context_bounds_center_z - n16_129.root_node_context_child_center_offset) + n16_129.root_node_context_child_extent) < (std.f32.from_bits(v143) - std.f32.from_bits(0x442f0000u32))) { 1u8 } else { 0u8 }).to_u32(), (((n16_129.root_node_context_child_center_offset + n16_129.root_node_context_bounds_center_x) - n16_129.root_node_context_child_extent) < (std.f32.from_bits(0x442f0000u32) + std.f32.from_bits(v145))), (b122 && !(b23 || (v102 == 0u64))), !b121, (if b122 { (if b121 { v103 } else { 0u64 }) } else { 0u64 }), (if b122 { (if b121 { v104 } else { 0u64 }) } else { 0u64 }), (if b122 { (if b121 { v105 } else { 0u64 }) } else { 0u64 }), (b115 && b123), (b123 && (b133 && b24)), !b123)
+    let (b190, b191, b192, v193, v194, b195, b196, b197, v198, v199, v200, v201, v202, v203, v204, v205, b206, b207, b208, v209, v210, b211, v212, b213, v214, v215, v216, v217, v218, b219, v220, b221, b222, b223, b224, b225, b226, b227) = ((b152 && b7), (b152 && (n14_17.remote_role != 2u8)), !b154, v155.wrapping_sub(v20), (arr_6334_u64.get_cloned(v156) ?? 0u64), (b157 && b19), (0i32 < v159.to_i32()), !b160, (if b161 { (if b25 { v2 } else { 0u8 }) } else { 0u8 }), (if b161 { (if b25 { v26 } else { 0u8 }) } else { 0u8 }), (if b161 { (if b25 { v27 } else { 0u8 }) } else { 0u8 }), (if b161 { (if b25 { v28 } else { 0u8 }) } else { 0u8 }), (if b161 { (if b25 { v29 } else { 0u8 }) } else { 0u8 }), (if b161 { (if b25 { v30 } else { 0u8 }) } else { 0u8 }), (if b161 { (if b25 { v31 } else { 0u8 }) } else { 0u8 }), (if b161 { (if b25 { v32 } else { 0u8 }) } else { 0u8 }), (b162 && b51), (b49 && (v127 != 0u64)), (b163 || b164), v165.wrapping_sub(v58), (arr_6334_u64.get_cloned(v166) ?? 0u64), (b167 && b57), (if b52 { v169 } else { n26_44.pawn }), (b75 && b172), v169.wrapping_add(2552u64), std.f32.to_bits((std.f32.from_bits(v174) * std.f32.from_bits(0x40c90fdbu32))), std.f32.to_bits((std.f32.from_bits(v175) * std.f32.from_bits(0x40c90fdbu32))), std.f32.to_bits((std.f32.from_bits(v176) * std.f32.from_bits(0x40c90fdbu32))), std.f32.to_bits((std.f32.from_bits(v177) * std.f32.from_bits(0x40c90fdbu32))), (((b85 && b3) || (b178 && !n1_16.b_force_buff_aim_override)) || (b178 && n1_16.b_force_buff_aim_override)), v180.wrapping_add(v180), (b183 || (v103 == 0u64)), (b183 || (v104 == 0u64)), (b183 || (v105 == 0u64)), !b161, (b160 && b187), (b160 && (b187 && b188)), (b160 && (b187 && b189)))
+    let (b228, v229, v230, b231, b232, b233, b234, b235, v236, v237, b238, b239, b240, b241, v242, v243, v244, v245, b246, b247, v248, b249, b250, b251, b252, b253) = ((b191 && (n14_17.role != 3u8)), (v193.to_i32().to_i64().to_u64() & 0xfffffffffffffffu64), v193.to_i32().to_i64().to_u64(), !b196, (b122 && b196), (b47 || b206), (b207 && !b164), (b207 && b164), (v209.to_i32().to_i64().to_u64() & 0xfffffffffffffffu64), v209.to_i32().to_i64().to_u64(), heard.is_a(v212, "APlayerController"), (b191 && b8), (b134 && b206), !b208, std.f32.to_bits((std.f32.from_bits(v79) - std.f32.from_bits(v215))), std.f32.to_bits((std.f32.from_bits(v80) - std.f32.from_bits(v216))), std.f32.to_bits((std.f32.from_bits(v81) - std.f32.from_bits(v217))), std.f32.to_bits((std.f32.from_bits(v82) - std.f32.from_bits(v218))), !b219, ((v220 & 0x1u32) != 0u32), (v220 >> 1u32), (b120 || b221), (b120 || b222), (b120 || b223), (b197 && b188), (b197 && b189))
+    let (b254, v255, v256, v257, b258, b259, v260, v261, v262, b263, b264, b265, b266, b267, b268, b269, b270, b271, b272, b273, b274, b275, b276, v277, v278, v279, v280, b281, b282, b283, b284, b285, b286, v287, v288, v289, v290, b291) = ((b190 || b228), (v229 << 4u64), (arr_17666_i32.get_cloned(v230) ?? 0i32).to_u32(), (arr_17666_u64.get_cloned(v230) ?? 0u64), (b120 || b231), ((b49 && b163) || b235), (v236 << 4u64), (arr_6339_i32.get_cloned(v237) ?? 0i32).to_u32(), (arr_6339_u64.get_cloned(v237) ?? 0u64), (b233 && b240), (b233 && b75), (b233 && b171), (b233 && b213), !b233, (b241 && b52), (b241 && b136), !b238, std.f32.is_nan(std.f32.from_bits(v242)), (std.f32.from_bits(v242) <= std.f32.from_bits(0x3fc90fdbu32)), (std.f32.from_bits(v242) < std.f32.from_bits(0xbfc90fdbu32)), std.f32.is_nan(std.f32.from_bits(v243)), (std.f32.from_bits(v243) <= std.f32.from_bits(0x3fc90fdbu32)), (std.f32.from_bits(v243) < std.f32.from_bits(0xbfc90fdbu32)), std.f32.to_bits((std.f32.from_bits(0xc0490fdbu32) - std.f32.from_bits(v243))), std.f32.to_bits((std.f32.from_bits(0x40490fdbu32) - std.f32.from_bits(v243))), std.f32.to_bits((std.f32.from_bits(0xc0490fdbu32) - std.f32.from_bits(v242))), std.f32.to_bits((std.f32.from_bits(0x40490fdbu32) - std.f32.from_bits(v242))), std.f32.is_nan(std.f32.from_bits(v244)), (std.f32.from_bits(v244) <= std.f32.from_bits(0x3fc90fdbu32)), (std.f32.from_bits(v244) < std.f32.from_bits(0xbfc90fdbu32)), std.f32.is_nan(std.f32.from_bits(v245)), (std.f32.from_bits(v245) <= std.f32.from_bits(0x3fc90fdbu32)), (std.f32.from_bits(v245) < std.f32.from_bits(0xbfc90fdbu32)), std.f32.to_bits((std.f32.from_bits(0xc0490fdbu32) - std.f32.from_bits(v245))), std.f32.to_bits((std.f32.from_bits(0x40490fdbu32) - std.f32.from_bits(v245))), std.f32.to_bits((std.f32.from_bits(0xc0490fdbu32) - std.f32.from_bits(v244))), std.f32.to_bits((std.f32.from_bits(0x40490fdbu32) - std.f32.from_bits(v244))), (b247 || !(((n16_129.root_node_context_bounds_center_y - n16_129.root_node_context_child_center_offset) + n16_129.root_node_context_child_extent) < (std.f32.from_bits(v144) - std.f32.from_bits(0x442f0000u32)))))
+    let (b292, v293, b294, b295, v296, b297, v298, b299, b300, v301, v302, b303, b304, b305, b306, b307, b308, b309, b310, b311, b312, b313, b314, b315, b316, b317, b318, b319, b320, b321, b322, b323, b324, b325, b326, b327, v328) = ((b4 || b254), v255.wrapping_add(v194), (v256.to_i32() == n1_16.riding_dino_object_serial_number), (v257 == 0u64), v194.wrapping_add(v255), (b234 || b259), v260.wrapping_add(v210), (v261.to_i32() == n26_44.last_death_primal_character_object_serial_number), (v262 == 0u64), v210.wrapping_add(v260), (if ((e_33_66.object_flags & 0x4000u32) != 0u32) { 0u64 } else { v262 }), (b133 && b254), !b254, (b125 && b263), (b125 && b264), (b125 && b265), (b125 && b266), (b125 && b267), (b270 && b52), (b270 && b136), (b271 || b272), (b271 || b273), !b271, !b273, (b274 || b275), !b274, !b276, (b274 || b276), (b281 || b282), (b281 || b283), !b281, !b283, (b284 || b285), !b284, !b286, (b284 || b286), ((if b291 { 1u8 } else { 0u8 }).to_u32() | (v220 & 0xfffffffeu32)))
+    let (b329, b330, b331, b332, b333, b334, b335, b336, b337, b338, b339, b340, b341, b342, b343, b344, b345, b346, b347, b348, b349, b350, v351) = ((b3 || b292), (v293 == 0u64), (v256.to_i32() != n1_16.riding_dino_object_serial_number), (v257 != 0u64), (v296 == 0u64), (v298 == 0u64), (v261.to_i32() != n26_44.last_death_primal_character_object_serial_number), (v262 != 0u64), (v301 == 0u64), (b115 && b292), (b292 && b303), (b303 && b254), (b304 && b239), !b292, !b312, (b314 && b315), (b317 && b318), (b312 && b313), !b320, (b322 && b323), (b325 && b326), (b320 && b321), v328.wrapping_add(v328))
+    let (b352, b353, b354, b355, b356, b357, b358, b359, b360, b361, b362, b363, b364, b365, b366, b367, b368, b369, b370, b371, b372, b373, b374, b375, b376, b377, b378, v379, b380, b381, v382, b383, v384) = ((b108 && b329), !b329, (v293 != 0u64), ((((n1_16.riding_dino_object_index.to_u32() & 0x80000000u32) != 0u32) || b117) || b330), (b195 && b330), (b331 || b330), (b332 && ((e_37_96.object_flags & 0x100u32) != 0u32)), (b117 || b333), (v296 != 0u64), (v298 != 0u64), ((((n26_44.last_death_primal_character_object_index.to_u32() & 0x80000000u32) != 0u32) || b130) || b334), (b211 && b334), (b335 || b334), (b336 && ((e_33_66.object_flags & 0x100u32) != 0u32)), (b130 || b337), (v301 != 0u64), (b167 && b334), (((n26_44.last_death_primal_character_object_index.to_u32() & 0x80000000u32) != 0u32) || b334), (b329 && b338), (b338 && b339), (b292 && b340), (b303 && b341), (b338 && b342), (b342 && b254), (b342 && b341), (b343 || b313), (b312 && b344), (if b346 { v279 } else { v280 }), (b347 || b321), (b320 && b348), (if b350 { v289 } else { v290 }), ((v351 & 0x1u32) != 0u32), (v351 >> 1u32))
+    let (b385, b386, b387, b388, b389, b390, b391, b392, b393, b394, b395, b396, b397, b398, b399, b400, b401, b402, b403, b404, b405, b406, b407, b408, b409, b410, v411, v412, b413, v414, v415, b416) = ((b108 && b353), ((b18 && b19) && b354), (b195 && b354), (((b118 && ((n1_16.riding_dino_object_index.to_u32() & 0x80000000u32) != 0u32)) || (b157 && b117)) || b356), (b19 && b360), ((b56 && b57) && b361), (b211 && b361), ((b168 || (b167 && b130)) || b363), (b57 && b367), (b167 && b361), (b168 || b368), (b56 && b361), (b329 && b371), (b338 && b372), (b292 && b373), (b329 && b374), (b338 && b375), (b338 && b376), (b353 && b339), (b353 && b372), (b353 && b342), (b353 && b375), (b353 && b376), (this.b_can_fire && b370), (this.b_can_fire && b353), (b377 || b378), (if b378 { v242 } else { v379 }), (if b378 { 0x3f800000u32 } else { 0xbf800000u32 }), (b380 || b381), (if b381 { v244 } else { v382 }), (if b381 { 0x3f800000u32 } else { 0xbf800000u32 }), (b383 || !(((n16_129.root_node_context_bounds_center_x - n16_129.root_node_context_child_center_offset) + n16_129.root_node_context_child_extent) < (std.f32.from_bits(v145) - std.f32.from_bits(0x442f0000u32)))))
+    let (b417, b418, b419, b420, b421, b422, b423, b424, b425, b426, b427, b428, b429, b430, b431, b432, b433, b434, b435, b436, b437, b438, b439, b440, v441, b442, v443, v444, b445) = ((b385 && this.b_allow_local_execution), (b386 || b355), (b387 || b388), (b388 || b357), (b390 || b362), (b391 || b392), (b392 || b364), (b393 && b336), (b394 || b395), (b395 || b364), (b396 || b369), (b329 && b398), (b338 && b399), (b329 && b401), (b329 && b402), (b353 && b399), (this.b_can_fire && b397), (this.b_can_fire && b400), (this.b_can_fire && b403), (this.b_can_fire && b404), (this.b_can_fire && b405), (this.b_can_fire && b406), (this.b_can_fire && b407), (b410 && b316), std.f32.to_bits((std.f32.from_bits(v411) * std.f32.from_bits(v411))), (b413 && b324), std.f32.to_bits((std.f32.from_bits(v414) * std.f32.from_bits(v414))), ((if b416 { 1u8 } else { 0u8 }).to_u32() | (v351 & 0xfffffffeu32)), (b385 && !this.b_allow_local_execution))
+    let (b446, b447, b448, b449, b450, b451, b452, b453, b454, b455, b456, b457, b458, b459, b460, b461, b462, b463, b464, b465, v466, b467, b468, v469, v470, v471, v472, b473, b474, b475, b476, b477, b478, b479, b480, b481, b482, b483, b484, b485) = ((b417 && this.fx_delay_completed), (b17 || b418), !b419, (b17 || b419), !b420, (b55 || b421), !b422, (b55 || b422), !b423, (b424 && ((e_33_66.object_flags & 0x4000u32) != 0u32)), !b425, (b55 || b427), !b426, (b329 && b429), (this.b_can_fire && b428), (this.b_can_fire && b430), (this.b_can_fire && b431), (this.b_can_fire && b432), (b440 && b345), (b440 && b319), std.f32.to_bits((std.f32.from_bits(v441) * std.f32.from_bits(0x348bdd11u32))), (b442 && b349), (b442 && b327), std.f32.to_bits((std.f32.from_bits(v443) * std.f32.from_bits(0x348bdd11u32))), std.f32.to_bits((std.f32.from_bits(v441) * std.f32.from_bits(0x32cd365bu32))), std.f32.to_bits((std.f32.from_bits(v443) * std.f32.from_bits(0x32cd365bu32))), v444.wrapping_add(v444), (b417 && !this.fx_delay_completed), !b417, (b445 && b370), (b445 && b397), (b445 && b428), (b445 && b400), (b445 && b430), (b445 && b431), (b445 && b353), (b445 && b403), (b445 && b404), (b445 && b432), (b445 && b405))
+    let (b486, b487) = ((b445 && b406), (b445 && b407))
+    let (b488, b489, b490, b491, b492, b493, b494, b495, b496, b497, v498, v499, v500, v501, v502, v503, v504, v505, b506, v507, b508, b509, b510, b511, b512, b513, b514, b515, b516, b517, b518, b519, b520, b521, b522, b523) = ((b352 || b446), (b448 || b420), (b419 && b450), (b452 || b423), (b422 && b454), (b455 || b366), (b456 || b426), (b457 && ((e_33_66.object_flags & 0x100u32) != 0u32)), (b425 && b458), (this.b_can_fire && b459), (if b465 { v277 } else { v278 }), (if b464 { 0x3f800000u32 } else { 0xbf800000u32 }), std.f32.to_bits((std.f32.from_bits(0x37cfb4c2u32) - std.f32.from_bits(v466))), (if b468 { v287 } else { v288 }), (if b467 { 0x3f800000u32 } else { 0xbf800000u32 }), std.f32.to_bits((std.f32.from_bits(0x37cfb4c2u32) - std.f32.from_bits(v469))), std.f32.to_bits((std.f32.from_bits(0x3638b88eu32) - std.f32.from_bits(v470))), std.f32.to_bits((std.f32.from_bits(0x3638b88eu32) - std.f32.from_bits(v471))), ((v472 & 0x1u32) != 0u32), (v472 >> 1u32), (b473 && b370), (b473 && b397), (b473 && b428), (b473 && b459), (b473 && b400), (b473 && b430), (b473 && b431), (b473 && b353), (b473 && b403), (b473 && b404), (b473 && b432), (b473 && b405), (b473 && b406), (b473 && b407), (b474 || this.fx_delay_completed), (b445 && b459))
+    let (b524, b525, b526, b527, b528, b529, b530, b531, b532, b533, v534, v535, v536, v537, v538, v539, b540, b541, b542, b543, b544, b545, b546, b547, b548, b549, b550, b551, b552, b553, b554, b555) = ((b488 && b110), (b488 && b9), (b447 && b489), (b449 && b490), (b451 && b491), (b453 && b492), (b493 || b300), (b494 || b495), (b457 && b494), (b457 && b496), (if b464 { v243 } else { v498 }), std.f32.to_bits((std.f32.from_bits(v500) * std.f32.from_bits(v441))), (if b467 { v245 } else { v501 }), std.f32.to_bits((std.f32.from_bits(v503) * std.f32.from_bits(v443))), std.f32.to_bits((std.f32.from_bits(v504) * std.f32.from_bits(v441))), std.f32.to_bits((std.f32.from_bits(v505) * std.f32.from_bits(v443))), (b506 || (((n16_129.root_node_context_child_center_offset + n16_129.root_node_context_bounds_center_z) - n16_129.root_node_context_child_extent) < (std.f32.from_bits(0x442f0000u32) + std.f32.from_bits(v143)))), (b522 && b445), (b522 && b475), (b522 && b476), (b522 && b477), (b522 && b523), (b522 && b478), (b522 && b479), (b522 && b480), (b522 && b481), (b522 && b482), (b522 && b483), (b522 && b484), (b522 && b485), (b522 && b486), (b522 && b487))
+    let (b556, b557, b558, b559, b560, b561, b562, b563, v564, v565, v566, v567, v568, v569, v570, b571, b572) = ((b525 && b10), (b527 && b295), (b527 && b332), (b529 && b300), (b529 && b336), !b530, (b531 || ((e_33_66.object_flags & 0x4000u32) != 0u32)), (b533 && ((e_33_66.object_flags & 0x100u32) != 0u32)), std.f32.to_bits((std.f32.from_bits(v534) * std.f32.from_bits(v534))), std.f32.to_bits((std.f32.from_bits(v535) - std.f32.from_bits(0x3ab609aau32))), std.f32.to_bits((std.f32.from_bits(v536) * std.f32.from_bits(v536))), std.f32.to_bits((std.f32.from_bits(v537) - std.f32.from_bits(0x3ab609aau32))), std.f32.to_bits((std.f32.from_bits(v538) - std.f32.from_bits(0x39500bf1u32))), std.f32.to_bits((std.f32.from_bits(v539) - std.f32.from_bits(0x39500bf1u32))), ((if b540 { 1u8 } else { 0u8 }).to_u32() | (v472 & 0xfffffffeu32)), (b525 && !b10), !b525)
+    let (b573, b574, b575, b576, b577, b578, b579, v580, v581, v582, v583, v584, v585, v586, v587, v588, b589, b590, b591, b592, b593, b594, b595, b596, b597, b598, b599, b600, b601, b602, b603) = ((b556 && !this.b_client_triggers_handle_firing), (b556 && this.b_client_triggers_handle_firing), (b558 && !((e_37_96.object_flags & 0x100u32) != 0u32)), (b558 && ((e_37_96.object_flags & 0x100u32) != 0u32)), (b560 && !((e_33_66.object_flags & 0x100u32) != 0u32)), (b560 && ((e_33_66.object_flags & 0x100u32) != 0u32)), (b532 || b563), std.f32.to_bits((std.f32.from_bits(v564) * std.f32.from_bits(0x348bdd11u32))), std.f32.to_bits((std.f32.from_bits(v565) * std.f32.from_bits(v441))), std.f32.to_bits((std.f32.from_bits(v566) * std.f32.from_bits(0x348bdd11u32))), std.f32.to_bits((std.f32.from_bits(v567) * std.f32.from_bits(v443))), std.f32.to_bits((std.f32.from_bits(v564) * std.f32.from_bits(0x32cd365bu32))), std.f32.to_bits((std.f32.from_bits(v566) * std.f32.from_bits(0x32cd365bu32))), std.f32.to_bits((std.f32.from_bits(v568) * std.f32.from_bits(v441))), std.f32.to_bits((std.f32.from_bits(v569) * std.f32.from_bits(v443))), v570.wrapping_add(v570), (b571 && b370), (b571 && b397), (b571 && b428), (b571 && b459), (b571 && b400), (b571 && b430), (b571 && b431), (b571 && b353), (b571 && b403), (b571 && b404), (b571 && b432), (b571 && b405), (b571 && b406), (b571 && b407), (b572 || b10))
+    let (b604, b605, b606, v607, b608, b609, b610, b611, b612, b613, b614, b615, b616, b617, b618, b619, b620, b621, b622, v623, v624, v625, v626, v627, v628, v629, v630, b631, v632, b633, b634, b635, b636, b637, b638, b639, b640, b641, b642, b643) = ((b524 || b573), (b557 || b575), (b559 || b577), (if b579 { 0u64 } else { v302 }), (b574 && this.b_can_fire), (b574 && b408), (b574 && b433), (b574 && b460), (b574 && b497), (b574 && b434), (b574 && b461), (b574 && b462), (b574 && b409), (b574 && b435), (b574 && b436), (b574 && b463), (b574 && b437), (b574 && b438), (b574 && b439), std.f32.to_bits((std.f32.from_bits(0x37cfb4c2u32) - std.f32.from_bits(v580))), std.f32.to_bits((std.f32.from_bits(v581) + std.f32.from_bits(0x3d2aaaa3u32))), std.f32.to_bits((std.f32.from_bits(0x37cfb4c2u32) - std.f32.from_bits(v582))), std.f32.to_bits((std.f32.from_bits(v583) + std.f32.from_bits(0x3d2aaaa3u32))), std.f32.to_bits((std.f32.from_bits(0x3638b88eu32) - std.f32.from_bits(v584))), std.f32.to_bits((std.f32.from_bits(0x3638b88eu32) - std.f32.from_bits(v585))), std.f32.to_bits((std.f32.from_bits(v586) + std.f32.from_bits(0x3c088886u32))), std.f32.to_bits((std.f32.from_bits(v587) + std.f32.from_bits(0x3c088886u32))), ((v588 & 0x1u32) != 0u32), (v588 >> 1u32), (b603 && b473), (b603 && b508), (b603 && b509), (b603 && b510), (b603 && b511), (b603 && b512), (b603 && b513), (b603 && b514), (b603 && b515), (b603 && b516), (b603 && b517))
+    let (b644, b645, b646, b647, b648, b649, b650, b651, b652, b653, b654, b655, b656, b657, b658, b659, b660, b661, b662) = ((b603 && b518), (b603 && b519), (b603 && b520), (b603 && b521), (b603 && b541), (b603 && b542), (b603 && b543), (b603 && b544), (b603 && b545), (b603 && b546), (b603 && b547), (b603 && b548), (b603 && b549), (b603 && b550), (b603 && b551), (b603 && b552), (b603 && b553), (b603 && b554), (b603 && b555))
+    let (b663, b664, b665, v666, v667, v668, v669, v670, v671, v672, v673, b674) = ((b604 || b574), (b605 || b576), (b606 || b578), std.f32.to_bits((std.f32.from_bits(v623) * std.f32.from_bits(v564))), std.f32.to_bits((std.f32.from_bits(v624) * std.f32.from_bits(v441))), std.f32.to_bits((std.f32.from_bits(v625) * std.f32.from_bits(v566))), std.f32.to_bits((std.f32.from_bits(v626) * std.f32.from_bits(v443))), std.f32.to_bits((std.f32.from_bits(v627) * std.f32.from_bits(v564))), std.f32.to_bits((std.f32.from_bits(v628) * std.f32.from_bits(v566))), std.f32.to_bits((std.f32.from_bits(v629) * std.f32.from_bits(v441))), std.f32.to_bits((std.f32.from_bits(v630) * std.f32.from_bits(v443))), (b631 || (((n16_129.root_node_context_child_center_offset + n16_129.root_node_context_bounds_center_y) - n16_129.root_node_context_child_extent) < (std.f32.from_bits(0x442f0000u32) + std.f32.from_bits(v144)))))
+    let (b675, b676, b677, b678, v679, v680, v681, v682, v683, v684, v685, v686, v687) = ((b663 && b111), (b663 && b11), (b664 && b358), (b665 && b365), std.f32.to_bits((std.f32.from_bits(v666) - std.f32.from_bits(0x3ab609aau32))), std.f32.to_bits((std.f32.from_bits(v667) - std.f32.from_bits(0x3f000000u32))), std.f32.to_bits((std.f32.from_bits(v668) - std.f32.from_bits(0x3ab609aau32))), std.f32.to_bits((std.f32.from_bits(v669) - std.f32.from_bits(0x3f000000u32))), std.f32.to_bits((std.f32.from_bits(v670) - std.f32.from_bits(0x39500bf1u32))), std.f32.to_bits((std.f32.from_bits(v671) - std.f32.from_bits(0x39500bf1u32))), std.f32.to_bits((std.f32.from_bits(v672) - std.f32.from_bits(0x3e2aaaabu32))), std.f32.to_bits((std.f32.from_bits(v673) - std.f32.from_bits(0x3e2aaaabu32))), ((if b674 { 1u8 } else { 0u8 }).to_u32() | (v588 & 0xfffffffeu32)))
+    let (b688, b689, b690, b691, v692, v693, v694, v695, v696, v697, v698, v699, v700, b701) = ((b676 && (!b112 && !b113)), (b526 || b677), (b528 || b678), (b491 || b678), std.f32.to_bits((std.f32.from_bits(v679) * std.f32.from_bits(v564))), std.f32.to_bits((std.f32.from_bits(v680) * std.f32.from_bits(v441))), std.f32.to_bits((std.f32.from_bits(v681) * std.f32.from_bits(v566))), std.f32.to_bits((std.f32.from_bits(v682) * std.f32.from_bits(v443))), std.f32.to_bits((std.f32.from_bits(v683) * std.f32.from_bits(v564))), std.f32.to_bits((std.f32.from_bits(v684) * std.f32.from_bits(v566))), std.f32.to_bits((std.f32.from_bits(v685) * std.f32.from_bits(v441))), std.f32.to_bits((std.f32.from_bits(v686) * std.f32.from_bits(v443))), v687.wrapping_add(v687), (b676 && (b112 || b113)))
+    let (b702, b703, b704, b705, b706, b707, b708, v709, v710, v711, v712, v713, v714, v715, v716, v717, b718, b719, b720, b721, b722, b723, b724, b725, b726, b727, b728, b729, b730, b731, b732, b733, b734, b735, b736, b737, b738, b739, b740, b741) = ((b688 && b13), (b688 && (this.cached_shots_count != 0i32)), !b689, (b128 && b690), !b690, !b688, (b128 && b691), std.f32.to_bits((std.f32.from_bits(v692) + std.f32.from_bits(0x3d2aaaa3u32))), std.f32.to_bits((std.f32.from_bits(v693) + std.f32.from_bits(0x3f800000u32))), std.f32.to_bits((std.f32.from_bits(v694) + std.f32.from_bits(0x3d2aaaa3u32))), std.f32.to_bits((std.f32.from_bits(v695) + std.f32.from_bits(0x3f800000u32))), std.f32.to_bits((std.f32.from_bits(v696) + std.f32.from_bits(0x3c088886u32))), std.f32.to_bits((std.f32.from_bits(v697) + std.f32.from_bits(0x3c088886u32))), std.f32.to_bits((std.f32.from_bits(v698) + std.f32.from_bits(0x3f800000u32))), std.f32.to_bits((std.f32.from_bits(v699) + std.f32.from_bits(0x3f800000u32))), (v700 >> 1u32), ((v700 & 0x1u32) != 0u32), (b701 && b370), (b701 && b397), (b701 && b428), (b701 && b459), (b701 && b400), (b701 && b430), (b701 && b431), (b701 && b353), (b701 && b403), (b701 && b404), (b701 && b432), (b701 && b405), (b701 && b406), (b701 && b407), (b701 && b574), (b701 && b608), (b701 && b609), (b701 && b610), (b701 && b611), (b701 && b612), (b701 && b613), (b701 && b614), (b701 && b615))
+    let (b742, b743, b744, b745, b746, b747, b748, b749) = ((b701 && b616), (b701 && b617), (b701 && b618), (b701 && b619), (b701 && b620), (b701 && b621), (b701 && b622), !b701)
+    let (b750, b751, v752, v753, v754, v755, v756, v757, v758, v759, b760, b761, b762, b763, v764, v765, v766, v767, v768, v769, v770, v771, v772, b773, b774, b775, b776, b777, b778, b779, b780, b781, b782, b783, b784, b785, b786, b787, b788, b789) = ((b702 && b14), (b702 && !b14), (if b703 { v38.to_u8() } else { v37 }), (if b703 { (v38 >> 8u64).to_u8() } else { v39 }), (if b703 { (v38 >> 16u64).to_u8() } else { v40 }), (if b703 { (v38 >> 24u64).to_u8() } else { v41 }), (if b703 { (v38 >> 32u64).to_u8() } else { v42 }), (if b703 { (v38 >> 40u64).to_u8() } else { v43 }), (if b703 { (v38 >> 48u64).to_u8() } else { v44 }), (if b703 { (v38 >> 56u64).to_u8() } else { v45 }), (b128 && b706), (b706 && b366), (b706 && b393), (b707 || b13), std.f32.to_bits((std.f32.from_bits(v709) * std.f32.from_bits(v564))), std.f32.to_bits((std.f32.from_bits(v710) * std.f32.from_bits(v412))), std.f32.to_bits((std.f32.from_bits(v711) * std.f32.from_bits(v566))), std.f32.to_bits((std.f32.from_bits(v712) * std.f32.from_bits(v415))), std.f32.to_bits((std.f32.from_bits(v713) * std.f32.from_bits(v564))), std.f32.to_bits((std.f32.from_bits(v714) * std.f32.from_bits(v566))), std.f32.to_bits((std.f32.from_bits(v715) * std.f32.from_bits(v411))), std.f32.to_bits((std.f32.from_bits(v716) * std.f32.from_bits(v414))), (0x7fffffffu32 ^ v717), (b718 || b181), (b749 && b571), (b749 && b589), (b749 && b590), (b749 && b591), (b749 && b592), (b749 && b593), (b749 && b594), (b749 && b595), (b749 && b596), (b749 && b597), (b749 && b598), (b749 && b599), (b749 && b600), (b749 && b601), (b749 && b602), (b749 && b633))
+    let (b790, b791, b792, b793, b794, b795, b796, b797, b798, b799, b800, b801, b802, b803, b804, b805, b806, b807, b808, b809, b810, b811, b812, b813, b814, b815, b816, b817, b818) = ((b749 && b634), (b749 && b635), (b749 && b636), (b749 && b637), (b749 && b638), (b749 && b639), (b749 && b640), (b749 && b641), (b749 && b642), (b749 && b643), (b749 && b644), (b749 && b645), (b749 && b646), (b749 && b647), (b749 && b648), (b749 && b649), (b749 && b650), (b749 && b651), (b749 && b652), (b749 && b653), (b749 && b654), (b749 && b655), (b749 && b656), (b749 && b657), (b749 && b658), (b749 && b659), (b749 && b660), (b749 && b661), (b749 && b662))
+    let (b819, b820, b821, b822, b823, b824, v825, v826, v827, v828, v829, v830, v831, b832, b833, b834, b835, v836, b837, b838, v839, v840) = ((b751 && !b15), (b751 && b15), (b760 && b366), (b760 && b393), (b762 && b300), (b762 && b336), std.f32.to_bits((std.f32.from_bits(v764) - std.f32.from_bits(0x3f000000u32))), std.f32.to_bits((std.f32.from_bits(v766) - std.f32.from_bits(0x3f000000u32))), std.f32.to_bits((std.f32.from_bits(v768) - std.f32.from_bits(0x3e2aaaabu32))), std.f32.to_bits((std.f32.from_bits(v769) - std.f32.from_bits(0x3e2aaaabu32))), std.f32.to_bits((std.f32.from_bits(v770) * std.f32.from_bits(v771))), ((v772 >> 2u32).to_u8() & 0x7u8), ((v772 >> 3u32).to_u8() & 0x3u8), ((v772 & 0x1u32) != 0u32), ((v772 & 0x4u32) != 0u32), ((v772 & 0x10u32) != 0u32), !b773, ((v772 >> 1u32).to_u8() & 0x7u8), ((v772 & 0x2u32) != 0u32), ((v772 & 0x8u32) != 0u32), (v772.to_u8() & 0x7u8), (v772.to_u8() & 0x3u8))
+    let (b841, b842, b843, b844, b845, b846, v847, v848, v849, v850, b851, b852, b853, b854, b855, b856, b857, b858) = ((b750 || b819), (b822 && b300), (b822 && b336), (b761 || b823), (b824 && b59), (b824 && ((e_33_66.object_flags & 0x4000u32) != 0u32)), std.f32.to_bits((std.f32.from_bits(v825) * std.f32.from_bits(v564))), std.f32.to_bits((std.f32.from_bits(v826) * std.f32.from_bits(v566))), std.f32.to_bits((std.f32.from_bits(v827) * std.f32.from_bits(v564))), std.f32.to_bits((std.f32.from_bits(v828) * std.f32.from_bits(v566))), (v830 == 0u8), (v831 == 0u8), (b832 || b833), (b835 || b832), (v836 == 0u8), (b835 || b837), (v839 == 0u8), (v840 == 0u8))
+    let (b859, b860, b861, b862, b863, v864, v865, v866, v867, b868, b869, b870, b871, b872, b873, b874, b875, b876) = ((b841 || b820), (b821 || b842), (b843 && b59), (b843 && ((e_33_66.object_flags & 0x4000u32) != 0u32)), (b844 || b845), std.f32.to_bits((std.f32.from_bits(v847) + std.f32.from_bits(0x3f800000u32))), std.f32.to_bits((std.f32.from_bits(v848) + std.f32.from_bits(0x3f800000u32))), std.f32.to_bits((std.f32.from_bits(v849) + std.f32.from_bits(0x3f800000u32))), std.f32.to_bits((std.f32.from_bits(v850) + std.f32.from_bits(0x3f800000u32))), (b851 && b146), (b773 && b852), (b853 || b834), (b854 || b834), (b855 && b148), (b856 || b838), (b857 && b149), (b773 && b858), (if b851 { ((b90 || b91) && b181) } else { b181 }))
+    let (b877, b878, b879, b880, b881, v882, v883, v884, v885, b886, b887, b888, b889, b890, b891, b892, b893, b894, v895) = ((b675 || b859), (b860 || b861), (b863 || b846), (b763 && b859), (b859 && (this.cached_shots_room.to_u32().wrapping_sub(this.cached_shots_count.to_u32()) == 0u32)), std.f32.to_bits((std.f32.from_bits(v864) * std.f32.from_bits(v499))), std.f32.to_bits((std.f32.from_bits(v865) * std.f32.from_bits(v502))), std.f32.to_bits((std.f32.from_bits(v866) * std.f32.from_bits(v534))), std.f32.to_bits((std.f32.from_bits(v867) * std.f32.from_bits(v536))), (b122 && b868), (b869 && b92), !b870, !b871, (b122 && b872), !b873, (b122 && b874), (b875 && b101), (b92 || b876), (if b870 { 0u8 } else { (if b147 { 1u8 } else { 0u8 }) }))
+    let (b896, b897, b898, b899, b900, v901, v902, v903, v904, b905, b906, b907, b908, b909, b910, v911) = ((b877 || b703), (b878 || b862), !b879, (b879 && b561), (b763 && b881), std.f32.to_bits((std.f32.from_bits(v882) * std.f32.from_bits(v765))), std.f32.to_bits((std.f32.from_bits(v883) * std.f32.from_bits(v767))), std.f32.to_bits((std.f32.from_bits(v884) * std.f32.from_bits(v765))), std.f32.to_bits((std.f32.from_bits(v885) * std.f32.from_bits(v767))), (b122 && b887), (b888 && b147), (b889 && b95), (b891 && b98), (b122 && b893), (if b869 { b894 } else { b876 }), (if b95 { 1u8 } else { v895 }))
+    let (b912, b913, b914, b915, b916, v917, v918, b919, b920, b921, b922, v923) = ((b896 && b153), (b896 && !b153), (b705 || b897), (b898 || b530), (b708 || b897), std.f32.to_bits((std.f32.from_bits(v901) * std.f32.from_bits(v902))), std.f32.to_bits((std.f32.from_bits(v903) * std.f32.from_bits(v904))), (b122 && b906), (b122 && b907), (b122 && b908), ((b93 || b94) && b910), (if b871 { v895 } else { v911 }))
+    let (b924, b925, b926, b927, b928, b929, v930, b931, v932) = ((b913 && b192), (b913 && b154), (b914 && b915), (b914 && b899), (b916 && b915), (b916 && b899), std.f32.to_bits((std.f32.from_bits(v917) + std.f32.from_bits(v918))), (if b870 { b910 } else { b922 }), (if b148 { 2u8 } else { v923 }))
+    let (b933, b934, b935, v936, v937, b938, b939, b940, b941, b942, b943, v944, b945, v946) = ((b912 || b924), !b926, (b927 && b562), (if b927 { v607 } else { n1_0.controller }), (if b927 { v607 } else { v169 }), (b259 && b926), (b208 && b928), !b928, !b929, (b238 && b926), (b238 && b928), std.f32.to_bits((std.f32.from_bits(v930) + std.f32.from_bits(v829))), (b95 || b931), (if b855 { v932 } else { v923 }))
+    let (b947, b948, v949, v950, b951, b952, b953, b954, b955, b956, v957) = ((b933 || b925), (b934 && b935), (if b926 { n1_0.controller } else { v936 }), (if b926 { v169 } else { v937 }), (b934 && b927), (b940 && b929), (b940 && b941), std.f32.is_nan(std.f32.from_bits(v944)), (std.f32.from_bits(v944) <= std.f32.from_bits(0x3e4ccccdu32)), (if b871 { b931 } else { b945 }), (if b98 { 2u8 } else { v946 }))
+    let (b958, b959, b960, v961, b962, v963, b964, b965, b966, b967, b968, b969, b970, b971, b972, v973) = ((b947 && b115), (b947 && b3), (b208 && b948), (if b259 { v949 } else { v127 }), (b238 && b948), (if b238 { v950 } else { v212 }), (b259 && b951), (b208 && b952), (b208 && b953), (b238 && b951), (b238 && b952), (b238 && b953), (b954 || b955), (b947 && b389), ((b96 || b97) && b956), (if b873 { v946 } else { v957 }))
+    let (b974, b975, b976, b977, b978, b979, b980, b981, b982, b983, b984, b985, b986, b987, v988) = ((b958 && b689), (b958 && b704), (b297 && b960), !b960, heard.is_a(v961, "APlayerController"), (b49 && b962), !b962, heard.is_a(v963, "APlayerController"), (!n27_45.camera_cache_pov_b_use_tpv_aim || b970), (n27_45.camera_cache_pov_b_use_tpv_aim && b970), !b970, !b959, (b971 && b332), (if b855 { b972 } else { b956 }), (if b149 { 3u8 } else { v973 }))
+    let (b989, b990, b991, b992, b993, b994, b995, b996, b997, b998, v999) = ((b975 && b359), (b975 && b389), (b297 && b977), !b978, (b49 && b980), !b981, (b982 && b983), (n27_45.camera_cache_pov_b_use_tpv_aim && b984), (b986 && ((e_37_96.object_flags & 0x4000u32) != 0u32)), (b98 || b987), (if b857 { v988 } else { v973 }))
+    let (b1000, b1001, b1002, b1003, b1004, b1005, b1006, b1007, v1008) = ((b990 && b295), (b990 && b332), (b991 && b978), (b991 && b992), (b993 && b981), (b993 && b994), (b997 || b359), (if b873 { b987 } else { b998 }), (if b101 { 3u8 } else { v999 }))
+    let (b1009, b1010, b1011, b1012, b1013, b1014, b1015, b1016, v1017, b1018, v1019) = ((b989 || b1000), (b1001 && !((e_37_96.object_flags & 0x4000u32) != 0u32)), (b1001 && ((e_37_96.object_flags & 0x4000u32) != 0u32)), (b1002 && b128), (b1002 && b132), (b1004 && b128), (b1004 && b132), (b1006 || b295), (if b1006 { 0u64 } else { v257 }), ((b99 || b100) && b1007), (if b875 { v1008 } else { v999 }))
+    let (b1020, b1021, b1022, b1023, b1024, b1025) = ((b1009 || b1010), (b976 || b1012), (b1003 || b1013), (b979 || b1014), (b1005 || b1015), (if b857 { b1018 } else { b1007 }))
+    let (b1026, b1027, b1028, b1029, b1030, b1031, b1032, b1033, b1034, b1035, b1036, b1037, b1038, b1039, b1040, b1041) = ((b1020 || b1011), (b267 && b1021), (b1021 && b259), (b1021 && b938), (b1021 && b964), (b1021 && b1012), !b1021, (b1022 && b259), (b1022 && b938), (b1022 && b964), (b1022 && b1013), (b1022 && b939), (b1022 && b965), (b1022 && b966), (b1022 && b268), (b1022 && b269))
+    let (b1042, b1043, b1044, b1045, b1046, b1047, b1048, b1049, b1050, b1051, b1052, b1053, b1054, b1055, b1056, b1057, b1058, b1059) = (!b1022, (b173 && b1023), (b1023 && b238), (b1023 && b942), (b1023 && b967), (b1023 && b1014), !b1023, (b1024 && b238), (b1024 && b942), (b1024 && b967), (b1024 && b1015), (b1024 && b943), (b1024 && b968), (b1024 && b969), (b1024 && b310), (b1024 && b311), !b1024, (b101 || b1025))
+    let (b1060, b1061, b1062, b1063, b1064, b1065, b1066, b1067, b1068, b1069, b1070, b1071, b1072, b1073, b1074, b1075) = ((b974 || b1026), (b125 && b1027), (b267 && b1028), (b267 && b1029), (b267 && b1030), (b267 && b1031), (b1032 && b1022), (b1032 && b1033), (b1032 && b1034), (b1032 && b1035), (b1032 && b1036), (b1032 && b1037), (b1032 && b1038), (b1032 && b1039), (b1032 && b1040), (b1032 && b1041))
+    let (b1076, b1077, b1078, b1079, b1080, b1081, b1082, b1083, b1084, b1085, b1086, b1087, b1088, b1089, b1090, b1091, b1092, b1093, b1094, v1095, b1096) = ((b1032 && b1042), (b173 && b1044), (b173 && b1045), (b173 && b1046), (b173 && b1047), (b1048 && b1024), (b1048 && b1049), (b1048 && b1050), (b1048 && b1051), (b1048 && b1052), (b1048 && b1053), (b1048 && b1054), (b1048 && b1055), (b1048 && b1056), (b1048 && b1057), (b1048 && b1058), (b1058 && b995), (b1058 && b996), !b1026, (if b1026 { v1017 } else { 0u64 }), (if b875 { b1059 } else { b1025 }))
+    let (b1097, b1098, b1099, b1100, b1101, b1102, b1103, b1104, b1105, b1106, b1107, b1108, b1109, b1110, b1111, b1112, b1113, b1114, b1115, b1116, b1117, b1118, b1119, b1120, b1121, b1122, b1123, b1124) = ((b1060 || b959), (b125 && b1062), (b125 && b1063), (b125 && b1064), (b125 && b1065), (b267 && b1066), (b267 && b1067), (b267 && b1068), (b267 && b1069), (b267 && b1070), (b267 && b1071), (b267 && b1072), (b267 && b1073), (b267 && b1074), (b267 && b1075), (b267 && b1076), (b173 && b1081), (b173 && b1082), (b173 && b1083), (b173 && b1084), (b173 && b1085), (b173 && b1086), (b173 && b1087), (b173 && b1088), (b173 && b1089), (b173 && b1090), (b173 && b1091), (b1048 && b1092))
+    let (b1125, b1126, v1127) = ((b1048 && b1093), (b1094 || b1016), (if b959 { 0u64 } else { v1095 }))
+    let (b1128, b1129, b1130, b1131, b1132, b1133, b1134, b1135, b1136, b1137, b1138, b1139, b1140, b1141, b1142, b1143, b1144) = ((b1097 && b110), (b1097 && b9), (b125 && b1102), (b125 && b1103), (b125 && b1104), (b125 && b1105), (b125 && b1106), (b125 && b1107), (b125 && b1108), (b125 && b1109), (b125 && b1110), (b125 && b1111), (b125 && b1112), (b173 && b1124), (b173 && b1125), (b959 || b1126), (b1097 && b158))
+    let (b1145, b1146, b1147, b1148, b1149) = ((b1129 && b119), (b1129 && b158), !b1143, (b1144 && b232), (b1144 && b258))
+    let (b1150, b1151, b1152) = ((b1146 && b258), (b1146 && b232), !b1149)
+    let (b1153, b1154, b1155, b1156, b1157, b1158, b1159, b1160, b1161, b1162, b1163, b1164, b1165, b1166, b1167, b1168, b1169, b1170, b1171, b1172, b1173, b1174, b1175, b1176, b1177, v1178, b1179, v1180, b1181, v1182) = ((b1145 || b1150), (b1151 && b179), (b1151 && b122), (b1151 && b886), (b1151 && b905), (b1151 && b919), (b1151 && b920), (b1151 && b890), (b1151 && b921), (b1151 && b892), (b1151 && b909), (b1151 && b182), !b1151, (b1150 && b179), (b1150 && b122), (b1150 && b886), (b1150 && b905), (b1150 && b919), (b1150 && b920), (b1150 && b890), (b1150 && b921), (b1150 && b892), (b1150 && b909), (b1150 && b182), (b1152 || b249), (if b1150 { v184 } else { 0u64 }), (b1152 || b250), (if b1150 { v185 } else { 0u64 }), (b1152 || b251), (if b1150 { v186 } else { 0u64 }))
+    let (b1183, b1184, b1185, b1186, b1187, b1188, b1189, b1190, b1191, b1192, b1193, b1194, b1195, b1196, v1197, b1198, v1199, b1200, v1201) = ((b1153 || b1151), (b1165 && b1150), (b1165 && b1166), (b1165 && b1167), (b1165 && b1168), (b1165 && b1169), (b1165 && b1170), (b1165 && b1171), (b1165 && b1172), (b1165 && b1173), (b1165 && b1174), (b1165 && b1175), (b1165 && b1176), (if b1148 { b221 } else { b1177 }), (if b1151 { v184 } else { v1178 }), (if b1148 { b222 } else { b1179 }), (if b1151 { v185 } else { v1180 }), (if b1148 { b223 } else { b1181 }), (if b1151 { v186 } else { v1182 }))
+    let (b1202, b1203, b1204, b1205, b1206, b1207, b1208, b1209, b1210, b1211, b1212, b1213, b1214, b1215, b1216, b1217, b1218, b1219, b1220, b1221, b1222, b1223, b1224, b1225, b1226, b1227, b1228, b1229) = ((b1128 || b1183), (b1183 && b1151), (b1183 && b1154), (b1183 && b1155), (b1183 && b1156), (b1183 && b1157), (b1183 && b1158), (b1183 && b1159), (b1183 && b1160), (b1183 && b1161), (b1183 && b1162), (b1183 && b1163), (b1183 && b1164), (b1183 && b1184), (b1183 && b1185), (b1183 && b1186), (b1183 && b1187), (b1183 && b1188), (b1183 && b1189), (b1183 && b1190), (b1183 && b1191), (b1183 && b1192), (b1183 && b1193), (b1183 && b1194), (b1183 && b1195), !b1196, !b1198, !b1200)
+    let (b1230, b1231, b1232, b1233, b1234, b1235) = ((b1202 && b11), (b1202 && b111), (b1183 && b1227), (b1183 && b1228), (b1183 && b1229), !b1202)
+    let (b1236, b1237, b1238) = ((b1231 && b160), (b1231 && b197), (b1235 || b11))
+    let (b1239, b1240, b1241, b1242, b1243, b1244, b1245, b1246, b1247, b1248, b1249, b1250, b1251, b1252) = ((b1230 || b1236), (b1237 && b225), (b1237 && b226), (b1237 && b227), (b1237 && b197), (b1237 && b252), (b1237 && b253), (b1238 || b160), (b1236 && b225), (b1236 && b226), (b1236 && b227), (b1236 && b197), (b1236 && b252), (b1236 && b253))
+    let (b1253, b1254, b1255, b1256, b1257, b1258, b1259, b1260) = ((b1239 || b1237), (b1246 && b1236), (b1246 && b1247), (b1246 && b1248), (b1246 && b1249), (b1246 && b1250), (b1246 && b1251), (b1246 && b1252))
+    let (v1261, v1262, v1263, v1264, v1265, v1266, v1267, v1268, v1269, v1270, v1271, v1272, v1273, v1274, v1275, v1276, v1277, v1278, v1279, v1280, b1281, b1282, b1283, b1284, b1285, b1286, b1287, b1288) = ((if b1253 { v198 } else { v2 }), (if b1253 { v199 } else { v26 }), (if b1253 { v200 } else { v27 }), (if b1253 { v201 } else { v28 }), (if b1253 { v202 } else { v29 }), (if b1253 { v203 } else { v30 }), (if b1253 { v204 } else { v31 }), (if b1253 { v205 } else { v32 }), (if b1253 { 0u8 } else { v33 }), (if b1253 { 0u8 } else { v34 }), (if b1253 { 0u8 } else { v35 }), (if b1253 { 0u8 } else { v36 }), (if b1253 { v752 } else { v37 }), (if b1253 { v753 } else { v39 }), (if b1253 { v754 } else { v40 }), (if b1253 { v755 } else { v41 }), (if b1253 { v756 } else { v42 }), (if b1253 { v757 } else { v43 }), (if b1253 { v758 } else { v44 }), (if b1253 { v759 } else { v45 }), (b170 && b1253), (b1253 && b370), (b1253 && b397), (b1253 && b428), (b1253 && b459), (b1253 && b400), (b1253 && b430), (b1253 && b431))
+    let (b1289, b1290, b1291, b1292, b1293, b1294, b1295, b1296, b1297, b1298, b1299, b1300, b1301, b1302, b1303, b1304, b1305, b1306, b1307, b1308, b1309, b1310, b1311, b1312, b1313, b1314, b1315, b1316, b1317, b1318, b1319, b1320, b1321, b1322, b1323, b1324, b1325, b1326, b1327, b1328) = ((b1253 && b353), (b1253 && b403), (b1253 && b404), (b1253 && b432), (b1253 && b405), (b1253 && b406), (b1253 && b407), (b1253 && b574), (b1253 && b608), (b1253 && b609), (b1253 && b610), (b1253 && b611), (b1253 && b612), (b1253 && b613), (b1253 && b614), (b1253 && b615), (b1253 && b616), (b1253 && b617), (b1253 && b618), (b1253 && b619), (b1253 && b620), (b1253 && b621), (b1253 && b622), (b1253 && b880), (b1253 && b900), (b1253 && b74), (b1253 && b125), (b1253 && b305), (b1253 && b306), (b1253 && b307), (b1253 && b308), (b1253 && b309), (b1253 && b1061), (b1253 && b1098), (b1253 && b1099), (b1253 && b1100), (b1253 && b1101), (b1253 && b1130), (b1253 && b1131), (b1253 && b1132))
+    let (b1329, b1330, b1331, b1332, b1333, b1334, b1335, b1336, b1337, b1338, b1339, b1340, b1341, b1342, b1343, b1344, b1345, b1346, b1347, b1348, b1349, b1350, b1351, b1352, b1353, b1354, b1355, b1356, b1357, b1358, b1359, b1360, b1361, b1362, b1363, b1364, b1365, b1366, b1367, b1368) = ((b1253 && b1133), (b1253 && b1134), (b1253 && b1135), (b1253 && b1136), (b1253 && b1137), (b1253 && b1138), (b1253 && b1139), (b1253 && b1140), (b1253 && b173), (b1253 && b1043), (b1253 && b1077), (b1253 && b1078), (b1253 && b1079), (b1253 && b1080), (b1253 && b1113), (b1253 && b1114), (b1253 && b1115), (b1253 && b1116), (b1253 && b1117), (b1253 && b1118), (b1253 && b1119), (b1253 && b1120), (b1253 && b1121), (b1253 && b1122), (b1253 && b1123), (b1253 && b1141), (b1253 && b1142), (b1253 && b246), (b1253 && (this.damage_impact_points_room != 0i32)), (b1253 && b985), (b1253 && b1147), (b1253 && b141), (b1253 && (b141 && b88)), (b1253 && (b141 && !b88)), (b1253 && (b86 || b87)), (b1253 && b124), (b1253 && b1203), (b1253 && b1204), (b1253 && b1205), (b1253 && b1206))
+    let (b1369, b1370, b1371, b1372, b1373, b1374, b1375, b1376, b1377, b1378, b1379, b1380, b1381, b1382, b1383, b1384, b1385, b1386, b1387, b1388, b1389, b1390, b1391, b1392, b1393, b1394, b1395, b1396, b1397, b1398, b1399, b1400, b1401, b1402, b1403, b1404, b1405, b1406, b1407, b1408) = ((b1253 && b1207), (b1253 && b1208), (b1253 && b1209), (b1253 && b1210), (b1253 && b1211), (b1253 && b1212), (b1253 && b1213), (b1253 && b1214), (b1253 && b1215), (b1253 && b1216), (b1253 && b1217), (b1253 && b1218), (b1253 && b1219), (b1253 && b1220), (b1253 && b1221), (b1253 && b1222), (b1253 && b1223), (b1253 && b1224), (b1253 && b1225), (b1253 && b1226), (b1253 && b1183), (b1253 && b1232), (b1253 && b1233), (b1253 && b1234), (b1253 && b224), (b1253 && b1237), (b1253 && b1240), (b1253 && b1241), (b1253 && b1242), (b1253 && b1243), (b1253 && b1244), (b1253 && b1245), (b1253 && b1254), (b1253 && b1255), (b1253 && b1256), (b1253 && b1257), (b1253 && b1258), (b1253 && b1259), (b1253 && b1260), (b1253 && (world.net_driver != 0u64)))
+    let (b1409, b1410, b1411, b1412) = ((b1253 && b151), (b1253 && !b151), (b1253 && (ark_place(4, -3224).to_u32() != 0u32)), !b1253)
+    let (v1413, v1414, v1415, v1416, v1417, v1418, v1419, v1420, v1421, v1422, v1423, v1424, v1425, v1426, v1427, v1428, v1429, v1430, v1431, v1432, b1433, b1434, b1435, b1436, b1437, b1438, b1439, b1440) = ((if b107 { v2 } else { v1261 }), (if b107 { v26 } else { v1262 }), (if b107 { v27 } else { v1263 }), (if b107 { v28 } else { v1264 }), (if b107 { v29 } else { v1265 }), (if b107 { v30 } else { v1266 }), (if b107 { v31 } else { v1267 }), (if b107 { v32 } else { v1268 }), (if b107 { v33 } else { v1269 }), (if b107 { v34 } else { v1270 }), (if b107 { v35 } else { v1271 }), (if b107 { v36 } else { v1272 }), (if b107 { v37 } else { v1273 }), (if b107 { v39 } else { v1274 }), (if b107 { v40 } else { v1275 }), (if b107 { v41 } else { v1276 }), (if b107 { v42 } else { v1277 }), (if b107 { v43 } else { v1278 }), (if b107 { v44 } else { v1279 }), (if b107 { v45 } else { v1280 }), (b170 && b1282), (b170 && b1283), (b170 && b1284), (b170 && b1285), (b170 && b1286), (b170 && b1287), (b170 && b1288), (b170 && b1289))
+    let (b1441, b1442, b1443, b1444, b1445, b1446, b1447, b1448, b1449, b1450, b1451, b1452, b1453, b1454, b1455, b1456, b1457, b1458, b1459, b1460, b1461, b1462, b1463, b1464, b1465, b1466, b1467, b1468, b1469, b1470, b1471, b1472, b1473, b1474, b1475, b1476, b1477, b1478, b1479, b1480) = ((b170 && b1290), (b170 && b1291), (b170 && b1292), (b170 && b1293), (b170 && b1294), (b170 && b1295), (b170 && b1296), (b170 && b1297), (b170 && b1298), (b170 && b1299), (b170 && b1300), (b170 && b1301), (b170 && b1302), (b170 && b1303), (b170 && b1304), (b170 && b1305), (b170 && b1306), (b170 && b1307), (b170 && b1308), (b170 && b1309), (b170 && b1310), (b170 && b1311), (b170 && b1312), (b170 && b1313), (b170 && b1314), (b170 && b1315), (b170 && b1316), (b170 && b1317), (b170 && b1318), (b170 && b1319), (b170 && b1320), (b170 && b1321), (b170 && b1322), (b170 && b1323), (b170 && b1324), (b170 && b1325), (b170 && b1326), (b170 && b1327), (b170 && b1328), (b170 && b1329))
+    let (b1481, b1482, b1483, b1484, b1485, b1486, b1487, b1488, b1489, b1490, b1491, b1492, b1493, b1494, b1495, b1496, b1497, b1498, b1499, b1500, b1501, b1502, b1503, b1504, b1505, b1506, b1507, b1508, b1509, b1510, b1511, b1512, b1513, b1514, b1515, b1516, b1517, b1518, b1519, b1520) = ((b170 && b1330), (b170 && b1331), (b170 && b1332), (b170 && b1333), (b170 && b1334), (b170 && b1335), (b170 && b1336), (b170 && b1337), (b170 && b1338), (b170 && b1339), (b170 && b1340), (b170 && b1341), (b170 && b1342), (b170 && b1343), (b170 && b1344), (b170 && b1345), (b170 && b1346), (b170 && b1347), (b170 && b1348), (b170 && b1349), (b170 && b1350), (b170 && b1351), (b170 && b1352), (b170 && b1353), (b170 && b1354), (b170 && b1355), (b170 && b1356), (b170 && b1357), (b170 && b1358), (b170 && b1359), (b170 && b1360), (b170 && b1361), (b170 && b1362), (b170 && b1363), (b170 && b1364), (b170 && b1365), (b170 && b1366), (b170 && b1367), (b170 && b1368), (b170 && b1369))
+    let (b1521, b1522, b1523, b1524, b1525, b1526, b1527, b1528, b1529, b1530, b1531, b1532, b1533, b1534, b1535, b1536, b1537, b1538, b1539, b1540, b1541, b1542, b1543, b1544, b1545, b1546, b1547, b1548, b1549, b1550, b1551, b1552, b1553, b1554, b1555, b1556, b1557, b1558, b1559, b1560) = ((b170 && b1370), (b170 && b1371), (b170 && b1372), (b170 && b1373), (b170 && b1374), (b170 && b1375), (b170 && b1376), (b170 && b1377), (b170 && b1378), (b170 && b1379), (b170 && b1380), (b170 && b1381), (b170 && b1382), (b170 && b1383), (b170 && b1384), (b170 && b1385), (b170 && b1386), (b170 && b1387), (b170 && b1388), (b170 && b1389), (b170 && b1390), (b170 && b1391), (b170 && b1392), (b170 && b1393), (b170 && b1394), (b170 && b1395), (b170 && b1396), (b170 && b1397), (b170 && b1398), (b170 && b1399), (b170 && b1400), (b170 && b1401), (b170 && b1402), (b170 && b1403), (b170 && b1404), (b170 && b1405), (b170 && b1406), (b170 && b1407), (b170 && b1408), (b170 && b1409))
+    let (b1561, b1562, b1563, b1564, b1565, b1566, b1567, b1568, b1569, b1570, b1571, b1572, b1573, b1574, b1575, b1576, b1577, b1578, b1579, b1580, b1581, b1582, b1583, b1584, b1585, b1586, b1587, b1588, b1589, b1590, b1591, b1592, b1593, b1594, b1595, b1596, b1597, b1598, b1599, b1600) = ((b170 && b1410), (b170 && b1411), (b1412 && b701), (b1412 && b719), (b1412 && b720), (b1412 && b721), (b1412 && b722), (b1412 && b723), (b1412 && b724), (b1412 && b725), (b1412 && b726), (b1412 && b727), (b1412 && b728), (b1412 && b729), (b1412 && b730), (b1412 && b731), (b1412 && b732), (b1412 && b733), (b1412 && b734), (b1412 && b735), (b1412 && b736), (b1412 && b737), (b1412 && b738), (b1412 && b739), (b1412 && b740), (b1412 && b741), (b1412 && b742), (b1412 && b743), (b1412 && b744), (b1412 && b745), (b1412 && b746), (b1412 && b747), (b1412 && b748), (b1412 && b774), (b1412 && b775), (b1412 && b776), (b1412 && b777), (b1412 && b778), (b1412 && b779), (b1412 && b780))
+    let (b1601, b1602, b1603, b1604, b1605, b1606, b1607, b1608, b1609, b1610, b1611, b1612, b1613, b1614, b1615, b1616, b1617, b1618, b1619, b1620, b1621, b1622, b1623, b1624, b1625, b1626, b1627, b1628, b1629, b1630, b1631, b1632, b1633, b1634, b1635, b1636, b1637, b1638) = ((b1412 && b781), (b1412 && b782), (b1412 && b783), (b1412 && b784), (b1412 && b785), (b1412 && b786), (b1412 && b787), (b1412 && b788), (b1412 && b789), (b1412 && b790), (b1412 && b791), (b1412 && b792), (b1412 && b793), (b1412 && b794), (b1412 && b795), (b1412 && b796), (b1412 && b797), (b1412 && b798), (b1412 && b799), (b1412 && b800), (b1412 && b801), (b1412 && b802), (b1412 && b803), (b1412 && b804), (b1412 && b805), (b1412 && b806), (b1412 && b807), (b1412 && b808), (b1412 && b809), (b1412 && b810), (b1412 && b811), (b1412 && b812), (b1412 && b813), (b1412 && b814), (b1412 && b815), (b1412 && b816), (b1412 && b817), (b1412 && b818))
+    let (v1639, v1640, v1641, b1642, b1643, b1644, b1645, b1646, b1647, b1648, b1649, b1650, b1651, b1652, b1653, b1654, b1655, b1656, b1657, b1658, b1659, b1660, b1661, b1662, b1663, b1664, b1665, b1666, b1667, b1668, b1669, b1670, b1671, b1672, b1673, b1674, b1675) = ((v1413.to_u64() | (v1414.to_u64() << 8u64) | (v1415.to_u64() << 16u64) | (v1416.to_u64() << 24u64) | (v1417.to_u64() << 32u64) | (v1418.to_u64() << 40u64) | (v1419.to_u64() << 48u64) | (v1420.to_u64() << 56u64)), (v1421.to_u32() | (v1422.to_u32() << 8u32) | (v1423.to_u32() << 16u32) | (v1424.to_u32() << 24u32)), (v1425.to_u64() | (v1426.to_u64() << 8u64) | (v1427.to_u64() << 16u64) | (v1428.to_u64() << 24u64) | (v1429.to_u64() << 32u64) | (v1430.to_u64() << 40u64) | (v1431.to_u64() << 48u64) | (v1432.to_u64() << 56u64)), (b170 && b1563), (b170 && b1564), (b170 && b1565), (b170 && b1566), (b170 && b1567), (b170 && b1568), (b170 && b1569), (b170 && b1570), (b170 && b1571), (b170 && b1572), (b170 && b1573), (b170 && b1574), (b170 && b1575), (b170 && b1576), (b170 && b1577), (b170 && b1578), (b170 && b1579), (b170 && b1580), (b170 && b1581), (b170 && b1582), (b170 && b1583), (b170 && b1584), (b170 && b1585), (b170 && b1586), (b170 && b1587), (b170 && b1588), (b170 && b1589), (b170 && b1590), (b170 && b1591), (b170 && b1592), (b170 && b1593), (b170 && b1594), (b170 && b1595), (b170 && b1596))
+    let (b1676, b1677, b1678, b1679, b1680, b1681, b1682, b1683, b1684, b1685, b1686, b1687, b1688, b1689, b1690, b1691, b1692, b1693, b1694, b1695, b1696, b1697, b1698, b1699, b1700, b1701, b1702, b1703, b1704, b1705, b1706, b1707, b1708, b1709, b1710, b1711, b1712, b1713, b1714, b1715) = ((b170 && b1597), (b170 && b1598), (b170 && b1599), (b170 && b1600), (b170 && b1601), (b170 && b1602), (b170 && b1603), (b170 && b1604), (b170 && b1605), (b170 && b1606), (b170 && b1607), (b170 && b1608), (b170 && b1609), (b170 && b1610), (b170 && b1611), (b170 && b1612), (b170 && b1613), (b170 && b1614), (b170 && b1615), (b170 && b1616), (b170 && b1617), (b170 && b1618), (b170 && b1619), (b170 && b1620), (b170 && b1621), (b170 && b1622), (b170 && b1623), (b170 && b1624), (b170 && b1625), (b170 && b1626), (b170 && b1627), (b170 && b1628), (b170 && b1629), (b170 && b1630), (b170 && b1631), (b170 && b1632), (b170 && b1633), (b170 && b1634), (b170 && b1635), (b170 && b1636))
+    let (b1716, b1717) = ((b170 && b1637), (b170 && b1638))
+    st.b16 = b16
+    st.v71 = v71
+    st.v72 = v72
+    st.v73 = v73
+    st.b74 = b74
+    st.v76 = v76
+    st.v78 = v78
+    st.v83 = v83
+    st.v84 = v84
+    st.b88 = b88
+    st.v114 = v114
+    st.b141 = b141
+    st.v142 = v142
+    st.v150 = v150
+    st.v169 = v169
+    st.b170 = b170
+    st.v214 = v214
+    st.v961 = v961
+    st.v963 = v963
+    st.v1127 = v1127
+    st.v1197 = v1197
+    st.v1199 = v1199
+    st.v1201 = v1201
+    st.b1281 = b1281
+    st.b1433 = b1433
+    st.b1434 = b1434
+    st.b1435 = b1435
+    st.b1436 = b1436
+    st.b1437 = b1437
+    st.b1438 = b1438
+    st.b1439 = b1439
+    st.b1440 = b1440
+    st.b1441 = b1441
+    st.b1442 = b1442
+    st.b1443 = b1443
+    st.b1444 = b1444
+    st.b1445 = b1445
+    st.b1446 = b1446
+    st.b1447 = b1447
+    st.b1448 = b1448
+    st.b1449 = b1449
+    st.b1450 = b1450
+    st.b1451 = b1451
+    st.b1452 = b1452
+    st.b1453 = b1453
+    st.b1454 = b1454
+    st.b1455 = b1455
+    st.b1456 = b1456
+    st.b1457 = b1457
+    st.b1458 = b1458
+    st.b1459 = b1459
+    st.b1460 = b1460
+    st.b1461 = b1461
+    st.b1462 = b1462
+    st.b1463 = b1463
+    st.b1464 = b1464
+    st.b1465 = b1465
+    st.b1466 = b1466
+    st.b1467 = b1467
+    st.b1468 = b1468
+    st.b1469 = b1469
+    st.b1470 = b1470
+    st.b1471 = b1471
+    st.b1472 = b1472
+    st.b1473 = b1473
+    st.b1474 = b1474
+    st.b1475 = b1475
+    st.b1476 = b1476
+    st.b1477 = b1477
+    st.b1478 = b1478
+    st.b1479 = b1479
+    st.b1480 = b1480
+    st.b1481 = b1481
+    st.b1482 = b1482
+    st.b1483 = b1483
+    st.b1484 = b1484
+    st.b1485 = b1485
+    st.b1486 = b1486
+    st.b1487 = b1487
+    st.b1488 = b1488
+    st.b1489 = b1489
+    st.b1490 = b1490
+    st.b1491 = b1491
+    st.b1492 = b1492
+    st.b1493 = b1493
+    st.b1494 = b1494
+    st.b1495 = b1495
+    st.b1496 = b1496
+    st.b1497 = b1497
+    st.b1498 = b1498
+    st.b1499 = b1499
+    st.b1500 = b1500
+    st.b1501 = b1501
+    st.b1502 = b1502
+    st.b1503 = b1503
+    st.b1504 = b1504
+    st.b1505 = b1505
+    st.b1506 = b1506
+    st.b1507 = b1507
+    st.b1508 = b1508
+    st.b1509 = b1509
+    st.b1510 = b1510
+    st.b1511 = b1511
+    st.b1512 = b1512
+    st.b1513 = b1513
+    st.b1514 = b1514
+    st.b1515 = b1515
+    st.b1516 = b1516
+    st.b1517 = b1517
+    st.b1518 = b1518
+    st.b1519 = b1519
+    st.b1520 = b1520
+    st.b1521 = b1521
+    st.b1522 = b1522
+    st.b1523 = b1523
+    st.b1524 = b1524
+    st.b1525 = b1525
+    st.b1526 = b1526
+    st.b1527 = b1527
+    st.b1528 = b1528
+    st.b1529 = b1529
+    st.b1530 = b1530
+    st.b1531 = b1531
+    st.b1532 = b1532
+    st.b1533 = b1533
+    st.b1534 = b1534
+    st.b1535 = b1535
+    st.b1536 = b1536
+    st.b1537 = b1537
+    st.b1538 = b1538
+    st.b1539 = b1539
+    st.b1540 = b1540
+    st.b1541 = b1541
+    st.b1542 = b1542
+    st.b1543 = b1543
+    st.b1544 = b1544
+    st.b1545 = b1545
+    st.b1546 = b1546
+    st.b1547 = b1547
+    st.b1548 = b1548
+    st.b1549 = b1549
+    st.b1550 = b1550
+    st.b1551 = b1551
+    st.b1552 = b1552
+    st.b1553 = b1553
+    st.b1554 = b1554
+    st.b1555 = b1555
+    st.b1556 = b1556
+    st.b1557 = b1557
+    st.b1558 = b1558
+    st.b1559 = b1559
+    st.b1560 = b1560
+    st.b1561 = b1561
+    st.b1562 = b1562
+    st.v1639 = v1639
+    st.v1640 = v1640
+    st.v1641 = v1641
+    st.b1642 = b1642
+    st.b1643 = b1643
+    st.b1644 = b1644
+    st.b1645 = b1645
+    st.b1646 = b1646
+    st.b1647 = b1647
+    st.b1648 = b1648
+    st.b1649 = b1649
+    st.b1650 = b1650
+    st.b1651 = b1651
+    st.b1652 = b1652
+    st.b1653 = b1653
+    st.b1654 = b1654
+    st.b1655 = b1655
+    st.b1656 = b1656
+    st.b1657 = b1657
+    st.b1658 = b1658
+    st.b1659 = b1659
+    st.b1660 = b1660
+    st.b1661 = b1661
+    st.b1662 = b1662
+    st.b1663 = b1663
+    st.b1664 = b1664
+    st.b1665 = b1665
+    st.b1666 = b1666
+    st.b1667 = b1667
+    st.b1668 = b1668
+    st.b1669 = b1669
+    st.b1670 = b1670
+    st.b1671 = b1671
+    st.b1672 = b1672
+    st.b1673 = b1673
+    st.b1674 = b1674
+    st.b1675 = b1675
+    st.b1676 = b1676
+    st.b1677 = b1677
+    st.b1678 = b1678
+    st.b1679 = b1679
+    st.b1680 = b1680
+    st.b1681 = b1681
+    st.b1682 = b1682
+    st.b1683 = b1683
+    st.b1684 = b1684
+    st.b1685 = b1685
+    st.b1686 = b1686
+    st.b1687 = b1687
+    st.b1688 = b1688
+    st.b1689 = b1689
+    st.b1690 = b1690
+    st.b1691 = b1691
+    st.b1692 = b1692
+    st.b1693 = b1693
+    st.b1694 = b1694
+    st.b1695 = b1695
+    st.b1696 = b1696
+    st.b1697 = b1697
+    st.b1698 = b1698
+    st.b1699 = b1699
+    st.b1700 = b1700
+    st.b1701 = b1701
+    st.b1702 = b1702
+    st.b1703 = b1703
+    st.b1704 = b1704
+    st.b1705 = b1705
+    st.b1706 = b1706
+    st.b1707 = b1707
+    st.b1708 = b1708
+    st.b1709 = b1709
+    st.b1710 = b1710
+    st.b1711 = b1711
+    st.b1712 = b1712
+    st.b1713 = b1713
+    st.b1714 = b1714
+    st.b1715 = b1715
+    st.b1716 = b1716
+    st.b1717 = b1717
+}
+
+priv fn a_shooter_weapon_flame_thrower_tick_shoot_fx_implementation_c0(this: AShooterWeapon_FlameThrower, n1_38: UPrimalItem, n1_16: AShooterCharacter, world: UWorld, n14_17: AController, n1_40: Double, e_37_96: APrimalDinoCharacter, n14_17_a_shooter_player_controller: AShooterPlayerController, pred_is_local_39332: u64, n1_0: APawn, n26_44: AShooterPlayerController, n27_45: AShooterPlayerCameraManager, e_33_66: APrimalCharacter, n26_70: USceneComponent, n15_104: APrimalCharacter, n40_105: USceneComponent, n16_129: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics, n43_142: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_145: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_148: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_151: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_154: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_157: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_160: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_163: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n16_309: UNetDriver, arr_6334_u64: Vec<u64>, arr_17666_i32: Vec<i32>, arr_17666_u64: Vec<u64>, arr_6339_i32: Vec<i32>, arr_6339_u64: Vec<u64>, world_ptr: u64, engine_ptr: u64, program: ArkProgram, round2_15: u64, round3_84: u64, round2_14: u64, round3_77: u64, round3_80: u64, round3_83: u64, st: NlS_a_shooter_weapon_flame_thrower_tick_shoot_fx_implementation, mut heard: Heard) {
+    if heard.on && (st.b170) {
+        heard.call(">AShooterWeapon::IsFiring(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">AShooterWeapon::IsLocallyOwned(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (st.b1433) {
+        heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
+    }
+    if heard.on && (st.b1434) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1434) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1435) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1436) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1437) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1437) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1438) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1439) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1440) {
+        heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
+    }
+    if heard.on && (st.b1441) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1441) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1442) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1443) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1444) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1444) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1445) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1446) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1447) {
+        heard.call(">AShooterWeapon::HandleFiring(${heard.thing(ark_place(1, 0))},${if true { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b1448) {
+        heard.call(">AShooterWeapon::IsLocallyOwned(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (st.b1449) {
+        heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
+    }
+    if heard.on && (st.b1450) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1450) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1451) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1452) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1453) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1453) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1454) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1455) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1456) {
+        heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
+    }
+    if heard.on && (st.b1457) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1457) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1458) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1459) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1460) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1460) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1461) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1462) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1448) {
+        heard.call(">AShooterWeapon::TryFireWeapon(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (st.b1448) {
+        heard.call(">AShooterWeapon::BPTryFireWeapon(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (st.b1448) {
+        heard.call(">folded%5bPrimalBuff_eventPreventJump_Parms::PrimalBuff_eventPreventJump_Parms/+89%5d(${heard.thing(ark_place(4, -6120))})")
+    }
+    if heard.on && (st.b1448) {
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(program.f_0x4b9d4e8)})")
+    }
+    if heard.on && (st.b1448) {
+        heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${heard.thing(st.v72)},${heard.thing(ark_place(4, -6120))})")
+    }
+    if heard.on && (st.b1448) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (st.b1447) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (st.b1447) {
+        heard.call(">AShooterWeapon::ClientSetClipAmmo(${heard.thing(ark_place(1, 0))},${(st.v73).to_i32()},${if true { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b1447) {
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(program.f_0x4b9db18)})")
+    }
+    if heard.on && (st.b1447) {
+        heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${heard.thing(st.v72)},${heard.thing(ark_place(4, -3616))})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">AActor::GetNetMode(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (st.b1463) {
+        heard.call(">folded%5bTArray<double%2cTSizedDefaultAllocator<32%3e %3e::Emplace<double%3e/+2%5d(${heard.thing(ark_place(1, 3576))},${heard.thing(ark_place(4, -2176))})")
+    }
+    if heard.on && (st.b1463) {
+        heard.call(">TArray<double%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized(${heard.thing(ark_place(1, 3576))},${(1u64).to_i32()})")
+    }
+    if heard.on && (st.b1464) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 3576))},${(this.cached_shots_count.to_u32()).to_i32()},${(ark_place(1, 3576).to_u32()).to_i32()},${8u64})")
+    }
+    if heard.on && (st.b1463) {
+        heard.call(">operator new(${8u64})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">folded%5bTArray<AActor *%2cTSizedDefaultAllocator<32%3e %3e::Emplace<AActor *%3e/+211%5d()")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+139%5d()")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(4, -3224))},${(0u32).to_i32()},${(ark_place(4, -3224).to_u32()).to_i32()},${8u64})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">operator new(${8u64})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">folded%5bTArray<AActor *%2cTSizedDefaultAllocator<32%3e %3e::Emplace<AActor *%3e/+211%5d()")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::AddUninitialized/+139%5d()")
+    }
+    if heard.on && (st.b1465) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(4, -3224))},${(1u32).to_i32()},${(ark_place(4, -3224).to_u32()).to_i32()},${8u64})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">operator new(${8u64})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">AShooterWeapon_FlameThrower::GetFirePosition(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(4, -3184))},${heard.thing(ark_place(4, -3400))})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">AShooterWeapon::GetAdjustedAim(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(4, -3640))})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">folded%5bCast<AShooterPlayerController%3e/+2%5d(${heard.thing(n1_0.controller)})")
+    }
+    if heard.on && (st.b1466) {
+        heard.call(">APawn::GetBaseAimRotation(${heard.thing(this.instigator)},${heard.thing(ark_place(4, -3884))})")
+    }
+    if heard.on && (st.b1467) {
+        heard.call(">APawn::InFreeCam(${heard.thing(this.instigator)})")
+    }
+    if heard.on && (st.b1467) {
+        heard.call(">folded%5bCast<APlayerController const %3e/Cast<const APlayerController%3e%5d(${heard.thing(n1_0.controller)})")
+    }
+    if heard.on && (st.b1468) {
+        heard.call(">FQuat::Rotator(${heard.thing(ark_place(4, -4168))},${heard.thing(ark_place(4, -4184))})")
+    }
+    if heard.on && (st.b1468) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32((((n26_70.component_to_world_rotation_y * n26_70.component_to_world_rotation_x) + (n26_70.component_to_world_rotation_w * n26_70.component_to_world_rotation_z)) * std.f32.from_bits(0x40000000u32)))},${heard.f32((std.f32.from_bits(0x3f800000u32) - (((n26_70.component_to_world_rotation_z * n26_70.component_to_world_rotation_z) + std.f32.from_bits(st.v76)) * std.f32.from_bits(0x40000000u32))))})")
+    }
+    if heard.on && (st.b1469) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32((((n26_70.component_to_world_rotation_w * n26_70.component_to_world_rotation_x) + (n26_70.component_to_world_rotation_y * n26_70.component_to_world_rotation_z)) * std.f32.from_bits(0xc0000000u32)))},${heard.f32((std.f32.from_bits(0x3f800000u32) - ((std.f32.from_bits(st.v76) + (n26_70.component_to_world_rotation_x * n26_70.component_to_world_rotation_x)) * std.f32.from_bits(0x40000000u32))))})")
+    }
+    if heard.on && (st.b1470) {
+        heard.call(">MSVCR120%21atan2f(${heard.f32(n26_70.component_to_world_rotation_x)},${heard.f32(n26_70.component_to_world_rotation_w)})")
+    }
+    if heard.on && (st.b1471) {
+        heard.call(">APawn::InFreeCam(${heard.thing(this.instigator)})")
+    }
+    if heard.on && (st.b1471) {
+        heard.call(">folded%5bCast<APlayerController const %3e/Cast<const APlayerController%3e%5d(${heard.thing(n1_0.controller)})")
+    }
+    if heard.on && (st.b1471) {
+        heard.call(">AShooterPlayerController::GetPlayerViewPoint(${heard.thing(n1_0.controller)},${heard.thing(ark_place(4, -4168))},${heard.thing(ark_place(4, -3884))})")
+    }
+    if heard.on && (st.b1471) {
+        heard.call(">AShooterPlayerController::GetPlayerViewPoint(${heard.thing(n1_0.controller)},${heard.thing(ark_place(4, -4168))},${heard.thing(ark_place(4, -3884))},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b1472) {
+        heard.call(">APlayerController::GetViewTarget(${heard.thing(n1_0.controller)})")
+    }
+    if heard.on && (st.b1473) {
+        heard.call(">AShooterPlayerController::GetPlayerControllerViewerOverride(${heard.thing(n1_0.controller)})")
+    }
+    if heard.on && (st.b1473) {
+        heard.call(">AController::IsInState(${heard.thing(n1_0.controller)},${heard.name(322u64)})")
+    }
+    if heard.on && (st.b1474) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(st.v78)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b1475) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(st.v78)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b1475) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(st.v78)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b1476) {
+        heard.call(">AController::IsInState(${heard.thing(n1_0.controller)},${heard.name(322u64)})")
+    }
+    if heard.on && (st.b1477) {
+        heard.call(">APlayerController::GetViewTarget(${heard.thing(n1_0.controller)})")
+    }
+    if heard.on && (st.b1478) {
+        heard.call(">AShooterPlayerController::GetPlayerControllerViewerOverride(${heard.thing(n1_0.controller)})")
+    }
+    if heard.on && (st.b1478) {
+        heard.call(">AController::IsInState(${heard.thing(n1_0.controller)},${heard.name(322u64)})")
+    }
+    if heard.on && (st.b1479) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(st.v78)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b1480) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(st.v78)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b1480) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(st.v78)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b1481) {
+        heard.call(">AController::IsInState(${heard.thing(n1_0.controller)},${heard.name(322u64)})")
+    }
+    if heard.on && (st.b1482) {
+        heard.call(">APlayerController::GetActorEyesViewPoint(${st.v961},${heard.thing(ark_place(4, -4168))})")
+    }
+    if heard.on && (st.b1483) {
+        heard.call(">APawn::GetActorEyesViewPoint(${st.v961},${heard.thing(ark_place(4, -4168))})")
+    }
+    if heard.on && (st.b1484) {
+        heard.call(">APlayerController::GetActorEyesViewPoint(${st.v961},${heard.thing(ark_place(4, -4168))})")
+    }
+    if heard.on && (st.b1485) {
+        heard.call(">APlayerController::GetActorEyesViewPoint(${st.v961},${heard.thing(ark_place(4, -4168))})")
+    }
+    if heard.on && (st.b1486) {
+        heard.call(">APawn::GetActorEyesViewPoint(${st.v961},${heard.thing(ark_place(4, -4168))})")
+    }
+    if heard.on && (st.b1487) {
+        heard.call(">APlayerCameraManager::GetCameraViewPoint(${heard.thing(n26_44.player_camera_manager)},${heard.thing(ark_place(4, -4168))},${heard.thing(ark_place(4, -3884))})")
+    }
+    if heard.on && (st.b1466) {
+        heard.call(">FRotator::Vector(${heard.thing(ark_place(4, -3884))},${heard.thing(ark_place(4, -3924))})")
+    }
+    if heard.on && (st.b1488) {
+        heard.call(">AShooterPlayerController::GetPlayerViewPoint(${heard.thing(st.v169)},${heard.thing(ark_place(4, -3912))},${heard.thing(ark_place(4, -3952))},${if true { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b1489) {
+        heard.call(">APlayerController::GetViewTarget(${heard.thing(st.v169)})")
+    }
+    if heard.on && (st.b1490) {
+        heard.call(">AShooterPlayerController::GetPlayerControllerViewerOverride(${heard.thing(st.v169)})")
+    }
+    if heard.on && (st.b1490) {
+        heard.call(">AController::IsInState(${heard.thing(st.v169)},${heard.name(322u64)})")
+    }
+    if heard.on && (st.b1491) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(st.v214)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b1492) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(st.v214)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b1492) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(st.v214)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b1493) {
+        heard.call(">AController::IsInState(${heard.thing(st.v169)},${heard.name(322u64)})")
+    }
+    if heard.on && (st.b1494) {
+        heard.call(">APlayerController::GetViewTarget(${heard.thing(st.v169)})")
+    }
+    if heard.on && (st.b1495) {
+        heard.call(">AShooterPlayerController::GetPlayerControllerViewerOverride(${heard.thing(st.v169)})")
+    }
+    if heard.on && (st.b1495) {
+        heard.call(">AController::IsInState(${heard.thing(st.v169)},${heard.name(322u64)})")
+    }
+    if heard.on && (st.b1496) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(st.v214)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b1497) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(st.v214)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b1497) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(st.v214)},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b1498) {
+        heard.call(">AController::IsInState(${heard.thing(st.v169)},${heard.name(322u64)})")
+    }
+    if heard.on && (st.b1499) {
+        heard.call(">APlayerController::GetActorEyesViewPoint(${st.v963},${heard.thing(ark_place(4, -3912))})")
+    }
+    if heard.on && (st.b1500) {
+        heard.call(">APawn::GetActorEyesViewPoint(${st.v963},${heard.thing(ark_place(4, -3912))})")
+    }
+    if heard.on && (st.b1501) {
+        heard.call(">APlayerController::GetActorEyesViewPoint(${st.v963},${heard.thing(ark_place(4, -3912))})")
+    }
+    if heard.on && (st.b1502) {
+        heard.call(">APlayerController::GetActorEyesViewPoint(${st.v963},${heard.thing(ark_place(4, -3912))})")
+    }
+    if heard.on && (st.b1503) {
+        heard.call(">APawn::GetActorEyesViewPoint(${st.v963},${heard.thing(ark_place(4, -3912))})")
+    }
+    if heard.on && (st.b1504) {
+        heard.call(">AShooterPlayerCameraManager::GetCameraAimViewPoint(${heard.thing(n26_44.player_camera_manager)},${heard.thing(ark_place(4, -3912))},${heard.thing(ark_place(4, -3952))})")
+    }
+    if heard.on && (st.b1505) {
+        heard.call(">FRotator::Vector(${heard.thing(st.v83)},${heard.thing(ark_place(4, -4296))})")
+    }
+    if heard.on && (st.b1505) {
+        heard.call(">FRotator::Vector(${heard.thing(st.v84)},${heard.thing(ark_place(4, -4284))})")
+    }
+    if heard.on && (st.b1506) {
+        heard.call(">FRotator::Vector(${heard.thing(st.v83)},${heard.thing(ark_place(4, -4296))})")
+    }
+    if heard.on && (st.b1506) {
+        heard.call(">FRotator::Vector(${heard.thing(st.v84)},${heard.thing(ark_place(4, -4284))})")
+    }
+    if heard.on && (st.b1488) {
+        heard.call(">FRotator::Vector(${heard.thing(ark_place(4, -3952))},${heard.thing(ark_place(4, -3936))})")
+    }
+    if heard.on && (st.b1507) {
+        heard.call(">AShooterWeapon::BPOverrideAimDirection(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(4, -3640))},${heard.thing(ark_place(4, -4000))})")
+    }
+    if heard.on && (st.b1507) {
+        heard.call(">folded%5bPrimalBuff_eventBPOverrideWeaponBob_Parms::PrimalBuff_eventBPOverrideWeaponBob_Parms/+8%5d(${heard.thing(ark_place(4, -4176))})")
+    }
+    if heard.on && (st.b1507) {
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(program.f_0x4b9cf38)})")
+    }
+    if heard.on && (st.b1507) {
+        heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${heard.thing(st.v72)},${heard.thing(ark_place(4, -4176))})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">AShooterWeapon::GetMuzzleLocation(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(4, -3628))})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">TArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(ark_place(1, 3496))},${(0u64).to_i32()})")
+    }
+    if heard.on && (st.b1508) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 3496))},${(0u32).to_i32()},${(0u32).to_i32()},${12u64})")
+    }
+    if heard.on && (st.b1509) {
+        heard.call(">FWeakObjectPtr::IsValid(${heard.thing(this.my_pawn.wrapping_add(5440u64))},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">UVictoryCore::VTraceMulti(${heard.thing(world_ptr)},${heard.thing(ark_place(4, -1536))},${heard.thing(ark_place(4, -3184))},${heard.thing(ark_place(4, -1872))},${heard.thing(this.instigator)},${(0xffffffffu32).to_i32()},${heard.f32(std.f32.from_bits(0x0u32))},${heard.thing(ark_place(4, -1920))},${if false { "T" } else { "F" }},${(0u32).to_i32()},${if false { "T" } else { "F" }},${heard.name(0u64)})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">TArray<FHitResult%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(ark_place(4, -1536))},${(0u64).to_i32()})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">FCollisionQueryParams::FCollisionQueryParams(${heard.thing(ark_place(4, -3736))},${heard.name(0u64)},${if false { "T" } else { "F" }},${heard.thing(this.instigator)})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">folded%5bTSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::TSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e/+113%5d(${heard.thing(ark_place(4, -3712))})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">TBitArray<FDefaultBitArrayAllocator%3e::Init(${heard.thing(ark_place(4, -3696))},${if false { "T" } else { "F" }},${(0u64).to_i32()})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::ForElementType<FSetElementId%3e(${heard.thing(ark_place(4, -3656))})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">TSet<unsigned int%2cDefaultKeyFuncs<unsigned int%2c0%3e%2cFDefaultSetAllocator%3e::Emplace<unsigned int%3e(${heard.thing(ark_place(4, -3712))},${heard.thing(ark_place(4, -4440))})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">FCollisionQueryParams::AddIgnoredActor(${heard.thing(ark_place(4, -3736))},${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">TSet<unsigned int%2cDefaultKeyFuncs<unsigned int%2c0%3e%2cFDefaultSetAllocator%3e::Emplace<unsigned int%3e(${heard.thing(ark_place(4, -3712))},${heard.thing(ark_place(4, -4424))})")
+    }
+    if heard.on && (st.b1510) {
+        heard.call(">FCollisionQueryParams::AddIgnoredActor(${heard.thing(ark_place(4, -3736))},${heard.thing(st.v1127)})")
+    }
+    if heard.on && (st.b1510) {
+        heard.call(">TSet<unsigned int%2cDefaultKeyFuncs<unsigned int%2c0%3e%2cFDefaultSetAllocator%3e::Emplace<unsigned int%3e(${heard.thing(ark_place(4, -3712))},${heard.thing(ark_place(4, -4424))})")
+    }
+    if heard.on && (st.b1511) {
+        heard.call(">FCollisionShape::MakeBox(${heard.thing(ark_place(4, -3800))},${heard.thing(ark_place(4, -1920))})")
+    }
+    if heard.on && (st.b1511) {
+        heard.call(">folded%5bFCollisionObjectQueryParams::FCollisionObjectQueryParams/SGridPanel::Layer::Layer%5d(${heard.thing(ark_place(4, -4112))},${(0xffffffffu64).to_i32()})")
+    }
+    if heard.on && (st.b1511) {
+        heard.call(">UWorld::SweepMulti(${heard.thing(world_ptr)},${heard.thing(ark_place(4, -1536))},${heard.thing(ark_place(4, -3184))},${heard.thing(ark_place(4, -1872))},${heard.thing(ark_place(3, 1))},${heard.thing(ark_place(4, -3800))},${heard.thing(ark_place(4, -3736))},${heard.thing(ark_place(4, -4112))},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b1512) {
+        heard.call(">GeomSweepMulti(${heard.thing(world_ptr)},${heard.thing(ark_place(4, -3800))})")
+    }
+    if heard.on && (st.b1513) {
+        heard.call(">RaycastMulti(${heard.thing(world_ptr)},${heard.thing(ark_place(4, -1536))})")
+    }
+    if heard.on && (st.b1514) {
+        heard.call(">folded%5bFCollisionObjectQueryParams::FCollisionObjectQueryParams/SGridPanel::Layer::Layer%5d(${heard.thing(ark_place(4, -4088))},${(0xffffffffu64).to_i32()})")
+    }
+    if heard.on && (st.b1514) {
+        heard.call(">UWorld::LineTraceMulti(${heard.thing(world_ptr)},${heard.thing(ark_place(4, -1536))},${heard.thing(ark_place(4, -3184))},${heard.thing(ark_place(4, -1872))},${heard.thing(ark_place(4, -3736))},${heard.thing(ark_place(4, -4088))},${if false { "T" } else { "F" }},${if true { "T" } else { "F" }},${if false { "T" } else { "F" }},${heard.f32(std.f32.from_bits(0x0u32))})")
+    }
+    if heard.on && (st.b1514) {
+        heard.call(">RaycastMulti(${heard.thing(world_ptr)},${heard.thing(ark_place(4, -1536))})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">FCollisionQueryParams::~FCollisionQueryParams(${heard.thing(ark_place(4, -3736))})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::~ForElementType<FSetElementId%3e(${heard.thing(ark_place(4, -3656))},${(if st.b141 { (if st.b88 { ark_place(4, -3800) } else { ark_place(4, -1536) }) } else { ark_place(4, -1536) })})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">folded%5bTSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::~TSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e/+5%5d(${heard.thing(ark_place(4, -3712))})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">folded%5bTSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::Empty/+5%5d(${heard.thing(ark_place(4, -3712))},${(0u64).to_i32()})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">folded%5bTArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::Empty/+5%5d(${heard.thing(ark_place(4, -3712))},${(0u64).to_i32()})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">folded%5bTArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FVector%2cTSizedDefaultAllocator<32%3e %3e/+17%5d(${heard.thing(ark_place(4, -3712))})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">TSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::operator%5b%5d(${heard.thing(ark_place(4, -3712))},${0u64})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">TArray<AActor *%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(ark_place(1, 2128))},${(0u64).to_i32()})")
+    }
+    if heard.on && (st.b1515) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 2128))},${(0u32).to_i32()},${(0u32).to_i32()},${8u64})")
+    }
+    if heard.on && (st.b1516) {
+        heard.call(">AShooterPlayerController::GetAllAimedHarvestActors(${heard.thing(st.v142)},${heard.f32(this.flame_hurt_max_distance)},${heard.thing(ark_place(4, -1224))},${heard.thing(ark_place(4, -2280))},${heard.thing(ark_place(4, -2976))})")
+    }
+    if heard.on && (st.b1516) {
+        heard.call(">Cast<APrimalCharacter%3e(${heard.thing(n14_17_a_shooter_player_controller.pawn)})")
+    }
+    if heard.on && (st.b1517) {
+        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(n15_104.root_component)},${heard.thing(ark_place(4, -3888))})")
+    }
+    if heard.on && (st.b1518) {
+        heard.call(">folded%5bTSizedHeapAllocator<32%2cFMemory%3e::ForElementType<int%3e::ForElementType<int%3e/+219%5d()")
+    }
+    if heard.on && (st.b1518) {
+        heard.call(">folded%5bOggClose/+1116%5d()")
+    }
+    if heard.on && (st.b1518) {
+        heard.call(">FBoxCenterAndExtent::FBoxCenterAndExtent(${heard.thing(ark_place(4, -3672))},${heard.thing(ark_place(4, -4264))},${heard.thing(ark_place(4, -3876))})")
+    }
+    if heard.on && (st.b1518) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v142)})")
+    }
+    if heard.on && (st.b1518) {
+        heard.call(">UWorld::OverlapMultiInternalSimpleOctree(${heard.thing(world_ptr)},${heard.thing(ark_place(4, -4280))},${heard.thing(ark_place(4, -3672))},${16384u64},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b1518) {
+        heard.call(">__chkstk(6592)")
+    }
+    if heard.on && (st.b1518) {
+        heard.call(">TOctree<FOctreeElementSimple *%2cFInternalSimpleOctreeSemantics%3e::TConstElementBoxIterator<TSizedInlineAllocator<99%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::ProcessChildren(${heard.thing(ark_place(4, -10920))})")
+    }
+    if heard.on && (st.b1519) {
+        heard.call(">TOctree<FOctreeElementSimple * __ptr64%2cFInternalSimpleOctreeSemantics%3e::TConstIterator<TSizedInlineAllocator<99%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::PushChild()")
+    }
+    if heard.on && (st.b1520) {
+        heard.call(">TOctree<FOctreeElementSimple * __ptr64%2cFInternalSimpleOctreeSemantics%3e::TConstIterator<TSizedInlineAllocator<99%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::PushChild()")
+    }
+    if heard.on && (st.b1521) {
+        heard.call(">TOctree<FOctreeElementSimple * __ptr64%2cFInternalSimpleOctreeSemantics%3e::TConstIterator<TSizedInlineAllocator<99%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::PushChild()")
+    }
+    if heard.on && (st.b1522) {
+        heard.call(">TOctree<FOctreeElementSimple * __ptr64%2cFInternalSimpleOctreeSemantics%3e::TConstIterator<TSizedInlineAllocator<99%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::PushChild()")
+    }
+    if heard.on && (st.b1523) {
+        heard.call(">TOctree<FOctreeElementSimple * __ptr64%2cFInternalSimpleOctreeSemantics%3e::TConstIterator<TSizedInlineAllocator<99%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::PushChild()")
+    }
+    if heard.on && (st.b1524) {
+        heard.call(">TOctree<FOctreeElementSimple * __ptr64%2cFInternalSimpleOctreeSemantics%3e::TConstIterator<TSizedInlineAllocator<99%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::PushChild()")
+    }
+    if heard.on && (st.b1525) {
+        heard.call(">TOctree<FOctreeElementSimple * __ptr64%2cFInternalSimpleOctreeSemantics%3e::TConstIterator<TSizedInlineAllocator<99%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::PushChild()")
+    }
+    if heard.on && (st.b1526) {
+        heard.call(">TOctree<FOctreeElementSimple * __ptr64%2cFInternalSimpleOctreeSemantics%3e::TConstIterator<TSizedInlineAllocator<99%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::PushChild()")
+    }
+}
+
+priv fn a_shooter_weapon_flame_thrower_tick_shoot_fx_implementation_c1(this: AShooterWeapon_FlameThrower, n1_38: UPrimalItem, n1_16: AShooterCharacter, world: UWorld, n14_17: AController, n1_40: Double, e_37_96: APrimalDinoCharacter, n14_17_a_shooter_player_controller: AShooterPlayerController, pred_is_local_39332: u64, n1_0: APawn, n26_44: AShooterPlayerController, n27_45: AShooterPlayerCameraManager, e_33_66: APrimalCharacter, n26_70: USceneComponent, n15_104: APrimalCharacter, n40_105: USceneComponent, n16_129: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics, n43_142: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_145: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_148: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_151: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_154: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_157: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_160: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_163: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n16_309: UNetDriver, arr_6334_u64: Vec<u64>, arr_17666_i32: Vec<i32>, arr_17666_u64: Vec<u64>, arr_6339_i32: Vec<i32>, arr_6339_u64: Vec<u64>, world_ptr: u64, engine_ptr: u64, program: ArkProgram, round2_15: u64, round3_84: u64, round2_14: u64, round3_77: u64, round3_80: u64, round3_83: u64, st: NlS_a_shooter_weapon_flame_thrower_tick_shoot_fx_implementation, mut heard: Heard) {
+    if heard.on && (st.b1518) {
+        heard.call(">TOctree<FOctreeElementSimple * __ptr64%2cFInternalSimpleOctreeSemantics%3e::TConstElementBoxMaskedIterator<TSizedInlineAllocator<99%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::AdvanceToNextIntersectingElement()")
+    }
+    if heard.on && (st.b1518) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (st.b1518) {
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+201%5d(${heard.thing(ark_place(4, -4280))})")
+    }
+    if heard.on && (st.b1518) {
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+202%5d()")
+    }
+    if heard.on && (st.b1527) {
+        heard.call(">FSlateControlledConstruction::operator delete(${heard.thing(st.v150)})")
+    }
+    if heard.on && (st.b1516) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (st.b1528) {
+        heard.call(">AShooterPlayerController::GetAllAimedHarvestActors(${heard.thing(st.v142)},${heard.f32(this.flame_hurt_max_distance)},${heard.thing(ark_place(4, -1224))},${heard.thing(ark_place(4, -2280))},${heard.thing(ark_place(4, -2976))})")
+    }
+    if heard.on && (st.b1528) {
+        heard.call(">Cast<APrimalCharacter%3e(${heard.thing(n14_17_a_shooter_player_controller.pawn)})")
+    }
+    if heard.on && (st.b1529) {
+        heard.call(">USceneComponent::GetCustomLocation(${heard.thing(n15_104.root_component)},${heard.thing(ark_place(4, -3888))})")
+    }
+    if heard.on && (st.b1530) {
+        heard.call(">folded%5bTSizedHeapAllocator<32%2cFMemory%3e::ForElementType<int%3e::ForElementType<int%3e/+219%5d()")
+    }
+    if heard.on && (st.b1530) {
+        heard.call(">folded%5bOggClose/+1116%5d()")
+    }
+    if heard.on && (st.b1530) {
+        heard.call(">FBoxCenterAndExtent::FBoxCenterAndExtent(${heard.thing(ark_place(4, -3672))},${heard.thing(ark_place(4, -4264))},${heard.thing(ark_place(4, -3876))})")
+    }
+    if heard.on && (st.b1530) {
+        heard.call(">AActor::GetWorld(${heard.thing(st.v142)})")
+    }
+    if heard.on && (st.b1530) {
+        heard.call(">UWorld::OverlapMultiInternalSimpleOctree(${heard.thing(world_ptr)},${heard.thing(ark_place(4, -4280))},${heard.thing(ark_place(4, -3672))},${16384u64},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b1530) {
+        heard.call(">__chkstk(6592)")
+    }
+    if heard.on && (st.b1530) {
+        heard.call(">TOctree<FOctreeElementSimple *%2cFInternalSimpleOctreeSemantics%3e::TConstElementBoxIterator<TSizedInlineAllocator<99%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::ProcessChildren(${heard.thing(ark_place(4, -10920))})")
+    }
+    if heard.on && (st.b1531) {
+        heard.call(">TOctree<FOctreeElementSimple * __ptr64%2cFInternalSimpleOctreeSemantics%3e::TConstIterator<TSizedInlineAllocator<99%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::PushChild()")
+    }
+    if heard.on && (st.b1532) {
+        heard.call(">TOctree<FOctreeElementSimple * __ptr64%2cFInternalSimpleOctreeSemantics%3e::TConstIterator<TSizedInlineAllocator<99%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::PushChild()")
+    }
+    if heard.on && (st.b1533) {
+        heard.call(">TOctree<FOctreeElementSimple * __ptr64%2cFInternalSimpleOctreeSemantics%3e::TConstIterator<TSizedInlineAllocator<99%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::PushChild()")
+    }
+    if heard.on && (st.b1534) {
+        heard.call(">TOctree<FOctreeElementSimple * __ptr64%2cFInternalSimpleOctreeSemantics%3e::TConstIterator<TSizedInlineAllocator<99%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::PushChild()")
+    }
+    if heard.on && (st.b1535) {
+        heard.call(">TOctree<FOctreeElementSimple * __ptr64%2cFInternalSimpleOctreeSemantics%3e::TConstIterator<TSizedInlineAllocator<99%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::PushChild()")
+    }
+    if heard.on && (st.b1536) {
+        heard.call(">TOctree<FOctreeElementSimple * __ptr64%2cFInternalSimpleOctreeSemantics%3e::TConstIterator<TSizedInlineAllocator<99%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::PushChild()")
+    }
+    if heard.on && (st.b1537) {
+        heard.call(">TOctree<FOctreeElementSimple * __ptr64%2cFInternalSimpleOctreeSemantics%3e::TConstIterator<TSizedInlineAllocator<99%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::PushChild()")
+    }
+    if heard.on && (st.b1538) {
+        heard.call(">TOctree<FOctreeElementSimple * __ptr64%2cFInternalSimpleOctreeSemantics%3e::TConstIterator<TSizedInlineAllocator<99%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::PushChild()")
+    }
+    if heard.on && (st.b1530) {
+        heard.call(">TOctree<FOctreeElementSimple * __ptr64%2cFInternalSimpleOctreeSemantics%3e::TConstElementBoxMaskedIterator<TSizedInlineAllocator<99%2c32%2cTSizedDefaultAllocator<32%3e %3e %3e::AdvanceToNextIntersectingElement()")
+    }
+    if heard.on && (st.b1530) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (st.b1530) {
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+201%5d(${heard.thing(ark_place(4, -4280))})")
+    }
+    if heard.on && (st.b1530) {
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+202%5d()")
+    }
+    if heard.on && (st.b1539) {
+        heard.call(">FSlateControlledConstruction::operator delete(${heard.thing(st.v150)})")
+    }
+    if heard.on && (st.b1528) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (st.b1540) {
+        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::~TArray<int%2cTSizedDefaultAllocator<32%3e %3e/+20%5d(${heard.thing(ark_place(4, -2976))})")
+    }
+    if heard.on && (st.b1540) {
+        heard.call(">folded%5bTArray<int%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+20%5d(${heard.thing(ark_place(4, -2976))},${(0u64).to_i32()})")
+    }
+    if heard.on && (st.b1541) {
+        heard.call(">FSlateControlledConstruction::operator delete(${heard.thing(st.v1197)})")
+    }
+    if heard.on && (st.b1540) {
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+201%5d(${heard.thing(ark_place(4, -2280))})")
+    }
+    if heard.on && (st.b1540) {
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+202%5d()")
+    }
+    if heard.on && (st.b1542) {
+        heard.call(">FSlateControlledConstruction::operator delete(${heard.thing(st.v1199)})")
+    }
+    if heard.on && (st.b1540) {
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+201%5d(${heard.thing(ark_place(4, -1224))})")
+    }
+    if heard.on && (st.b1540) {
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+202%5d()")
+    }
+    if heard.on && (st.b1543) {
+        heard.call(">FSlateControlledConstruction::operator delete(${heard.thing(st.v1201)})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">TArray<AActor *%2cTSizedDefaultAllocator<32%3e %3e::Empty(${heard.thing(ark_place(1, 2128))},${(0u64).to_i32()})")
+    }
+    if heard.on && (st.b1544) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(1, 2128))},${(0u32).to_i32()},${(0u32).to_i32()},${8u64})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">AActor::GetNetMode(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (st.b1545) {
+        heard.call(">AShooterWeapon::IsLocallyOwned(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (st.b1546) {
+        heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
+    }
+    if heard.on && (st.b1547) {
+        heard.call(">APlayerController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1548) {
+        heard.call(">APlayerController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1549) {
+        heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
+    }
+    if heard.on && (st.b1550) {
+        heard.call(">APlayerController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1551) {
+        heard.call(">APlayerController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1552) {
+        heard.call(">AShooterWeapon::IsLocallyOwned(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (st.b1553) {
+        heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
+    }
+    if heard.on && (st.b1554) {
+        heard.call(">APlayerController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1555) {
+        heard.call(">APlayerController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1556) {
+        heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
+    }
+    if heard.on && (st.b1557) {
+        heard.call(">APlayerController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1558) {
+        heard.call(">APlayerController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">AActor::GetWorld(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">UEngine::GetNetMode(${heard.thing(engine_ptr)},${heard.thing(world_ptr)})")
+    }
+    if heard.on && (st.b1559) {
+        heard.call(">UNetDriver::IsServer(${heard.thing(world.net_driver)})")
+    }
+    if heard.on && (st.b1560) {
+        heard.call(">AShooterWeapon_FlameThrower::ClientSpawnHarvestFX(${heard.thing(ark_place(1, 0))},${heard.thing(ark_place(4, -3264))})")
+    }
+    if heard.on && (st.b1560) {
+        heard.call(">folded%5bTArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::CopyToEmpty<FVector%2cTSizedDefaultAllocator<32%3e %3e/+7%5d()")
+    }
+    if heard.on && (st.b1560) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(ark_place(4, -3616))},${(0u32).to_i32()},${(0u32).to_i32()},${12u64})")
+    }
+    if heard.on && (st.b1560) {
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(program.f_0x4b9dbb8)})")
+    }
+    if heard.on && (st.b1560) {
+        heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${heard.thing(st.v72)},${heard.thing(ark_place(4, -3616))})")
+    }
+    if heard.on && (st.b1560) {
+        heard.call(">folded%5bTArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FVector%2cTSizedDefaultAllocator<32%3e %3e/+17%5d(${heard.thing(ark_place(4, -3616))})")
+    }
+    if heard.on && (st.b1560) {
+        heard.call(">TSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::operator%5b%5d(${heard.thing(ark_place(4, -3616))},${0u64})")
+    }
+    if heard.on && (st.b1561) {
+        heard.call(">AShooterWeapon_FlameThrower::TickShootFX_Internal(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">folded%5bTArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FVector%2cTSizedDefaultAllocator<32%3e %3e/+17%5d(${heard.thing(ark_place(4, -3264))})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">TSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::operator%5b%5d(${heard.thing(ark_place(4, -3264))},${0u64})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">folded%5bTArray<FVector%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FVector%2cTSizedDefaultAllocator<32%3e %3e/+17%5d(${heard.thing(ark_place(4, -3280))})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">TSparseArray<TSetElement<int%3e%2cTSparseArrayAllocator<TSizedDefaultAllocator<32%3e%2cFDefaultBitArrayAllocator%3e %3e::operator%5b%5d(${heard.thing(ark_place(4, -3280))},${0u64})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">TArray<FHitResult%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FHitResult%2cTSizedDefaultAllocator<32%3e %3e(${heard.thing(ark_place(4, -1536))})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">TArray<FHitResult%2cTSizedDefaultAllocator<32%3e %3e::DebugGet(${heard.thing(ark_place(4, -1536))},${(0u64).to_i32()})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::~TArray<FName%2cTSizedDefaultAllocator<32%3e %3e/+201%5d(${heard.thing(ark_place(4, -3224))})")
+    }
+    if heard.on && (st.b1281) {
+        heard.call(">folded%5bTArray<FName%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+202%5d()")
+    }
+    if heard.on && (st.b1562) {
+        heard.call(">FSlateControlledConstruction::operator delete(${heard.thing((if st.b74 { (if st.b16 { 0u64 } else { ark_place(6, 0) }) } else { st.v114 }))})")
+    }
+    if heard.on && (st.b1642) {
+        heard.call(">AShooterWeapon::IsLocallyOwned(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (st.b1643) {
+        heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
+    }
+    if heard.on && (st.b1644) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1644) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1645) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1646) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1647) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1647) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1648) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1649) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1650) {
+        heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
+    }
+    if heard.on && (st.b1651) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1651) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1652) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1653) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1654) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1654) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1655) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1656) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1657) {
+        heard.call(">AShooterWeapon::HandleFiring(${heard.thing(ark_place(1, 0))},${if true { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b1658) {
+        heard.call(">AShooterWeapon::IsLocallyOwned(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (st.b1659) {
+        heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
+    }
+    if heard.on && (st.b1660) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1660) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1661) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1662) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1663) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1663) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1664) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1665) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1666) {
+        heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
+    }
+    if heard.on && (st.b1667) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1667) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1668) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1669) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1670) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1670) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1671) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1672) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1658) {
+        heard.call(">AShooterWeapon::TryFireWeapon(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (st.b1658) {
+        heard.call(">AShooterWeapon::BPTryFireWeapon(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (st.b1658) {
+        heard.call(">folded%5bPrimalBuff_eventPreventJump_Parms::PrimalBuff_eventPreventJump_Parms/+89%5d(${heard.thing(ark_place(4, -6120))})")
+    }
+    if heard.on && (st.b1658) {
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(program.f_0x4b9d4e8)})")
+    }
+    if heard.on && (st.b1658) {
+        heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${heard.thing(st.v72)},${heard.thing(ark_place(4, -6120))})")
+    }
+    if heard.on && (st.b1658) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (st.b1657) {
+        heard.call(">__security_check_cookie(@symbol __security_cookie;)")
+    }
+    if heard.on && (st.b1657) {
+        heard.call(">AShooterWeapon::ClientSetClipAmmo(${heard.thing(ark_place(1, 0))},${(st.v73).to_i32()},${if true { "T" } else { "F" }})")
+    }
+    if heard.on && (st.b1657) {
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(ark_place(1, 0))},${heard.name(program.f_0x4b9db18)})")
+    }
+    if heard.on && (st.b1657) {
+        heard.call(">AActor::ProcessEvent(${heard.thing(ark_place(1, 0))},${heard.thing(st.v72)},${heard.thing(ark_place(4, -3616))})")
+    }
+    if heard.on && (st.b1642) {
+        heard.call(">AActor::GetNetMode(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (st.b1673) {
+        heard.call(">AShooterWeapon::IsLocallyOwned(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (st.b1674) {
+        heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
+    }
+    if heard.on && (st.b1675) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1675) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1676) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1677) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1678) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1678) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1679) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1680) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1681) {
+        heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
+    }
+    if heard.on && (st.b1682) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1682) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1683) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1684) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1685) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1685) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1686) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1687) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1688) {
+        heard.call(">AShooterWeapon::IsLocallyOwned(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (st.b1689) {
+        heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
+    }
+    if heard.on && (st.b1690) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1690) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1691) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1692) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1693) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1693) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1694) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1695) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1696) {
+        heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
+    }
+    if heard.on && (st.b1697) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1697) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1698) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1699) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1700) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1700) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1701) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1702) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1703) {
+        heard.call(">AShooterWeapon::IsLocallyOwned(${heard.thing(ark_place(1, 0))})")
+    }
+    if heard.on && (st.b1704) {
+        heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
+    }
+    if heard.on && (st.b1705) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1705) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1706) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1707) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1708) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1708) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1709) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1710) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1711) {
+        heard.call(">APawn::IsLocallyControlled(${heard.thing(this.my_pawn)})")
+    }
+    if heard.on && (st.b1712) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1712) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1713) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1714) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1715) {
+        heard.call(">AController::IsLocalController(${heard.thing(n1_16.controller)})")
+    }
+}
+
+priv fn a_shooter_weapon_flame_thrower_tick_shoot_fx_implementation_c2(this: AShooterWeapon_FlameThrower, n1_38: UPrimalItem, n1_16: AShooterCharacter, world: UWorld, n14_17: AController, n1_40: Double, e_37_96: APrimalDinoCharacter, n14_17_a_shooter_player_controller: AShooterPlayerController, pred_is_local_39332: u64, n1_0: APawn, n26_44: AShooterPlayerController, n27_45: AShooterPlayerCameraManager, e_33_66: APrimalCharacter, n26_70: USceneComponent, n15_104: APrimalCharacter, n40_105: USceneComponent, n16_129: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics, n43_142: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_145: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_148: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_151: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_154: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_157: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_160: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_163: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n16_309: UNetDriver, arr_6334_u64: Vec<u64>, arr_17666_i32: Vec<i32>, arr_17666_u64: Vec<u64>, arr_6339_i32: Vec<i32>, arr_6339_u64: Vec<u64>, world_ptr: u64, engine_ptr: u64, program: ArkProgram, round2_15: u64, round3_84: u64, round2_14: u64, round3_77: u64, round3_80: u64, round3_83: u64, st: NlS_a_shooter_weapon_flame_thrower_tick_shoot_fx_implementation, mut heard: Heard) {
+    if heard.on && (st.b1715) {
+        heard.call(">AActor::GetNetMode(${heard.thing(n1_16.controller)})")
+    }
+    if heard.on && (st.b1716) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on && (st.b1717) {
+        heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(st.v71)})")
+    }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+}
+
+/// @derived pure-blood AShooterWeapon_FlameThrower::TickShootFX_Implementation
+pub fn a_shooter_weapon_flame_thrower_tick_shoot_fx_implementation(mut this: AShooterWeapon_FlameThrower, n1_38: UPrimalItem, n1_16: AShooterCharacter, world: UWorld, n14_17: AController, mut n1_40: Double, e_37_96: APrimalDinoCharacter, n14_17_a_shooter_player_controller: AShooterPlayerController, pred_is_local_39332: u64, n1_0: APawn, mut n26_44: AShooterPlayerController, n27_45: AShooterPlayerCameraManager, e_33_66: APrimalCharacter, n26_70: USceneComponent, n15_104: APrimalCharacter, n40_105: USceneComponent, n16_129: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics, n43_142: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_145: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_148: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_151: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_154: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_157: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_160: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n43_163: TOctree_FOctreeElementSimple_FInternalSimpleOctreeSemantics_FNode, n16_309: UNetDriver, arr_6334_u64: Vec<u64>, arr_17666_i32: Vec<i32>, arr_17666_u64: Vec<u64>, arr_6339_i32: Vec<i32>, arr_6339_u64: Vec<u64>, world_ptr: u64, engine_ptr: u64, program: ArkProgram, mut heard: Heard) {
+    let round2_15: u64 = 0u64
+    let round3_84: u64 = 0u64
+    let round2_14: u64 = 0u64
+    let round3_77: u64 = 0u64
+    let round3_80: u64 = 0u64
+    let round3_83: u64 = 0u64
+    let st = NlS_a_shooter_weapon_flame_thrower_tick_shoot_fx_implementation {}
+    a_shooter_weapon_flame_thrower_tick_shoot_fx_implementation_s0(this, n1_38, n1_16, world, n14_17, n1_40, e_37_96, n14_17_a_shooter_player_controller, pred_is_local_39332, n1_0, n26_44, n27_45, e_33_66, n26_70, n15_104, n40_105, n16_129, n43_142, n43_145, n43_148, n43_151, n43_154, n43_157, n43_160, n43_163, n16_309, arr_6334_u64, arr_17666_i32, arr_17666_u64, arr_6339_i32, arr_6339_u64, world_ptr, engine_ptr, program, round2_15, round3_84, round2_14, round3_77, round3_80, round3_83, mut st, heard)
+    a_shooter_weapon_flame_thrower_tick_shoot_fx_implementation_c0(this, n1_38, n1_16, world, n14_17, n1_40, e_37_96, n14_17_a_shooter_player_controller, pred_is_local_39332, n1_0, n26_44, n27_45, e_33_66, n26_70, n15_104, n40_105, n16_129, n43_142, n43_145, n43_148, n43_151, n43_154, n43_157, n43_160, n43_163, n16_309, arr_6334_u64, arr_17666_i32, arr_17666_u64, arr_6339_i32, arr_6339_u64, world_ptr, engine_ptr, program, round2_15, round3_84, round2_14, round3_77, round3_80, round3_83, st, mut heard)
+    a_shooter_weapon_flame_thrower_tick_shoot_fx_implementation_c1(this, n1_38, n1_16, world, n14_17, n1_40, e_37_96, n14_17_a_shooter_player_controller, pred_is_local_39332, n1_0, n26_44, n27_45, e_33_66, n26_70, n15_104, n40_105, n16_129, n43_142, n43_145, n43_148, n43_151, n43_154, n43_157, n43_160, n43_163, n16_309, arr_6334_u64, arr_17666_i32, arr_17666_u64, arr_6339_i32, arr_6339_u64, world_ptr, engine_ptr, program, round2_15, round3_84, round2_14, round3_77, round3_80, round3_83, st, mut heard)
+    a_shooter_weapon_flame_thrower_tick_shoot_fx_implementation_c2(this, n1_38, n1_16, world, n14_17, n1_40, e_37_96, n14_17_a_shooter_player_controller, pred_is_local_39332, n1_0, n26_44, n27_45, e_33_66, n26_70, n15_104, n40_105, n16_129, n43_142, n43_145, n43_148, n43_151, n43_154, n43_157, n43_160, n43_163, n16_309, arr_6334_u64, arr_17666_i32, arr_17666_u64, arr_6339_i32, arr_6339_u64, world_ptr, engine_ptr, program, round2_15, round3_84, round2_14, round3_77, round3_80, round3_83, st, mut heard)
+    this.melee_swing_hurt_list_data = st.v1639
+    this.melee_swing_hurt_list_count = st.v1640.to_i32()
+    n1_40.value = std.f64.from_bits(st.v1641)
+}
