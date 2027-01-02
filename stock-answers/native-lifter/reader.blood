@@ -3524,6 +3524,17 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         }
         return true
     }
+    if cname == "UMaterialInstance::GetMaterial" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64) {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let args = Vec.new<u32>()
+        args.push(rcx)
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let msym = r.arena.intern_sym("material_${r.arena.nodes.len()}")
+        if !r.base_kinds.contains(msym) { r.base_kinds.insert(msym, "UMaterialInterface") }
+        let mptr = r.arena.ptr_sym(msym, 0i64)
+        s.set_reg(mut r.arena, REG_RAX, mptr)
+        return true
+    }
     if cname == "UShooterGameViewportClient::GetGameWorld" {
         let rcx = s.get_reg(mut r.arena, REG_RCX)
         let args = Vec.new<u32>()
