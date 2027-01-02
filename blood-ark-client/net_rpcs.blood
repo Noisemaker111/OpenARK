@@ -472,6 +472,165 @@ pub fn build_pc_server_verify_view_target_rpc_bunch() -> ClientBitWriter {
     wire_send("APlayerController", "ServerVerifyViewTarget", [])
 }
 
+/// Encodes wire-exact Client -> Server `APrimalCharacter` RPCs (19/19: all dino whistles, order, poop, run, drag, dermis).
+pub fn build_char_try_poop_rpc_bunch() -> ClientBitWriter {
+    wire_send("APrimalCharacter", "ServerTryPoop", [])
+}
+
+pub fn build_char_set_running_rpc_bunch(new_running: bool) -> ClientBitWriter {
+    wire_send("APrimalCharacter", "ServerSetRunning", [wire_bit(new_running)])
+}
+
+pub fn build_char_request_drag_rpc_bunch() -> ClientBitWriter {
+    wire_send("APrimalCharacter", "ServerRequestDrag", [])
+}
+
+pub fn build_char_give_default_weapon_rpc_bunch() -> ClientBitWriter {
+    wire_send("APrimalCharacter", "ServerGiveDefaultWeapon", [])
+}
+
+pub fn build_char_dino_order_rpc_bunch(dino_guid: u32, order_type: u8, target_guid: u32) -> ClientBitWriter {
+    wire_send("APrimalCharacter", "ServerDinoOrder", [wire_object(dino_guid), wire_whole(order_type.to_i32()), wire_object(target_guid)])
+}
+
+pub fn build_char_capture_dermis_rpc_bunch(target_guid: u32) -> ClientBitWriter {
+    wire_send("APrimalCharacter", "ServerCaptureDermis", [wire_object(target_guid)])
+}
+
+pub fn build_whistle_stay_one_rpc_bunch(dino_guid: u32) -> ClientBitWriter {
+    wire_send("APrimalCharacter", "ServerCallStayOne", [wire_object(dino_guid)])
+}
+
+pub fn build_whistle_stay_all_rpc_bunch() -> ClientBitWriter {
+    wire_send("APrimalCharacter", "ServerCallStay", [])
+}
+
+pub fn build_whistle_set_aggressive_rpc_bunch() -> ClientBitWriter {
+    wire_send("APrimalCharacter", "ServerCallSetAggressive", [])
+}
+
+pub fn build_whistle_passive_flee_rpc_bunch() -> ClientBitWriter {
+    wire_send("APrimalCharacter", "ServerCallPassiveFlee", [])
+}
+
+pub fn build_whistle_passive_all_rpc_bunch() -> ClientBitWriter {
+    wire_send("APrimalCharacter", "ServerCallPassive", [])
+}
+
+pub fn build_whistle_neutral_all_rpc_bunch() -> ClientBitWriter {
+    wire_send("APrimalCharacter", "ServerCallNeutral", [])
+}
+
+pub fn build_whistle_move_to_rpc_bunch(x: f32, y: f32, z: f32) -> ClientBitWriter {
+    wire_send("APrimalCharacter", "ServerCallMoveTo", [wire_vector(x, y, z)])
+}
+
+pub fn build_whistle_land_flyer_one_rpc_bunch(dino_guid: u32) -> ClientBitWriter {
+    wire_send("APrimalCharacter", "ServerCallLandFlyerOne", [wire_object(dino_guid)])
+}
+
+pub fn build_whistle_follow_one_rpc_bunch(dino_guid: u32) -> ClientBitWriter {
+    wire_send("APrimalCharacter", "ServerCallFollowOne", [wire_object(dino_guid)])
+}
+
+pub fn build_whistle_follow_distance_cycle_one_rpc_bunch(dino_guid: u32) -> ClientBitWriter {
+    wire_send("APrimalCharacter", "ServerCallFollowDistanceCycleOne", [wire_object(dino_guid)])
+}
+
+pub fn build_whistle_follow_all_rpc_bunch() -> ClientBitWriter {
+    wire_send("APrimalCharacter", "ServerCallFollow", [])
+}
+
+pub fn build_whistle_attack_target_rpc_bunch(target_guid: u32) -> ClientBitWriter {
+    wire_send("APrimalCharacter", "ServerCallAttackTarget", [wire_object(target_guid)])
+}
+
+pub fn build_whistle_aggressive_all_rpc_bunch() -> ClientBitWriter {
+    wire_send("APrimalCharacter", "ServerCallAggressive", [])
+}
+
+/// Encodes wire-exact Client -> Server `AShooterCharacter` grapple, ballista, voice, trade, ladder, and seating RPCs.
+pub fn build_char_set_carried_pitch_yaw_rpc_bunch(pitch: f32, yaw: f32) -> ClientBitWriter {
+    wire_send("AShooterCharacter", "SetCarriedPitchYaw", [wire_float(pitch), wire_float(yaw)])
+}
+
+pub fn build_char_voice_mode_rpc_bunch(new_value: u32) -> ClientBitWriter {
+    wire_send("AShooterCharacter", "ServerUpdateCurrentVoiceModeAsUInt32", [wire_whole(new_value.to_i32())])
+}
+
+pub fn build_char_set_voice_active_rpc_bunch(active: bool) -> ClientBitWriter {
+    wire_send("AShooterCharacter", "ServerSetIsVoiceActive", [wire_bit(active)])
+}
+
+pub fn build_char_switch_map_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterCharacter", "ServerSwitchMap", [])
+}
+
+pub fn build_char_seating_action_rpc_bunch(action_num: u8) -> ClientBitWriter {
+    wire_send("AShooterCharacter", "ServerSeatingStructureAction", [wire_whole(action_num.to_i32())])
+}
+
+pub fn build_char_hexagon_trade_rpc_bunch(item_index: i32, qty: i32) -> ClientBitWriter {
+    wire_send("AShooterCharacter", "ServerRequestHexagonTrade", [wire_whole(item_index), wire_whole(qty)])
+}
+
+pub fn build_char_release_grapple_rpc_bunch(releasing: bool) -> ClientBitWriter {
+    wire_send("AShooterCharacter", "ServerReleaseGrapHookCable", [wire_bit(releasing)])
+}
+
+pub fn build_char_detach_grapple_rpc_bunch(upwards_jump: bool, jump_yaw: f32) -> ClientBitWriter {
+    wire_send("AShooterCharacter", "ServerDetachGrapHookCable", [wire_bit(upwards_jump), wire_float(jump_yaw)])
+}
+
+pub fn build_char_end_climbing_ladder_rpc_bunch(climb_over: bool, x: f32, y: f32, z: f32, right_dir: f32) -> ClientBitWriter {
+    wire_send("AShooterCharacter", "ServerNetEndClimbingLadder", [wire_bit(climb_over), wire_vector(x, y, z), wire_float(right_dir)])
+}
+
+pub fn build_char_launch_mounted_dino_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterCharacter", "ServerLaunchMountedDino", [])
+}
+
+pub fn build_char_prepare_mounted_dino_launch_rpc_bunch(lx: f32, ly: f32, lz: f32, dx: f32, dy: f32, dz: f32) -> ClientBitWriter {
+    wire_send("AShooterCharacter", "ServerPrepareMountedDinoForLaunch", [wire_vector(lx, ly, lz), wire_vector(dx, dy, dz)])
+}
+
+pub fn build_char_clear_switching_weapon_rpc_bunch(only_default: bool, req_next_id: bool) -> ClientBitWriter {
+    wire_send("AShooterCharacter", "ServerClearSwitchingWeapon", [wire_bit(only_default), wire_bit(req_next_id)])
+}
+
+pub fn build_char_ballista_targeting_rpc_bunch(start_targeting: bool) -> ClientBitWriter {
+    wire_send("AShooterCharacter", "ServerSetBallistaTargeting", [wire_bit(start_targeting)])
+}
+
+pub fn build_char_ballista_rotation_rpc_bunch(pitch: f32, yaw: f32) -> ClientBitWriter {
+    wire_send("AShooterCharacter", "ServerSetBallistaNewRotation", [wire_float(pitch), wire_float(yaw)])
+}
+
+/// Encodes wire-exact Client -> Server `AShooterPlayerState` server/admin query RPCs.
+pub fn build_ps_get_server_options_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerGetServerOptions", [])
+}
+
+pub fn build_ps_get_whitelisted_data_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerGetPlayerWhiteListedData", [])
+}
+
+pub fn build_ps_get_connected_data_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerGetPlayerConnectedData", [])
+}
+
+pub fn build_ps_get_banned_data_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerGetPlayerBannedData", [])
+}
+
+pub fn build_ps_get_all_player_locations_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerGetAllPlayerNamesAndLocations", [])
+}
+
+pub fn build_ps_get_alive_connected_data_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerState", "ServerGetAlivePlayerConnectedData", [])
+}
+
 /// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerStartWeaponAltFire` (RPC 342)
 /// to trigger authoritative foliage/resource harvesting on `blood-ark-server`.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerStartWeaponAltFire_Implementation

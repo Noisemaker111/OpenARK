@@ -2272,6 +2272,46 @@ pub fn LiveUdpSession.send_pc_ack_possession_rpc(mut sess: LiveUdpSession, pawn_
     sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_pc_server_ack_possession_rpc_bunch(pawn_guid))
 }
 
+pub fn LiveUdpSession.send_whistle_follow_all_rpc(mut sess: LiveUdpSession) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_SHOOTER_CHARACTER, build_whistle_follow_all_rpc_bunch())
+}
+
+pub fn LiveUdpSession.send_whistle_stay_all_rpc(mut sess: LiveUdpSession) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_SHOOTER_CHARACTER, build_whistle_stay_all_rpc_bunch())
+}
+
+pub fn LiveUdpSession.send_whistle_neutral_all_rpc(mut sess: LiveUdpSession) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_SHOOTER_CHARACTER, build_whistle_neutral_all_rpc_bunch())
+}
+
+pub fn LiveUdpSession.send_whistle_passive_all_rpc(mut sess: LiveUdpSession) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_SHOOTER_CHARACTER, build_whistle_passive_all_rpc_bunch())
+}
+
+pub fn LiveUdpSession.send_whistle_aggressive_all_rpc(mut sess: LiveUdpSession) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_SHOOTER_CHARACTER, build_whistle_aggressive_all_rpc_bunch())
+}
+
+pub fn LiveUdpSession.send_whistle_attack_target_rpc(mut sess: LiveUdpSession, target_guid: u32) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_SHOOTER_CHARACTER, build_whistle_attack_target_rpc_bunch(target_guid))
+}
+
+pub fn LiveUdpSession.send_whistle_move_to_rpc(mut sess: LiveUdpSession, x: f32, y: f32, z: f32) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_SHOOTER_CHARACTER, build_whistle_move_to_rpc_bunch(x, y, z))
+}
+
+pub fn LiveUdpSession.send_char_try_poop_rpc(mut sess: LiveUdpSession) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_SHOOTER_CHARACTER, build_char_try_poop_rpc_bunch())
+}
+
+pub fn LiveUdpSession.send_char_set_running_rpc(mut sess: LiveUdpSession, new_running: bool) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_SHOOTER_CHARACTER, build_char_set_running_rpc_bunch(new_running))
+}
+
+pub fn LiveUdpSession.send_char_hexagon_trade_rpc(mut sess: LiveUdpSession, item_index: i32, qty: i32) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_SHOOTER_CHARACTER, build_char_hexagon_trade_rpc_bunch(item_index, qty))
+}
+
 /// Returns the live replicated inventory item currently assigned to 0-based hotbar `slot_idx` (`0..9`), if any.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetItemAtSlot
 pub fn LiveUdpSession.item_at_hotbar_slot(sess: LiveUdpSession, slot_idx: u32) -> Option<ReplicatedInventoryItem> {

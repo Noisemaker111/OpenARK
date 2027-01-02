@@ -783,3 +783,58 @@ test "Outgoing tribe, alliance, war, dino order-group, and APlayerController RPC
     assert nm_h.call.name == "ServerChangeName"
     assert nm_h.word("S").text == "Alice"
 }
+
+test "Outgoing whistles, APrimalCharacter, AShooterCharacter, and PlayerState query RPC builders encode and round-trip" {
+    let bunches = [
+        build_char_try_poop_rpc_bunch(),
+        build_char_set_running_rpc_bunch(true),
+        build_char_request_drag_rpc_bunch(),
+        build_char_give_default_weapon_rpc_bunch(),
+        build_char_dino_order_rpc_bunch(800u32, 1u8, 801u32),
+        build_char_capture_dermis_rpc_bunch(800u32),
+        build_whistle_stay_one_rpc_bunch(800u32),
+        build_whistle_stay_all_rpc_bunch(),
+        build_whistle_set_aggressive_rpc_bunch(),
+        build_whistle_passive_flee_rpc_bunch(),
+        build_whistle_passive_all_rpc_bunch(),
+        build_whistle_neutral_all_rpc_bunch(),
+        build_whistle_move_to_rpc_bunch(10.0f32, 20.0f32, 30.0f32),
+        build_whistle_land_flyer_one_rpc_bunch(800u32),
+        build_whistle_follow_one_rpc_bunch(800u32),
+        build_whistle_follow_distance_cycle_one_rpc_bunch(800u32),
+        build_whistle_follow_all_rpc_bunch(),
+        build_whistle_attack_target_rpc_bunch(801u32),
+        build_whistle_aggressive_all_rpc_bunch(),
+        build_char_set_carried_pitch_yaw_rpc_bunch(1.0f32, 2.0f32),
+        build_char_voice_mode_rpc_bunch(1u32),
+        build_char_set_voice_active_rpc_bunch(true),
+        build_char_switch_map_rpc_bunch(),
+        build_char_seating_action_rpc_bunch(2u8),
+        build_char_hexagon_trade_rpc_bunch(3i32, 5i32),
+        build_char_release_grapple_rpc_bunch(true),
+        build_char_detach_grapple_rpc_bunch(true, 90.0f32),
+        build_char_end_climbing_ladder_rpc_bunch(true, 1.0f32, 2.0f32, 3.0f32, 1.0f32),
+        build_char_launch_mounted_dino_rpc_bunch(),
+        build_char_prepare_mounted_dino_launch_rpc_bunch(1.0f32, 2.0f32, 3.0f32, 0.0f32, 1.0f32, 0.0f32),
+        build_char_clear_switching_weapon_rpc_bunch(false, true),
+        build_char_ballista_targeting_rpc_bunch(true),
+        build_char_ballista_rotation_rpc_bunch(10.0f32, 20.0f32),
+        build_ps_get_server_options_rpc_bunch(),
+        build_ps_get_whitelisted_data_rpc_bunch(),
+        build_ps_get_connected_data_rpc_bunch(),
+        build_ps_get_banned_data_rpc_bunch(),
+        build_ps_get_all_player_locations_rpc_bunch(),
+        build_ps_get_alive_connected_data_rpc_bunch(),
+    ]
+    for b in bunches {
+        assert b.num_bits > 0u64
+    }
+
+    let items = WireItems.none()
+    let ord = inner_actor_rpc("APrimalCharacter", "ServerDinoOrder", [wire_object(800u32), wire_whole(2i32), wire_object(801u32)])?
+    let ordr = ClientBitReader.new(ord.num_bits)
+    let .Some(ord_h) = wire_hear("APrimalCharacter", mut ordr, ord.buf.view_of(), mut items)? else { assert false; return }
+    assert ord_h.call.name == "ServerDinoOrder"
+    assert ord_h.word("aDino").n.to_u32() == 800u32
+    assert ord_h.word("OrderType").i32() == 2i32
+}
