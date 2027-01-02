@@ -872,6 +872,113 @@ pub fn decode_server_client_rpc_block_with_cache(
                 object_guid: h.word("ForObject").n.to_u32(),
             })
         }
+        "ClientClearTribeRequest" => {
+            events.pending_tribe_invite_name = ""
+            events.pending_tribe_inviter_guid = 0u32
+        }
+        "ClientInviteToAlliance" => {
+            events.pending_alliance_invite = .Some(ReceivedAllianceInvite {
+                requesting_team: h.word("RequestingTeam").i32(),
+                alliance_id: h.word("AllianceID").n.to_u32(),
+                alliance_name: h.word("AllianceName").text.clone(),
+                invitee_name: h.word("InviteeName").text.clone(),
+            })
+        }
+        "ClientSetExpectedBase" => {
+            events.expected_base_id = h.word("BaseID").n.to_u32()
+        }
+        "ClientReceiveNextWeaponID" => {
+            let id = h.word("theItemID")
+            events.next_weapon_item_id = (id.parts[0].n.to_u32(), id.parts[1].n.to_u32())
+        }
+        "ClientNetEndClimbingLadder" => {
+            events.ladder_end_events += 1u64
+        }
+        "ClientsSpawnHexagonVFX" => {
+            let n = h.word("NumHexagons").i32()
+            if n > 0i32 { events.hexagon_vfx_total += n.to_u64() }
+            events.hexagon_vfx_events += 1u64
+        }
+        "ClientSetControlRotation" => {
+            let r = h.word("NewRotation")
+            events.last_control_rotation = (r.parts[0].f32(), r.parts[1].f32(), r.parts[2].f32())
+        }
+        "ClientSetSpectatorLocation" => {
+            let l = h.word("NewLocation")
+            events.last_spectator_location = (l.parts[0].f32(), l.parts[1].f32(), l.parts[2].f32())
+        }
+        "ClientTeleportSpectator" => {
+            let l = h.word("Location")
+            events.last_spectator_location = (l.parts[0].f32(), l.parts[1].f32(), l.parts[2].f32())
+            events.last_spectator_player_id = h.word("PlayerId").n
+        }
+        "ClientRequestSpectatorLocationAndRotation" => {
+            events.spectator_loc_requests += 1u64
+        }
+        "ClientSetHUDAndInitUIScenes" => {
+            events.hud_class_guid = h.word("NewHUDClass").n.to_u32()
+        }
+        "ClientReceiveOriginalHairColor" => {
+            let col = h.word("HairColor")
+            events.original_hair_color_bits = [
+                col.parts[0u64].n.to_u32(),
+                col.parts[1u64].n.to_u32(),
+                col.parts[2u64].n.to_u32(),
+                col.parts[3u64].n.to_u32(),
+            ]
+        }
+        "ClientReceiveActiveMissionTags" => {
+            let tags = Vec.new<str>()
+            for t in h.word("MissionTags").parts {
+                tags.push(t.text.clone())
+            }
+            events.active_mission_tags = move tags
+        }
+        "ClientReceiveDinoCharStats" => {
+            events.last_dino_stats_guid = h.word("theDinoChar").n.to_u32()
+            let cur = Vec.new<f32>()
+            for v in h.word("CurValues").parts { cur.push(v.f32()) }
+            let mx = Vec.new<f32>()
+            for v in h.word("MaxValues").parts { mx.push(v.f32()) }
+            events.last_dino_cur_stats = move cur
+            events.last_dino_max_stats = move mx
+        }
+        "ClientDownloadPlayerCharacterRequestFinished" => {
+            events.last_download_char_success = .Some(h.word("Success").n != 0u64)
+        }
+        "ClientDownloadDinoRequestFinished" => {
+            events.last_download_dino_success = .Some(h.word("Success").n != 0u64)
+        }
+        "ClientOnStartDownloadTransferredPlayerCharacter" => {
+            events.transfer_download_active = true
+        }
+        "ClientOnEndDownloadTransferredPlayerCharacter" => {
+            events.transfer_download_active = false
+            events.last_transfer_error_code = h.word("FailureResponseCode").i32()
+            events.last_transfer_error_msg = h.word("FailureResponseMessage").text.clone()
+        }
+        "ClientOnDropAllNotReadyForUploadItemsFinished" => {
+            events.drop_not_ready_finished_events += 1u64
+        }
+        "ClientOnCurrentCharacterAndItemsUploaded" => {
+            events.last_uploaded_player_data_id = h.word("TransferringPlayerDataId").n
+        }
+        "ClientShowTransferredPlayerConfirmationDialog" => {
+            events.transferred_confirm_dialog_requested = true
+        }
+        "ClientPermaAttachConfirmationDialog" => {
+            events.perma_attach_dialog_requested = true
+        }
+        "ClientRefreshSteamInventoryFinished" => {
+            events.last_steam_inv_refresh_success = .Some(h.word("bSuccess").n != 0u64)
+        }
+        "ClientFinishedLoadArkItems" => {
+            events.ark_items_load_finished_guid = h.word("forInventory").n.to_u32()
+            events.ark_items_load_finished_count += 1u64
+        }
+        "ClientLoginToVivox" => {
+            events.vivox_username = h.word("VivoxUsername").text.clone()
+        }
         _ => { if !client_command(h.call.name) { return 0u64 } }
     }
     1u64
@@ -1007,6 +1114,15 @@ pub struct ReceivedEditTextRequest {
     pub extra_id1: u32 = 0u32
     pub extra_id2: u32 = 0u32
     pub object_guid: u32 = 0u32
+}
+
+/// Pending alliance invitation (`ClientInviteToAlliance`).
+@derive(Eq, Show)
+pub struct ReceivedAllianceInvite {
+    pub requesting_team: i32 = 0i32
+    pub alliance_id: u32 = 0u32
+    pub alliance_name: str = ""
+    pub invitee_name: str = ""
 }
 
 /// Live Server -> Client RPC telemetry collected by `LiveUdpSession` (movement, combat, harvesting, crafting, mounting, chat).
@@ -1166,6 +1282,36 @@ pub struct LiveRpcEvents {
     pub last_stopped_sound_guid: u32
     pub hud_notifications: Vec<ReceivedHudNotification>
     pub floating_damage_events: Vec<ReceivedFloatingDamage>
+    /// Alliance, base, weapon, ladder, hexagon VFX, camera, spectator, HUD, hair, mission, dino stats, transfer, and voice state.
+    pub pending_alliance_invite: Option<ReceivedAllianceInvite>
+    pub expected_base_id: u32
+    pub next_weapon_item_id: (u32, u32)
+    pub ladder_end_events: u64
+    pub hexagon_vfx_total: u64
+    pub hexagon_vfx_events: u64
+    pub last_control_rotation: (f32, f32, f32)
+    pub last_spectator_location: (f32, f32, f32)
+    pub last_spectator_player_id: u64
+    pub spectator_loc_requests: u64
+    pub hud_class_guid: u32
+    pub original_hair_color_bits: [u32; 4]
+    pub active_mission_tags: Vec<str>
+    pub last_dino_stats_guid: u32
+    pub last_dino_cur_stats: Vec<f32>
+    pub last_dino_max_stats: Vec<f32>
+    pub last_download_char_success: Option<bool>
+    pub last_download_dino_success: Option<bool>
+    pub transfer_download_active: bool
+    pub last_transfer_error_code: i32
+    pub last_transfer_error_msg: str
+    pub drop_not_ready_finished_events: u64
+    pub last_uploaded_player_data_id: u64
+    pub transferred_confirm_dialog_requested: bool
+    pub perma_attach_dialog_requested: bool
+    pub last_steam_inv_refresh_success: Option<bool>
+    pub ark_items_load_finished_guid: u32
+    pub ark_items_load_finished_count: u64
+    pub vivox_username: str
     /// Persistent object graph backing generated `UPrimalItem::get_crafting_percent`.
     pub craft_graph: CraftRuntimeGraph
 }
@@ -1290,6 +1436,35 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
         last_stopped_sound_guid: 0u32,
         hud_notifications: Vec.new<ReceivedHudNotification>(),
         floating_damage_events: Vec.new<ReceivedFloatingDamage>(),
+        pending_alliance_invite: .None,
+        expected_base_id: 0u32,
+        next_weapon_item_id: (0u32, 0u32),
+        ladder_end_events: 0u64,
+        hexagon_vfx_total: 0u64,
+        hexagon_vfx_events: 0u64,
+        last_control_rotation: (0.0f32, 0.0f32, 0.0f32),
+        last_spectator_location: (0.0f32, 0.0f32, 0.0f32),
+        last_spectator_player_id: 0u64,
+        spectator_loc_requests: 0u64,
+        hud_class_guid: 0u32,
+        original_hair_color_bits: [0u32, 0u32, 0u32, 0u32],
+        active_mission_tags: Vec.new<str>(),
+        last_dino_stats_guid: 0u32,
+        last_dino_cur_stats: Vec.new<f32>(),
+        last_dino_max_stats: Vec.new<f32>(),
+        last_download_char_success: .None,
+        last_download_dino_success: .None,
+        transfer_download_active: false,
+        last_transfer_error_code: 0i32,
+        last_transfer_error_msg: "",
+        drop_not_ready_finished_events: 0u64,
+        last_uploaded_player_data_id: 0u64,
+        transferred_confirm_dialog_requested: false,
+        perma_attach_dialog_requested: false,
+        last_steam_inv_refresh_success: .None,
+        ark_items_load_finished_guid: 0u32,
+        ark_items_load_finished_count: 0u64,
+        vivox_username: "",
         craft_graph: CraftRuntimeGraph.new(),
     }
 }

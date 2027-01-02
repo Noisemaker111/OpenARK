@@ -173,3 +173,83 @@ test "combat, dino, cosmetic, achievement, UI, sound, HUD notification, and floa
     ], WireItems.none())?)? == 1u64
     assert ev.last_edit_text_request is .Some(r) && r.object_class_guid == 555u32 && r.object_guid == 666u32
 }
+
+priv fn char_rpc_payload(name: str, args: Vec<WireValue>) -> ClientBitWriter fails { ClientNetError } {
+    let .Some(call) = wire_class("AShooterCharacter").call(name) else {
+        fail ClientNetError { detail: "missing $name" }
+    }
+    let params = ClientBitWriter.new()
+    call.write(mut params, args, WireItems.none())?
+    let c = wire_class("AShooterCharacter")
+    let rpc = ClientBitWriter.new()
+    rpc.write_int_wrapped(call.field, wire_sizes("AShooterCharacter", c.fields))
+    rpc.write_int_packed(params.num_bits.to_u32())
+    rpc.write_bits(params.buf.view_of(), params.num_bits)
+    rpc
+}
+
+test "AShooterCharacter and remaining AShooterPlayerController RPCs decode into LiveRpcEvents" {
+    let cache = craft_guid_cache()
+    let ev = LiveRpcEvents.empty()
+    ev.pending_tribe_invite_name = "OldTribe"
+    ev.pending_tribe_inviter_guid = 99u32
+
+    assert craft_decode(mut ev, cache, CLIENT_CH_SHOOTER_CHARACTER, char_rpc_payload("ClientClearTribeRequest", [])?)? == 1u64
+    assert ev.pending_tribe_invite_name.is_empty() && ev.pending_tribe_inviter_guid == 0u32
+
+    assert craft_decode(mut ev, cache, CLIENT_CH_SHOOTER_CHARACTER, char_rpc_payload("ClientInviteToAlliance", [
+        wire_whole(5i32), wire_whole(1234i32), wire_text("IronPact"), wire_text("Alice"),
+    ])?)? == 1u64
+    assert ev.pending_alliance_invite is .Some(ai) && ai.alliance_id == 1234u32 && ai.alliance_name == "IronPact"
+
+    assert craft_decode(mut ev, cache, CLIENT_CH_SHOOTER_CHARACTER, char_rpc_payload("ClientSetExpectedBase", [wire_whole(42i32)])?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_SHOOTER_CHARACTER, char_rpc_payload("ClientReceiveNextWeaponID", [wire_pair(65537u32, 77u32)])?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_SHOOTER_CHARACTER, char_rpc_payload("ClientNetEndClimbingLadder", [])?)? == 1u64
+    let v0 = wire_type("{Vector}").nothing()
+    assert craft_decode(mut ev, cache, CLIENT_CH_SHOOTER_CHARACTER, char_rpc_payload("ClientsSpawnHexagonVFX", [
+        wire_whole(150i32), wire_float(1.0f32), v0.clone(), wire_whole(3i32), wire_bit(true),
+    ])?)? == 1u64
+    assert ev.expected_base_id == 42u32 && ev.next_weapon_item_id.1 == 77u32
+    assert ev.ladder_end_events == 1u64 && ev.hexagon_vfx_total == 150u64 && ev.hexagon_vfx_events == 1u64
+
+    let rot = wire_type("{Rotator}").nothing()
+    rot.parts[0] = wire_float(1.0f32); rot.parts[1] = wire_float(2.0f32); rot.parts[2] = wire_float(3.0f32)
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientSetControlRotation", [rot], WireItems.none())?)? == 1u64
+    assert rep_abs_close(ev.last_control_rotation.1, 2.0f32)
+    let loc = v0
+    loc.parts[0] = wire_float(10.0f32); loc.parts[1] = wire_float(20.0f32); loc.parts[2] = wire_float(30.0f32)
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientSetSpectatorLocation", [loc.clone()], WireItems.none())?)? == 1u64
+    assert rep_abs_close(ev.last_spectator_location.2, 30.0f32)
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientTeleportSpectator", [loc, wire_number_for_test(9001u64)], WireItems.none())?)? == 1u64
+    assert ev.last_spectator_player_id == 9001u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientRequestSpectatorLocationAndRotation", [], WireItems.none())?)? == 1u64
+    assert ev.spectator_loc_requests == 1u64
+
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientSetHUDAndInitUIScenes", [wire_object(701u32)], WireItems.none())?)? == 1u64
+    assert ev.hud_class_guid == 701u32
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientReceiveDinoCharStats", [
+        wire_object(801u32), wire_group([wire_float(100.0f32)]), wire_group([wire_float(250.0f32)]),
+    ], WireItems.none())?)? == 1u64
+    assert ev.last_dino_stats_guid == 801u32 && rep_abs_close(ev.last_dino_max_stats[0], 250.0f32)
+
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientOnStartDownloadTransferredPlayerCharacter", [], WireItems.none())?)? == 1u64
+    assert ev.transfer_download_active
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientOnEndDownloadTransferredPlayerCharacter", [
+        wire_bit(false), wire_whole(3i32), wire_text("timeout"),
+    ], WireItems.none())?)? == 1u64
+    assert !ev.transfer_download_active && ev.last_transfer_error_code == 3i32 && ev.last_transfer_error_msg == "timeout"
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientDownloadPlayerCharacterRequestFinished", [wire_bit(true)], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientDownloadDinoRequestFinished", [wire_bit(true)], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientOnDropAllNotReadyForUploadItemsFinished", [], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientOnCurrentCharacterAndItemsUploaded", [wire_number_for_test(4444u64)], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientShowTransferredPlayerConfirmationDialog", [], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientPermaAttachConfirmationDialog", [], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientRefreshSteamInventoryFinished", [wire_bit(true)], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientFinishedLoadArkItems", [wire_object(7693u32)], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientLoginToVivox", [wire_text("survivor_1")], WireItems.none())?)? == 1u64
+    assert ev.last_download_char_success is .Some(true) && ev.last_download_dino_success is .Some(true)
+    assert ev.drop_not_ready_finished_events == 1u64 && ev.last_uploaded_player_data_id == 4444u64
+    assert ev.transferred_confirm_dialog_requested && ev.perma_attach_dialog_requested
+    assert ev.last_steam_inv_refresh_success is .Some(true) && ev.ark_items_load_finished_guid == 7693u32
+    assert ev.ark_items_load_finished_count == 1u64 && ev.vivox_username == "survivor_1"
+}
