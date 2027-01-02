@@ -84,7 +84,13 @@ fn ArkServer.is_held_fast(srv: ArkServer, ai: u64) -> bool {
 /// Whether its class alone has it shrug off this trap, and whether the trap closes all the same.
 /// @derived ShooterGameServer.pdb APrimalCharacter::CanIgnoreImmobilizationTrap (0x004c4db0) bForceTriggerIgnoredTraps, bIgnoreAllImmobilizationTraps, bPreventImmobilization, ImmobilizationTrapsToIgnore
 fn born_to_shrug_off(body: ClassSettings, trap: ClassSettings) -> (bool, bool) {
-    (body.on("bIgnoreAllImmobilizationTraps") || body.on("bPreventImmobilization") || trap.is_listed(body.list("ImmobilizationTrapsToIgnore")), body.on("bForceTriggerIgnoredTraps"))
+    let ignore_all = body.on("bIgnoreAllImmobilizationTraps")
+    let prevent_immob = body.on("bPreventImmobilization")
+    let force_trigger = body.on("bForceTriggerIgnoredTraps")
+    let ignored = body.list("ImmobilizationTrapsToIgnore")
+    let trap_pkg = if !trap.line.is_empty() { trap.line[0].clone() } else { ascii_lower_str(trap.package) }
+    let (flag_shrugs, forces) = native_character_can_ignore_trap(ignore_all, prevent_immob, force_trigger, trap_pkg) ?? (ignore_all || prevent_immob, force_trigger)
+    (flag_shrugs || trap.is_listed(ignored), forces)
 }
 
 /// Whether a trap that touches `ai` lets it be, and whether it closes all the same.

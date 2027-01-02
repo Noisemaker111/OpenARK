@@ -103,7 +103,8 @@ fn is_the_very(c: ClassSettings, classes: Vec<Setting>) -> bool {
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::IsCraftingAllowed (0x0077c0d0) bCraftingEnabled, OnlyAllowCraftingItemClasses
 fn makes_here(bag: ClassSettings, c: ClassSettings, runs: bool) -> bool {
     let only = bag.list("OnlyAllowCraftingItemClasses")
-    (runs || bag.on("bCraftingEnabled")) && (only.is_empty() || is_the_very(c, only))
+    let enabled = native_inventory_is_crafting_allowed(runs || bag.on("bCraftingEnabled"), false) ?? (runs || bag.on("bCraftingEnabled"))
+    enabled && (only.is_empty() || is_the_very(c, only))
 }
 
 /// Whether someone who may look into it may have things made there, or mended with `mend`. One that `runs` does so

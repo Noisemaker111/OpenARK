@@ -601,6 +601,12 @@ test "damage type victim buff, primitive step-up, and remaining 9 gameplay class
     assert native_inventory_allow_ark_tribute(true) == .Some(true)
     assert native_inventory_allow_ark_tribute(false) == .Some(false)
     assert native_inventory_current_num_items(12i32, 2i32) == .Some(10i32)
+    assert native_inventory_is_crafting_allowed(true, false) == .Some(true)
+    assert native_inventory_is_crafting_allowed(false, false) == .Some(false)
+    assert native_inventory_is_crafting_allowed(false, true) == .Some(true)
+    assert native_character_can_ignore_trap(true, false, true, "/game/trap_a") == .Some((true, true))
+    assert native_character_can_ignore_trap(false, true, false, "/game/trap_a") == .Some((true, false))
+    assert native_character_can_ignore_trap(false, false, false, "/game/trap_a") == .Some((false, false))
 }
 
 test "step_charges stops on sharp turn and applies knock-back impulse on ram" {
