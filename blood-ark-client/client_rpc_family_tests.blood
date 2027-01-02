@@ -324,3 +324,38 @@ test "UPrimalInventoryComponent subobject RPCs and hit-marker/grapple/ladder/hai
     assert rep_abs_close(ev.head_hair_percent, 0.75f32) && ev.head_hair_index == 3i32
     assert rep_abs_close(ev.facial_hair_percent, 0.5f32) && ev.facial_hair_index == 2i32
 }
+
+test "final AShooterCharacter RPCs and remaining transfer/ARK/floating-text/ping PC RPCs decode" {
+    let cache = craft_guid_cache()
+    let ev = LiveRpcEvents.empty()
+    let col = wire_type("{LinearColor}").nothing()
+    col.parts[0] = wire_float(0.5f32)
+    let v0 = wire_type("{Vector}").nothing()
+    v0.parts[0] = wire_float(1.0f32); v0.parts[1] = wire_float(2.0f32); v0.parts[2] = wire_float(3.0f32)
+
+    assert craft_decode(mut ev, cache, CLIENT_CH_SHOOTER_CHARACTER, char_rpc_payload("ServerToClientsPlayFireBallistaAnimation", [])?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_SHOOTER_CHARACTER, char_rpc_payload("NetSimulatedForceUpdateAimedActors", [wire_float(400.0f32)])?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_SHOOTER_CHARACTER, char_rpc_payload("NetSetOverrideHeadHairColor", [col.clone()])?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_SHOOTER_CHARACTER, char_rpc_payload("NetSetOverrideFacialHairColor", [col.clone()])?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_SHOOTER_CHARACTER, char_rpc_payload("GameStateHandleEvent", [wire_text("BossStart"), v0])?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_SHOOTER_CHARACTER, char_rpc_payload("ClientUpdateTranspondersInfo", [wire_group([]), wire_bit(true)])?)? == 1u64
+    assert ev.ballista_fire_anim_events == 1u64 && rep_abs_close(ev.last_force_aimed_distance, 400.0f32)
+    assert ev.last_game_state_event_name == "BossStart" && rep_abs_close(ev.last_game_state_event_loc.2, 3.0f32)
+    assert ev.transponder_info_count == 0u64 && ev.transponder_info_new_data
+
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("TryToForceUploadCharacter", [], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("RPCStayAlive", [], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientShowSpawnUIForTransferringPlayer", [wire_object(701u32), wire_number_for_test(99u64), wire_bit(true)], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientRemoveItemFromArk", [wire_object(7693u32), wire_pair(65537u32, 42u32)], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientOnAddedItemsToAllClustersInventory", [wire_bit(true), wire_text("7656119"), wire_group([wire_whole(1i32), wire_whole(2i32)])], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientRemoveItemFromSteamInventory", [wire_group([wire_number_for_test(11u64)]), wire_whole(3i32)], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientServerSOTFNotificationCustom", [wire_text("SOTF Notice"), col, wire_float(1.0f32), wire_float(5.0f32), wire_object(0u32), wire_object(0u32)], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientReceiveStructuresPlacedOnFloor", [wire_group([])], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientReceiveTamingInfoList", [wire_group([])], WireItems.none())?)? == 1u64
+    assert ev.force_upload_char_requests == 1u64 && ev.stay_alive_rpcs == 1u64
+    assert ev.transfer_spawn_hud_guid == 701u32 && ev.transfer_spawn_player_id == 99u64 && ev.transfer_spawn_use_timer
+    assert ev.ark_items_removed_events == 1u64 && ev.last_ark_removed_item_id.1 == 42u32
+    assert ev.cluster_add_success is .Some(true) && ev.cluster_add_user_id == "7656119" && ev.cluster_add_count == 2u64
+    assert ev.steam_inv_removed_qty == 3u64 && ev.server_notifications.len() == 1u64
+    assert ev.server_notifications[0].message_text == "SOTF Notice"
+}

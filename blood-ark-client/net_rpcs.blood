@@ -1063,6 +1063,90 @@ pub fn decode_server_client_rpc_block_with_cache(
             events.facial_hair_percent = h.word("thePercent").f32()
             events.facial_hair_index = h.word("newFacialHairIndex").i32()
         }
+        "ServerToClientsPlayFireBallistaAnimation" => { events.ballista_fire_anim_events += 1u64 }
+        "NetSimulatedForceUpdateAimedActors" => { events.last_force_aimed_distance = h.word("OverrideMaxDistance").f32() }
+        "NetSetOverrideHeadHairColor" => {
+            let col = h.word("HairColor")
+            events.override_head_hair_color_bits = [col.parts[0u64].n.to_u32(), col.parts[1u64].n.to_u32(), col.parts[2u64].n.to_u32(), col.parts[3u64].n.to_u32()]
+        }
+        "NetSetOverrideFacialHairColor" => {
+            let col = h.word("HairColor")
+            events.override_facial_hair_color_bits = [col.parts[0u64].n.to_u32(), col.parts[1u64].n.to_u32(), col.parts[2u64].n.to_u32(), col.parts[3u64].n.to_u32()]
+        }
+        "GameStateHandleEvent" => {
+            let v = h.word("VecParam")
+            events.last_game_state_event_name = h.word("NameParam").text.clone()
+            events.last_game_state_event_loc = (v.parts[0].f32(), v.parts[1].f32(), v.parts[2].f32())
+        }
+        "ClientUpdateTranspondersInfo" => {
+            events.transponder_info_count = h.word("TranspondersInfo").parts.len()
+            events.transponder_info_new_data = h.word("bNewData").n != 0u64
+        }
+        "TryToForceUploadCharacter" => { events.force_upload_char_requests += 1u64 }
+        "RPCStayAlive" => { events.stay_alive_rpcs += 1u64 }
+        "PlayHitMarkerCharacter" => {
+            events.hit_markers_character += 1u64
+            events.last_hit_marker_friendly = h.word("bHitFriendlyTarget").n != 0u64
+        }
+        "ClientShowSpawnUIForTransferringPlayer" => {
+            events.spawn_ui_requested = true
+            events.transfer_spawn_hud_guid = h.word("NewHUDClass").n.to_u32()
+            events.transfer_spawn_player_id = h.word("TransferingPlayerID").n
+            events.transfer_spawn_use_timer = h.word("bUseTimer").n != 0u64
+        }
+        "ClientRemoveItemFromArk" => {
+            let id = h.word("RemovedItemID")
+            events.ark_items_removed_events += 1u64
+            events.last_ark_removed_item_id = (id.parts[0].n.to_u32(), id.parts[1].n.to_u32())
+        }
+        "ClientAddItemToArk" => {
+            events.ark_items_added_events += 1u64
+            events.last_ark_added_from_load = h.word("bFromLoad").n != 0u64
+        }
+        "ClientLoadArkItems" => {
+            events.ark_items_load_batches += 1u64
+            events.ark_items_load_total_items += h.word("itemInfos").parts.len()
+            events.ark_items_load_last_final = h.word("bFinalBatch").n != 0u64
+        }
+        "ClientOnAddedItemsToAllClustersInventory" => {
+            events.cluster_add_success = .Some(h.word("Success").n != 0u64)
+            events.cluster_add_user_id = h.word("UserId").text.clone()
+            events.cluster_add_count = h.word("MasterIndexNum").parts.len()
+        }
+        "ClientAddFloatingText" => {
+            let loc = h.word("AtLocation")
+            events.floating_text_events.push((
+                h.word("FloatingTextString").text.clone(),
+                loc.parts[0].f32(),
+                loc.parts[1].f32(),
+                loc.parts[2].f32(),
+            ))
+        }
+        "ClientRemoveItemFromSteamInventory" => {
+            let q = h.word("Quantity").i32()
+            if q > 0i32 { events.steam_inv_removed_qty += q.to_u64() }
+        }
+        "ClientServerSOTFNotificationCustom" => {
+            let color = h.word("MessageColor")
+            events.server_notifications.push(ReceivedServerNotification {
+                message_text: h.word("MessageText").text.clone(),
+                color_bits: [color.parts[0u64].n.to_u32(), color.parts[1u64].n.to_u32(), color.parts[2u64].n.to_u32(), color.parts[3u64].n.to_u32()],
+                display_scale: h.word("DisplayScale").f32(),
+                display_time: h.word("DisplayTime").f32(),
+                icon_guid: h.word("MessageIcon").n.to_u32(),
+                sound_guid: h.word("SoundToPlay").n.to_u32(),
+                message_type_id: 0i32,
+            })
+        }
+        "ClientReceiveStructuresPlacedOnFloor" => {
+            events.structures_on_floor_count = h.word("Structures").parts.len()
+        }
+        "ClientReceiveTamingInfoList" => {
+            events.taming_info_count = h.word("InfoList").parts.len()
+        }
+        "Client_ReceivePing" => {
+            events.pings_received += 1u64
+        }
         _ => { if !client_command(h.call.name) { return 0u64 } }
     }
     1u64
@@ -1427,6 +1511,37 @@ pub struct LiveRpcEvents {
     pub head_hair_index: i32
     pub facial_hair_percent: f32
     pub facial_hair_index: i32
+    /// Remaining character, hit-marker, transfer/ARK, floating text, floor/taming, and ping RPC state.
+    pub ballista_fire_anim_events: u64
+    pub last_force_aimed_distance: f32
+    pub override_head_hair_color_bits: [u32; 4]
+    pub override_facial_hair_color_bits: [u32; 4]
+    pub last_game_state_event_name: str
+    pub last_game_state_event_loc: (f32, f32, f32)
+    pub transponder_info_count: u64
+    pub transponder_info_new_data: bool
+    pub force_upload_char_requests: u64
+    pub stay_alive_rpcs: u64
+    pub hit_markers_character: u64
+    pub last_hit_marker_friendly: bool
+    pub transfer_spawn_hud_guid: u32
+    pub transfer_spawn_player_id: u64
+    pub transfer_spawn_use_timer: bool
+    pub ark_items_removed_events: u64
+    pub last_ark_removed_item_id: (u32, u32)
+    pub ark_items_added_events: u64
+    pub last_ark_added_from_load: bool
+    pub ark_items_load_batches: u64
+    pub ark_items_load_total_items: u64
+    pub ark_items_load_last_final: bool
+    pub cluster_add_success: Option<bool>
+    pub cluster_add_user_id: str
+    pub cluster_add_count: u64
+    pub floating_text_events: Vec<(str, f32, f32, f32)>
+    pub steam_inv_removed_qty: u64
+    pub structures_on_floor_count: u64
+    pub taming_info_count: u64
+    pub pings_received: u64
     /// Persistent object graph backing generated `UPrimalItem::get_crafting_percent`.
     pub craft_graph: CraftRuntimeGraph
 }
@@ -1608,6 +1723,36 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
         head_hair_index: 0i32,
         facial_hair_percent: 0.0f32,
         facial_hair_index: 0i32,
+        ballista_fire_anim_events: 0u64,
+        last_force_aimed_distance: 0.0f32,
+        override_head_hair_color_bits: [0u32, 0u32, 0u32, 0u32],
+        override_facial_hair_color_bits: [0u32, 0u32, 0u32, 0u32],
+        last_game_state_event_name: "",
+        last_game_state_event_loc: (0.0f32, 0.0f32, 0.0f32),
+        transponder_info_count: 0u64,
+        transponder_info_new_data: false,
+        force_upload_char_requests: 0u64,
+        stay_alive_rpcs: 0u64,
+        hit_markers_character: 0u64,
+        last_hit_marker_friendly: false,
+        transfer_spawn_hud_guid: 0u32,
+        transfer_spawn_player_id: 0u64,
+        transfer_spawn_use_timer: false,
+        ark_items_removed_events: 0u64,
+        last_ark_removed_item_id: (0u32, 0u32),
+        ark_items_added_events: 0u64,
+        last_ark_added_from_load: false,
+        ark_items_load_batches: 0u64,
+        ark_items_load_total_items: 0u64,
+        ark_items_load_last_final: false,
+        cluster_add_success: .None,
+        cluster_add_user_id: "",
+        cluster_add_count: 0u64,
+        floating_text_events: Vec.new<(str, f32, f32, f32)>(),
+        steam_inv_removed_qty: 0u64,
+        structures_on_floor_count: 0u64,
+        taming_info_count: 0u64,
+        pings_received: 0u64,
         craft_graph: CraftRuntimeGraph.new(),
     }
 }
