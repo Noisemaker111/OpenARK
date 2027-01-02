@@ -1660,6 +1660,124 @@ pub fn movement_scale_input_accel(
     (scaled.x, scaled.y, scaled.z, analog)
 }
 
+/// Computes a wall/floor slide vector via lifted `ShooterGame.exe`
+/// `UCharacterMovementComponent::ComputeSlideVector` (`blood_ark_functions`).
+/// @derived ShooterGame.exe UCharacterMovementComponent::ComputeSlideVector
+pub fn movement_compute_slide_vector(
+    delta: math.Vec3,
+    time: f32,
+    normal: math.Vec3,
+    hit_normal_z: f32,
+    impact_point: math.Vec3,
+    hit_loc: math.Vec3,
+    capsule_radius: f32,
+    capsule_half_height: f32,
+    mode: u8,
+) -> math.Vec3 {
+    let cmc = blood_ark_functions.UCharacterMovementComponent {
+        character_owner: 1u64,
+        updated_component: 1u64,
+        movement_mode: mode,
+        upper_impact_normal_scale: 1.0f32,
+    }
+    let hit = blood_ark_functions.FHitResult {
+        normal_z: hit_normal_z,
+        impact_point_x: impact_point.x,
+        impact_point_y: impact_point.y,
+        impact_point_z: impact_point.z,
+        location_x: hit_loc.x,
+        location_y: hit_loc.y,
+        location_z: hit_loc.z,
+    }
+    let cap = blood_ark_functions.UCapsuleComponent {
+        component_to_world_scale3_d_x: 1.0f32,
+        component_to_world_scale3_d_y: 1.0f32,
+        component_to_world_scale3_d_z: 1.0f32,
+        capsule_radius,
+        capsule_half_height,
+    }
+    let prim = blood_ark_functions.UPrimitiveComponent { component_to_world_translation_z: hit_loc.z }
+    let heard = blood_ark_functions.Heard { on: false }
+    let r = cmc.compute_slide_vector(
+        blood_ark_functions.FVector { x: delta.x, y: delta.y, z: delta.z },
+        time,
+        blood_ark_functions.FVector { x: normal.x, y: normal.y, z: normal.z },
+        hit,
+        cap,
+        prim,
+        mut heard,
+    )
+    math.Vec3.new(r.x, r.y, r.z)
+}
+
+/// Computes target movement orientation rotation via lifted `ShooterGame.exe`
+/// `UCharacterMovementComponent::ComputeOrientToMovementRotation`.
+/// @derived ShooterGame.exe UCharacterMovementComponent::ComputeOrientToMovementRotation
+pub fn movement_compute_orient_to_movement(
+    accel_x: f32,
+    accel_y: f32,
+    accel_z: f32,
+    cur_pitch: f32,
+    cur_yaw: f32,
+    cur_roll: f32,
+) -> (f32, f32, f32) {
+    let cmc = blood_ark_functions.UCharacterMovementComponent {
+        acceleration_x: accel_x,
+        acceleration_y: accel_y,
+        acceleration_z: accel_z,
+    }
+    let cur = blood_ark_functions.FRotator { pitch: cur_pitch, yaw: cur_yaw, roll: cur_roll }
+    let heard = blood_ark_functions.Heard { on: false }
+    let r = cmc.compute_orient_to_movement_rotation(cur, 0.016f32, cur, mut heard)
+    (r.pitch, r.yaw, r.roll)
+}
+
+/// Packs UE 4.5 network movement mode byte via lifted `ShooterGame.exe`
+/// `UCharacterMovementComponent::PackNetworkMovementMode`.
+/// @derived ShooterGame.exe UCharacterMovementComponent::PackNetworkMovementMode
+pub fn movement_pack_network_mode(mode: u8, custom_mode: u8) -> u8 {
+    let cmc = blood_ark_functions.UCharacterMovementComponent {
+        movement_mode: mode,
+        custom_movement_mode: custom_mode,
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    cmc.pack_network_movement_mode(mut heard)
+}
+
+/// Applies `FWalkableSlopeOverride::ModifyWalkableFloorZ` via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe FWalkableSlopeOverride::ModifyWalkableFloorZ
+pub fn movement_modify_walkable_floor_z(behavior: u8, slope_angle_deg: f32, base_floor_z: f32) -> f32 {
+    let ov = blood_ark_functions.FWalkableSlopeOverride {
+        walkable_slope_behavior: behavior,
+        walkable_slope_angle: slope_angle_deg,
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    ov.modify_walkable_floor_z(base_floor_z, mut heard)
+}
+
+/// Populates an `FFindFloorResult` from a capsule sweep hit via lifted `ShooterGame.exe`
+/// `FFindFloorResult::SetFromSweep` combined with lifted `UCharacterMovementComponent::IsWalkable`.
+/// Returns `(bBlockingHit, bWalkableFloor, bLineTrace, FloorDist, LineDist)`.
+/// @derived ShooterGame.exe FFindFloorResult::SetFromSweep
+pub fn movement_floor_result_from_sweep(
+    b_blocking_hit: bool,
+    b_start_penetrating: bool,
+    impact_normal_z: f32,
+    floor_dist: f32,
+    walkable_floor_z: f32,
+) -> (bool, bool, bool, f32, f32) {
+    let walkable = movement_is_walkable_hit(b_blocking_hit, b_start_penetrating, impact_normal_z, walkable_floor_z)
+    let ff = blood_ark_functions.FFindFloorResult {}
+    let hr = blood_ark_functions.FHitResult {
+        b_blocking_hit,
+        b_start_penetrating,
+        impact_normal_z,
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    ff.set_from_sweep(hr, floor_dist, walkable, mut heard)
+    (ff.b_blocking_hit, ff.b_walkable_floor, ff.b_line_trace, ff.floor_dist, ff.line_dist)
+}
+
 /// Reads movement base and verifies client timestamp via lifted `ShooterGame.exe` `UCharacterMovementComponent`.
 /// @derived ShooterGame.exe UCharacterMovementComponent::GetMovementBase
 @budget(max_heap_allocs: 0)

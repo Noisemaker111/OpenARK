@@ -178,3 +178,49 @@ test "step30 traversable and step60 blocked with UE4 45cm MaxStepHeight" {
     let s_blocked = sample_support_y(terrain, step60.view_of(), 0.0f32, -2.1f32, 0.0f32, 0.45f32, 0.34f32)
     assert std.f32.abs(s_blocked - 0.0f32) < 1.0e-4f32
 }
+
+test "lifted SetFromSweep, ComputeSlideVector, OrientToMovement, PackNetworkMode, and WalkableSlopeOverride" {
+    let walk_z = 0.7099999785423279f32
+    // Verify SetFromSweep + IsWalkable across key floor_suite.json outcomes
+    let (blk0, wlk0, line0, d0, ld0) = movement_floor_result_from_sweep(true, false, 1.0f32, 0.0f32, walk_z)
+    assert blk0 && wlk0 && !line0 && d0 == 0.0f32 && ld0 == 0.0f32
+
+    let (blk1, wlk1, line1, d1, _) = movement_floor_result_from_sweep(true, false, 0.6401844024658203f32, 47.400101f32, walk_z)
+    assert blk1 && !wlk1 && !line1 && std.f32.abs(d1 - 47.400101f32) < 1.0e-3f32
+
+    let (blk2, wlk2, _, _, _) = movement_floor_result_from_sweep(true, true, 0.7466706037521362f32, 47.400101f32, walk_z)
+    assert !blk2 && !wlk2
+
+    let (blk3, wlk3, _, _, _) = movement_floor_result_from_sweep(false, false, 0.0f32, 47.400101f32, walk_z)
+    assert !blk3 && !wlk3
+
+    // ComputeSlideVector projects movement tangent to vertical wall (normal = -X)
+    let sv = movement_compute_slide_vector(
+        math.Vec3.new(10.0f32, 5.0f32, 0.0f32),
+        1.0f32,
+        math.Vec3.new(-1.0f32, 0.0f32, 0.0f32),
+        0.0f32,
+        math.Vec3.new(34.0f32, 0.0f32, 88.0f32),
+        math.Vec3.new(0.0f32, 0.0f32, 88.0f32),
+        34.0f32,
+        88.0f32,
+        1u8,
+    )
+    assert std.f32.abs(sv.x) < 1.0e-3f32
+    assert std.f32.abs(sv.y - 5.0f32) < 1.0e-3f32
+
+    // OrientToMovement yaw for +Y acceleration is +90 deg
+    let (_, yaw, roll) = movement_compute_orient_to_movement(0.0f32, 100.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+    assert std.f32.abs(yaw - 90.0f32) < 0.1f32 && roll == 0.0f32
+
+    // PackNetworkMovementMode encodes standard modes directly and custom modes offset by 6
+    assert movement_pack_network_mode(1u8, 0u8) == 1u8
+    assert movement_pack_network_mode(3u8, 0u8) == 3u8
+    assert movement_pack_network_mode(5u8, 2u8) == 8u8
+
+    // WalkableSlopeOverride: 0 = default, 1 = increase (lower z), 2 = decrease (raise z), 3 = unwalkable (2.0 sentinel)
+    assert std.f32.abs(movement_modify_walkable_floor_z(0u8, 60.0f32, walk_z) - walk_z) < 1.0e-5f32
+    assert std.f32.abs(movement_modify_walkable_floor_z(1u8, 60.0f32, walk_z) - 0.5f32) < 1.0e-3f32
+    assert std.f32.abs(movement_modify_walkable_floor_z(2u8, 30.0f32, walk_z) - 0.8660254f32) < 1.0e-3f32
+    assert movement_modify_walkable_floor_z(3u8, 60.0f32, walk_z) == 2.0f32
+}
