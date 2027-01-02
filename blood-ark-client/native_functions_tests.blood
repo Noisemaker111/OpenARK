@@ -296,4 +296,11 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
     assert np == 1i32 && disp && !full && pidx == 3i32 && n_ok && m_so == -1i32 && m_se == -1i32 && act_m == 1u64 && tbtn == 11u64 && srct == 3u32
     let (c_ok, gp_vis, flags_ok, sb_cnt, cg_s, cb_p, dl_p, ip_p, inv_p, rem_p, ov_ok) = umg_screen_widget_controls(1.25f32, 400.0f32, true, true)
     assert c_ok && gp_vis && flags_ok && sb_cnt == 3i32 && std.f32.abs(cg_s - 1.25f32) < 0.001f32 && cb_p == 4u64 && dl_p == 5u64 && ip_p == 6u64 && inv_p == 12u64 && rem_p == 13u64 && ov_ok
+
+    let (w_ok, w_el, w_ndt, war_on, w_om) = shared_world_and_tribe_state(0.016f32, 10.0, 4.0, 2i32)
+    assert w_ok && std.f64.abs(w_el - 6.0) < 0.001 && std.f64.abs(w_ndt - 1.0) < 0.001 && war_on && w_om == 9u64
+    let (ch_ok, ch_fov, ch_w, ch_fp, ch_inv, ch_ps, ch_god, ch_hide) = shared_character_and_pc_state(70.0f32, true, false, true)
+    assert ch_ok && std.f32.abs(ch_fov - 70.0f32) < 0.001f32 && ch_w == 10u64 && ch_fp == 11u64 && ch_inv == 14u64 && ch_ps == 13u64 && ch_god && !ch_hide
+    let (gd_sum, trib_c, trib_l, note_u, sw_t, sb_h) = shared_gamedata_profile_and_harvest_state(1.0f32, 7u64, 0i32, true, true)
+    assert gd_sum <= 0i32 && trib_c == 0i32 && !trib_l && !note_u && sw_t == 7u64 && sb_h
 }
