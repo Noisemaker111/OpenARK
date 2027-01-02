@@ -1261,7 +1261,7 @@ pub fn a_primal_buff_grappled_tick_update_against_surface(mut this: blood_ark_cl
     this.b_allow_grapple_logic_on_remote_clients = (if b5 { ((this.f_0xa28 & 0x8u8) != 0u8) } else { this.b_allow_grapple_logic_on_remote_clients })
     this.b_force_idle_grapple_state = (if b5 { ((this.f_0xa28 & 0x10u8) != 0u8) } else { this.b_force_idle_grapple_state })
     this.b_has_grapple_buff_initialized = (if b5 { ((this.f_0xa28 & 0x20u8) != 0u8) } else { this.b_has_grapple_buff_initialized })
-    this.b_is_owner_against_surface = (b5 && ((this.f_0xa28 & 0x40u8) != 0u8))
+    this.b_is_owner_against_surface = (b5 && this.b_is_owner_against_surface)
     this.b_owner_movement_affected_by_grapple_tethers = (if b5 { ((this.f_0xa28 & 0x80u8) != 0u8) } else { this.b_owner_movement_affected_by_grapple_tethers })
     this.b_last_is_owner_submerged = (if b5 { ((this.f_0xa29 & 0x1u8) != 0u8) } else { this.b_last_is_owner_submerged })
     this.b_last_is_owner_swinging = (if b5 { ((this.f_0xa29 & 0x2u8) != 0u8) } else { this.b_last_is_owner_swinging })

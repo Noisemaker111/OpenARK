@@ -800,7 +800,7 @@ pub fn a_primal_structure_item_container_crop_plot_remove_planted_crop(mut this:
     this.b_is_fertilized = (if b1 { ((this.f_0xf0d & 0x1u8) != 0u8) } else { this.b_is_fertilized })
     this.b_is_watered = (if b1 { ((this.f_0xf0d & 0x2u8) != 0u8) } else { this.b_is_watered })
     this.b_is_in_water_volume = (if b1 { ((this.f_0xf0d & 0x4u8) != 0u8) } else { this.b_is_in_water_volume })
-    this.b_is_seeded = (b1 && ((this.f_0xf0d & 0x8u8) != 0u8))
+    this.b_is_seeded = (b1 && this.b_is_seeded)
     this.b_has_fruit_items = (if b1 { ((this.f_0xf0d & 0x10u8) != 0u8) } else { this.b_has_fruit_items })
     this.b_crop_uses_greenhouse = (if b1 { ((this.f_0xf0d & 0x20u8) != 0u8) } else { this.b_crop_uses_greenhouse })
     this.b_show_water_amount = (if b1 { ((this.f_0xf0d & 0x40u8) != 0u8) } else { this.b_show_water_amount })

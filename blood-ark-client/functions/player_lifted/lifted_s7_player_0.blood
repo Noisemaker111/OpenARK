@@ -426,7 +426,7 @@ pub fn a_primal_structure_tripwire_set_static_mobility(mut this: blood_ark_clien
     this.b_allow_load_bearing = (if b4 { ((this.f_0x677 & 0x2u8) != 0u8) } else { this.b_allow_load_bearing })
     this.b_is_environment_structure = (if b4 { ((this.f_0x677 & 0x4u8) != 0u8) } else { this.b_is_environment_structure })
     this.b_demolished = (if b4 { ((this.f_0x677 & 0x8u8) != 0u8) } else { this.b_demolished })
-    this.b_set_static_mobility = (b5 || ((this.f_0x677 & 0x10u8) != 0u8))
+    this.b_set_static_mobility = (b5 || this.b_set_static_mobility)
     this.b_is_pv_e = (if b4 { ((this.f_0x677 & 0x20u8) != 0u8) } else { this.b_is_pv_e })
     this.b_begin_play_ignore_apply_scale = (if b4 { ((this.f_0x677 & 0x40u8) != 0u8) } else { this.b_begin_play_ignore_apply_scale })
     this.b_use_bp_on_variant_switch = (if b4 { ((this.f_0x677 & 0x80u8) != 0u8) } else { this.b_use_bp_on_variant_switch })
@@ -1966,12 +1966,12 @@ pub fn a_primal_weapon_gps_stop_fire(mut this: blood_ark_client_core.Nl_APrimalW
     if heard.on && (b288) {
         heard.call(">memcpy(${v227},${v71},${v73})")
     }
-    this.b_show_map = (if this.b_zoom_in_map { this.b_show_map } else { ((this.f_0xfcc & 0x1u8) != 0u8) })
-    this.b_show_gps = (if this.b_zoom_in_map { this.b_show_gps } else { ((this.f_0xfcc & 0x2u8) != 0u8) })
-    this.b_use_compass_instead_of_gps = (if this.b_zoom_in_map { this.b_use_compass_instead_of_gps } else { ((this.f_0xfcc & 0x4u8) != 0u8) })
-    this.b_zoom_in_map = (!this.b_zoom_in_map && ((this.f_0xfcc & 0x8u8) != 0u8))
-    this.b_zoom_in_gps = (if this.b_zoom_in_map { this.b_zoom_in_gps } else { ((this.f_0xfcc & 0x10u8) != 0u8) })
-    this.b_was_first_person = (if this.b_zoom_in_map { this.b_was_first_person } else { ((this.f_0xfcc & 0x20u8) != 0u8) })
+    this.b_show_map = this.b_show_map
+    this.b_show_gps = this.b_show_gps
+    this.b_use_compass_instead_of_gps = this.b_use_compass_instead_of_gps
+    this.b_zoom_in_map = (!this.b_zoom_in_map && this.b_zoom_in_map)
+    this.b_zoom_in_gps = this.b_zoom_in_gps
+    this.b_was_first_person = this.b_was_first_person
 }
 
 /// @derived pure-blood APrimalWeaponGrenade::DoFireProjectileCustom
@@ -2105,10 +2105,10 @@ pub fn a_shooter_player_controller_on_extended_info_press(mut this: blood_ark_cl
         heard.call(">TConsoleVariableData<int%3e::GetValueOnGameThread(${heard.thing(this.f_0x4bbf6d8)})")
     }
     if heard.on { heard.call(">Cast<UShooterGameUserSettings%3e(${heard.thing(v2)})") }
-    this.b_short_connect_time_out = (if b3 { this.b_short_connect_time_out } else { ((this.f_0x4d8 & 0x1u8) != 0u8) })
-    this.b_show_extended_info_key = (b3 || ((this.f_0x4d8 & 0x2u8) != 0u8))
-    this.b_is_ansel_active = (if b3 { this.b_is_ansel_active } else { ((this.f_0x4d8 & 0x4u8) != 0u8) })
-    this.b_force_spawned_notification = (if b3 { this.b_force_spawned_notification } else { ((this.f_0x4d8 & 0x8u8) != 0u8) })
+    this.b_short_connect_time_out = this.b_short_connect_time_out
+    this.b_show_extended_info_key = (b3 || this.b_show_extended_info_key)
+    this.b_is_ansel_active = this.b_is_ansel_active
+    this.b_force_spawned_notification = this.b_force_spawned_notification
 }
 
 /// @derived pure-blood AShooterPlayerController::OnLoadArkTributePlayersDataFinished

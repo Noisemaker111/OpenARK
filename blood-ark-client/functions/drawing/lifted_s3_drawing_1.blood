@@ -4171,7 +4171,7 @@ pub fn u_material_instance_update_permutation_allocations(mut this: blood_ark_cl
     if heard.on && (b68) {
         heard.call(">LoadObject<UMaterial%3e(${heard.thing((if b71 { 0x144c0bb80u64 } else { blood_ark_client_core.ark_place(6, 0) }))},${0x1444f0150u64},${heard.thing(0u64)},${0x100000000u64})")
     }
-    this.b_has_static_permutation_resource = (!this.b_has_static_permutation_resource && ((this.f_0x70 & 0x1u8) != 0u8))
+    this.b_has_static_permutation_resource = (!this.b_has_static_permutation_resource && this.b_has_static_permutation_resource)
     this.reentrant_flag = (if this.b_has_static_permutation_resource { (if b6 { (b7 && ((this.f_0x70 & 0x2u8) != 0u8)) } else { ((this.f_0x70 & 0x2u8) != 0u8) }) } else { ((this.f_0x70 & 0x2u8) != 0u8) })
     // UMaterialInstance::UpdatePermutationAllocations
     this.b_override_subsurface_profile = (if this.b_has_static_permutation_resource { (if b6 { (if b5 { this.b_override_subsurface_profile } else { ((this.f_0x70 & 0x4u8) != 0u8) }) } else { ((this.f_0x70 & 0x4u8) != 0u8) }) } else { ((this.f_0x70 & 0x4u8) != 0u8) })
@@ -4591,10 +4591,10 @@ pub fn u_skeletal_mesh_component_recreate_physics_state(mut this: blood_ark_clie
     if heard.on && (b82) {
         heard.call(">FMalloc::Free(${(if b24 { v83 } else { (if b48 { v83 } else { 0u64 }) })})")
     }
-    this.b_render_state_created = (if this.b_physics_state_created { this.b_render_state_created } else { ((this.f_0xc8 & 0x1u8) != 0u8) })
+    this.b_render_state_created = this.b_render_state_created
     this.b_physics_state_created = (if b6 { b9 } else { (if b10 { b9 } else { b8 }) })
-    this.b_replicates = (if this.b_physics_state_created { this.b_replicates } else { ((this.f_0xc8 & 0x4u8) != 0u8) })
-    this.b_net_addressable = (if this.b_physics_state_created { this.b_net_addressable } else { ((this.f_0xc8 & 0x8u8) != 0u8) })
+    this.b_replicates = this.b_replicates
+    this.b_net_addressable = this.b_net_addressable
 }
 
 /// @derived pure-blood USkeletalMeshComponent::SetSkeletalMesh

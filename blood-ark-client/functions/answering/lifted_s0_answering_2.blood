@@ -845,7 +845,7 @@ pub fn a_shooter_player_controller_client_teleport_spectator_implementation(mut 
     this.b_force_hidden_replication = (if b1 { ((this.f_0x81 & 0x2u8) != 0u8) } else { this.b_force_hidden_replication })
     this.b_use_bp_changed_actor_team = (if b1 { ((this.f_0x81 & 0x4u8) != 0u8) } else { this.b_use_bp_changed_actor_team })
     this.b_has_executed_actor_construction = (if b1 { ((this.f_0x81 & 0x8u8) != 0u8) } else { this.b_has_executed_actor_construction })
-    this.b_ever_set_timer = (b2 || ((this.f_0x81 & 0x10u8) != 0u8))
+    this.b_ever_set_timer = (b2 || this.b_ever_set_timer)
     this.b_ignored_by_character_encroachment = (if b1 { ((this.f_0x81 & 0x20u8) != 0u8) } else { this.b_ignored_by_character_encroachment })
     this.b_climbable = (if b1 { ((this.f_0x81 & 0x40u8) != 0u8) } else { this.b_climbable })
     this.b_attachment_replication_use_network_parent = (if b1 { ((this.f_0x81 & 0x80u8) != 0u8) } else { this.b_attachment_replication_use_network_parent })
@@ -4251,7 +4251,7 @@ pub fn u_text_render_component_set_horizontal_alignment(mut this: blood_ark_clie
         heard.call(">TSparseArray<TSetElement<FAsyncPackage * __ptr64>,TSparseArrayAllocator<TSizedDefaultAllocator<32>,FDefaultBitArrayAllocator> >::RemoveAtUninitialized(${heard.thing(blood_ark_client_core.ark_place(16, 1296))},${v56.to_u64()})")
     }
     this.b_registered = (if b1 { ((this.f_0xa8 & 0x1u8) != 0u8) } else { this.b_registered })
-    this.b_render_state_dirty = (b2 || ((this.f_0xa8 & 0x2u8) != 0u8))
+    this.b_render_state_dirty = (b2 || this.b_render_state_dirty)
     this.b_render_transform_dirty = (if b1 { ((this.f_0xa8 & 0x4u8) != 0u8) } else { this.b_render_transform_dirty })
     this.b_render_dynamic_data_dirty = (if b1 { ((this.f_0xa8 & 0x8u8) != 0u8) } else { this.b_render_dynamic_data_dirty })
     this.b_auto_register = (if b1 { ((this.f_0xa8 & 0x10u8) != 0u8) } else { this.b_auto_register })

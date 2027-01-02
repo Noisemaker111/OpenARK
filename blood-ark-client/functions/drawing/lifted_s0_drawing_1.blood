@@ -2038,25 +2038,25 @@ pub fn u_skeletal_mesh_component_set_physics_blend_weight(mut this: blood_ark_cl
     if heard.on && (b17) {
         heard.call(">USkeletalMeshComponent::SetAllBodiesPhysicsBlendWeight(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.f32(std.f32.from_bits(xmm1.to_u32()))},${if true { "T" } else { "F" }})")
     }
-    this.body_instance_b_use_ccd = (if b16 { this.body_instance_b_use_ccd } else { ((this.f_0x418 & 0x1u8) != 0u8) })
-    this.body_instance_b_notify_rigid_body_collision = (if b16 { this.body_instance_b_notify_rigid_body_collision } else { ((this.f_0x418 & 0x2u8) != 0u8) })
+    this.body_instance_b_use_ccd = this.body_instance_b_use_ccd
+    this.body_instance_b_notify_rigid_body_collision = this.body_instance_b_notify_rigid_body_collision
     this.body_instance_b_simulate_physics = (if b16 { b2 } else { ((this.f_0x418 & 0x4u8) != 0u8) })
-    this.body_instance_b_auto_weld = (if b16 { this.body_instance_b_auto_weld } else { ((this.f_0x418 & 0x8u8) != 0u8) })
-    this.body_instance_b_welded = (if b16 { this.body_instance_b_welded } else { ((this.f_0x418 & 0x10u8) != 0u8) })
-    this.body_instance_b_start_awake = (if b16 { this.body_instance_b_start_awake } else { ((this.f_0x418 & 0x20u8) != 0u8) })
-    this.body_instance_b_enable_gravity = (if b16 { this.body_instance_b_enable_gravity } else { ((this.f_0x418 & 0x40u8) != 0u8) })
-    this.body_instance_b_use_specific_body_armor_type = (if b16 { this.body_instance_b_use_specific_body_armor_type } else { ((this.f_0x418 & 0x80u8) != 0u8) })
-    this.body_instance_b_is_shield_holder = (if b16 { this.body_instance_b_is_shield_holder } else { ((this.f_0x419 & 0x1u8) != 0u8) })
-    this.body_instance_b_use_async_scene = (if b16 { this.body_instance_b_use_async_scene } else { ((this.f_0x419 & 0x2u8) != 0u8) })
-    this.body_instance_b_update_mass_when_scale_changes = (if b16 { this.body_instance_b_update_mass_when_scale_changes } else { ((this.f_0x419 & 0x4u8) != 0u8) })
+    this.body_instance_b_auto_weld = this.body_instance_b_auto_weld
+    this.body_instance_b_welded = this.body_instance_b_welded
+    this.body_instance_b_start_awake = this.body_instance_b_start_awake
+    this.body_instance_b_enable_gravity = this.body_instance_b_enable_gravity
+    this.body_instance_b_use_specific_body_armor_type = this.body_instance_b_use_specific_body_armor_type
+    this.body_instance_b_is_shield_holder = this.body_instance_b_is_shield_holder
+    this.body_instance_b_use_async_scene = this.body_instance_b_use_async_scene
+    this.body_instance_b_update_mass_when_scale_changes = this.body_instance_b_update_mass_when_scale_changes
     this.b_blend_physics = (!b17 && (if b16 { b2 } else { ((this.f_0xa1c & 0x1u8) != 0u8) }))
-    this.b_enable_physics_on_dedicated_server = (if b16 { this.b_enable_physics_on_dedicated_server } else { ((this.f_0xa1c & 0x2u8) != 0u8) })
-    this.b_update_joints_from_animation = (if b16 { this.b_update_joints_from_animation } else { ((this.f_0xa1c & 0x4u8) != 0u8) })
-    this.b_disable_cloth_simulation = (if b16 { this.b_disable_cloth_simulation } else { ((this.f_0xa1c & 0x8u8) != 0u8) })
-    this.b_collide_with_environment = (if b16 { this.b_collide_with_environment } else { ((this.f_0xa1c & 0x10u8) != 0u8) })
-    this.b_collide_with_attached_children = (if b16 { this.b_collide_with_attached_children } else { ((this.f_0xa1c & 0x20u8) != 0u8) })
-    this.b_local_space_simulation = (if b16 { this.b_local_space_simulation } else { ((this.f_0xa1c & 0x40u8) != 0u8) })
-    this.b_set_attachment_master_pose_component = (if b16 { this.b_set_attachment_master_pose_component } else { ((this.f_0xa1c & 0x80u8) != 0u8) })
+    this.b_enable_physics_on_dedicated_server = this.b_enable_physics_on_dedicated_server
+    this.b_update_joints_from_animation = this.b_update_joints_from_animation
+    this.b_disable_cloth_simulation = this.b_disable_cloth_simulation
+    this.b_collide_with_environment = this.b_collide_with_environment
+    this.b_collide_with_attached_children = this.b_collide_with_attached_children
+    this.b_local_space_simulation = this.b_local_space_simulation
+    this.b_set_attachment_master_pose_component = this.b_set_attachment_master_pose_component
     this.b_force_tick_disabled = (if b16 { this.b_force_tick_disabled } else { (((if this.b_force_tick_disabled { 1u8 } else { 0u8 }) & 0x1u8) != 0u8) })
 }
 

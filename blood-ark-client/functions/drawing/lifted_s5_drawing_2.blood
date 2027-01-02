@@ -3310,14 +3310,14 @@ pub fn u_skeletal_mesh_component_register_component_tick_functions(mut this: blo
     this.primary_component_tick_b_tick_enabled = (if b1 { (if this.primary_component_tick_b_registered { b4 } else { (((if this.pre_cloth_tick_function_b_use_fast_path_tick_after { 1u8 } else { 0u8 }) & 0x1u8) != 0u8) }) } else { (((if this.pre_cloth_tick_function_b_use_fast_path_tick_after { 1u8 } else { 0u8 }) & 0x1u8) != 0u8) })
     this.primary_component_tick_b_saved_component_tick_state = (if b1 { (if this.primary_component_tick_b_registered { (b5 || ((this.f_0x80 & 0x1u8) != 0u8)) } else { ((this.f_0x80 & 0x1u8) != 0u8) }) } else { ((this.f_0x80 & 0x1u8) != 0u8) })
     this.primary_component_tick_b_saved_component_tick_state_value = (if b1 { (if this.primary_component_tick_b_registered { (if b2 { ((this.f_0x80 & 0x2u8) != 0u8) } else { ((v6.wrapping_add(v6) & 0x2u32) != 0u32) }) } else { ((this.f_0x80 & 0x2u8) != 0u8) }) } else { ((this.f_0x80 & 0x2u8) != 0u8) })
-    this.pre_cloth_tick_function_b_tick_even_when_paused = (if b7 { this.pre_cloth_tick_function_b_tick_even_when_paused } else { ((this.f_0xacc & 0x1u8) != 0u8) })
-    this.pre_cloth_tick_function_b_can_ever_tick = (if b7 { this.pre_cloth_tick_function_b_can_ever_tick } else { ((this.f_0xacc & 0x2u8) != 0u8) })
-    this.pre_cloth_tick_function_b_start_with_tick_enabled = (if b7 { this.pre_cloth_tick_function_b_start_with_tick_enabled } else { ((this.f_0xacc & 0x4u8) != 0u8) })
-    this.pre_cloth_tick_function_b_allow_tick_on_dedicated_server = (if b7 { this.pre_cloth_tick_function_b_allow_tick_on_dedicated_server } else { ((this.f_0xacc & 0x8u8) != 0u8) })
-    this.pre_cloth_tick_function_b_run_on_any_thread = (if b7 { this.pre_cloth_tick_function_b_run_on_any_thread } else { ((this.f_0xacc & 0x10u8) != 0u8) })
-    this.pre_cloth_tick_function_b_use_fast_path = (if b7 { this.pre_cloth_tick_function_b_use_fast_path } else { ((this.f_0xacc & 0x20u8) != 0u8) })
-    this.pre_cloth_tick_function_b_use_fast_path_tick_after = (if b7 { this.pre_cloth_tick_function_b_use_fast_path_tick_after } else { ((this.f_0xacc & 0x40u8) != 0u8) })
-    this.pre_cloth_tick_function_b_registered = (b8 && ((this.f_0xacc & 0x80u8) != 0u8))
+    this.pre_cloth_tick_function_b_tick_even_when_paused = this.pre_cloth_tick_function_b_tick_even_when_paused
+    this.pre_cloth_tick_function_b_can_ever_tick = this.pre_cloth_tick_function_b_can_ever_tick
+    this.pre_cloth_tick_function_b_start_with_tick_enabled = this.pre_cloth_tick_function_b_start_with_tick_enabled
+    this.pre_cloth_tick_function_b_allow_tick_on_dedicated_server = this.pre_cloth_tick_function_b_allow_tick_on_dedicated_server
+    this.pre_cloth_tick_function_b_run_on_any_thread = this.pre_cloth_tick_function_b_run_on_any_thread
+    this.pre_cloth_tick_function_b_use_fast_path = this.pre_cloth_tick_function_b_use_fast_path
+    this.pre_cloth_tick_function_b_use_fast_path_tick_after = this.pre_cloth_tick_function_b_use_fast_path_tick_after
+    this.pre_cloth_tick_function_b_registered = (b8 && this.pre_cloth_tick_function_b_registered)
     this.pre_cloth_tick_function_b_tick_enabled = (if b7 { this.pre_cloth_tick_function_b_tick_enabled } else { (((if this.pre_cloth_tick_function_b_tick_enabled { 1u8 } else { 0u8 }) & 0x1u8) != 0u8) })
 }
 
@@ -3373,7 +3373,7 @@ pub fn u_skeletal_mesh_component_update_lod_status(mut this: blood_ark_client_co
     this.b_force_refpose = (if b24 { ((this.f_0xa58 & 0x2u8) != 0u8) } else { this.b_force_refpose })
     this.b_old_force_ref_pose = (if b24 { ((this.f_0xa58 & 0x4u8) != 0u8) } else { this.b_old_force_ref_pose })
     this.b_show_pre_phys_bones = (if b24 { ((this.f_0xa58 & 0x8u8) != 0u8) } else { this.b_show_pre_phys_bones })
-    this.b_required_bones_up_to_date = (b24 && ((this.f_0xa58 & 0x10u8) != 0u8))
+    this.b_required_bones_up_to_date = (b24 && this.b_required_bones_up_to_date)
     this.b_anim_tree_initialised = (if b24 { ((this.f_0xa58 & 0x20u8) != 0u8) } else { this.b_anim_tree_initialised })
     this.b_enable_line_check_with_bounds = (if b24 { ((this.f_0xa58 & 0x40u8) != 0u8) } else { this.b_enable_line_check_with_bounds })
     this.b_updated_kinematics = (if b24 { ((this.f_0xa58 & 0x80u8) != 0u8) } else { this.b_updated_kinematics })

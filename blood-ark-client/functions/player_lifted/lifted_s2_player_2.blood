@@ -395,38 +395,38 @@ pub fn u_primal_item_stop_crafting_repairing(mut this: blood_ark_client_core.Nl_
     if heard.on && (b1) {
         heard.call(">FWeakObjectPtr::IsValid(${heard.thing(blood_ark_client_core.ark_place(1, 728))},${if false { "T" } else { "F" }},${if false { "T" } else { "F" }})")
     }
-    this.b_can_build_structures = (if b1 { this.b_can_build_structures } else { ((this.f_0x50 & 0x1u8) != 0u8) })
-    this.b_use_bp_can_unequip_saddle_with_structures = (if b1 { this.b_use_bp_can_unequip_saddle_with_structures } else { ((this.f_0x50 & 0x2u8) != 0u8) })
-    this.b_allow_equpping_item = (if b1 { this.b_allow_equpping_item } else { ((this.f_0x50 & 0x4u8) != 0u8) })
-    this.b_prevent_equip_on_taxidermy_base = (if b1 { this.b_prevent_equip_on_taxidermy_base } else { ((this.f_0x50 & 0x8u8) != 0u8) })
-    this.b_allow_inventory_item = (if b1 { this.b_allow_inventory_item } else { ((this.f_0x50 & 0x10u8) != 0u8) })
-    this.b_is_repairing = (!b1 && ((this.f_0x50 & 0x20u8) != 0u8))
-    this.b_equipped_item = (if b1 { this.b_equipped_item } else { ((this.f_0x50 & 0x40u8) != 0u8) })
-    this.b_can_slot = (if b1 { this.b_can_slot } else { ((this.f_0x50 & 0x80u8) != 0u8) })
-    this.b_use_item_colors = (if b1 { this.b_use_item_colors } else { ((this.f_0x51 & 0x1u8) != 0u8) })
-    this.b_use_bp_init_item_colors = (if b1 { this.b_use_bp_init_item_colors } else { ((this.f_0x51 & 0x2u8) != 0u8) })
-    this.b_refresh_on_dye_used = (if b1 { this.b_refresh_on_dye_used } else { ((this.f_0x51 & 0x4u8) != 0u8) })
-    this.b_use_bp_post_add_buff_to_give_owner_character = (if b1 { this.b_use_bp_post_add_buff_to_give_owner_character } else { ((this.f_0x51 & 0x8u8) != 0u8) })
-    this.b_force_dedi_attachments = (if b1 { this.b_force_dedi_attachments } else { ((this.f_0x51 & 0x10u8) != 0u8) })
-    this.b_allow_custom_colors = (if b1 { this.b_allow_custom_colors } else { ((this.f_0x51 & 0x20u8) != 0u8) })
-    this.b_force_allow_removal_when_dead = (if b1 { this.b_force_allow_removal_when_dead } else { ((this.f_0x51 & 0x40u8) != 0u8) })
-    this.b_auto_craft_blueprint = (if b1 { this.b_auto_craft_blueprint } else { ((this.f_0x51 & 0x80u8) != 0u8) })
-    this.b_hide_from_inventory_display = (if b1 { this.b_hide_from_inventory_display } else { ((this.f_0x52 & 0x1u8) != 0u8) })
-    this.b_use_item_stats = (if b1 { this.b_use_item_stats } else { ((this.f_0x52 & 0x2u8) != 0u8) })
-    this.b_use_spawn_actor_when_riding = (if b1 { this.b_use_spawn_actor_when_riding } else { ((this.f_0x52 & 0x4u8) != 0u8) })
-    this.b_use_spawn_actor = (if b1 { this.b_use_spawn_actor } else { ((this.f_0x52 & 0x8u8) != 0u8) })
-    this.b_allow_default_character_attachment = (if b1 { this.b_allow_default_character_attachment } else { ((this.f_0x52 & 0x10u8) != 0u8) })
-    this.b_use_item_durability = (if b1 { this.b_use_item_durability } else { ((this.f_0x52 & 0x20u8) != 0u8) })
-    this.b_new_weapon_auto_fill_clip_ammo = (if b1 { this.b_new_weapon_auto_fill_clip_ammo } else { ((this.f_0x52 & 0x40u8) != 0u8) })
-    this.b_destroy_broken_item = (if b1 { this.b_destroy_broken_item } else { ((this.f_0x52 & 0x80u8) != 0u8) })
-    this.b_is_misssion_item = (if b1 { this.b_is_misssion_item } else { ((this.f_0x53 & 0x1u8) != 0u8) })
-    this.b_throw_on_hot_key_use = (if b1 { this.b_throw_on_hot_key_use } else { ((this.f_0x53 & 0x2u8) != 0u8) })
-    this.b_is_blueprint = (if b1 { this.b_is_blueprint } else { ((this.f_0x53 & 0x4u8) != 0u8) })
-    this.b_can_be_blueprint = (if b1 { this.b_can_be_blueprint } else { ((this.f_0x53 & 0x8u8) != 0u8) })
-    this.b_prevent_upload = (if b1 { this.b_prevent_upload } else { ((this.f_0x53 & 0x10u8) != 0u8) })
-    this.b_is_engram = (if b1 { this.b_is_engram } else { ((this.f_0x53 & 0x20u8) != 0u8) })
-    this.b_is_custom_recipe = (if b1 { this.b_is_custom_recipe } else { ((this.f_0x53 & 0x40u8) != 0u8) })
-    this.b_is_food_recipe = (if b1 { this.b_is_food_recipe } else { ((this.f_0x53 & 0x80u8) != 0u8) })
+    this.b_can_build_structures = this.b_can_build_structures
+    this.b_use_bp_can_unequip_saddle_with_structures = this.b_use_bp_can_unequip_saddle_with_structures
+    this.b_allow_equpping_item = this.b_allow_equpping_item
+    this.b_prevent_equip_on_taxidermy_base = this.b_prevent_equip_on_taxidermy_base
+    this.b_allow_inventory_item = this.b_allow_inventory_item
+    this.b_is_repairing = (!b1 && this.b_is_repairing)
+    this.b_equipped_item = this.b_equipped_item
+    this.b_can_slot = this.b_can_slot
+    this.b_use_item_colors = this.b_use_item_colors
+    this.b_use_bp_init_item_colors = this.b_use_bp_init_item_colors
+    this.b_refresh_on_dye_used = this.b_refresh_on_dye_used
+    this.b_use_bp_post_add_buff_to_give_owner_character = this.b_use_bp_post_add_buff_to_give_owner_character
+    this.b_force_dedi_attachments = this.b_force_dedi_attachments
+    this.b_allow_custom_colors = this.b_allow_custom_colors
+    this.b_force_allow_removal_when_dead = this.b_force_allow_removal_when_dead
+    this.b_auto_craft_blueprint = this.b_auto_craft_blueprint
+    this.b_hide_from_inventory_display = this.b_hide_from_inventory_display
+    this.b_use_item_stats = this.b_use_item_stats
+    this.b_use_spawn_actor_when_riding = this.b_use_spawn_actor_when_riding
+    this.b_use_spawn_actor = this.b_use_spawn_actor
+    this.b_allow_default_character_attachment = this.b_allow_default_character_attachment
+    this.b_use_item_durability = this.b_use_item_durability
+    this.b_new_weapon_auto_fill_clip_ammo = this.b_new_weapon_auto_fill_clip_ammo
+    this.b_destroy_broken_item = this.b_destroy_broken_item
+    this.b_is_misssion_item = this.b_is_misssion_item
+    this.b_throw_on_hot_key_use = this.b_throw_on_hot_key_use
+    this.b_is_blueprint = this.b_is_blueprint
+    this.b_can_be_blueprint = this.b_can_be_blueprint
+    this.b_prevent_upload = this.b_prevent_upload
+    this.b_is_engram = this.b_is_engram
+    this.b_is_custom_recipe = this.b_is_custom_recipe
+    this.b_is_food_recipe = this.b_is_food_recipe
     this.craft_queue = ((if b1 { 0u8 } else { this.craft_queue.to_u8() }).to_u16() | ((if b1 { 0u8 } else { this.craft_queue.to_u8() }).to_u16() << 8u16))
     this.next_craft_completion_time = std.f64.from_bits(((if b1 { 0u8 } else { std.f64.to_bits(this.next_craft_completion_time).to_u8() }).to_u64() | ((if b1 { 0u8 } else { std.f64.to_bits(this.next_craft_completion_time).to_u8() }).to_u64() << 8u64) | ((if b1 { 0u8 } else { std.f64.to_bits(this.next_craft_completion_time).to_u8() }).to_u64() << 16u64) | ((if b1 { 0u8 } else { std.f64.to_bits(this.next_craft_completion_time).to_u8() }).to_u64() << 24u64) | ((if b1 { 0u8 } else { std.f64.to_bits(this.next_craft_completion_time).to_u8() }).to_u64() << 32u64) | ((if b1 { 0u8 } else { std.f64.to_bits(this.next_craft_completion_time).to_u8() }).to_u64() << 40u64) | ((if b1 { 0u8 } else { std.f64.to_bits(this.next_craft_completion_time).to_u8() }).to_u64() << 48u64) | ((if b1 { 0u8 } else { std.f64.to_bits(this.next_craft_completion_time).to_u8() }).to_u64() << 56u64)))
 }

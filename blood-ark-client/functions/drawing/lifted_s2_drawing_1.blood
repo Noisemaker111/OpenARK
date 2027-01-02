@@ -3747,7 +3747,7 @@ pub fn u_skeletal_mesh_component_blend_in_physics(mut this: blood_ark_client_cor
     this.b_registered = (if b15 { ((this.f_0xa8 & 0x1u8) != 0u8) } else { this.b_registered })
     this.b_render_state_dirty = (if b15 { ((this.f_0xa8 & 0x2u8) != 0u8) } else { this.b_render_state_dirty })
     this.b_render_transform_dirty = (if b15 { ((this.f_0xa8 & 0x4u8) != 0u8) } else { this.b_render_transform_dirty })
-    this.b_render_dynamic_data_dirty = (b16 || ((this.f_0xa8 & 0x8u8) != 0u8))
+    this.b_render_dynamic_data_dirty = (b16 || this.b_render_dynamic_data_dirty)
     this.b_auto_register = (if b15 { ((this.f_0xa8 & 0x10u8) != 0u8) } else { this.b_auto_register })
     this.b_tick_in_editor = (if b15 { ((this.f_0xa8 & 0x20u8) != 0u8) } else { this.b_tick_in_editor })
     this.b_never_needs_render_update = (if b15 { ((this.f_0xa8 & 0x40u8) != 0u8) } else { this.b_never_needs_render_update })
@@ -3996,21 +3996,21 @@ pub fn u_skeletal_mesh_component_hide_bone(mut this: blood_ark_client_core.Nl_US
     this.local_atoms_data = v79
     this.local_atoms_count = ((if b6 { (if b7 { (if b64 { this.local_atoms_count.to_u8() } else { n1_4.ref_skeleton_ref_bone_info_count.to_u32().to_u8() }) } else { this.local_atoms_count.to_u8() }) } else { this.local_atoms_count.to_u8() }).to_u32() | ((if b6 { (if b7 { (if b64 { this.local_atoms_count.to_u8() } else { (n1_4.ref_skeleton_ref_bone_info_count.to_u32() >> 8u32).to_u8() }) } else { this.local_atoms_count.to_u8() }) } else { this.local_atoms_count.to_u8() }).to_u32() << 8u32) | ((if b6 { (if b7 { (if b64 { this.local_atoms_count.to_u8() } else { (n1_4.ref_skeleton_ref_bone_info_count.to_u32() >> 16u32).to_u8() }) } else { this.local_atoms_count.to_u8() }) } else { this.local_atoms_count.to_u8() }).to_u32() << 16u32) | ((if b6 { (if b7 { (if b64 { this.local_atoms_count.to_u8() } else { (n1_4.ref_skeleton_ref_bone_info_count.to_u32() >> 24u32).to_u8() }) } else { this.local_atoms_count.to_u8() }) } else { this.local_atoms_count.to_u8() }).to_u32() << 24u32)).to_i32()
     this.local_atoms_room = v80.to_i32()
-    this.b_autonomous_tick_pose = (if b6 { this.b_autonomous_tick_pose } else { ((this.f_0xa58 & 0x1u8) != 0u8) })
-    this.b_force_refpose = (if b6 { this.b_force_refpose } else { ((this.f_0xa58 & 0x2u8) != 0u8) })
-    this.b_old_force_ref_pose = (if b6 { this.b_old_force_ref_pose } else { ((this.f_0xa58 & 0x4u8) != 0u8) })
-    this.b_show_pre_phys_bones = (if b6 { this.b_show_pre_phys_bones } else { ((this.f_0xa58 & 0x8u8) != 0u8) })
-    this.b_required_bones_up_to_date = (!b6 && ((this.f_0xa58 & 0x10u8) != 0u8))
-    this.b_anim_tree_initialised = (if b6 { this.b_anim_tree_initialised } else { ((this.f_0xa58 & 0x20u8) != 0u8) })
-    this.b_enable_line_check_with_bounds = (if b6 { this.b_enable_line_check_with_bounds } else { ((this.f_0xa58 & 0x40u8) != 0u8) })
-    this.b_updated_kinematics = (if b6 { this.b_updated_kinematics } else { ((this.f_0xa58 & 0x80u8) != 0u8) })
-    this.b_updated_kinematics_once = (if b6 { this.b_updated_kinematics_once } else { ((this.f_0xa59 & 0x1u8) != 0u8) })
-    this.b_set_kinematics_sleeping = (if b6 { this.b_set_kinematics_sleeping } else { ((this.f_0xa59 & 0x2u8) != 0u8) })
-    this.b_dedicated_force_ticking_every_frame = (if b6 { this.b_dedicated_force_ticking_every_frame } else { ((this.f_0xa59 & 0x4u8) != 0u8) })
-    this.b_sleep_kinematics_when_not_refreshing_bones = (if b6 { this.b_sleep_kinematics_when_not_refreshing_bones } else { ((this.f_0xa59 & 0x8u8) != 0u8) })
-    this.b_lock_body_scale_xy = (if b6 { this.b_lock_body_scale_xy } else { ((this.f_0xa59 & 0x10u8) != 0u8) })
-    this.b_swap_body_scale_xz = (if b6 { this.b_swap_body_scale_xz } else { ((this.f_0xa59 & 0x20u8) != 0u8) })
-    this.b_initialized_articulated = (if b6 { this.b_initialized_articulated } else { ((this.f_0xa59 & 0x40u8) != 0u8) })
+    this.b_autonomous_tick_pose = this.b_autonomous_tick_pose
+    this.b_force_refpose = this.b_force_refpose
+    this.b_old_force_ref_pose = this.b_old_force_ref_pose
+    this.b_show_pre_phys_bones = this.b_show_pre_phys_bones
+    this.b_required_bones_up_to_date = (!b6 && this.b_required_bones_up_to_date)
+    this.b_anim_tree_initialised = this.b_anim_tree_initialised
+    this.b_enable_line_check_with_bounds = this.b_enable_line_check_with_bounds
+    this.b_updated_kinematics = this.b_updated_kinematics
+    this.b_updated_kinematics_once = this.b_updated_kinematics_once
+    this.b_set_kinematics_sleeping = this.b_set_kinematics_sleeping
+    this.b_dedicated_force_ticking_every_frame = this.b_dedicated_force_ticking_every_frame
+    this.b_sleep_kinematics_when_not_refreshing_bones = this.b_sleep_kinematics_when_not_refreshing_bones
+    this.b_lock_body_scale_xy = this.b_lock_body_scale_xy
+    this.b_swap_body_scale_xz = this.b_swap_body_scale_xz
+    this.b_initialized_articulated = this.b_initialized_articulated
 }
 
 /// @derived pure-blood USkeletalMeshComponent::OnUnregister
@@ -4264,16 +4264,16 @@ pub fn u_skeletal_mesh_component_on_unregister(mut this: blood_ark_client_core.N
     }
     if heard.on { heard.call(">USkeletalMeshComponent::RemoveBasedPawns(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(0u64)})") }
     this.b_registered = false
-    this.b_cast_volumetric_translucent_shadow = (if b5 { this.b_cast_volumetric_translucent_shadow } else { ((this.f_0x204 & 0x1u8) != 0u8) })
-    this.b_cast_far_shadow = (if b5 { this.b_cast_far_shadow } else { ((this.f_0x204 & 0x2u8) != 0u8) })
-    this.b_cast_inset_shadow = (if b5 { this.b_cast_inset_shadow } else { ((this.f_0x204 & 0x4u8) != 0u8) })
-    this.b_cast_hidden_shadow = (if b5 { this.b_cast_hidden_shadow } else { ((this.f_0x204 & 0x8u8) != 0u8) })
-    this.b_cast_shadow_as_two_sided = (if b5 { this.b_cast_shadow_as_two_sided } else { ((this.f_0x204 & 0x10u8) != 0u8) })
-    this.b_light_as_if_static = (if b5 { this.b_light_as_if_static } else { ((this.f_0x204 & 0x20u8) != 0u8) })
-    this.b_light_attachments_as_group = (if b5 { this.b_light_attachments_as_group } else { ((this.f_0x204 & 0x40u8) != 0u8) })
-    this.b_use_internal_octree = (if b5 { this.b_use_internal_octree } else { ((this.f_0x204 & 0x80u8) != 0u8) })
-    this.b_use_internal_octree_on_client = (if b5 { this.b_use_internal_octree_on_client } else { ((this.f_0x205 & 0x1u8) != 0u8) })
-    this.b_registered_internal_octree = ((!b3 || b1) && ((this.f_0x205 & 0x2u8) != 0u8))
+    this.b_cast_volumetric_translucent_shadow = this.b_cast_volumetric_translucent_shadow
+    this.b_cast_far_shadow = this.b_cast_far_shadow
+    this.b_cast_inset_shadow = this.b_cast_inset_shadow
+    this.b_cast_hidden_shadow = this.b_cast_hidden_shadow
+    this.b_cast_shadow_as_two_sided = this.b_cast_shadow_as_two_sided
+    this.b_light_as_if_static = this.b_light_as_if_static
+    this.b_light_attachments_as_group = this.b_light_attachments_as_group
+    this.b_use_internal_octree = this.b_use_internal_octree
+    this.b_use_internal_octree_on_client = this.b_use_internal_octree_on_client
+    this.b_registered_internal_octree = ((!b3 || b1) && this.b_registered_internal_octree)
     this.internal_octree_id_node = ((if b5 { (if b6 { this.internal_octree_id_node.to_u8() } else { (if b7 { this.internal_octree_id_node.to_u8() } else { 0u8 }) }) } else { this.internal_octree_id_node.to_u8() }).to_u64() | ((if b5 { (if b6 { this.internal_octree_id_node.to_u8() } else { (if b7 { this.internal_octree_id_node.to_u8() } else { 0u8 }) }) } else { this.internal_octree_id_node.to_u8() }).to_u64() << 8u64) | ((if b5 { (if b6 { this.internal_octree_id_node.to_u8() } else { (if b7 { this.internal_octree_id_node.to_u8() } else { 0u8 }) }) } else { this.internal_octree_id_node.to_u8() }).to_u64() << 16u64) | ((if b5 { (if b6 { this.internal_octree_id_node.to_u8() } else { (if b7 { this.internal_octree_id_node.to_u8() } else { 0u8 }) }) } else { this.internal_octree_id_node.to_u8() }).to_u64() << 24u64) | ((if b5 { (if b6 { this.internal_octree_id_node.to_u8() } else { (if b7 { this.internal_octree_id_node.to_u8() } else { 0u8 }) }) } else { this.internal_octree_id_node.to_u8() }).to_u64() << 32u64) | ((if b5 { (if b6 { this.internal_octree_id_node.to_u8() } else { (if b7 { this.internal_octree_id_node.to_u8() } else { 0u8 }) }) } else { this.internal_octree_id_node.to_u8() }).to_u64() << 40u64) | ((if b5 { (if b6 { this.internal_octree_id_node.to_u8() } else { (if b7 { this.internal_octree_id_node.to_u8() } else { 0u8 }) }) } else { this.internal_octree_id_node.to_u8() }).to_u64() << 48u64) | ((if b5 { (if b6 { this.internal_octree_id_node.to_u8() } else { (if b7 { this.internal_octree_id_node.to_u8() } else { 0u8 }) }) } else { this.internal_octree_id_node.to_u8() }).to_u64() << 56u64))
     this.internal_octree_id_element_index = ((if b5 { (if b6 { this.internal_octree_id_element_index.to_u8() } else { (if b7 { this.internal_octree_id_element_index.to_u8() } else { 255u8 }) }) } else { this.internal_octree_id_element_index.to_u8() }).to_u32() | ((if b5 { (if b6 { this.internal_octree_id_element_index.to_u8() } else { (if b7 { this.internal_octree_id_element_index.to_u8() } else { 255u8 }) }) } else { this.internal_octree_id_element_index.to_u8() }).to_u32() << 8u32) | ((if b5 { (if b6 { this.internal_octree_id_element_index.to_u8() } else { (if b7 { this.internal_octree_id_element_index.to_u8() } else { 255u8 }) }) } else { this.internal_octree_id_element_index.to_u8() }).to_u32() << 16u32) | ((if b5 { (if b6 { this.internal_octree_id_element_index.to_u8() } else { (if b7 { this.internal_octree_id_element_index.to_u8() } else { 255u8 }) }) } else { this.internal_octree_id_element_index.to_u8() }).to_u32() << 24u32)).to_i32()
     this.specialized_internal_octree_id_0_node = ((if b5 { (if b6 { this.specialized_internal_octree_id_0_node.to_u8() } else { (if b8 { this.specialized_internal_octree_id_0_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_0_node.to_u8() }).to_u64() | ((if b5 { (if b6 { this.specialized_internal_octree_id_0_node.to_u8() } else { (if b8 { this.specialized_internal_octree_id_0_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_0_node.to_u8() }).to_u64() << 8u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_0_node.to_u8() } else { (if b8 { this.specialized_internal_octree_id_0_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_0_node.to_u8() }).to_u64() << 16u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_0_node.to_u8() } else { (if b8 { this.specialized_internal_octree_id_0_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_0_node.to_u8() }).to_u64() << 24u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_0_node.to_u8() } else { (if b8 { this.specialized_internal_octree_id_0_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_0_node.to_u8() }).to_u64() << 32u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_0_node.to_u8() } else { (if b8 { this.specialized_internal_octree_id_0_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_0_node.to_u8() }).to_u64() << 40u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_0_node.to_u8() } else { (if b8 { this.specialized_internal_octree_id_0_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_0_node.to_u8() }).to_u64() << 48u64) | ((if b5 { (if b6 { this.specialized_internal_octree_id_0_node.to_u8() } else { (if b8 { this.specialized_internal_octree_id_0_node.to_u8() } else { 0u8 }) }) } else { this.specialized_internal_octree_id_0_node.to_u8() }).to_u64() << 56u64))

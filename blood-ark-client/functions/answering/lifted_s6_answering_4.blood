@@ -674,7 +674,7 @@ pub fn u_brush_component_disable_draw_in_game(mut this: blood_ark_client_core.Nl
         heard.call(">TSparseArray<TSetElement<FAsyncPackage * __ptr64>,TSparseArrayAllocator<TSizedDefaultAllocator<32>,FDefaultBitArrayAllocator> >::RemoveAtUninitialized(${heard.thing(blood_ark_client_core.ark_place(16, 1296))},${v69.to_u64()})")
     }
     this.b_registered = (if b10 { ((this.f_0xa8 & 0x1u8) != 0u8) } else { this.b_registered })
-    this.b_render_state_dirty = (b11 || ((this.f_0xa8 & 0x2u8) != 0u8))
+    this.b_render_state_dirty = (b11 || this.b_render_state_dirty)
     this.b_render_transform_dirty = (if b10 { ((this.f_0xa8 & 0x4u8) != 0u8) } else { this.b_render_transform_dirty })
     this.b_render_dynamic_data_dirty = (if b10 { ((this.f_0xa8 & 0x8u8) != 0u8) } else { this.b_render_dynamic_data_dirty })
     this.b_auto_register = (if b10 { ((this.f_0xa8 & 0x10u8) != 0u8) } else { this.b_auto_register })

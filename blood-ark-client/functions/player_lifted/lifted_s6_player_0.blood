@@ -1477,12 +1477,12 @@ pub fn a_primal_weapon_gps_start_secondary_action(mut this: blood_ark_client_cor
     if heard.on && (b293) {
         heard.call(">memcpy(${v232},${v76},${v78})")
     }
-    this.b_show_map = (if b1 { this.b_show_map } else { ((this.f_0xfcc & 0x1u8) != 0u8) })
-    this.b_show_gps = (if b1 { this.b_show_gps } else { ((this.f_0xfcc & 0x2u8) != 0u8) })
-    this.b_use_compass_instead_of_gps = (if b1 { this.b_use_compass_instead_of_gps } else { ((this.f_0xfcc & 0x4u8) != 0u8) })
-    this.b_zoom_in_map = (if b1 { this.b_zoom_in_map } else { ((this.f_0xfcc & 0x8u8) != 0u8) })
-    this.b_zoom_in_gps = (b1 || ((this.f_0xfcc & 0x10u8) != 0u8))
-    this.b_was_first_person = (if b1 { this.b_was_first_person } else { ((this.f_0xfcc & 0x20u8) != 0u8) })
+    this.b_show_map = this.b_show_map
+    this.b_show_gps = this.b_show_gps
+    this.b_use_compass_instead_of_gps = this.b_use_compass_instead_of_gps
+    this.b_zoom_in_map = this.b_zoom_in_map
+    this.b_zoom_in_gps = (b1 || this.b_zoom_in_gps)
+    this.b_was_first_person = this.b_was_first_person
 }
 
 /// @derived pure-blood APrimalWeaponUncookGrenade::ReloadWeapon

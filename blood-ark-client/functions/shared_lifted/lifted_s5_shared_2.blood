@@ -1909,8 +1909,8 @@ pub fn a_shooter_spectator_pawn_orbit_cam_off(mut this: blood_ark_client_core.Nl
     if heard.on && (b22) {
         heard.call(">folded%5bCast<AShooterPlayerController const %3e/+2%5d()")
     }
-    this.b_orbit_camera = (b15 && ((this.f_0x540 & 0x1u8) != 0u8))
-    this.b_active_world_collisions = (if b14 { this.b_active_world_collisions } else { ((this.f_0x540 & 0x2u8) != 0u8) })
+    this.b_orbit_camera = (b15 && this.b_orbit_camera)
+    this.b_active_world_collisions = this.b_active_world_collisions
     this.current_orbit_cam_target_object_index = ((if b14 { 255u8 } else { this.current_orbit_cam_target_object_index.to_u8() }).to_u32() | ((if b14 { 255u8 } else { this.current_orbit_cam_target_object_index.to_u8() }).to_u32() << 8u32) | ((if b14 { 255u8 } else { this.current_orbit_cam_target_object_index.to_u8() }).to_u32() << 16u32) | ((if b14 { 255u8 } else { this.current_orbit_cam_target_object_index.to_u8() }).to_u32() << 24u32)).to_i32()
     this.current_orbit_cam_target_object_serial_number = ((if b14 { 0u8 } else { this.current_orbit_cam_target_object_serial_number.to_u8() }).to_u32() | ((if b14 { 0u8 } else { this.current_orbit_cam_target_object_serial_number.to_u8() }).to_u32() << 8u32) | ((if b14 { 0u8 } else { this.current_orbit_cam_target_object_serial_number.to_u8() }).to_u32() << 16u32) | ((if b14 { 0u8 } else { this.current_orbit_cam_target_object_serial_number.to_u8() }).to_u32() << 24u32)).to_i32()
     this.base_speed_accel = std.f32.from_bits(((if b14 { 0u8 } else { std.f32.to_bits(this.base_speed_accel).to_u8() }).to_u32() | ((if b14 { 0u8 } else { std.f32.to_bits(this.base_speed_accel).to_u8() }).to_u32() << 8u32) | ((if b14 { 0u8 } else { std.f32.to_bits(this.base_speed_accel).to_u8() }).to_u32() << 16u32) | ((if b14 { 0u8 } else { std.f32.to_bits(this.base_speed_accel).to_u8() }).to_u32() << 24u32)))

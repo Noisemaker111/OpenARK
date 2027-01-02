@@ -679,41 +679,41 @@ pub fn u_primal_item_calc_recipe_stats(mut this: blood_ark_client_core.Nl_UPrima
     if heard.on && ((b13 && (b23 && (b25 && b7)))) {
         heard.call(">UNetDriver::IsServer(${heard.thing(n17_67.net_driver)})")
     }
-    this.b_use_equipped_item_blueprint_tick = (if b13 { this.b_use_equipped_item_blueprint_tick } else { ((this.f_0x5c & 0x1u8) != 0u8) })
-    this.b_use_equipped_item_native_tick = (if b13 { this.b_use_equipped_item_native_tick } else { ((this.f_0x5c & 0x2u8) != 0u8) })
-    this.b_spawn_actor_on_water_only = (if b13 { this.b_spawn_actor_on_water_only } else { ((this.f_0x5c & 0x4u8) != 0u8) })
-    this.b_spawn_actor_under_water_only = (if b13 { this.b_spawn_actor_under_water_only } else { ((this.f_0x5c & 0x8u8) != 0u8) })
-    this.b_auto_tame_spawned_actor = (if b13 { this.b_auto_tame_spawned_actor } else { ((this.f_0x5c & 0x10u8) != 0u8) })
-    this.b_show_item_rating_as_percent = (if b13 { this.b_show_item_rating_as_percent } else { ((this.f_0x5c & 0x20u8) != 0u8) })
-    this.b_prevent_armor_durabilty_consumption = (if b13 { this.b_prevent_armor_durabilty_consumption } else { ((this.f_0x5c & 0x40u8) != 0u8) })
-    this.b_is_egg = (if b13 { this.b_is_egg } else { ((this.f_0x5c & 0x80u8) != 0u8) })
-    this.b_is_cooking_ingredient = (if b13 { this.b_is_cooking_ingredient } else { ((this.f_0x5d & 0x1u8) != 0u8) })
-    this.b_drag_clear_dyed_item = (if b13 { this.b_drag_clear_dyed_item } else { ((this.f_0x5d & 0x2u8) != 0u8) })
-    this.b_deprecate_item = (if b13 { this.b_deprecate_item } else { ((this.f_0x5d & 0x4u8) != 0u8) })
-    this.b_initialized_recipe_stats = (b13 || ((this.f_0x5d & 0x8u8) != 0u8))
-    this.b_item_skin_keep_original_weapon_template = (if b13 { this.b_item_skin_keep_original_weapon_template } else { ((this.f_0x5d & 0x10u8) != 0u8) })
-    this.b_item_skin_keep_original_icon = (if b13 { this.b_item_skin_keep_original_icon } else { ((this.f_0x5d & 0x20u8) != 0u8) })
-    this.b_item_skin_keep_original_description = (if b13 { this.b_item_skin_keep_original_description } else { ((this.f_0x5d & 0x40u8) != 0u8) })
-    this.b_item_skin_receive_owner_equipped_blueprint_events = (if b13 { this.b_item_skin_receive_owner_equipped_blueprint_events } else { ((this.f_0x5d & 0x80u8) != 0u8) })
-    this.b_item_skin_receive_owner_equipped_blueprint_tick = (if b13 { this.b_item_skin_receive_owner_equipped_blueprint_tick } else { ((this.f_0x5e & 0x1u8) != 0u8) })
-    this.b_item_skin_allow_equipping = (if b13 { this.b_item_skin_allow_equipping } else { ((this.f_0x5e & 0x2u8) != 0u8) })
-    this.b_force_display_in_inventory = (if b13 { this.b_force_display_in_inventory } else { ((this.f_0x5e & 0x4u8) != 0u8) })
-    this.b_dropped_item_allow_dino_pickup = (if b13 { this.b_dropped_item_allow_dino_pickup } else { ((this.f_0x5e & 0x8u8) != 0u8) })
-    this.b_craft_dont_actually_give_item = (if b13 { this.b_craft_dont_actually_give_item } else { ((this.f_0x5e & 0x10u8) != 0u8) })
-    this.b_prevent_use_when_sleeping = (if b13 { this.b_prevent_use_when_sleeping } else { ((this.f_0x5e & 0x20u8) != 0u8) })
+    this.b_use_equipped_item_blueprint_tick = this.b_use_equipped_item_blueprint_tick
+    this.b_use_equipped_item_native_tick = this.b_use_equipped_item_native_tick
+    this.b_spawn_actor_on_water_only = this.b_spawn_actor_on_water_only
+    this.b_spawn_actor_under_water_only = this.b_spawn_actor_under_water_only
+    this.b_auto_tame_spawned_actor = this.b_auto_tame_spawned_actor
+    this.b_show_item_rating_as_percent = this.b_show_item_rating_as_percent
+    this.b_prevent_armor_durabilty_consumption = this.b_prevent_armor_durabilty_consumption
+    this.b_is_egg = this.b_is_egg
+    this.b_is_cooking_ingredient = this.b_is_cooking_ingredient
+    this.b_drag_clear_dyed_item = this.b_drag_clear_dyed_item
+    this.b_deprecate_item = this.b_deprecate_item
+    this.b_initialized_recipe_stats = (b13 || this.b_initialized_recipe_stats)
+    this.b_item_skin_keep_original_weapon_template = this.b_item_skin_keep_original_weapon_template
+    this.b_item_skin_keep_original_icon = this.b_item_skin_keep_original_icon
+    this.b_item_skin_keep_original_description = this.b_item_skin_keep_original_description
+    this.b_item_skin_receive_owner_equipped_blueprint_events = this.b_item_skin_receive_owner_equipped_blueprint_events
+    this.b_item_skin_receive_owner_equipped_blueprint_tick = this.b_item_skin_receive_owner_equipped_blueprint_tick
+    this.b_item_skin_allow_equipping = this.b_item_skin_allow_equipping
+    this.b_force_display_in_inventory = this.b_force_display_in_inventory
+    this.b_dropped_item_allow_dino_pickup = this.b_dropped_item_allow_dino_pickup
+    this.b_craft_dont_actually_give_item = this.b_craft_dont_actually_give_item
+    this.b_prevent_use_when_sleeping = this.b_prevent_use_when_sleeping
     // UPrimalItem::CalcRecipeStats
-    this.b_override_repairing_requirements = (if b13 { this.b_override_repairing_requirements } else { ((this.f_0x5e & 0x40u8) != 0u8) })
+    this.b_override_repairing_requirements = this.b_override_repairing_requirements
     // UPrimalItem::CalcRecipeStats
-    this.b_scale_overriden_repairing_requirements = (if b13 { this.b_scale_overriden_repairing_requirements } else { ((this.f_0x5e & 0x80u8) != 0u8) })
-    this.b_force_use_item_add_character_stats_on_dinos = (if b13 { this.b_force_use_item_add_character_stats_on_dinos } else { ((this.f_0x5f & 0x1u8) != 0u8) })
-    this.b_only_equip_when_unconscious = (if b13 { this.b_only_equip_when_unconscious } else { ((this.f_0x5f & 0x2u8) != 0u8) })
-    this.b_force_prevent_consumable_while_handcuffed = (if b13 { this.b_force_prevent_consumable_while_handcuffed } else { ((this.f_0x5f & 0x4u8) != 0u8) })
+    this.b_scale_overriden_repairing_requirements = this.b_scale_overriden_repairing_requirements
+    this.b_force_use_item_add_character_stats_on_dinos = this.b_force_use_item_add_character_stats_on_dinos
+    this.b_only_equip_when_unconscious = this.b_only_equip_when_unconscious
+    this.b_force_prevent_consumable_while_handcuffed = this.b_force_prevent_consumable_while_handcuffed
     // UPrimalItem::CalcRecipeStats
-    this.b_override_exact_class_crafting_requirement = (if b13 { this.b_override_exact_class_crafting_requirement } else { ((this.f_0x5f & 0x8u8) != 0u8) })
-    this.b_prevent_consume_item_on_drag = (if b13 { this.b_prevent_consume_item_on_drag } else { ((this.f_0x5f & 0x10u8) != 0u8) })
-    this.b_force_allow_grinding = (if b13 { this.b_force_allow_grinding } else { ((this.f_0x5f & 0x20u8) != 0u8) })
-    this.b_force_prevent_grinding = (if b13 { this.b_force_prevent_grinding } else { ((this.f_0x5f & 0x40u8) != 0u8) })
-    this.b_deprecate_blueprint = (if b13 { this.b_deprecate_blueprint } else { ((this.f_0x5f & 0x80u8) != 0u8) })
+    this.b_override_exact_class_crafting_requirement = this.b_override_exact_class_crafting_requirement
+    this.b_prevent_consume_item_on_drag = this.b_prevent_consume_item_on_drag
+    this.b_force_allow_grinding = this.b_force_allow_grinding
+    this.b_force_prevent_grinding = this.b_force_prevent_grinding
+    this.b_deprecate_blueprint = this.b_deprecate_blueprint
     this.base_crafting_resource_requirements_data = ((if b13 { (if b14 { this.base_crafting_resource_requirements_data.to_u8() } else { blood_ark_client_core.ark_place(6, 0).to_u8() }) } else { this.base_crafting_resource_requirements_data.to_u8() }).to_u64() | ((if b13 { (if b14 { this.base_crafting_resource_requirements_data.to_u8() } else { (blood_ark_client_core.ark_place(6, 0) >> 8u64).to_u8() }) } else { this.base_crafting_resource_requirements_data.to_u8() }).to_u64() << 8u64) | ((if b13 { (if b14 { this.base_crafting_resource_requirements_data.to_u8() } else { (blood_ark_client_core.ark_place(6, 0) >> 16u64).to_u8() }) } else { this.base_crafting_resource_requirements_data.to_u8() }).to_u64() << 16u64) | ((if b13 { (if b14 { this.base_crafting_resource_requirements_data.to_u8() } else { (blood_ark_client_core.ark_place(6, 0) >> 24u64).to_u8() }) } else { this.base_crafting_resource_requirements_data.to_u8() }).to_u64() << 24u64) | ((if b13 { (if b14 { this.base_crafting_resource_requirements_data.to_u8() } else { (blood_ark_client_core.ark_place(6, 0) >> 32u64).to_u8() }) } else { this.base_crafting_resource_requirements_data.to_u8() }).to_u64() << 32u64) | ((if b13 { (if b14 { this.base_crafting_resource_requirements_data.to_u8() } else { (blood_ark_client_core.ark_place(6, 0) >> 40u64).to_u8() }) } else { this.base_crafting_resource_requirements_data.to_u8() }).to_u64() << 40u64) | ((if b13 { (if b14 { this.base_crafting_resource_requirements_data.to_u8() } else { (blood_ark_client_core.ark_place(6, 0) >> 48u64).to_u8() }) } else { this.base_crafting_resource_requirements_data.to_u8() }).to_u64() << 48u64) | ((if b13 { (if b14 { this.base_crafting_resource_requirements_data.to_u8() } else { (blood_ark_client_core.ark_place(6, 0) >> 56u64).to_u8() }) } else { this.base_crafting_resource_requirements_data.to_u8() }).to_u64() << 56u64))
     this.base_crafting_resource_requirements_count = ((if b13 { (if b14 { this.base_crafting_resource_requirements_count.to_u8() } else { this.base_crafting_resource_requirements_count.to_u8() }) } else { this.base_crafting_resource_requirements_count.to_u8() }).to_u32() | ((if b13 { (if b14 { this.base_crafting_resource_requirements_count.to_u8() } else { this.base_crafting_resource_requirements_count.to_u8() }) } else { this.base_crafting_resource_requirements_count.to_u8() }).to_u32() << 8u32) | ((if b13 { (if b14 { this.base_crafting_resource_requirements_count.to_u8() } else { this.base_crafting_resource_requirements_count.to_u8() }) } else { this.base_crafting_resource_requirements_count.to_u8() }).to_u32() << 16u32) | ((if b13 { (if b14 { this.base_crafting_resource_requirements_count.to_u8() } else { this.base_crafting_resource_requirements_count.to_u8() }) } else { this.base_crafting_resource_requirements_count.to_u8() }).to_u32() << 24u32)).to_i32()
     this.base_crafting_resource_requirements_room = ((if b13 { (if b14 { this.base_crafting_resource_requirements_room.to_u8() } else { this.base_crafting_resource_requirements_count.to_u8() }) } else { this.base_crafting_resource_requirements_room.to_u8() }).to_u32() | ((if b13 { (if b14 { this.base_crafting_resource_requirements_room.to_u8() } else { this.base_crafting_resource_requirements_count.to_u8() }) } else { this.base_crafting_resource_requirements_room.to_u8() }).to_u32() << 8u32) | ((if b13 { (if b14 { this.base_crafting_resource_requirements_room.to_u8() } else { this.base_crafting_resource_requirements_count.to_u8() }) } else { this.base_crafting_resource_requirements_room.to_u8() }).to_u32() << 16u32) | ((if b13 { (if b14 { this.base_crafting_resource_requirements_room.to_u8() } else { this.base_crafting_resource_requirements_count.to_u8() }) } else { this.base_crafting_resource_requirements_room.to_u8() }).to_u32() << 24u32)).to_i32()

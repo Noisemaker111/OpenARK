@@ -275,36 +275,36 @@ pub fn a_actor_set_actor_enable_collision(mut this: blood_ark_client_core.Nl_AAc
     if heard.on && (b3) {
         heard.call(">FMalloc::Free(${(if b2 { blood_ark_client_core.ark_place(6, 0) } else { 0u64 })})")
     }
-    this.b_replicate_instigator = (if b1 { this.b_replicate_instigator } else { ((this.f_0x90 & 0x1u8) != 0u8) })
-    this.b_suppress_destroyed_event = (if b1 { this.b_suppress_destroyed_event } else { ((this.f_0x90 & 0x2u8) != 0u8) })
-    this.b_use_only_point_for_level_bounds = (if b1 { this.b_use_only_point_for_level_bounds } else { ((this.f_0x90 & 0x4u8) != 0u8) })
-    this.b_replicate_movement = (if b1 { this.b_replicate_movement } else { ((this.f_0x90 & 0x8u8) != 0u8) })
-    this.b_tear_off = (if b1 { this.b_tear_off } else { ((this.f_0x90 & 0x10u8) != 0u8) })
-    this.b_exchanged_roles = (if b1 { this.b_exchanged_roles } else { ((this.f_0x90 & 0x20u8) != 0u8) })
-    this.b_stasised = (if b1 { this.b_stasised } else { ((this.f_0x90 & 0x40u8) != 0u8) })
-    this.b_pending_unstasis = (if b1 { this.b_pending_unstasis } else { ((this.f_0x90 & 0x80u8) != 0u8) })
-    this.b_pending_net_update = (if b1 { this.b_pending_net_update } else { ((this.f_0x91 & 0x1u8) != 0u8) })
-    this.b_net_load_on_client = (if b1 { this.b_net_load_on_client } else { ((this.f_0x91 & 0x2u8) != 0u8) })
-    this.b_net_use_owner_relevancy = (if b1 { this.b_net_use_owner_relevancy } else { ((this.f_0x91 & 0x4u8) != 0u8) })
-    this.b_net_use_client_relevancy = (if b1 { this.b_net_use_client_relevancy } else { ((this.f_0x91 & 0x8u8) != 0u8) })
-    this.b_do_not_cook = (if b1 { this.b_do_not_cook } else { ((this.f_0x91 & 0x10u8) != 0u8) })
-    this.b_hibernate_change = (if b1 { this.b_hibernate_change } else { ((this.f_0x91 & 0x20u8) != 0u8) })
-    this.b_block_input = (if b1 { this.b_block_input } else { ((this.f_0x91 & 0x40u8) != 0u8) })
-    this.b_auto_stasis = (if b1 { this.b_auto_stasis } else { ((this.f_0x91 & 0x80u8) != 0u8) })
-    this.b_blueprint_multi_use_entries = (if b1 { this.b_blueprint_multi_use_entries } else { ((this.f_0x92 & 0x1u8) != 0u8) })
-    this.b_enable_multi_use = (if b1 { this.b_enable_multi_use } else { ((this.f_0x92 & 0x2u8) != 0u8) })
-    this.b_use_bp_get_multi_use_center_text = (if b1 { this.b_use_bp_get_multi_use_center_text } else { ((this.f_0x92 & 0x4u8) != 0u8) })
-    this.b_prevent_saving = (if b1 { this.b_prevent_saving } else { ((this.f_0x92 & 0x8u8) != 0u8) })
-    this.b_multi_use_center_hud = (if b1 { this.b_multi_use_center_hud } else { ((this.f_0x92 & 0x10u8) != 0u8) })
-    this.b_only_initial_replication = (if b1 { this.b_only_initial_replication } else { ((this.f_0x92 & 0x20u8) != 0u8) })
-    this.b_use_attachment_replication = (if b1 { this.b_use_attachment_replication } else { ((this.f_0x92 & 0x40u8) != 0u8) })
-    this.b_use_network_spatialization = (if b1 { this.b_use_network_spatialization } else { ((this.f_0x92 & 0x80u8) != 0u8) })
-    this.b_network_spatialization_force_relevancy_check = (if b1 { this.b_network_spatialization_force_relevancy_check } else { ((this.f_0x93 & 0x1u8) != 0u8) })
-    this.b_replicates = (if b1 { this.b_replicates } else { ((this.f_0x93 & 0x2u8) != 0u8) })
-    this.b_running_user_construction_script = (if b1 { this.b_running_user_construction_script } else { ((this.f_0x93 & 0x4u8) != 0u8) })
-    this.b_has_finished_spawning = (if b1 { this.b_has_finished_spawning } else { ((this.f_0x93 & 0x8u8) != 0u8) })
-    this.b_deferred_begin_play = (if b1 { this.b_deferred_begin_play } else { ((this.f_0x93 & 0x10u8) != 0u8) })
-    this.b_has_replicated_properties = (if b1 { this.b_has_replicated_properties } else { ((this.f_0x93 & 0x20u8) != 0u8) })
+    this.b_replicate_instigator = this.b_replicate_instigator
+    this.b_suppress_destroyed_event = this.b_suppress_destroyed_event
+    this.b_use_only_point_for_level_bounds = this.b_use_only_point_for_level_bounds
+    this.b_replicate_movement = this.b_replicate_movement
+    this.b_tear_off = this.b_tear_off
+    this.b_exchanged_roles = this.b_exchanged_roles
+    this.b_stasised = this.b_stasised
+    this.b_pending_unstasis = this.b_pending_unstasis
+    this.b_pending_net_update = this.b_pending_net_update
+    this.b_net_load_on_client = this.b_net_load_on_client
+    this.b_net_use_owner_relevancy = this.b_net_use_owner_relevancy
+    this.b_net_use_client_relevancy = this.b_net_use_client_relevancy
+    this.b_do_not_cook = this.b_do_not_cook
+    this.b_hibernate_change = this.b_hibernate_change
+    this.b_block_input = this.b_block_input
+    this.b_auto_stasis = this.b_auto_stasis
+    this.b_blueprint_multi_use_entries = this.b_blueprint_multi_use_entries
+    this.b_enable_multi_use = this.b_enable_multi_use
+    this.b_use_bp_get_multi_use_center_text = this.b_use_bp_get_multi_use_center_text
+    this.b_prevent_saving = this.b_prevent_saving
+    this.b_multi_use_center_hud = this.b_multi_use_center_hud
+    this.b_only_initial_replication = this.b_only_initial_replication
+    this.b_use_attachment_replication = this.b_use_attachment_replication
+    this.b_use_network_spatialization = this.b_use_network_spatialization
+    this.b_network_spatialization_force_relevancy_check = this.b_network_spatialization_force_relevancy_check
+    this.b_replicates = this.b_replicates
+    this.b_running_user_construction_script = this.b_running_user_construction_script
+    this.b_has_finished_spawning = this.b_has_finished_spawning
+    this.b_deferred_begin_play = this.b_deferred_begin_play
+    this.b_has_replicated_properties = this.b_has_replicated_properties
     this.b_actor_enable_collision = (if b1 { ((arg1 & 0x1u64) != 0u64) } else { ((this.f_0x93 & 0x40u8) != 0u8) })
 }
 
@@ -1018,14 +1018,14 @@ pub fn a_primal_character_immobilize(mut this: blood_ark_client_core.Nl_APrimalC
         heard.call(">AActor::ForceNetUpdate(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${0u64})")
     }
     this.immobilization_actor = ((if b17 { arg2.to_u8() } else { this.immobilization_actor.to_u8() }).to_u64() | ((if b17 { (arg2 >> 8u64).to_u8() } else { this.immobilization_actor.to_u8() }).to_u64() << 8u64) | ((if b17 { (arg2 >> 16u64).to_u8() } else { this.immobilization_actor.to_u8() }).to_u64() << 16u64) | ((if b17 { (arg2 >> 24u64).to_u8() } else { this.immobilization_actor.to_u8() }).to_u64() << 24u64) | ((if b17 { (arg2 >> 32u64).to_u8() } else { this.immobilization_actor.to_u8() }).to_u64() << 32u64) | ((if b17 { (arg2 >> 40u64).to_u8() } else { this.immobilization_actor.to_u8() }).to_u64() << 40u64) | ((if b17 { (arg2 >> 48u64).to_u8() } else { this.immobilization_actor.to_u8() }).to_u64() << 48u64) | ((if b17 { (arg2 >> 56u64).to_u8() } else { this.immobilization_actor.to_u8() }).to_u64() << 56u64))
-    this.b_force_ik_on_dedicated_server = (if b17 { this.b_force_ik_on_dedicated_server } else { ((this.f_0x8b8 & 0x1u8) != 0u8) })
-    this.b_ignore_all_immobilization_traps = (if b17 { this.b_ignore_all_immobilization_traps } else { ((this.f_0x8b8 & 0x2u8) != 0u8) })
-    this.b_force_trigger_ignored_traps = (if b17 { this.b_force_trigger_ignored_traps } else { ((this.f_0x8b8 & 0x4u8) != 0u8) })
+    this.b_force_ik_on_dedicated_server = this.b_force_ik_on_dedicated_server
+    this.b_ignore_all_immobilization_traps = this.b_ignore_all_immobilization_traps
+    this.b_force_trigger_ignored_traps = this.b_force_trigger_ignored_traps
     this.b_is_immobilized = (if b17 { ((arg1 & 0x1u64) != 0u64) } else { ((this.f_0x8b8 & 0x8u8) != 0u8) })
-    this.b_can_ignore_water = (if b17 { this.b_can_ignore_water } else { ((this.f_0x8b8 & 0x10u8) != 0u8) })
-    this.b_is_dead = (if b17 { this.b_is_dead } else { ((this.f_0x8b8 & 0x20u8) != 0u8) })
-    this.replicate_all_bones = (if b17 { this.replicate_all_bones } else { ((this.f_0x8b8 & 0x40u8) != 0u8) })
-    this.auto_stop_replication_when_sleeping = (if b17 { this.auto_stop_replication_when_sleeping } else { ((this.f_0x8b8 & 0x80u8) != 0u8) })
+    this.b_can_ignore_water = this.b_can_ignore_water
+    this.b_is_dead = this.b_is_dead
+    this.replicate_all_bones = this.replicate_all_bones
+    this.auto_stop_replication_when_sleeping = this.auto_stop_replication_when_sleeping
 }
 
 /// @derived pure-blood APrimalCharacter::StopSyncedMontage
@@ -1456,35 +1456,35 @@ pub fn a_primal_dino_character_check_local_passengers(mut this: blood_ark_client
     this.b_use_bp_get_show_debug_animation_components = (if this.b_hidden_for_local_passenger { (if this.b_hidden { this.b_use_bp_get_show_debug_animation_components } else { ((this.f_0x82 & 0x8u8) != 0u8) }) } else { ((this.f_0x82 & 0x8u8) != 0u8) })
     this.b_wants_server_throttled_tick = (if this.b_hidden_for_local_passenger { (if this.b_hidden { this.b_wants_server_throttled_tick } else { ((this.f_0x82 & 0x10u8) != 0u8) }) } else { ((this.f_0x82 & 0x10u8) != 0u8) })
     this.b_added_server_throttled_tick = (if this.b_hidden_for_local_passenger { (if this.b_hidden { this.b_added_server_throttled_tick } else { ((this.f_0x82 & 0x20u8) != 0u8) }) } else { ((this.f_0x82 & 0x20u8) != 0u8) })
-    this.b_attack_stops_movement = (if this.b_hidden_for_local_passenger { this.b_attack_stops_movement } else { ((this.f_0x1240 & 0x1u8) != 0u8) })
-    this.b_location_based_attack = (if this.b_hidden_for_local_passenger { this.b_location_based_attack } else { ((this.f_0x1240 & 0x2u8) != 0u8) })
-    this.b_tamed_wander_harvest_allow_usable_harvesting_as_well = (if this.b_hidden_for_local_passenger { this.b_tamed_wander_harvest_allow_usable_harvesting_as_well } else { ((this.f_0x1240 & 0x4u8) != 0u8) })
-    this.b_use_bp_killed_something_event = (if this.b_hidden_for_local_passenger { this.b_use_bp_killed_something_event } else { ((this.f_0x1240 & 0x8u8) != 0u8) })
-    this.b_prevent_dino_reset_affinity_on_unsleep = (if this.b_hidden_for_local_passenger { this.b_prevent_dino_reset_affinity_on_unsleep } else { ((this.f_0x1240 & 0x10u8) != 0u8) })
-    this.b_keep_inventory_for_waking_tame = (if this.b_hidden_for_local_passenger { this.b_keep_inventory_for_waking_tame } else { ((this.f_0x1240 & 0x20u8) != 0u8) })
-    this.b_force_reached_destination = (if this.b_hidden_for_local_passenger { this.b_force_reached_destination } else { ((this.f_0x1240 & 0x40u8) != 0u8) })
-    this.b_had_linked_supply_crate = (if this.b_hidden_for_local_passenger { this.b_had_linked_supply_crate } else { ((this.f_0x1240 & 0x80u8) != 0u8) })
-    this.b_removing_structures_on_death = (if this.b_hidden_for_local_passenger { this.b_removing_structures_on_death } else { ((this.f_0x1241 & 0x1u8) != 0u8) })
-    this.b_reset_use_acceleration_for_requested_move = (if this.b_hidden_for_local_passenger { this.b_reset_use_acceleration_for_requested_move } else { ((this.f_0x1241 & 0x2u8) != 0u8) })
-    this.b_hidden_for_local_passenger = (!this.b_hidden_for_local_passenger && ((this.f_0x1241 & 0x4u8) != 0u8))
-    this.b_run_check_carried_trace = (if this.b_hidden_for_local_passenger { this.b_run_check_carried_trace } else { ((this.f_0x1241 & 0x8u8) != 0u8) })
-    this.can_elevate = (if this.b_hidden_for_local_passenger { this.can_elevate } else { ((this.f_0x1241 & 0x10u8) != 0u8) })
-    this.b_is_elevating = (if this.b_hidden_for_local_passenger { this.b_is_elevating } else { ((this.f_0x1241 & 0x20u8) != 0u8) })
-    this.b_is_braking = (if this.b_hidden_for_local_passenger { this.b_is_braking } else { ((this.f_0x1241 & 0x40u8) != 0u8) })
-    this.moving_forward = (if this.b_hidden_for_local_passenger { this.moving_forward } else { ((this.f_0x1241 & 0x80u8) != 0u8) })
-    this.b_tamed_wander_corpse_harvesting = (if this.b_hidden_for_local_passenger { this.b_tamed_wander_corpse_harvesting } else { ((this.f_0x1242 & 0x1u8) != 0u8) })
-    this.b_use_bp_notify_structure_placed_nearby = (if this.b_hidden_for_local_passenger { this.b_use_bp_notify_structure_placed_nearby } else { ((this.f_0x1242 & 0x2u8) != 0u8) })
-    this.b_use_bp_can_target_corpse = (if this.b_hidden_for_local_passenger { this.b_use_bp_can_target_corpse } else { ((this.f_0x1242 & 0x4u8) != 0u8) })
-    this.b_use_bp_should_force_flee = (if this.b_hidden_for_local_passenger { this.b_use_bp_should_force_flee } else { ((this.f_0x1242 & 0x8u8) != 0u8) })
-    this.b_received_dino_ancestors = (if this.b_hidden_for_local_passenger { this.b_received_dino_ancestors } else { ((this.f_0x1242 & 0x10u8) != 0u8) })
+    this.b_attack_stops_movement = this.b_attack_stops_movement
+    this.b_location_based_attack = this.b_location_based_attack
+    this.b_tamed_wander_harvest_allow_usable_harvesting_as_well = this.b_tamed_wander_harvest_allow_usable_harvesting_as_well
+    this.b_use_bp_killed_something_event = this.b_use_bp_killed_something_event
+    this.b_prevent_dino_reset_affinity_on_unsleep = this.b_prevent_dino_reset_affinity_on_unsleep
+    this.b_keep_inventory_for_waking_tame = this.b_keep_inventory_for_waking_tame
+    this.b_force_reached_destination = this.b_force_reached_destination
+    this.b_had_linked_supply_crate = this.b_had_linked_supply_crate
+    this.b_removing_structures_on_death = this.b_removing_structures_on_death
+    this.b_reset_use_acceleration_for_requested_move = this.b_reset_use_acceleration_for_requested_move
+    this.b_hidden_for_local_passenger = (!this.b_hidden_for_local_passenger && this.b_hidden_for_local_passenger)
+    this.b_run_check_carried_trace = this.b_run_check_carried_trace
+    this.can_elevate = this.can_elevate
+    this.b_is_elevating = this.b_is_elevating
+    this.b_is_braking = this.b_is_braking
+    this.moving_forward = this.moving_forward
+    this.b_tamed_wander_corpse_harvesting = this.b_tamed_wander_corpse_harvesting
+    this.b_use_bp_notify_structure_placed_nearby = this.b_use_bp_notify_structure_placed_nearby
+    this.b_use_bp_can_target_corpse = this.b_use_bp_can_target_corpse
+    this.b_use_bp_should_force_flee = this.b_use_bp_should_force_flee
+    this.b_received_dino_ancestors = this.b_received_dino_ancestors
     // APrimalDinoCharacter::CheckLocalPassengers
-    this.b_force_wander_override_npc_zone_manager = (if this.b_hidden_for_local_passenger { this.b_force_wander_override_npc_zone_manager } else { ((this.f_0x1242 & 0x20u8) != 0u8) })
-    this.b_deprecate_dino = (if this.b_hidden_for_local_passenger { this.b_deprecate_dino } else { ((this.f_0x1242 & 0x40u8) != 0u8) })
-    this.b_force_food_item_auto_consume = (if this.b_hidden_for_local_passenger { this.b_force_food_item_auto_consume } else { ((this.f_0x1242 & 0x80u8) != 0u8) })
-    this.b_flyer_allow_flying_with_explosive = (if this.b_hidden_for_local_passenger { this.b_flyer_allow_flying_with_explosive } else { ((this.f_0x1243 & 0x1u8) != 0u8) })
-    this.b_force_use_dedi_attack_timing = (if this.b_hidden_for_local_passenger { this.b_force_use_dedi_attack_timing } else { ((this.f_0x1243 & 0x2u8) != 0u8) })
-    this.b_force_prevent_exiting_water = (if this.b_hidden_for_local_passenger { this.b_force_prevent_exiting_water } else { ((this.f_0x1243 & 0x4u8) != 0u8) })
-    this.b_waking_tame_consume_entire_stack = (if this.b_hidden_for_local_passenger { this.b_waking_tame_consume_entire_stack } else { ((this.f_0x1243 & 0x8u8) != 0u8) })
+    this.b_force_wander_override_npc_zone_manager = this.b_force_wander_override_npc_zone_manager
+    this.b_deprecate_dino = this.b_deprecate_dino
+    this.b_force_food_item_auto_consume = this.b_force_food_item_auto_consume
+    this.b_flyer_allow_flying_with_explosive = this.b_flyer_allow_flying_with_explosive
+    this.b_force_use_dedi_attack_timing = this.b_force_use_dedi_attack_timing
+    this.b_force_prevent_exiting_water = this.b_force_prevent_exiting_water
+    this.b_waking_tame_consume_entire_stack = this.b_waking_tame_consume_entire_stack
     false
 }
 
@@ -2111,7 +2111,7 @@ pub fn a_primal_dino_character_remove_passenger(mut this: blood_ark_client_core.
     this.b_dropped_inventory_deposit = (if b2 { ((this.f_0x1e37 & 0x4u8) != 0u8) } else { this.b_dropped_inventory_deposit })
     this.b_force_wild_death_inventory_deposit = (if b2 { ((this.f_0x1e37 & 0x8u8) != 0u8) } else { this.b_force_wild_death_inventory_deposit })
     this.b_is_carrying_character = (if b2 { ((this.f_0x1e37 & 0x10u8) != 0u8) } else { this.b_is_carrying_character })
-    this.b_is_carrying_passenger = (b2 && ((this.f_0x1e37 & 0x20u8) != 0u8))
+    this.b_is_carrying_passenger = (b2 && this.b_is_carrying_passenger)
     this.b_use_bp_can_take_passenger = (if b2 { ((this.f_0x1e37 & 0x40u8) != 0u8) } else { this.b_use_bp_can_take_passenger })
     this.b_forward_platform_saddle_structure_damage_to_dino = (if b2 { ((this.f_0x1e37 & 0x80u8) != 0u8) } else { this.b_forward_platform_saddle_structure_damage_to_dino })
 }

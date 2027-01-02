@@ -770,37 +770,37 @@ pub fn a_primal_structure_prepare_as_placement_preview(mut this: blood_ark_clien
     if heard.on { heard.call(">APrimalStructure::BPBeginPreview(${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
     if heard.on { heard.call(">UObject::FindFunction(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.name(this.f_0x4b9c370)})") }
     if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(3, 0))},${heard.thing(0u64)})") }
-    this.b_replicate_instigator = (if this.b_actor_enable_collision { this.b_replicate_instigator } else { ((this.f_0x90 & 0x1u8) != 0u8) })
-    this.b_suppress_destroyed_event = (if this.b_actor_enable_collision { this.b_suppress_destroyed_event } else { ((this.f_0x90 & 0x2u8) != 0u8) })
-    this.b_use_only_point_for_level_bounds = (if this.b_actor_enable_collision { this.b_use_only_point_for_level_bounds } else { ((this.f_0x90 & 0x4u8) != 0u8) })
-    this.b_replicate_movement = (if this.b_actor_enable_collision { this.b_replicate_movement } else { ((this.f_0x90 & 0x8u8) != 0u8) })
-    this.b_tear_off = (if this.b_actor_enable_collision { this.b_tear_off } else { ((this.f_0x90 & 0x10u8) != 0u8) })
-    this.b_exchanged_roles = (if this.b_actor_enable_collision { this.b_exchanged_roles } else { ((this.f_0x90 & 0x20u8) != 0u8) })
-    this.b_stasised = (if this.b_actor_enable_collision { this.b_stasised } else { ((this.f_0x90 & 0x40u8) != 0u8) })
-    this.b_pending_unstasis = (if this.b_actor_enable_collision { this.b_pending_unstasis } else { ((this.f_0x90 & 0x80u8) != 0u8) })
-    this.b_pending_net_update = (if this.b_actor_enable_collision { this.b_pending_net_update } else { ((this.f_0x91 & 0x1u8) != 0u8) })
-    this.b_net_load_on_client = (if this.b_actor_enable_collision { this.b_net_load_on_client } else { ((this.f_0x91 & 0x2u8) != 0u8) })
-    this.b_net_use_owner_relevancy = (if this.b_actor_enable_collision { this.b_net_use_owner_relevancy } else { ((this.f_0x91 & 0x4u8) != 0u8) })
-    this.b_net_use_client_relevancy = (if this.b_actor_enable_collision { this.b_net_use_client_relevancy } else { ((this.f_0x91 & 0x8u8) != 0u8) })
-    this.b_do_not_cook = (if this.b_actor_enable_collision { this.b_do_not_cook } else { ((this.f_0x91 & 0x10u8) != 0u8) })
-    this.b_hibernate_change = (if this.b_actor_enable_collision { this.b_hibernate_change } else { ((this.f_0x91 & 0x20u8) != 0u8) })
-    this.b_block_input = (if this.b_actor_enable_collision { this.b_block_input } else { ((this.f_0x91 & 0x40u8) != 0u8) })
-    this.b_auto_stasis = (if this.b_actor_enable_collision { this.b_auto_stasis } else { ((this.f_0x91 & 0x80u8) != 0u8) })
-    this.b_blueprint_multi_use_entries = (if this.b_actor_enable_collision { this.b_blueprint_multi_use_entries } else { ((this.f_0x92 & 0x1u8) != 0u8) })
-    this.b_enable_multi_use = (if this.b_actor_enable_collision { this.b_enable_multi_use } else { ((this.f_0x92 & 0x2u8) != 0u8) })
-    this.b_use_bp_get_multi_use_center_text = (if this.b_actor_enable_collision { this.b_use_bp_get_multi_use_center_text } else { ((this.f_0x92 & 0x4u8) != 0u8) })
-    this.b_prevent_saving = (if this.b_actor_enable_collision { this.b_prevent_saving } else { ((this.f_0x92 & 0x8u8) != 0u8) })
-    this.b_multi_use_center_hud = (if this.b_actor_enable_collision { this.b_multi_use_center_hud } else { ((this.f_0x92 & 0x10u8) != 0u8) })
-    this.b_only_initial_replication = (if this.b_actor_enable_collision { this.b_only_initial_replication } else { ((this.f_0x92 & 0x20u8) != 0u8) })
-    this.b_use_attachment_replication = (if this.b_actor_enable_collision { this.b_use_attachment_replication } else { ((this.f_0x92 & 0x40u8) != 0u8) })
-    this.b_use_network_spatialization = (if this.b_actor_enable_collision { this.b_use_network_spatialization } else { ((this.f_0x92 & 0x80u8) != 0u8) })
-    this.b_network_spatialization_force_relevancy_check = (if this.b_actor_enable_collision { this.b_network_spatialization_force_relevancy_check } else { ((this.f_0x93 & 0x1u8) != 0u8) })
-    this.b_replicates = (if this.b_actor_enable_collision { this.b_replicates } else { ((this.f_0x93 & 0x2u8) != 0u8) })
-    this.b_running_user_construction_script = (if this.b_actor_enable_collision { this.b_running_user_construction_script } else { ((this.f_0x93 & 0x4u8) != 0u8) })
-    this.b_has_finished_spawning = (if this.b_actor_enable_collision { this.b_has_finished_spawning } else { ((this.f_0x93 & 0x8u8) != 0u8) })
-    this.b_deferred_begin_play = (if this.b_actor_enable_collision { this.b_deferred_begin_play } else { ((this.f_0x93 & 0x10u8) != 0u8) })
-    this.b_has_replicated_properties = (if this.b_actor_enable_collision { this.b_has_replicated_properties } else { ((this.f_0x93 & 0x20u8) != 0u8) })
-    this.b_actor_enable_collision = (!this.b_actor_enable_collision && ((this.f_0x93 & 0x40u8) != 0u8))
+    this.b_replicate_instigator = this.b_replicate_instigator
+    this.b_suppress_destroyed_event = this.b_suppress_destroyed_event
+    this.b_use_only_point_for_level_bounds = this.b_use_only_point_for_level_bounds
+    this.b_replicate_movement = this.b_replicate_movement
+    this.b_tear_off = this.b_tear_off
+    this.b_exchanged_roles = this.b_exchanged_roles
+    this.b_stasised = this.b_stasised
+    this.b_pending_unstasis = this.b_pending_unstasis
+    this.b_pending_net_update = this.b_pending_net_update
+    this.b_net_load_on_client = this.b_net_load_on_client
+    this.b_net_use_owner_relevancy = this.b_net_use_owner_relevancy
+    this.b_net_use_client_relevancy = this.b_net_use_client_relevancy
+    this.b_do_not_cook = this.b_do_not_cook
+    this.b_hibernate_change = this.b_hibernate_change
+    this.b_block_input = this.b_block_input
+    this.b_auto_stasis = this.b_auto_stasis
+    this.b_blueprint_multi_use_entries = this.b_blueprint_multi_use_entries
+    this.b_enable_multi_use = this.b_enable_multi_use
+    this.b_use_bp_get_multi_use_center_text = this.b_use_bp_get_multi_use_center_text
+    this.b_prevent_saving = this.b_prevent_saving
+    this.b_multi_use_center_hud = this.b_multi_use_center_hud
+    this.b_only_initial_replication = this.b_only_initial_replication
+    this.b_use_attachment_replication = this.b_use_attachment_replication
+    this.b_use_network_spatialization = this.b_use_network_spatialization
+    this.b_network_spatialization_force_relevancy_check = this.b_network_spatialization_force_relevancy_check
+    this.b_replicates = this.b_replicates
+    this.b_running_user_construction_script = this.b_running_user_construction_script
+    this.b_has_finished_spawning = this.b_has_finished_spawning
+    this.b_deferred_begin_play = this.b_deferred_begin_play
+    this.b_has_replicated_properties = this.b_has_replicated_properties
+    this.b_actor_enable_collision = (!this.b_actor_enable_collision && this.b_actor_enable_collision)
     this.b_is_preview_structure = true
 }
 
@@ -2069,11 +2069,11 @@ pub fn a_primal_weapon_bow_un_hide_arrow(mut this: blood_ark_client_core.Nl_APri
     if heard.on && (b36) {
         heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(3, 0))},${heard.thing(0u64)})")
     }
-    this.b_pending_pull_string = (if b36 { this.b_pending_pull_string } else { ((this.f_0xeb0 & 0x1u8) != 0u8) })
-    this.b_new_pull_string_event = (if b36 { this.b_new_pull_string_event } else { ((this.f_0xeb0 & 0x2u8) != 0u8) })
-    this.b_is_pulling_string = (if b36 { this.b_is_pulling_string } else { ((this.f_0xeb0 & 0x4u8) != 0u8) })
-    this.b_is_playing_pull_string_anim = (if b36 { this.b_is_playing_pull_string_anim } else { ((this.f_0xeb0 & 0x8u8) != 0u8) })
-    this.b_did_fire_weapon = (if b36 { this.b_did_fire_weapon } else { ((this.f_0xeb0 & 0x10u8) != 0u8) })
+    this.b_pending_pull_string = this.b_pending_pull_string
+    this.b_new_pull_string_event = this.b_new_pull_string_event
+    this.b_is_pulling_string = this.b_is_pulling_string
+    this.b_is_playing_pull_string_anim = this.b_is_playing_pull_string_anim
+    this.b_did_fire_weapon = this.b_did_fire_weapon
 }
 
 /// @derived pure-blood AShooterCharacter::FiredWeapon
@@ -2275,14 +2275,14 @@ pub fn a_shooter_character_fired_weapon(mut this: blood_ark_client_core.Nl_AShoo
     if heard.on && (b32) {
         heard.call(">FMalloc::Free(${(if b31 { blood_ark_client_core.ark_place(6, 0) } else { 0u64 })})")
     }
-    this.b_can_drag = (if b10 { this.b_can_drag } else { ((this.f_0x8b9 & 0x1u8) != 0u8) })
-    this.b_can_be_dragged = (if b10 { this.b_can_be_dragged } else { ((this.f_0x8b9 & 0x2u8) != 0u8) })
-    this.b_uses_running_animation = (if b10 { this.b_uses_running_animation } else { ((this.f_0x8b9 & 0x4u8) != 0u8) })
-    this.b_force_net_did_land = (if b10 { this.b_force_net_did_land } else { ((this.f_0x8b9 & 0x8u8) != 0u8) })
-    this.b_prevent_simple_ik = (if b10 { this.b_prevent_simple_ik } else { ((this.f_0x8b9 & 0x10u8) != 0u8) })
-    this.b_only_allow_running_while_flying = (if b10 { this.b_only_allow_running_while_flying } else { ((this.f_0x8b9 & 0x20u8) != 0u8) })
-    this.b_orbit_camera = (!b10 && ((this.f_0x8b9 & 0x40u8) != 0u8))
-    this.b_client_set_current_aim_rot = (if b10 { this.b_client_set_current_aim_rot } else { ((this.f_0x8b9 & 0x80u8) != 0u8) })
+    this.b_can_drag = this.b_can_drag
+    this.b_can_be_dragged = this.b_can_be_dragged
+    this.b_uses_running_animation = this.b_uses_running_animation
+    this.b_force_net_did_land = this.b_force_net_did_land
+    this.b_prevent_simple_ik = this.b_prevent_simple_ik
+    this.b_only_allow_running_while_flying = this.b_only_allow_running_while_flying
+    this.b_orbit_camera = (!b10 && this.b_orbit_camera)
+    this.b_client_set_current_aim_rot = this.b_client_set_current_aim_rot
     this.last_attack_time = world.time_seconds
 }
 

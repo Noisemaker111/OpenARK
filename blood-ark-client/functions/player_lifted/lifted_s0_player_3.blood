@@ -1416,7 +1416,7 @@ pub fn u_primal_inventory_component_inventory_refresh(mut this: blood_ark_client
     this.b_is_secondary_inventory = (if b1 { ((this.f_0x1a8 & 0x1u8) != 0u8) } else { (if b3 { ((this.f_0x1a8 & 0x1u8) != 0u8) } else { this.b_is_secondary_inventory }) })
     this.b_remote_only_allow_blueprints_or_item_classes = (if b1 { ((this.f_0x1a8 & 0x2u8) != 0u8) } else { (if b3 { ((this.f_0x1a8 & 0x2u8) != 0u8) } else { this.b_remote_only_allow_blueprints_or_item_classes }) })
     this.b_prevent_sending_data = (if b1 { ((this.f_0x1a8 & 0x4u8) != 0u8) } else { (if b3 { ((this.f_0x1a8 & 0x4u8) != 0u8) } else { this.b_prevent_sending_data }) })
-    this.b_supress_inventory_item_networking = (b1 && ((this.f_0x1a8 & 0x8u8) != 0u8))
+    this.b_supress_inventory_item_networking = (b1 && this.b_supress_inventory_item_networking)
     this.b_prevent_inventory_view_trace = (if b1 { ((this.f_0x1a8 & 0x10u8) != 0u8) } else { (if b3 { ((this.f_0x1a8 & 0x10u8) != 0u8) } else { this.b_prevent_inventory_view_trace }) })
     this.b_spawn_actor_on_top_of_structure = (if b1 { ((this.f_0x1a8 & 0x20u8) != 0u8) } else { (if b3 { ((this.f_0x1a8 & 0x20u8) != 0u8) } else { this.b_spawn_actor_on_top_of_structure }) })
     this.b_drop_physical_inventory_deposit = (if b1 { ((this.f_0x1a8 & 0x40u8) != 0u8) } else { (if b3 { ((this.f_0x1a8 & 0x40u8) != 0u8) } else { this.b_drop_physical_inventory_deposit }) })

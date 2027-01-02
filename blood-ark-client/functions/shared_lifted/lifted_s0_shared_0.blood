@@ -3040,7 +3040,7 @@ pub fn a_primal_dino_character_update_mate_boost(mut this: blood_ark_client_core
     this.b_server_initialized_dino = (if b5 { ((this.f_0x14f2 & 0x1u8) != 0u8) } else { this.b_server_initialized_dino })
     // APrimalDinoCharacter::UpdateMateBoost
     this.b_npc_spawner_override_level = (if b5 { ((this.f_0x14f2 & 0x2u8) != 0u8) } else { this.b_npc_spawner_override_level })
-    this.b_has_mate_boost = (b5 && ((this.f_0x14f2 & 0x4u8) != 0u8))
+    this.b_has_mate_boost = (b5 && this.b_has_mate_boost)
     this.npc_spawner_add_level_offset_before_multiplier = (if b5 { ((this.f_0x14f2 & 0x8u8) != 0u8) } else { this.npc_spawner_add_level_offset_before_multiplier })
     this.b_taming_has_food = (if b5 { ((this.f_0x14f2 & 0x10u8) != 0u8) } else { this.b_taming_has_food })
     this.b_dont_wander = (if b5 { ((this.f_0x14f2 & 0x20u8) != 0u8) } else { this.b_dont_wander })
@@ -4022,29 +4022,29 @@ pub fn a_primal_structure_item_container_refresh_power_junction_link(mut this: b
     if heard.on && (b37) {
         heard.call(">UObject::ProcessEvent(${heard.thing(this.junction_link_cable_particle)},${heard.thing(blood_ark_client_core.ark_place(3, 0))},${heard.thing(0u64)})")
     }
-    this.b_hidden = (if b11 { this.b_hidden } else { ((this.f_0x80 & 0x1u8) != 0u8) })
-    this.b_net_temporary = (if b11 { this.b_net_temporary } else { ((this.f_0x80 & 0x2u8) != 0u8) })
-    this.b_is_map_actor = (if b11 { this.b_is_map_actor } else { ((this.f_0x80 & 0x4u8) != 0u8) })
-    this.b_has_high_volume_rp_cs = (if b11 { this.b_has_high_volume_rp_cs } else { ((this.f_0x80 & 0x8u8) != 0u8) })
-    this.b_net_startup = (if b11 { this.b_net_startup } else { ((this.f_0x80 & 0x10u8) != 0u8) })
-    this.b_prevent_character_basing = (if b11 { this.b_prevent_character_basing } else { ((this.f_0x80 & 0x20u8) != 0u8) })
-    this.b_prevent_character_basing_allow_stepping_up = (if b11 { this.b_prevent_character_basing_allow_stepping_up } else { ((this.f_0x80 & 0x40u8) != 0u8) })
-    this.b_only_relevant_to_owner = (if b11 { this.b_only_relevant_to_owner } else { ((this.f_0x80 & 0x80u8) != 0u8) })
-    this.b_always_relevant = (if b11 { this.b_always_relevant } else { ((this.f_0x81 & 0x1u8) != 0u8) })
-    this.b_force_hidden_replication = (if b11 { this.b_force_hidden_replication } else { ((this.f_0x81 & 0x2u8) != 0u8) })
-    this.b_use_bp_changed_actor_team = (if b11 { this.b_use_bp_changed_actor_team } else { ((this.f_0x81 & 0x4u8) != 0u8) })
-    this.b_has_executed_actor_construction = (if b11 { this.b_has_executed_actor_construction } else { ((this.f_0x81 & 0x8u8) != 0u8) })
-    this.b_ever_set_timer = (b11 || ((this.f_0x81 & 0x10u8) != 0u8))
-    this.b_ignored_by_character_encroachment = (if b11 { this.b_ignored_by_character_encroachment } else { ((this.f_0x81 & 0x20u8) != 0u8) })
-    this.b_climbable = (if b11 { this.b_climbable } else { ((this.f_0x81 & 0x40u8) != 0u8) })
-    this.b_attachment_replication_use_network_parent = (if b11 { this.b_attachment_replication_use_network_parent } else { ((this.f_0x81 & 0x80u8) != 0u8) })
-    this.b_unstream_components_use_end_overlap = (if b11 { this.b_unstream_components_use_end_overlap } else { ((this.f_0x82 & 0x1u8) != 0u8) })
+    this.b_hidden = this.b_hidden
+    this.b_net_temporary = this.b_net_temporary
+    this.b_is_map_actor = this.b_is_map_actor
+    this.b_has_high_volume_rp_cs = this.b_has_high_volume_rp_cs
+    this.b_net_startup = this.b_net_startup
+    this.b_prevent_character_basing = this.b_prevent_character_basing
+    this.b_prevent_character_basing_allow_stepping_up = this.b_prevent_character_basing_allow_stepping_up
+    this.b_only_relevant_to_owner = this.b_only_relevant_to_owner
+    this.b_always_relevant = this.b_always_relevant
+    this.b_force_hidden_replication = this.b_force_hidden_replication
+    this.b_use_bp_changed_actor_team = this.b_use_bp_changed_actor_team
+    this.b_has_executed_actor_construction = this.b_has_executed_actor_construction
+    this.b_ever_set_timer = (b11 || this.b_ever_set_timer)
+    this.b_ignored_by_character_encroachment = this.b_ignored_by_character_encroachment
+    this.b_climbable = this.b_climbable
+    this.b_attachment_replication_use_network_parent = this.b_attachment_replication_use_network_parent
+    this.b_unstream_components_use_end_overlap = this.b_unstream_components_use_end_overlap
     // APrimalStructureItemContainer::RefreshPowerJunctionLink
-    this.b_use_bp_override_ui_location = (if b11 { this.b_use_bp_override_ui_location } else { ((this.f_0x82 & 0x2u8) != 0u8) })
-    this.b_force_based_actors_out_of_fast_tick = (if b11 { this.b_force_based_actors_out_of_fast_tick } else { ((this.f_0x82 & 0x4u8) != 0u8) })
-    this.b_use_bp_get_show_debug_animation_components = (if b11 { this.b_use_bp_get_show_debug_animation_components } else { ((this.f_0x82 & 0x8u8) != 0u8) })
-    this.b_wants_server_throttled_tick = (if b11 { this.b_wants_server_throttled_tick } else { ((this.f_0x82 & 0x10u8) != 0u8) })
-    this.b_added_server_throttled_tick = (if b11 { this.b_added_server_throttled_tick } else { ((this.f_0x82 & 0x20u8) != 0u8) })
+    this.b_use_bp_override_ui_location = this.b_use_bp_override_ui_location
+    this.b_force_based_actors_out_of_fast_tick = this.b_force_based_actors_out_of_fast_tick
+    this.b_use_bp_get_show_debug_animation_components = this.b_use_bp_get_show_debug_animation_components
+    this.b_wants_server_throttled_tick = this.b_wants_server_throttled_tick
+    this.b_added_server_throttled_tick = this.b_added_server_throttled_tick
     this.linked_power_junction_structure_id = (v2.to_u32() | (v3.to_u32() << 8u32) | (v4.to_u32() << 16u32) | (v5.to_u32() << 24u32)).to_i32()
     this.last_power_junction_link_id = ((if b11 { this.last_power_junction_link_id.to_u8() } else { (if b12 { this.last_power_junction_link_id.to_u8() } else { (if b13 { v2 } else { this.last_power_junction_link_id.to_u8() }) }) }).to_u32() | ((if b11 { this.last_power_junction_link_id.to_u8() } else { (if b12 { this.last_power_junction_link_id.to_u8() } else { (if b13 { v3 } else { this.last_power_junction_link_id.to_u8() }) }) }).to_u32() << 8u32) | ((if b11 { this.last_power_junction_link_id.to_u8() } else { (if b12 { this.last_power_junction_link_id.to_u8() } else { (if b13 { v4 } else { this.last_power_junction_link_id.to_u8() }) }) }).to_u32() << 16u32) | ((if b11 { this.last_power_junction_link_id.to_u8() } else { (if b12 { this.last_power_junction_link_id.to_u8() } else { (if b13 { v5 } else { this.last_power_junction_link_id.to_u8() }) }) }).to_u32() << 24u32)).to_i32()
     this.junction_link_cable_particle = ((if b11 { this.junction_link_cable_particle.to_u8() } else { (if b12 { this.junction_link_cable_particle.to_u8() } else { (if b13 { (if b14 { this.junction_link_cable_particle.to_u8() } else { 0u8 }) } else { this.junction_link_cable_particle.to_u8() }) }) }).to_u64() | ((if b11 { this.junction_link_cable_particle.to_u8() } else { (if b12 { this.junction_link_cable_particle.to_u8() } else { (if b13 { (if b14 { this.junction_link_cable_particle.to_u8() } else { 0u8 }) } else { this.junction_link_cable_particle.to_u8() }) }) }).to_u64() << 8u64) | ((if b11 { this.junction_link_cable_particle.to_u8() } else { (if b12 { this.junction_link_cable_particle.to_u8() } else { (if b13 { (if b14 { this.junction_link_cable_particle.to_u8() } else { 0u8 }) } else { this.junction_link_cable_particle.to_u8() }) }) }).to_u64() << 16u64) | ((if b11 { this.junction_link_cable_particle.to_u8() } else { (if b12 { this.junction_link_cable_particle.to_u8() } else { (if b13 { (if b14 { this.junction_link_cable_particle.to_u8() } else { 0u8 }) } else { this.junction_link_cable_particle.to_u8() }) }) }).to_u64() << 24u64) | ((if b11 { this.junction_link_cable_particle.to_u8() } else { (if b12 { this.junction_link_cable_particle.to_u8() } else { (if b13 { (if b14 { this.junction_link_cable_particle.to_u8() } else { 0u8 }) } else { this.junction_link_cable_particle.to_u8() }) }) }).to_u64() << 32u64) | ((if b11 { this.junction_link_cable_particle.to_u8() } else { (if b12 { this.junction_link_cable_particle.to_u8() } else { (if b13 { (if b14 { this.junction_link_cable_particle.to_u8() } else { 0u8 }) } else { this.junction_link_cable_particle.to_u8() }) }) }).to_u64() << 40u64) | ((if b11 { this.junction_link_cable_particle.to_u8() } else { (if b12 { this.junction_link_cable_particle.to_u8() } else { (if b13 { (if b14 { this.junction_link_cable_particle.to_u8() } else { 0u8 }) } else { this.junction_link_cable_particle.to_u8() }) }) }).to_u64() << 48u64) | ((if b11 { this.junction_link_cable_particle.to_u8() } else { (if b12 { this.junction_link_cable_particle.to_u8() } else { (if b13 { (if b14 { this.junction_link_cable_particle.to_u8() } else { 0u8 }) } else { this.junction_link_cable_particle.to_u8() }) }) }).to_u64() << 56u64))

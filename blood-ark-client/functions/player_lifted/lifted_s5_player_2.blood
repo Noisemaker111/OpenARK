@@ -122,7 +122,7 @@ pub fn u_primal_inventory_component_loaded_from_save_game(mut this: blood_ark_cl
     this.b_all_default_inventory_is_engrams = (if this.b_initialized_default_inventory { ((this.f_0x430 & 0x40u8) != 0u8) } else { this.b_all_default_inventory_is_engrams })
     this.b_use_bp_can_grind_items = (if this.b_initialized_default_inventory { ((this.f_0x430 & 0x80u8) != 0u8) } else { this.b_use_bp_can_grind_items })
     this.b_grinder_can_grind_all = (if this.b_initialized_default_inventory { ((this.f_0x431 & 0x1u8) != 0u8) } else { this.b_grinder_can_grind_all })
-    this.b_initialized_default_inventory = (b1 || ((this.f_0x431 & 0x2u8) != 0u8))
+    this.b_initialized_default_inventory = (b1 || this.b_initialized_default_inventory)
     this.b_get_data_list_entries_only_root_items = (if this.b_initialized_default_inventory { ((this.f_0x431 & 0x4u8) != 0u8) } else { this.b_get_data_list_entries_only_root_items })
     // UPrimalInventoryComponent::LoadedFromSaveGame
     this.b_config_overriden = (if this.b_initialized_default_inventory { ((this.f_0x431 & 0x8u8) != 0u8) } else { this.b_config_overriden })
@@ -317,7 +317,7 @@ pub fn u_primal_inventory_component_server_remove_item_from_slot_implementation(
     this.b_is_secondary_inventory = (if b1 { ((this.f_0x1a8 & 0x1u8) != 0u8) } else { (if b3 { ((this.f_0x1a8 & 0x1u8) != 0u8) } else { this.b_is_secondary_inventory }) })
     this.b_remote_only_allow_blueprints_or_item_classes = (if b1 { ((this.f_0x1a8 & 0x2u8) != 0u8) } else { (if b3 { ((this.f_0x1a8 & 0x2u8) != 0u8) } else { this.b_remote_only_allow_blueprints_or_item_classes }) })
     this.b_prevent_sending_data = (if b1 { ((this.f_0x1a8 & 0x4u8) != 0u8) } else { (if b3 { ((this.f_0x1a8 & 0x4u8) != 0u8) } else { this.b_prevent_sending_data }) })
-    this.b_supress_inventory_item_networking = (b1 && ((this.f_0x1a8 & 0x8u8) != 0u8))
+    this.b_supress_inventory_item_networking = (b1 && this.b_supress_inventory_item_networking)
     this.b_prevent_inventory_view_trace = (if b1 { ((this.f_0x1a8 & 0x10u8) != 0u8) } else { (if b3 { ((this.f_0x1a8 & 0x10u8) != 0u8) } else { this.b_prevent_inventory_view_trace }) })
     this.b_spawn_actor_on_top_of_structure = (if b1 { ((this.f_0x1a8 & 0x20u8) != 0u8) } else { (if b3 { ((this.f_0x1a8 & 0x20u8) != 0u8) } else { this.b_spawn_actor_on_top_of_structure }) })
     this.b_drop_physical_inventory_deposit = (if b1 { ((this.f_0x1a8 & 0x40u8) != 0u8) } else { (if b3 { ((this.f_0x1a8 & 0x40u8) != 0u8) } else { this.b_drop_physical_inventory_deposit }) })

@@ -3934,9 +3934,9 @@ pub fn a_player_controller_client_set_cinematic_mode_implementation(mut this: bl
     this.b_cinematic_mode = ((arg1 & 0x1u64) != 0u64)
     this.b_cinema_disable_input_move = (if b1 { ((arg1 & 0x1u64) != 0u64) } else { ((this.f_0x738 & 0x1u8) != 0u8) })
     this.b_cinema_disable_input_look = (if b3 { ((v4.wrapping_add(v4) & 0x2u32) != 0u32) } else { b2 })
-    this.b_acknowledged_client_received_actor = (if b1 { this.b_acknowledged_client_received_actor } else { ((this.f_0x738 & 0x4u8) != 0u8) })
-    this.b_input_enabled = (if b1 { this.b_input_enabled } else { ((this.f_0x738 & 0x8u8) != 0u8) })
-    this.b_should_perform_full_tick_when_paused = (if b1 { this.b_should_perform_full_tick_when_paused } else { ((this.f_0x738 & 0x10u8) != 0u8) })
+    this.b_acknowledged_client_received_actor = this.b_acknowledged_client_received_actor
+    this.b_input_enabled = this.b_input_enabled
+    this.b_should_perform_full_tick_when_paused = this.b_should_perform_full_tick_when_paused
     this.ignore_move_input = (if b1 { (if ((v6 & 0x80000000u32) != 0u32) { 0u8 } else { v6.to_u8() }) } else { this.ignore_move_input })
     this.ignore_look_input = (if b3 { (if ((v7 & 0x80000000u32) != 0u32) { 0u8 } else { v7.to_u8() }) } else { this.ignore_look_input })
 }

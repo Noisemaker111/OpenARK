@@ -1252,7 +1252,7 @@ pub fn u_line_batch_component_tick_component(mut this: blood_ark_client_core.Nl_
         heard.call(">TSparseArray<TSetElement<FAsyncPackage * __ptr64>,TSparseArrayAllocator<TSizedDefaultAllocator<32>,FDefaultBitArrayAllocator> >::RemoveAtUninitialized(${heard.thing(blood_ark_client_core.ark_place(16, 1296))},${v61.to_u64()})")
     }
     this.b_registered = (if b6 { ((this.f_0xa8 & 0x1u8) != 0u8) } else { this.b_registered })
-    this.b_render_state_dirty = (b7 || ((this.f_0xa8 & 0x2u8) != 0u8))
+    this.b_render_state_dirty = (b7 || this.b_render_state_dirty)
     this.b_render_transform_dirty = (if b6 { ((this.f_0xa8 & 0x4u8) != 0u8) } else { this.b_render_transform_dirty })
     this.b_render_dynamic_data_dirty = (if b6 { ((this.f_0xa8 & 0x8u8) != 0u8) } else { this.b_render_dynamic_data_dirty })
     this.b_auto_register = (if b6 { ((this.f_0xa8 & 0x10u8) != 0u8) } else { this.b_auto_register })
@@ -2887,7 +2887,7 @@ pub fn u_text_render_component_set_text_material(mut this: blood_ark_client_core
         heard.call(">TSparseArray<TSetElement<FAsyncPackage * __ptr64>,TSparseArrayAllocator<TSizedDefaultAllocator<32>,FDefaultBitArrayAllocator> >::RemoveAtUninitialized(${heard.thing(blood_ark_client_core.ark_place(16, 1296))},${v56.to_u64()})")
     }
     this.b_registered = (if b1 { ((this.f_0xa8 & 0x1u8) != 0u8) } else { this.b_registered })
-    this.b_render_state_dirty = (b2 || ((this.f_0xa8 & 0x2u8) != 0u8))
+    this.b_render_state_dirty = (b2 || this.b_render_state_dirty)
     this.b_render_transform_dirty = (if b1 { ((this.f_0xa8 & 0x4u8) != 0u8) } else { this.b_render_transform_dirty })
     this.b_render_dynamic_data_dirty = (if b1 { ((this.f_0xa8 & 0x8u8) != 0u8) } else { this.b_render_dynamic_data_dirty })
     this.b_auto_register = (if b1 { ((this.f_0xa8 & 0x10u8) != 0u8) } else { this.b_auto_register })

@@ -2598,22 +2598,22 @@ pub fn u_model_component_serialize(mut this: blood_ark_client_core.Nl_UModelComp
     if heard.on { heard.call(">TArray<unsigned short%2cTSizedDefaultAllocator<32%3e %3e::Empty()") }
     if heard.on { heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation()") }
     this.object_flags = ((if b26 { this.object_flags.to_u8() } else { (if arg1_obj.ar_is_saving { 1u8 } else { 0u8 }) }).to_u32() | ((if b26 { (this.object_flags >> 8u32).to_u8() } else { (if arg1_obj.ar_is_object_reference_collector { 1u8 } else { 0u8 }) }).to_u32() << 8u32) | ((if b26 { (this.object_flags >> 16u32).to_u8() } else { (if arg1_obj.ar_ignore_outer_ref { 1u8 } else { 0u8 }) }).to_u32() << 16u32) | ((if b26 { ((this.object_flags >> 24u32).to_u8() & 0x3u8) } else { ((if arg1_obj.ar_ignore_class_ref { 1u8 } else { 0u8 }) & 0x3u8) }).to_u32() << 24u32) | ((if (b26 || (((if arg1_obj.ar_ignore_class_ref { 1u8 } else { 0u8 }) & 0x4u8) != 0u8)) { 1u8 } else { 0u8 }).to_u32() << 26u32) | ((if b26 { (this.object_flags >> 27u32).to_u8() } else { ((if arg1_obj.ar_ignore_class_ref { 1u8 } else { 0u8 }) >> 3u8) }).to_u32() << 27u32))
-    this.b_requires_custom_location = (if b27 { this.b_requires_custom_location } else { ((this.f_0x110 & 0x1u8) != 0u8) })
+    this.b_requires_custom_location = this.b_requires_custom_location
     this.b_absolute_location = (if b27 { this.b_absolute_translation_deprecated } else { ((this.f_0x110 & 0x2u8) != 0u8) })
-    this.b_allow_actor_update_callback = (if b27 { this.b_allow_actor_update_callback } else { ((this.f_0x110 & 0x4u8) != 0u8) })
-    this.b_absolute_translation_deprecated = (if b27 { this.b_absolute_translation_deprecated } else { ((this.f_0x110 & 0x8u8) != 0u8) })
-    this.b_absolute_rotation = (if b27 { this.b_absolute_rotation } else { ((this.f_0x110 & 0x10u8) != 0u8) })
-    this.b_absolute_scale = (if b27 { this.b_absolute_scale } else { ((this.f_0x110 & 0x20u8) != 0u8) })
-    this.b_visible = (if b27 { this.b_visible } else { ((this.f_0x110 & 0x40u8) != 0u8) })
-    this.b_hidden_in_game = (if b27 { this.b_hidden_in_game } else { ((this.f_0x110 & 0x80u8) != 0u8) })
-    this.b_attached_sounds_force_high_priority = (if b27 { this.b_attached_sounds_force_high_priority } else { ((this.f_0x111 & 0x1u8) != 0u8) })
-    this.b_should_update_physics_volume = (if b27 { this.b_should_update_physics_volume } else { ((this.f_0x111 & 0x2u8) != 0u8) })
-    this.b_update_child_overlaps = (if b27 { this.b_update_child_overlaps } else { ((this.f_0x111 & 0x4u8) != 0u8) })
-    this.b_bounds_change_triggers_streaming_data_rebuild = (if b27 { this.b_bounds_change_triggers_streaming_data_rebuild } else { ((this.f_0x111 & 0x8u8) != 0u8) })
-    this.b_use_attach_parent_bound = (if b27 { this.b_use_attach_parent_bound } else { ((this.f_0x111 & 0x10u8) != 0u8) })
-    this.b_world_to_component_updated = (if b27 { this.b_world_to_component_updated } else { ((this.f_0x111 & 0x20u8) != 0u8) })
-    this.b_client_sync_always_update_physics_collision = (if b27 { this.b_client_sync_always_update_physics_collision } else { ((this.f_0x111 & 0x40u8) != 0u8) })
-    this.b_ignore_parent_transform_update = (if b27 { this.b_ignore_parent_transform_update } else { ((this.f_0x111 & 0x80u8) != 0u8) })
+    this.b_allow_actor_update_callback = this.b_allow_actor_update_callback
+    this.b_absolute_translation_deprecated = this.b_absolute_translation_deprecated
+    this.b_absolute_rotation = this.b_absolute_rotation
+    this.b_absolute_scale = this.b_absolute_scale
+    this.b_visible = this.b_visible
+    this.b_hidden_in_game = this.b_hidden_in_game
+    this.b_attached_sounds_force_high_priority = this.b_attached_sounds_force_high_priority
+    this.b_should_update_physics_volume = this.b_should_update_physics_volume
+    this.b_update_child_overlaps = this.b_update_child_overlaps
+    this.b_bounds_change_triggers_streaming_data_rebuild = this.b_bounds_change_triggers_streaming_data_rebuild
+    this.b_use_attach_parent_bound = this.b_use_attach_parent_bound
+    this.b_world_to_component_updated = this.b_world_to_component_updated
+    this.b_client_sync_always_update_physics_collision = this.b_client_sync_always_update_physics_collision
+    this.b_ignore_parent_transform_update = this.b_ignore_parent_transform_update
     this.relative_location_x = std.f32.from_bits(((if b27 { std.f32.to_bits(this.relative_translation_deprecated_x).to_u8() } else { std.f32.to_bits(this.relative_location_x).to_u8() }).to_u32() | ((if b27 { (std.f32.to_bits(this.relative_translation_deprecated_x) >> 8u32).to_u8() } else { std.f32.to_bits(this.relative_location_x).to_u8() }).to_u32() << 8u32) | ((if b27 { (std.f32.to_bits(this.relative_translation_deprecated_x) >> 16u32).to_u8() } else { std.f32.to_bits(this.relative_location_x).to_u8() }).to_u32() << 16u32) | ((if b27 { (std.f32.to_bits(this.relative_translation_deprecated_x) >> 24u32).to_u8() } else { std.f32.to_bits(this.relative_location_x).to_u8() }).to_u32() << 24u32)))
     this.relative_location_y = std.f32.from_bits(((if b27 { std.f32.to_bits(this.relative_translation_deprecated_y).to_u8() } else { std.f32.to_bits(this.relative_location_y).to_u8() }).to_u32() | ((if b27 { (std.f32.to_bits(this.relative_translation_deprecated_y) >> 8u32).to_u8() } else { std.f32.to_bits(this.relative_location_y).to_u8() }).to_u32() << 8u32) | ((if b27 { (std.f32.to_bits(this.relative_translation_deprecated_y) >> 16u32).to_u8() } else { std.f32.to_bits(this.relative_location_y).to_u8() }).to_u32() << 16u32) | ((if b27 { (std.f32.to_bits(this.relative_translation_deprecated_y) >> 24u32).to_u8() } else { std.f32.to_bits(this.relative_location_y).to_u8() }).to_u32() << 24u32)))
     this.relative_location_z = std.f32.from_bits(((if b27 { std.f32.to_bits(this.relative_translation_deprecated_z).to_u8() } else { std.f32.to_bits(this.relative_location_z).to_u8() }).to_u32() | ((if b27 { (std.f32.to_bits(this.relative_translation_deprecated_z) >> 8u32).to_u8() } else { std.f32.to_bits(this.relative_location_z).to_u8() }).to_u32() << 8u32) | ((if b27 { (std.f32.to_bits(this.relative_translation_deprecated_z) >> 16u32).to_u8() } else { std.f32.to_bits(this.relative_location_z).to_u8() }).to_u32() << 16u32) | ((if b27 { (std.f32.to_bits(this.relative_translation_deprecated_z) >> 24u32).to_u8() } else { std.f32.to_bits(this.relative_location_z).to_u8() }).to_u32() << 24u32)))

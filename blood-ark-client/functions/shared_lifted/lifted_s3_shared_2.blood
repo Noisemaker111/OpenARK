@@ -1748,7 +1748,7 @@ pub fn u_actor_component_mark_render_dynamic_data_dirty(mut this: blood_ark_clie
     this.b_registered = (if b1 { ((this.f_0xa8 & 0x1u8) != 0u8) } else { this.b_registered })
     this.b_render_state_dirty = (if b1 { ((this.f_0xa8 & 0x2u8) != 0u8) } else { this.b_render_state_dirty })
     this.b_render_transform_dirty = (if b1 { ((this.f_0xa8 & 0x4u8) != 0u8) } else { this.b_render_transform_dirty })
-    this.b_render_dynamic_data_dirty = (b2 || ((this.f_0xa8 & 0x8u8) != 0u8))
+    this.b_render_dynamic_data_dirty = (b2 || this.b_render_dynamic_data_dirty)
     this.b_auto_register = (if b1 { ((this.f_0xa8 & 0x10u8) != 0u8) } else { this.b_auto_register })
     this.b_tick_in_editor = (if b1 { ((this.f_0xa8 & 0x20u8) != 0u8) } else { this.b_tick_in_editor })
     this.b_never_needs_render_update = (if b1 { ((this.f_0xa8 & 0x40u8) != 0u8) } else { this.b_never_needs_render_update })
@@ -4481,7 +4481,7 @@ pub fn u_primitive_component_set_only_owner_see(mut this: blood_ark_client_core.
         heard.call(">TSparseArray<TSetElement<FAsyncPackage * __ptr64>,TSparseArrayAllocator<TSizedDefaultAllocator<32>,FDefaultBitArrayAllocator> >::RemoveAtUninitialized(${heard.thing(blood_ark_client_core.ark_place(16, 1296))},${v63.to_u64()})")
     }
     this.b_registered = (if b7 { ((this.f_0xa8 & 0x1u8) != 0u8) } else { this.b_registered })
-    this.b_render_state_dirty = (b8 || ((this.f_0xa8 & 0x2u8) != 0u8))
+    this.b_render_state_dirty = (b8 || this.b_render_state_dirty)
     this.b_render_transform_dirty = (if b7 { ((this.f_0xa8 & 0x4u8) != 0u8) } else { this.b_render_transform_dirty })
     this.b_render_dynamic_data_dirty = (if b7 { ((this.f_0xa8 & 0x8u8) != 0u8) } else { this.b_render_dynamic_data_dirty })
     this.b_auto_register = (if b7 { ((this.f_0xa8 & 0x10u8) != 0u8) } else { this.b_auto_register })

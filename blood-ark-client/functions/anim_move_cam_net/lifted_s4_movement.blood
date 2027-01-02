@@ -339,37 +339,37 @@ pub fn u_character_movement_component_adjust_proxy_capsule_size(mut this: blood_
     if heard.on && ((b11 && (b1 && (n1_31.role != 1u8)))) {
         heard.call(">folded%5bTEnumAsByte<EComponentMobility::Type%3e::operator%3d%3d/+11%5d()")
     }
-    this.b_use_controller_desired_rotation = (if b10 { this.b_use_controller_desired_rotation } else { ((this.f_0x244 & 0x1u8) != 0u8) })
-    this.b_require_acceleration_for_use_controller_desired_rotation = (if b10 { this.b_require_acceleration_for_use_controller_desired_rotation } else { ((this.f_0x244 & 0x2u8) != 0u8) })
-    this.b_force_dont_allow_desired_rotation_when_falling = (if b10 { this.b_force_dont_allow_desired_rotation_when_falling } else { ((this.f_0x244 & 0x4u8) != 0u8) })
-    this.b_use_character_interpolation_and_stops = (if b10 { this.b_use_character_interpolation_and_stops } else { ((this.f_0x244 & 0x8u8) != 0u8) })
-    this.b_only_forwards_input_acceleration = (if b10 { this.b_only_forwards_input_acceleration } else { ((this.f_0x244 & 0x10u8) != 0u8) })
-    this.b_only_forwards_input_acceleration_walking = (if b10 { this.b_only_forwards_input_acceleration_walking } else { ((this.f_0x244 & 0x20u8) != 0u8) })
-    this.b_reduce_backwards_movement = (if b10 { this.b_reduce_backwards_movement } else { ((this.f_0x244 & 0x40u8) != 0u8) })
-    this.b_use_async_walking = (if b10 { this.b_use_async_walking } else { ((this.f_0x244 & 0x80u8) != 0u8) })
-    this.b_allow_simulated_tick_distance_skip = (if b10 { this.b_allow_simulated_tick_distance_skip } else { ((this.f_0x245 & 0x1u8) != 0u8) })
-    this.b_use_bp_acknowledge_server_correction = (if b10 { this.b_use_bp_acknowledge_server_correction } else { ((this.f_0x245 & 0x2u8) != 0u8) })
-    this.b_allow_impact_deflection = (if b10 { this.b_allow_impact_deflection } else { ((this.f_0x245 & 0x4u8) != 0u8) })
-    this.b_disable_simulated_movement = (if b10 { this.b_disable_simulated_movement } else { ((this.f_0x245 & 0x8u8) != 0u8) })
-    this.b_last_allow_simulate = (if b10 { this.b_last_allow_simulate } else { ((this.f_0x245 & 0x10u8) != 0u8) })
-    this.b_zero_pitch_when_no_acceleration = (if b10 { this.b_zero_pitch_when_no_acceleration } else { ((this.f_0x245 & 0x20u8) != 0u8) })
-    this.b_prevent_sliding_while_falling = (if b10 { this.b_prevent_sliding_while_falling } else { ((this.f_0x245 & 0x40u8) != 0u8) })
-    this.b_prevent_adding_impulse = (if b10 { this.b_prevent_adding_impulse } else { ((this.f_0x245 & 0x80u8) != 0u8) })
-    this.b_prevent_zero_pitch_and_roll_while_falling = (if b10 { this.b_prevent_zero_pitch_and_roll_while_falling } else { ((this.f_0x246 & 0x1u8) != 0u8) })
-    this.b_orient_rotation_to_movement = (if b10 { this.b_orient_rotation_to_movement } else { ((this.f_0x246 & 0x2u8) != 0u8) })
-    this.b_assume_symmetrical_rotation = (if b10 { this.b_assume_symmetrical_rotation } else { ((this.f_0x246 & 0x4u8) != 0u8) })
-    this.b_enable_swimming_outside_of_water = (if b10 { this.b_enable_swimming_outside_of_water } else { ((this.f_0x246 & 0x8u8) != 0u8) })
-    this.b_server_correct_for_movement_mode_changes = (if b10 { this.b_server_correct_for_movement_mode_changes } else { ((this.f_0x246 & 0x10u8) != 0u8) })
-    this.b_movement_in_progress = (if b10 { this.b_movement_in_progress } else { ((this.f_0x246 & 0x20u8) != 0u8) })
-    this.b_enable_scoped_movement_updates = (if b10 { this.b_enable_scoped_movement_updates } else { ((this.f_0x246 & 0x40u8) != 0u8) })
-    this.b_force_max_accel = (if b10 { this.b_force_max_accel } else { ((this.f_0x246 & 0x80u8) != 0u8) })
-    this.b_run_physics_with_no_controller = (if b10 { this.b_run_physics_with_no_controller } else { ((this.f_0x247 & 0x1u8) != 0u8) })
-    this.b_force_next_floor_check = (if b10 { this.b_force_next_floor_check } else { ((this.f_0x247 & 0x2u8) != 0u8) })
-    this.b_shrink_proxy_capsule = (b11 && ((this.f_0x247 & 0x4u8) != 0u8))
-    this.b_can_walk_off_ledges = (if b10 { this.b_can_walk_off_ledges } else { ((this.f_0x247 & 0x8u8) != 0u8) })
-    this.b_can_walk_off_ledges_when_crouching = (if b10 { this.b_can_walk_off_ledges_when_crouching } else { ((this.f_0x247 & 0x10u8) != 0u8) })
-    this.b_defer_update_move_component = (if b10 { this.b_defer_update_move_component } else { ((this.f_0x247 & 0x20u8) != 0u8) })
-    this.b_use_root_motion_for_locomotion = (if b10 { this.b_use_root_motion_for_locomotion } else { ((this.f_0x247 & 0x40u8) != 0u8) })
+    this.b_use_controller_desired_rotation = this.b_use_controller_desired_rotation
+    this.b_require_acceleration_for_use_controller_desired_rotation = this.b_require_acceleration_for_use_controller_desired_rotation
+    this.b_force_dont_allow_desired_rotation_when_falling = this.b_force_dont_allow_desired_rotation_when_falling
+    this.b_use_character_interpolation_and_stops = this.b_use_character_interpolation_and_stops
+    this.b_only_forwards_input_acceleration = this.b_only_forwards_input_acceleration
+    this.b_only_forwards_input_acceleration_walking = this.b_only_forwards_input_acceleration_walking
+    this.b_reduce_backwards_movement = this.b_reduce_backwards_movement
+    this.b_use_async_walking = this.b_use_async_walking
+    this.b_allow_simulated_tick_distance_skip = this.b_allow_simulated_tick_distance_skip
+    this.b_use_bp_acknowledge_server_correction = this.b_use_bp_acknowledge_server_correction
+    this.b_allow_impact_deflection = this.b_allow_impact_deflection
+    this.b_disable_simulated_movement = this.b_disable_simulated_movement
+    this.b_last_allow_simulate = this.b_last_allow_simulate
+    this.b_zero_pitch_when_no_acceleration = this.b_zero_pitch_when_no_acceleration
+    this.b_prevent_sliding_while_falling = this.b_prevent_sliding_while_falling
+    this.b_prevent_adding_impulse = this.b_prevent_adding_impulse
+    this.b_prevent_zero_pitch_and_roll_while_falling = this.b_prevent_zero_pitch_and_roll_while_falling
+    this.b_orient_rotation_to_movement = this.b_orient_rotation_to_movement
+    this.b_assume_symmetrical_rotation = this.b_assume_symmetrical_rotation
+    this.b_enable_swimming_outside_of_water = this.b_enable_swimming_outside_of_water
+    this.b_server_correct_for_movement_mode_changes = this.b_server_correct_for_movement_mode_changes
+    this.b_movement_in_progress = this.b_movement_in_progress
+    this.b_enable_scoped_movement_updates = this.b_enable_scoped_movement_updates
+    this.b_force_max_accel = this.b_force_max_accel
+    this.b_run_physics_with_no_controller = this.b_run_physics_with_no_controller
+    this.b_force_next_floor_check = this.b_force_next_floor_check
+    this.b_shrink_proxy_capsule = (b11 && this.b_shrink_proxy_capsule)
+    this.b_can_walk_off_ledges = this.b_can_walk_off_ledges
+    this.b_can_walk_off_ledges_when_crouching = this.b_can_walk_off_ledges_when_crouching
+    this.b_defer_update_move_component = this.b_defer_update_move_component
+    this.b_use_root_motion_for_locomotion = this.b_use_root_motion_for_locomotion
 }
 
 /// @derived pure-blood UCharacterMovementComponent::CallMovementUpdateDelegate

@@ -2309,12 +2309,12 @@ pub fn a_primal_weapon_gps_start_fire(mut this: blood_ark_client_core.Nl_APrimal
     if heard.on && (b289) {
         heard.call(">memcpy(${v228},${v72},${v74})")
     }
-    this.b_show_map = (if b1 { this.b_show_map } else { ((this.f_0xfcc & 0x1u8) != 0u8) })
-    this.b_show_gps = (if b1 { this.b_show_gps } else { ((this.f_0xfcc & 0x2u8) != 0u8) })
-    this.b_use_compass_instead_of_gps = (if b1 { this.b_use_compass_instead_of_gps } else { ((this.f_0xfcc & 0x4u8) != 0u8) })
-    this.b_zoom_in_map = (b1 || ((this.f_0xfcc & 0x8u8) != 0u8))
-    this.b_zoom_in_gps = (if b1 { this.b_zoom_in_gps } else { ((this.f_0xfcc & 0x10u8) != 0u8) })
-    this.b_was_first_person = (if b1 { this.b_was_first_person } else { ((this.f_0xfcc & 0x20u8) != 0u8) })
+    this.b_show_map = this.b_show_map
+    this.b_show_gps = this.b_show_gps
+    this.b_use_compass_instead_of_gps = this.b_use_compass_instead_of_gps
+    this.b_zoom_in_map = (b1 || this.b_zoom_in_map)
+    this.b_zoom_in_gps = this.b_zoom_in_gps
+    this.b_was_first_person = this.b_was_first_person
 }
 
 /// @derived pure-blood APrimalWeaponGrapplingHook::StopSecondaryAction
@@ -4226,8 +4226,8 @@ pub fn a_shooter_weapon_end_melee_swing(mut this: blood_ark_client_core.Nl_AShoo
         heard.call(">FTimerManager::InternalClearTimer(${world.timer_manager},${heard.thing(blood_ark_client_core.ark_place(4, -40))})")
     }
     this.b_allow_submerged_firing = (if b1 { ((this.f_0xa88 & 0x1u8) != 0u8) } else { this.b_allow_submerged_firing })
-    this.b_is_in_melee_swing = (b1 && ((this.f_0xa88 & 0x2u8) != 0u8))
-    this.b_do_melee_swing = (b1 && ((this.f_0xa88 & 0x4u8) != 0u8))
+    this.b_is_in_melee_swing = (b1 && this.b_is_in_melee_swing)
+    this.b_do_melee_swing = (b1 && this.b_do_melee_swing)
     this.b_playing_camera_anim_fpv = (if b1 { ((this.f_0xa88 & 0x8u8) != 0u8) } else { this.b_playing_camera_anim_fpv })
     this.b_is_weapon_breaking = (if b1 { ((this.f_0xa88 & 0x10u8) != 0u8) } else { this.b_is_weapon_breaking })
     this.b_hide_fpv_mesh = (if b1 { ((this.f_0xa88 & 0x20u8) != 0u8) } else { this.b_hide_fpv_mesh })

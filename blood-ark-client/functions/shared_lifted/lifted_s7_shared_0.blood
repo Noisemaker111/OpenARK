@@ -2320,35 +2320,35 @@ pub fn a_primal_dino_character_clear_all_saddle_structures(mut this: blood_ark_c
     if heard.on && (b4) {
         heard.call(">folded%5bTArray<FPrimalSaddleStructure%2cTSizedDefaultAllocator<32%3e %3e::Empty/+2%5d()")
     }
-    this.b_attack_stops_movement = (if b4 { this.b_attack_stops_movement } else { ((this.f_0x1240 & 0x1u8) != 0u8) })
-    this.b_location_based_attack = (if b4 { this.b_location_based_attack } else { ((this.f_0x1240 & 0x2u8) != 0u8) })
-    this.b_tamed_wander_harvest_allow_usable_harvesting_as_well = (if b4 { this.b_tamed_wander_harvest_allow_usable_harvesting_as_well } else { ((this.f_0x1240 & 0x4u8) != 0u8) })
-    this.b_use_bp_killed_something_event = (if b4 { this.b_use_bp_killed_something_event } else { ((this.f_0x1240 & 0x8u8) != 0u8) })
-    this.b_prevent_dino_reset_affinity_on_unsleep = (if b4 { this.b_prevent_dino_reset_affinity_on_unsleep } else { ((this.f_0x1240 & 0x10u8) != 0u8) })
-    this.b_keep_inventory_for_waking_tame = (if b4 { this.b_keep_inventory_for_waking_tame } else { ((this.f_0x1240 & 0x20u8) != 0u8) })
-    this.b_force_reached_destination = (if b4 { this.b_force_reached_destination } else { ((this.f_0x1240 & 0x40u8) != 0u8) })
-    this.b_had_linked_supply_crate = (if b4 { this.b_had_linked_supply_crate } else { ((this.f_0x1240 & 0x80u8) != 0u8) })
-    this.b_removing_structures_on_death = (!b4 && ((this.f_0x1241 & 0x1u8) != 0u8))
-    this.b_reset_use_acceleration_for_requested_move = (if b4 { this.b_reset_use_acceleration_for_requested_move } else { ((this.f_0x1241 & 0x2u8) != 0u8) })
-    this.b_hidden_for_local_passenger = (if b4 { this.b_hidden_for_local_passenger } else { ((this.f_0x1241 & 0x4u8) != 0u8) })
-    this.b_run_check_carried_trace = (if b4 { this.b_run_check_carried_trace } else { ((this.f_0x1241 & 0x8u8) != 0u8) })
-    this.can_elevate = (if b4 { this.can_elevate } else { ((this.f_0x1241 & 0x10u8) != 0u8) })
-    this.b_is_elevating = (if b4 { this.b_is_elevating } else { ((this.f_0x1241 & 0x20u8) != 0u8) })
-    this.b_is_braking = (if b4 { this.b_is_braking } else { ((this.f_0x1241 & 0x40u8) != 0u8) })
-    this.moving_forward = (if b4 { this.moving_forward } else { ((this.f_0x1241 & 0x80u8) != 0u8) })
-    this.b_tamed_wander_corpse_harvesting = (if b4 { this.b_tamed_wander_corpse_harvesting } else { ((this.f_0x1242 & 0x1u8) != 0u8) })
-    this.b_use_bp_notify_structure_placed_nearby = (if b4 { this.b_use_bp_notify_structure_placed_nearby } else { ((this.f_0x1242 & 0x2u8) != 0u8) })
-    this.b_use_bp_can_target_corpse = (if b4 { this.b_use_bp_can_target_corpse } else { ((this.f_0x1242 & 0x4u8) != 0u8) })
-    this.b_use_bp_should_force_flee = (if b4 { this.b_use_bp_should_force_flee } else { ((this.f_0x1242 & 0x8u8) != 0u8) })
-    this.b_received_dino_ancestors = (if b4 { this.b_received_dino_ancestors } else { ((this.f_0x1242 & 0x10u8) != 0u8) })
+    this.b_attack_stops_movement = this.b_attack_stops_movement
+    this.b_location_based_attack = this.b_location_based_attack
+    this.b_tamed_wander_harvest_allow_usable_harvesting_as_well = this.b_tamed_wander_harvest_allow_usable_harvesting_as_well
+    this.b_use_bp_killed_something_event = this.b_use_bp_killed_something_event
+    this.b_prevent_dino_reset_affinity_on_unsleep = this.b_prevent_dino_reset_affinity_on_unsleep
+    this.b_keep_inventory_for_waking_tame = this.b_keep_inventory_for_waking_tame
+    this.b_force_reached_destination = this.b_force_reached_destination
+    this.b_had_linked_supply_crate = this.b_had_linked_supply_crate
+    this.b_removing_structures_on_death = (!b4 && this.b_removing_structures_on_death)
+    this.b_reset_use_acceleration_for_requested_move = this.b_reset_use_acceleration_for_requested_move
+    this.b_hidden_for_local_passenger = this.b_hidden_for_local_passenger
+    this.b_run_check_carried_trace = this.b_run_check_carried_trace
+    this.can_elevate = this.can_elevate
+    this.b_is_elevating = this.b_is_elevating
+    this.b_is_braking = this.b_is_braking
+    this.moving_forward = this.moving_forward
+    this.b_tamed_wander_corpse_harvesting = this.b_tamed_wander_corpse_harvesting
+    this.b_use_bp_notify_structure_placed_nearby = this.b_use_bp_notify_structure_placed_nearby
+    this.b_use_bp_can_target_corpse = this.b_use_bp_can_target_corpse
+    this.b_use_bp_should_force_flee = this.b_use_bp_should_force_flee
+    this.b_received_dino_ancestors = this.b_received_dino_ancestors
     // APrimalDinoCharacter::ClearAllSaddleStructures
-    this.b_force_wander_override_npc_zone_manager = (if b4 { this.b_force_wander_override_npc_zone_manager } else { ((this.f_0x1242 & 0x20u8) != 0u8) })
-    this.b_deprecate_dino = (if b4 { this.b_deprecate_dino } else { ((this.f_0x1242 & 0x40u8) != 0u8) })
-    this.b_force_food_item_auto_consume = (if b4 { this.b_force_food_item_auto_consume } else { ((this.f_0x1242 & 0x80u8) != 0u8) })
-    this.b_flyer_allow_flying_with_explosive = (if b4 { this.b_flyer_allow_flying_with_explosive } else { ((this.f_0x1243 & 0x1u8) != 0u8) })
-    this.b_force_use_dedi_attack_timing = (if b4 { this.b_force_use_dedi_attack_timing } else { ((this.f_0x1243 & 0x2u8) != 0u8) })
-    this.b_force_prevent_exiting_water = (if b4 { this.b_force_prevent_exiting_water } else { ((this.f_0x1243 & 0x4u8) != 0u8) })
-    this.b_waking_tame_consume_entire_stack = (if b4 { this.b_waking_tame_consume_entire_stack } else { ((this.f_0x1243 & 0x8u8) != 0u8) })
+    this.b_force_wander_override_npc_zone_manager = this.b_force_wander_override_npc_zone_manager
+    this.b_deprecate_dino = this.b_deprecate_dino
+    this.b_force_food_item_auto_consume = this.b_force_food_item_auto_consume
+    this.b_flyer_allow_flying_with_explosive = this.b_flyer_allow_flying_with_explosive
+    this.b_force_use_dedi_attack_timing = this.b_force_use_dedi_attack_timing
+    this.b_force_prevent_exiting_water = this.b_force_prevent_exiting_water
+    this.b_waking_tame_consume_entire_stack = this.b_waking_tame_consume_entire_stack
     this.saddle_structures_data = ((if b4 { (if b5 { this.saddle_structures_data.to_u8() } else { 0u8 }) } else { this.saddle_structures_data.to_u8() }).to_u64() | ((if b4 { (if b5 { this.saddle_structures_data.to_u8() } else { 0u8 }) } else { this.saddle_structures_data.to_u8() }).to_u64() << 8u64) | ((if b4 { (if b5 { this.saddle_structures_data.to_u8() } else { 0u8 }) } else { this.saddle_structures_data.to_u8() }).to_u64() << 16u64) | ((if b4 { (if b5 { this.saddle_structures_data.to_u8() } else { 0u8 }) } else { this.saddle_structures_data.to_u8() }).to_u64() << 24u64) | ((if b4 { (if b5 { this.saddle_structures_data.to_u8() } else { 0u8 }) } else { this.saddle_structures_data.to_u8() }).to_u64() << 32u64) | ((if b4 { (if b5 { this.saddle_structures_data.to_u8() } else { 0u8 }) } else { this.saddle_structures_data.to_u8() }).to_u64() << 40u64) | ((if b4 { (if b5 { this.saddle_structures_data.to_u8() } else { 0u8 }) } else { this.saddle_structures_data.to_u8() }).to_u64() << 48u64) | ((if b4 { (if b5 { this.saddle_structures_data.to_u8() } else { 0u8 }) } else { this.saddle_structures_data.to_u8() }).to_u64() << 56u64))
     this.saddle_structures_count = ((if b4 { 0u8 } else { this.saddle_structures_count.to_u8() }).to_u32() | ((if b4 { 0u8 } else { this.saddle_structures_count.to_u8() }).to_u32() << 8u32) | ((if b4 { 0u8 } else { this.saddle_structures_count.to_u8() }).to_u32() << 16u32) | ((if b4 { 0u8 } else { this.saddle_structures_count.to_u8() }).to_u32() << 24u32)).to_i32()
     this.saddle_structures_room = ((if b4 { (if b5 { this.saddle_structures_room.to_u8() } else { 0u8 }) } else { this.saddle_structures_room.to_u8() }).to_u32() | ((if b4 { (if b5 { this.saddle_structures_room.to_u8() } else { 0u8 }) } else { this.saddle_structures_room.to_u8() }).to_u32() << 8u32) | ((if b4 { (if b5 { this.saddle_structures_room.to_u8() } else { 0u8 }) } else { this.saddle_structures_room.to_u8() }).to_u32() << 16u32) | ((if b4 { (if b5 { this.saddle_structures_room.to_u8() } else { 0u8 }) } else { this.saddle_structures_room.to_u8() }).to_u32() << 24u32)).to_i32()
@@ -3440,35 +3440,35 @@ pub fn a_primal_dino_character_unclaim_dino(mut this: blood_ark_client_core.Nl_A
         heard.call(">FTimerManager::InternalSetTimerForNextTick(${world.timer_manager},${heard.thing(blood_ark_client_core.ark_place(4, -56))})")
     }
     this.targeting_team = 2000000000i32
-    this.b_attack_stops_movement = (if b4 { this.b_attack_stops_movement } else { ((this.f_0x1240 & 0x1u8) != 0u8) })
-    this.b_location_based_attack = (if b4 { this.b_location_based_attack } else { ((this.f_0x1240 & 0x2u8) != 0u8) })
-    this.b_tamed_wander_harvest_allow_usable_harvesting_as_well = (if b4 { this.b_tamed_wander_harvest_allow_usable_harvesting_as_well } else { ((this.f_0x1240 & 0x4u8) != 0u8) })
-    this.b_use_bp_killed_something_event = (if b4 { this.b_use_bp_killed_something_event } else { ((this.f_0x1240 & 0x8u8) != 0u8) })
-    this.b_prevent_dino_reset_affinity_on_unsleep = (if b4 { this.b_prevent_dino_reset_affinity_on_unsleep } else { ((this.f_0x1240 & 0x10u8) != 0u8) })
-    this.b_keep_inventory_for_waking_tame = (if b4 { this.b_keep_inventory_for_waking_tame } else { ((this.f_0x1240 & 0x20u8) != 0u8) })
-    this.b_force_reached_destination = (if b4 { this.b_force_reached_destination } else { ((this.f_0x1240 & 0x40u8) != 0u8) })
-    this.b_had_linked_supply_crate = (if b4 { this.b_had_linked_supply_crate } else { ((this.f_0x1240 & 0x80u8) != 0u8) })
-    this.b_removing_structures_on_death = (!b4 && ((this.f_0x1241 & 0x1u8) != 0u8))
-    this.b_reset_use_acceleration_for_requested_move = (if b4 { this.b_reset_use_acceleration_for_requested_move } else { ((this.f_0x1241 & 0x2u8) != 0u8) })
-    this.b_hidden_for_local_passenger = (if b4 { this.b_hidden_for_local_passenger } else { ((this.f_0x1241 & 0x4u8) != 0u8) })
-    this.b_run_check_carried_trace = (if b4 { this.b_run_check_carried_trace } else { ((this.f_0x1241 & 0x8u8) != 0u8) })
-    this.can_elevate = (if b4 { this.can_elevate } else { ((this.f_0x1241 & 0x10u8) != 0u8) })
-    this.b_is_elevating = (if b4 { this.b_is_elevating } else { ((this.f_0x1241 & 0x20u8) != 0u8) })
-    this.b_is_braking = (if b4 { this.b_is_braking } else { ((this.f_0x1241 & 0x40u8) != 0u8) })
-    this.moving_forward = (if b4 { this.moving_forward } else { ((this.f_0x1241 & 0x80u8) != 0u8) })
-    this.b_tamed_wander_corpse_harvesting = (if b4 { this.b_tamed_wander_corpse_harvesting } else { ((this.f_0x1242 & 0x1u8) != 0u8) })
-    this.b_use_bp_notify_structure_placed_nearby = (if b4 { this.b_use_bp_notify_structure_placed_nearby } else { ((this.f_0x1242 & 0x2u8) != 0u8) })
-    this.b_use_bp_can_target_corpse = (if b4 { this.b_use_bp_can_target_corpse } else { ((this.f_0x1242 & 0x4u8) != 0u8) })
-    this.b_use_bp_should_force_flee = (if b4 { this.b_use_bp_should_force_flee } else { ((this.f_0x1242 & 0x8u8) != 0u8) })
-    this.b_received_dino_ancestors = (if b4 { this.b_received_dino_ancestors } else { ((this.f_0x1242 & 0x10u8) != 0u8) })
+    this.b_attack_stops_movement = this.b_attack_stops_movement
+    this.b_location_based_attack = this.b_location_based_attack
+    this.b_tamed_wander_harvest_allow_usable_harvesting_as_well = this.b_tamed_wander_harvest_allow_usable_harvesting_as_well
+    this.b_use_bp_killed_something_event = this.b_use_bp_killed_something_event
+    this.b_prevent_dino_reset_affinity_on_unsleep = this.b_prevent_dino_reset_affinity_on_unsleep
+    this.b_keep_inventory_for_waking_tame = this.b_keep_inventory_for_waking_tame
+    this.b_force_reached_destination = this.b_force_reached_destination
+    this.b_had_linked_supply_crate = this.b_had_linked_supply_crate
+    this.b_removing_structures_on_death = (!b4 && this.b_removing_structures_on_death)
+    this.b_reset_use_acceleration_for_requested_move = this.b_reset_use_acceleration_for_requested_move
+    this.b_hidden_for_local_passenger = this.b_hidden_for_local_passenger
+    this.b_run_check_carried_trace = this.b_run_check_carried_trace
+    this.can_elevate = this.can_elevate
+    this.b_is_elevating = this.b_is_elevating
+    this.b_is_braking = this.b_is_braking
+    this.moving_forward = this.moving_forward
+    this.b_tamed_wander_corpse_harvesting = this.b_tamed_wander_corpse_harvesting
+    this.b_use_bp_notify_structure_placed_nearby = this.b_use_bp_notify_structure_placed_nearby
+    this.b_use_bp_can_target_corpse = this.b_use_bp_can_target_corpse
+    this.b_use_bp_should_force_flee = this.b_use_bp_should_force_flee
+    this.b_received_dino_ancestors = this.b_received_dino_ancestors
     // APrimalDinoCharacter::UnclaimDino
-    this.b_force_wander_override_npc_zone_manager = (if b4 { this.b_force_wander_override_npc_zone_manager } else { ((this.f_0x1242 & 0x20u8) != 0u8) })
-    this.b_deprecate_dino = (if b4 { this.b_deprecate_dino } else { ((this.f_0x1242 & 0x40u8) != 0u8) })
-    this.b_force_food_item_auto_consume = (if b4 { this.b_force_food_item_auto_consume } else { ((this.f_0x1242 & 0x80u8) != 0u8) })
-    this.b_flyer_allow_flying_with_explosive = (if b4 { this.b_flyer_allow_flying_with_explosive } else { ((this.f_0x1243 & 0x1u8) != 0u8) })
-    this.b_force_use_dedi_attack_timing = (if b4 { this.b_force_use_dedi_attack_timing } else { ((this.f_0x1243 & 0x2u8) != 0u8) })
-    this.b_force_prevent_exiting_water = (if b4 { this.b_force_prevent_exiting_water } else { ((this.f_0x1243 & 0x4u8) != 0u8) })
-    this.b_waking_tame_consume_entire_stack = (if b4 { this.b_waking_tame_consume_entire_stack } else { ((this.f_0x1243 & 0x8u8) != 0u8) })
+    this.b_force_wander_override_npc_zone_manager = this.b_force_wander_override_npc_zone_manager
+    this.b_deprecate_dino = this.b_deprecate_dino
+    this.b_force_food_item_auto_consume = this.b_force_food_item_auto_consume
+    this.b_flyer_allow_flying_with_explosive = this.b_flyer_allow_flying_with_explosive
+    this.b_force_use_dedi_attack_timing = this.b_force_use_dedi_attack_timing
+    this.b_force_prevent_exiting_water = this.b_force_prevent_exiting_water
+    this.b_waking_tame_consume_entire_stack = this.b_waking_tame_consume_entire_stack
     this.saddle_structures_data = ((if b4 { (if b5 { this.saddle_structures_data.to_u8() } else { 0u8 }) } else { this.saddle_structures_data.to_u8() }).to_u64() | ((if b4 { (if b5 { this.saddle_structures_data.to_u8() } else { 0u8 }) } else { this.saddle_structures_data.to_u8() }).to_u64() << 8u64) | ((if b4 { (if b5 { this.saddle_structures_data.to_u8() } else { 0u8 }) } else { this.saddle_structures_data.to_u8() }).to_u64() << 16u64) | ((if b4 { (if b5 { this.saddle_structures_data.to_u8() } else { 0u8 }) } else { this.saddle_structures_data.to_u8() }).to_u64() << 24u64) | ((if b4 { (if b5 { this.saddle_structures_data.to_u8() } else { 0u8 }) } else { this.saddle_structures_data.to_u8() }).to_u64() << 32u64) | ((if b4 { (if b5 { this.saddle_structures_data.to_u8() } else { 0u8 }) } else { this.saddle_structures_data.to_u8() }).to_u64() << 40u64) | ((if b4 { (if b5 { this.saddle_structures_data.to_u8() } else { 0u8 }) } else { this.saddle_structures_data.to_u8() }).to_u64() << 48u64) | ((if b4 { (if b5 { this.saddle_structures_data.to_u8() } else { 0u8 }) } else { this.saddle_structures_data.to_u8() }).to_u64() << 56u64))
     this.saddle_structures_count = ((if b4 { 0u8 } else { this.saddle_structures_count.to_u8() }).to_u32() | ((if b4 { 0u8 } else { this.saddle_structures_count.to_u8() }).to_u32() << 8u32) | ((if b4 { 0u8 } else { this.saddle_structures_count.to_u8() }).to_u32() << 16u32) | ((if b4 { 0u8 } else { this.saddle_structures_count.to_u8() }).to_u32() << 24u32)).to_i32()
     this.saddle_structures_room = ((if b4 { (if b5 { this.saddle_structures_room.to_u8() } else { 0u8 }) } else { this.saddle_structures_room.to_u8() }).to_u32() | ((if b4 { (if b5 { this.saddle_structures_room.to_u8() } else { 0u8 }) } else { this.saddle_structures_room.to_u8() }).to_u32() << 8u32) | ((if b4 { (if b5 { this.saddle_structures_room.to_u8() } else { 0u8 }) } else { this.saddle_structures_room.to_u8() }).to_u32() << 16u32) | ((if b4 { (if b5 { this.saddle_structures_room.to_u8() } else { 0u8 }) } else { this.saddle_structures_room.to_u8() }).to_u32() << 24u32)).to_i32()
@@ -3488,7 +3488,7 @@ pub fn a_primal_dino_character_unclaim_dino(mut this: blood_ark_client_core.Nl_A
     this.b_use_shoulder_mounted_launch = (if b6 { (if this.b_incremented_num_dinos { this.b_use_shoulder_mounted_launch } else { ((this.f_0x1f21 & 0x4u8) != 0u8) }) } else { ((this.f_0x1f21 & 0x4u8) != 0u8) })
     this.b_use_precise_launching = (if b6 { (if this.b_incremented_num_dinos { this.b_use_precise_launching } else { ((this.f_0x1f21 & 0x8u8) != 0u8) }) } else { ((this.f_0x1f21 & 0x8u8) != 0u8) })
     this.b_did_setup_tamed = (if b6 { (if this.b_incremented_num_dinos { this.b_did_setup_tamed } else { ((this.f_0x1f21 & 0x10u8) != 0u8) }) } else { ((this.f_0x1f21 & 0x10u8) != 0u8) })
-    this.b_incremented_num_dinos = (b6 || ((this.f_0x1f21 & 0x20u8) != 0u8))
+    this.b_incremented_num_dinos = (b6 || this.b_incremented_num_dinos)
     this.b_allow_invalid_tame_version = (if b6 { (if this.b_incremented_num_dinos { this.b_allow_invalid_tame_version } else { ((this.f_0x1f21 & 0x40u8) != 0u8) }) } else { ((this.f_0x1f21 & 0x40u8) != 0u8) })
     this.b_force_allow_pv_e_carry = (if b6 { (if this.b_incremented_num_dinos { this.b_force_allow_pv_e_carry } else { ((this.f_0x1f21 & 0x80u8) != 0u8) }) } else { ((this.f_0x1f21 & 0x80u8) != 0u8) })
     this.b_underwater_mating = (if b6 { (if this.b_incremented_num_dinos { this.b_underwater_mating } else { ((this.f_0x1f22 & 0x1u8) != 0u8) }) } else { ((this.f_0x1f22 & 0x1u8) != 0u8) })
@@ -3862,7 +3862,7 @@ pub fn a_primal_structure_is_active_event_structure(mut this: blood_ark_client_c
     this.b_force_hidden_replication = (if b11 { ((this.f_0x81 & 0x2u8) != 0u8) } else { this.b_force_hidden_replication })
     this.b_use_bp_changed_actor_team = (if b11 { ((this.f_0x81 & 0x4u8) != 0u8) } else { this.b_use_bp_changed_actor_team })
     this.b_has_executed_actor_construction = (if b11 { ((this.f_0x81 & 0x8u8) != 0u8) } else { this.b_has_executed_actor_construction })
-    this.b_ever_set_timer = (!b11 || ((this.f_0x81 & 0x10u8) != 0u8))
+    this.b_ever_set_timer = (!b11 || this.b_ever_set_timer)
     this.b_ignored_by_character_encroachment = (if b11 { ((this.f_0x81 & 0x20u8) != 0u8) } else { this.b_ignored_by_character_encroachment })
     this.b_climbable = (if b11 { ((this.f_0x81 & 0x40u8) != 0u8) } else { this.b_climbable })
     this.b_attachment_replication_use_network_parent = (if b11 { ((this.f_0x81 & 0x80u8) != 0u8) } else { this.b_attachment_replication_use_network_parent })

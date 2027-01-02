@@ -1477,17 +1477,17 @@ pub fn u_character_movement_component_pre_cloth_tick(mut this: blood_ark_client_
     this.velocity_x = std.f32.from_bits(((if this.b_defer_update_based_movement { (if b27 { (if b26 { this.f_0x4be4348.to_u8() } else { v9 }) } else { v9 }) } else { std.f32.to_bits(this.velocity_x).to_u8() }).to_u32() | ((if this.b_defer_update_based_movement { (if b27 { (if b26 { (this.f_0x4be4348 >> 8u64).to_u8() } else { v10 }) } else { v10 }) } else { std.f32.to_bits(this.velocity_x).to_u8() }).to_u32() << 8u32) | ((if this.b_defer_update_based_movement { (if b27 { (if b26 { (this.f_0x4be4348 >> 16u64).to_u8() } else { v11 }) } else { v11 }) } else { std.f32.to_bits(this.velocity_x).to_u8() }).to_u32() << 16u32) | ((if this.b_defer_update_based_movement { (if b27 { (if b26 { (this.f_0x4be4348 >> 24u64).to_u8() } else { v12 }) } else { v12 }) } else { std.f32.to_bits(this.velocity_x).to_u8() }).to_u32() << 24u32)))
     this.velocity_y = std.f32.from_bits(((if this.b_defer_update_based_movement { (if b27 { (if b26 { (this.f_0x4be4348 >> 32u64).to_u8() } else { v15 }) } else { v15 }) } else { std.f32.to_bits(this.velocity_y).to_u8() }).to_u32() | ((if this.b_defer_update_based_movement { (if b27 { (if b26 { (this.f_0x4be4348 >> 40u64).to_u8() } else { v16 }) } else { v16 }) } else { std.f32.to_bits(this.velocity_y).to_u8() }).to_u32() << 8u32) | ((if this.b_defer_update_based_movement { (if b27 { (if b26 { (this.f_0x4be4348 >> 48u64).to_u8() } else { v17 }) } else { v17 }) } else { std.f32.to_bits(this.velocity_y).to_u8() }).to_u32() << 16u32) | ((if this.b_defer_update_based_movement { (if b27 { (if b26 { (this.f_0x4be4348 >> 56u64).to_u8() } else { v18 }) } else { v18 }) } else { std.f32.to_bits(this.velocity_y).to_u8() }).to_u32() << 24u32)))
     this.velocity_z = std.f32.from_bits(((if this.b_defer_update_based_movement { (if b27 { (if b26 { 0u8 } else { v21 }) } else { v21 }) } else { std.f32.to_bits(this.velocity_z).to_u8() }).to_u32() | ((if this.b_defer_update_based_movement { (if b27 { (if b26 { 0u8 } else { v22 }) } else { v22 }) } else { std.f32.to_bits(this.velocity_z).to_u8() }).to_u32() << 8u32) | ((if this.b_defer_update_based_movement { (if b27 { (if b26 { 0u8 } else { v23 }) } else { v23 }) } else { std.f32.to_bits(this.velocity_z).to_u8() }).to_u32() << 16u32) | ((if this.b_defer_update_based_movement { (if b27 { (if b26 { 0u8 } else { v24 }) } else { v24 }) } else { std.f32.to_bits(this.velocity_z).to_u8() }).to_u32() << 24u32)))
-    this.b_last_has_requested_velocity = (if this.b_defer_update_based_movement { this.b_last_has_requested_velocity } else { ((this.f_0x3cc & 0x1u8) != 0u8) })
-    this.b_has_requested_velocity = (if this.b_defer_update_based_movement { this.b_has_requested_velocity } else { ((this.f_0x3cc & 0x2u8) != 0u8) })
-    this.b_requested_move_with_max_speed = (if this.b_defer_update_based_movement { this.b_requested_move_with_max_speed } else { ((this.f_0x3cc & 0x4u8) != 0u8) })
-    this.b_was_avoidance_updated = (if this.b_defer_update_based_movement { this.b_was_avoidance_updated } else { ((this.f_0x3cc & 0x8u8) != 0u8) })
-    this.b_use_rvo_post_process = (if this.b_defer_update_based_movement { this.b_use_rvo_post_process } else { ((this.f_0x3cc & 0x10u8) != 0u8) })
-    this.b_defer_update_based_movement = (!this.b_defer_update_based_movement && ((this.f_0x3cc & 0x20u8) != 0u8))
-    this.b_prevent_exiting_water = (if this.b_defer_update_based_movement { this.b_prevent_exiting_water } else { ((this.f_0x3cc & 0x40u8) != 0u8) })
-    this.b_force_prevent_exiting_water = (if this.b_defer_update_based_movement { this.b_force_prevent_exiting_water } else { ((this.f_0x3cc & 0x80u8) != 0u8) })
-    this.b_prevent_entering_water = (if this.b_defer_update_based_movement { this.b_prevent_entering_water } else { ((this.f_0x3cd & 0x1u8) != 0u8) })
-    this.b_pending_launch_no_lower_velocity = (if this.b_defer_update_based_movement { this.b_pending_launch_no_lower_velocity } else { ((this.f_0x3cd & 0x2u8) != 0u8) })
-    this.b_force_next_tick_update = (if this.b_defer_update_based_movement { this.b_force_next_tick_update } else { ((this.f_0x3cd & 0x4u8) != 0u8) })
+    this.b_last_has_requested_velocity = this.b_last_has_requested_velocity
+    this.b_has_requested_velocity = this.b_has_requested_velocity
+    this.b_requested_move_with_max_speed = this.b_requested_move_with_max_speed
+    this.b_was_avoidance_updated = this.b_was_avoidance_updated
+    this.b_use_rvo_post_process = this.b_use_rvo_post_process
+    this.b_defer_update_based_movement = (!this.b_defer_update_based_movement && this.b_defer_update_based_movement)
+    this.b_prevent_exiting_water = this.b_prevent_exiting_water
+    this.b_force_prevent_exiting_water = this.b_force_prevent_exiting_water
+    this.b_prevent_entering_water = this.b_prevent_entering_water
+    this.b_pending_launch_no_lower_velocity = this.b_pending_launch_no_lower_velocity
+    this.b_force_next_tick_update = this.b_force_next_tick_update
 }
 
 /// @derived pure-blood UCharacterMovementComponent::ServerMoveHandleClientError

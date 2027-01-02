@@ -371,11 +371,11 @@ pub fn a_world_settings_serialize(mut this: blood_ark_client_core.Nl_AWorldSetti
         heard.call(">Cast<UWorld%3e(${heard.thing(n1_0.outer)})")
     }
     this.object_flags = ((if b26 { this.object_flags.to_u8() } else { (if arg1_obj.ar_is_saving { 1u8 } else { 0u8 }) }).to_u32() | ((if b26 { (this.object_flags >> 8u32).to_u8() } else { (if arg1_obj.ar_is_object_reference_collector { 1u8 } else { 0u8 }) }).to_u32() << 8u32) | ((if b26 { (this.object_flags >> 16u32).to_u8() } else { (if arg1_obj.ar_ignore_outer_ref { 1u8 } else { 0u8 }) }).to_u32() << 16u32) | ((if b26 { ((this.object_flags >> 24u32).to_u8() & 0x3u8) } else { ((if arg1_obj.ar_ignore_class_ref { 1u8 } else { 0u8 }) & 0x3u8) }).to_u32() << 24u32) | ((if (b26 || (((if arg1_obj.ar_ignore_class_ref { 1u8 } else { 0u8 }) & 0x4u8) != 0u8)) { 1u8 } else { 0u8 }).to_u32() << 26u32) | ((if b26 { (this.object_flags >> 27u32).to_u8() } else { ((if arg1_obj.ar_ignore_class_ref { 1u8 } else { 0u8 }) >> 3u8) }).to_u32() << 27u32))
-    this.b_bake_out_all_procedural_assets_to_actors = (if b27 { this.b_bake_out_all_procedural_assets_to_actors } else { ((this.f_0xa00 & 0x1u8) != 0u8) })
-    this.b_enable_interior_lighting_mode = (if b27 { this.b_enable_interior_lighting_mode } else { ((this.f_0xa00 & 0x2u8) != 0u8) })
-    this.b_enable_shadow_cache = (if b27 { this.b_enable_shadow_cache } else { ((this.f_0xa00 & 0x4u8) != 0u8) })
-    this.b_enable_global_distance_field = (if b27 { this.b_enable_global_distance_field } else { ((this.f_0xa00 & 0x8u8) != 0u8) })
-    this.b_global_gravity_set = (b27 || ((this.f_0xa00 & 0x10u8) != 0u8))
+    this.b_bake_out_all_procedural_assets_to_actors = this.b_bake_out_all_procedural_assets_to_actors
+    this.b_enable_interior_lighting_mode = this.b_enable_interior_lighting_mode
+    this.b_enable_shadow_cache = this.b_enable_shadow_cache
+    this.b_enable_global_distance_field = this.b_enable_global_distance_field
+    this.b_global_gravity_set = (b27 || this.b_global_gravity_set)
 }
 
 /// @derived pure-blood FArchiveFileReaderGeneric::Serialize

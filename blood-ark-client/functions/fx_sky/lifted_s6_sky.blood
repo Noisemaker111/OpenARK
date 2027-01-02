@@ -579,7 +579,7 @@ pub fn u_atmospheric_fog_component_set_fog_over_time_indices(mut this: blood_ark
         heard.call(">TSparseArray<TSetElement<FAsyncPackage * __ptr64>,TSparseArrayAllocator<TSizedDefaultAllocator<32>,FDefaultBitArrayAllocator> >::RemoveAtUninitialized(${blood_ark_client_core.ark_place(16, 1296)},${v71.to_u64()})")
     }
     this.b_registered = (if b11 { ((this.f_0xa8 & 0x1u8) != 0u8) } else { this.b_registered })
-    this.b_render_state_dirty = (b12 || ((this.f_0xa8 & 0x2u8) != 0u8))
+    this.b_render_state_dirty = (b12 || this.b_render_state_dirty)
     this.b_render_transform_dirty = (if b11 { ((this.f_0xa8 & 0x4u8) != 0u8) } else { this.b_render_transform_dirty })
     this.b_render_dynamic_data_dirty = (if b11 { ((this.f_0xa8 & 0x8u8) != 0u8) } else { this.b_render_dynamic_data_dirty })
     this.b_auto_register = (if b11 { ((this.f_0xa8 & 0x10u8) != 0u8) } else { this.b_auto_register })

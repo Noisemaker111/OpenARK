@@ -535,9 +535,9 @@ pub fn a_primal_structure_elevator_platform_update_location(mut this: blood_ark_
         heard.call(">folded%5bTArray<AActor * __ptr64%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+345%5d()")
     }
     this.max_distance_to_travel = std.f32.from_bits(((if b5 { 0u8 } else { std.f32.to_bits(this.max_distance_to_travel).to_u8() }).to_u32() | ((if b5 { 0u8 } else { std.f32.to_bits(this.max_distance_to_travel).to_u8() }).to_u32() << 8u32) | ((if b5 { 128u8 } else { std.f32.to_bits(this.max_distance_to_travel).to_u8() }).to_u32() << 16u32) | ((if b5 { 191u8 } else { std.f32.to_bits(this.max_distance_to_travel).to_u8() }).to_u32() << 24u32)))
-    this.b_is_activated = (b6 && ((this.f_0xb6c & 0x1u8) != 0u8))
-    this.b_was_activated = (if b5 { this.b_was_activated } else { ((this.f_0xb6c & 0x2u8) != 0u8) })
-    this.b_update_location = (b6 && ((this.f_0xb6c & 0x4u8) != 0u8))
+    this.b_is_activated = (b6 && this.b_is_activated)
+    this.b_was_activated = this.b_was_activated
+    this.b_update_location = (b6 && this.b_update_location)
     this.current_state = (if b5 { v7 } else { this.current_state })
     this.traveled_distance = std.f32.from_bits(((if b5 { 0u8 } else { std.f32.to_bits(this.traveled_distance).to_u8() }).to_u32() | ((if b5 { 0u8 } else { std.f32.to_bits(this.traveled_distance).to_u8() }).to_u32() << 8u32) | ((if b5 { 0u8 } else { std.f32.to_bits(this.traveled_distance).to_u8() }).to_u32() << 16u32) | ((if b5 { 0u8 } else { std.f32.to_bits(this.traveled_distance).to_u8() }).to_u32() << 24u32)))
 }
@@ -2050,7 +2050,7 @@ pub fn a_primal_structure_portable_ladder_play_setup_animation(mut this: blood_a
     this.b_force_hidden_replication = (if b23 { ((this.f_0x81 & 0x2u8) != 0u8) } else { this.b_force_hidden_replication })
     this.b_use_bp_changed_actor_team = (if b23 { ((this.f_0x81 & 0x4u8) != 0u8) } else { this.b_use_bp_changed_actor_team })
     this.b_has_executed_actor_construction = (if b23 { ((this.f_0x81 & 0x8u8) != 0u8) } else { this.b_has_executed_actor_construction })
-    this.b_ever_set_timer = (b24 || ((this.f_0x81 & 0x10u8) != 0u8))
+    this.b_ever_set_timer = (b24 || this.b_ever_set_timer)
     this.b_ignored_by_character_encroachment = (if b23 { ((this.f_0x81 & 0x20u8) != 0u8) } else { this.b_ignored_by_character_encroachment })
     this.b_climbable = (if b23 { ((this.f_0x81 & 0x40u8) != 0u8) } else { this.b_climbable })
     this.b_attachment_replication_use_network_parent = (if b23 { ((this.f_0x81 & 0x80u8) != 0u8) } else { this.b_attachment_replication_use_network_parent })

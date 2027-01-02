@@ -5631,14 +5631,14 @@ pub fn u_primal_item_remove_from_world_item_map(mut this: blood_ark_client_core.
     if heard.on && (this.b_added_to_world_item_map) {
         heard.call(">folded%5bTSet<TPair<float%2cUPrimalItem * __ptr64%3e%2cTDefaultMapKeyFuncs<float%2cUPrimalItem * __ptr64%2c0%3e%2cFDefaultSetAllocator%3e::Remove/TSet<TPair<float%2cUPrimalItem *%3e%2cTDefaultMapKeyFuncs<float%2cUPrimalItem *%2c0%3e%2cFDefaultSetAllocator%3e::Remove%5d(${0x144b966f0u64})")
     }
-    this.b_non_blocking_shield = (if this.b_added_to_world_item_map { this.b_non_blocking_shield } else { ((this.f_0xa5c & 0x1u8) != 0u8) })
-    this.b_net_info_from_client = (if this.b_added_to_world_item_map { this.b_net_info_from_client } else { ((this.f_0xa5c & 0x2u8) != 0u8) })
-    this.b_added_to_world_item_map = (!this.b_added_to_world_item_map && ((this.f_0xa5c & 0x4u8) != 0u8))
-    this.b_force_allow_skin_colorization = (if this.b_added_to_world_item_map { this.b_force_allow_skin_colorization } else { ((this.f_0xa5c & 0x8u8) != 0u8) })
-    this.b_disable_item_ui_tooltip = (if this.b_added_to_world_item_map { this.b_disable_item_ui_tooltip } else { ((this.f_0xa5c & 0x10u8) != 0u8) })
-    this.b_prevent_deposit_dropping = (if this.b_added_to_world_item_map { this.b_prevent_deposit_dropping } else { ((this.f_0xa5c & 0x20u8) != 0u8) })
-    this.b_equip_add_tek_extended_info = (if this.b_added_to_world_item_map { this.b_equip_add_tek_extended_info } else { ((this.f_0xa5c & 0x40u8) != 0u8) })
-    this.b_allow_crafting_with_starter_ammo = (if this.b_added_to_world_item_map { this.b_allow_crafting_with_starter_ammo } else { ((this.f_0xa5c & 0x80u8) != 0u8) })
+    this.b_non_blocking_shield = this.b_non_blocking_shield
+    this.b_net_info_from_client = this.b_net_info_from_client
+    this.b_added_to_world_item_map = (!this.b_added_to_world_item_map && this.b_added_to_world_item_map)
+    this.b_force_allow_skin_colorization = this.b_force_allow_skin_colorization
+    this.b_disable_item_ui_tooltip = this.b_disable_item_ui_tooltip
+    this.b_prevent_deposit_dropping = this.b_prevent_deposit_dropping
+    this.b_equip_add_tek_extended_info = this.b_equip_add_tek_extended_info
+    this.b_allow_crafting_with_starter_ammo = this.b_allow_crafting_with_starter_ammo
 }
 
 /// @derived pure-blood UPrimalItem::ServerSendItemExecCommandToEveryone

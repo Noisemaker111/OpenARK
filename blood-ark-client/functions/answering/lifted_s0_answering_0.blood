@@ -164,11 +164,11 @@ pub fn a_base_player_controller_client_game_started_implementation(mut this: blo
     }
     if heard.on { heard.call(">Cast<ULocalPlayer%3e(${heard.thing(this.player)})") }
     this.b_cinematic_mode = false
-    this.b_cinema_disable_input_move = (!this.b_cinema_disable_input_move && ((this.f_0x738 & 0x1u8) != 0u8))
+    this.b_cinema_disable_input_move = (!this.b_cinema_disable_input_move && this.b_cinema_disable_input_move)
     this.b_cinema_disable_input_look = false
-    this.b_acknowledged_client_received_actor = (if this.b_cinema_disable_input_move { this.b_acknowledged_client_received_actor } else { ((this.f_0x738 & 0x4u8) != 0u8) })
-    this.b_input_enabled = (if this.b_cinema_disable_input_move { this.b_input_enabled } else { ((this.f_0x738 & 0x8u8) != 0u8) })
-    this.b_should_perform_full_tick_when_paused = (if this.b_cinema_disable_input_move { this.b_should_perform_full_tick_when_paused } else { ((this.f_0x738 & 0x10u8) != 0u8) })
+    this.b_acknowledged_client_received_actor = this.b_acknowledged_client_received_actor
+    this.b_input_enabled = this.b_input_enabled
+    this.b_should_perform_full_tick_when_paused = this.b_should_perform_full_tick_when_paused
     this.ignore_move_input = (if this.b_cinema_disable_input_move { (if ((v1 & 0x80000000u32) != 0u32) { 0u8 } else { v1.to_u8() }) } else { this.ignore_move_input })
     this.ignore_look_input = (if b2 { (if ((v3 & 0x80000000u32) != 0u32) { 0u8 } else { v3.to_u8() }) } else { this.ignore_look_input })
     this.b_game_ended_frame = false

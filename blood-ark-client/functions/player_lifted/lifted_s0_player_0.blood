@@ -4254,10 +4254,10 @@ pub fn a_primal_weapon_gps_stop_secondary_action(mut this: blood_ark_client_core
     if heard.on && (b292) {
         heard.call(">memcpy(${v231},${v75},${v77})")
     }
-    this.b_show_map = (if this.b_zoom_in_gps { this.b_show_map } else { ((this.f_0xfcc & 0x1u8) != 0u8) })
-    this.b_show_gps = (if this.b_zoom_in_gps { this.b_show_gps } else { ((this.f_0xfcc & 0x2u8) != 0u8) })
-    this.b_use_compass_instead_of_gps = (if this.b_zoom_in_gps { this.b_use_compass_instead_of_gps } else { ((this.f_0xfcc & 0x4u8) != 0u8) })
-    this.b_zoom_in_map = (if this.b_zoom_in_gps { this.b_zoom_in_map } else { ((this.f_0xfcc & 0x8u8) != 0u8) })
-    this.b_zoom_in_gps = (!this.b_zoom_in_gps && ((this.f_0xfcc & 0x10u8) != 0u8))
-    this.b_was_first_person = (if this.b_zoom_in_gps { this.b_was_first_person } else { ((this.f_0xfcc & 0x20u8) != 0u8) })
+    this.b_show_map = this.b_show_map
+    this.b_show_gps = this.b_show_gps
+    this.b_use_compass_instead_of_gps = this.b_use_compass_instead_of_gps
+    this.b_zoom_in_map = this.b_zoom_in_map
+    this.b_zoom_in_gps = (!this.b_zoom_in_gps && this.b_zoom_in_gps)
+    this.b_was_first_person = this.b_was_first_person
 }

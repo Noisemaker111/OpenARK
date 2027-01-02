@@ -1327,14 +1327,14 @@ pub fn a_primal_emitter_spawnable_destroyed(mut this: blood_ark_client_core.Nl_A
     this.network_spatialization_children_count = 0i32
     this.network_spatialization_children_room = ((if b1 { this.network_spatialization_children_room.to_u8() } else { 0u8 }).to_u32() | ((if b1 { this.network_spatialization_children_room.to_u8() } else { 0u8 }).to_u32() << 8u32) | ((if b1 { this.network_spatialization_children_room.to_u8() } else { 0u8 }).to_u32() << 16u32) | ((if b1 { this.network_spatialization_children_room.to_u8() } else { 0u8 }).to_u32() << 24u32)).to_i32()
     this.stasis_set_index = (if (v3 < 255u8) { 255u8 } else { v3 })
-    this.b_camera_shake_orient_towards_epicenter = (if this.b_added_to_array { this.b_camera_shake_orient_towards_epicenter } else { ((this.f_0x510 & 0x1u8) != 0u8) })
-    this.b_high_priority_sound = (if this.b_added_to_array { this.b_high_priority_sound } else { ((this.f_0x510 & 0x2u8) != 0u8) })
-    this.b_shallow_emitter_spawnable = (if this.b_added_to_array { this.b_shallow_emitter_spawnable } else { ((this.f_0x510 & 0x4u8) != 0u8) })
-    this.b_shallow_emitter_dont_spawn_out_of_view = (if this.b_added_to_array { this.b_shallow_emitter_dont_spawn_out_of_view } else { ((this.f_0x510 & 0x8u8) != 0u8) })
-    this.b_allow_looping_emitter = (if this.b_added_to_array { this.b_allow_looping_emitter } else { ((this.f_0x510 & 0x10u8) != 0u8) })
-    this.b_force_no_rotation = (if this.b_added_to_array { this.b_force_no_rotation } else { ((this.f_0x510 & 0x20u8) != 0u8) })
-    this.b_tick_sound_in_range_playback = (if this.b_added_to_array { this.b_tick_sound_in_range_playback } else { ((this.f_0x510 & 0x40u8) != 0u8) })
-    this.b_was_activated = (if this.b_added_to_array { this.b_was_activated } else { ((this.f_0x510 & 0x80u8) != 0u8) })
+    this.b_camera_shake_orient_towards_epicenter = this.b_camera_shake_orient_towards_epicenter
+    this.b_high_priority_sound = this.b_high_priority_sound
+    this.b_shallow_emitter_spawnable = this.b_shallow_emitter_spawnable
+    this.b_shallow_emitter_dont_spawn_out_of_view = this.b_shallow_emitter_dont_spawn_out_of_view
+    this.b_allow_looping_emitter = this.b_allow_looping_emitter
+    this.b_force_no_rotation = this.b_force_no_rotation
+    this.b_tick_sound_in_range_playback = this.b_tick_sound_in_range_playback
+    this.b_was_activated = this.b_was_activated
     this.b_added_to_array = (!this.b_added_to_array && (((if this.b_added_to_array { 1u8 } else { 0u8 }) & 0x1u8) != 0u8))
 }
 
@@ -3204,13 +3204,13 @@ pub fn a_primal_structure_water_pipe_post_initialize_components(mut this: blood_
     this.b_root_foundation_limit_build_area = (if this.b_use_harvesting_component { ((blood_ark_client_core.ark_place(6, 0) & 0x40000000000u64) != 0u64) } else { ((this.f_0x5f5 & 0x4u8) != 0u8) })
     this.b_center_offscreen_floating_hud_widgets = (if this.b_use_harvesting_component { ((blood_ark_client_core.ark_place(6, 0) & 0x80000000000u64) != 0u64) } else { ((this.f_0x5f5 & 0x8u8) != 0u8) })
     this.bed_id = ((if b25 { v26.to_u8() } else { this.bed_id.to_u8() }).to_u32() | ((if b25 { (v26 >> 8u32).to_u8() } else { this.bed_id.to_u8() }).to_u32() << 8u32) | ((if b25 { (v26 >> 16u32).to_u8() } else { this.bed_id.to_u8() }).to_u32() << 16u32) | ((if b25 { (v26 >> 24u32).to_u8() } else { this.bed_id.to_u8() }).to_u32() << 24u32)).to_i32()
-    this.b_always_has_water = (if this.b_always_has_water { this.b_always_has_water } else { ((this.f_0xb18 & 0x1u8) != 0u8) })
-    this.b_has_water = (this.b_always_has_water || ((this.f_0xb18 & 0x2u8) != 0u8))
-    this.b_is_water_pipe = (if this.b_always_has_water { this.b_is_water_pipe } else { ((this.f_0xb18 & 0x4u8) != 0u8) })
-    this.b_connected_to_non_pipe = (if this.b_always_has_water { this.b_connected_to_non_pipe } else { ((this.f_0xb18 & 0x8u8) != 0u8) })
-    this.b_use_bp_on_refresh_pipe_materials = (if this.b_always_has_water { this.b_use_bp_on_refresh_pipe_materials } else { ((this.f_0xb18 & 0x10u8) != 0u8) })
-    this.b_use_bp_on_water_state_change = (if this.b_always_has_water { this.b_use_bp_on_water_state_change } else { ((this.f_0xb18 & 0x20u8) != 0u8) })
-    this.b_has_refreshed_connected_to_non_pipe = (if this.b_always_has_water { this.b_has_refreshed_connected_to_non_pipe } else { ((this.f_0xb18 & 0x40u8) != 0u8) })
+    this.b_always_has_water = this.b_always_has_water
+    this.b_has_water = (this.b_always_has_water || this.b_has_water)
+    this.b_is_water_pipe = this.b_is_water_pipe
+    this.b_connected_to_non_pipe = this.b_connected_to_non_pipe
+    this.b_use_bp_on_refresh_pipe_materials = this.b_use_bp_on_refresh_pipe_materials
+    this.b_use_bp_on_water_state_change = this.b_use_bp_on_water_state_change
+    this.b_has_refreshed_connected_to_non_pipe = this.b_has_refreshed_connected_to_non_pipe
 }
 
 /// @derived pure-blood APrimalTargetableActor::PostInitializeComponents
@@ -3455,7 +3455,7 @@ pub fn a_rift_spawning_volume_check_for_rift_start(mut this: blood_ark_client_co
     this.b_force_hidden_replication = (if b1 { ((this.f_0x81 & 0x2u8) != 0u8) } else { this.b_force_hidden_replication })
     this.b_use_bp_changed_actor_team = (if b1 { ((this.f_0x81 & 0x4u8) != 0u8) } else { this.b_use_bp_changed_actor_team })
     this.b_has_executed_actor_construction = (if b1 { ((this.f_0x81 & 0x8u8) != 0u8) } else { this.b_has_executed_actor_construction })
-    this.b_ever_set_timer = (b2 || ((this.f_0x81 & 0x10u8) != 0u8))
+    this.b_ever_set_timer = (b2 || this.b_ever_set_timer)
     this.b_ignored_by_character_encroachment = (if b1 { ((this.f_0x81 & 0x20u8) != 0u8) } else { this.b_ignored_by_character_encroachment })
     this.b_climbable = (if b1 { ((this.f_0x81 & 0x40u8) != 0u8) } else { this.b_climbable })
     this.b_attachment_replication_use_network_parent = (if b1 { ((this.f_0x81 & 0x80u8) != 0u8) } else { this.b_attachment_replication_use_network_parent })

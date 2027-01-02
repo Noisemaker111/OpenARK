@@ -65,9 +65,9 @@ pub fn f_async_realtime_audio_task_worker_fx_audio2_sound_buffer_do_work(mut thi
     if heard.on && (b4) {
         heard.call(">folded%5bAActor::AllowRadialDamageWithoutVisiblityTrace/+10660%5d()")
     }
-    this.b_skip_first_buffer = (if b4 { this.b_skip_first_buffer } else { ((this.f_0x24 & 0x1u8) != 0u8) })
-    this.b_looping_mode = (if b4 { this.b_looping_mode } else { ((this.f_0x24 & 0x2u8) != 0u8) })
-    this.b_looped = (!b4 && ((this.f_0x24 & 0x4u8) != 0u8))
+    this.b_skip_first_buffer = this.b_skip_first_buffer
+    this.b_looping_mode = this.b_looping_mode
+    this.b_looped = (!b4 && this.b_looped)
 }
 
 /// @derived pure-blood FAttenuationSettings::ApplyAttenuation

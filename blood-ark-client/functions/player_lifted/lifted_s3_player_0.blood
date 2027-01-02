@@ -4403,7 +4403,7 @@ pub fn a_shooter_weapon_on_burst_started(mut this: blood_ark_client_core.Nl_ASho
     this.b_force_hidden_replication = (if b6 { ((this.f_0x81 & 0x2u8) != 0u8) } else { this.b_force_hidden_replication })
     this.b_use_bp_changed_actor_team = (if b6 { ((this.f_0x81 & 0x4u8) != 0u8) } else { this.b_use_bp_changed_actor_team })
     this.b_has_executed_actor_construction = (if b6 { ((this.f_0x81 & 0x8u8) != 0u8) } else { this.b_has_executed_actor_construction })
-    this.b_ever_set_timer = (!b6 || ((this.f_0x81 & 0x10u8) != 0u8))
+    this.b_ever_set_timer = (!b6 || this.b_ever_set_timer)
     this.b_ignored_by_character_encroachment = (if b6 { ((this.f_0x81 & 0x20u8) != 0u8) } else { this.b_ignored_by_character_encroachment })
     this.b_climbable = (if b6 { ((this.f_0x81 & 0x40u8) != 0u8) } else { this.b_climbable })
     this.b_attachment_replication_use_network_parent = (if b6 { ((this.f_0x81 & 0x80u8) != 0u8) } else { this.b_attachment_replication_use_network_parent })

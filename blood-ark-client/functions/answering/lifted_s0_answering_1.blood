@@ -1080,12 +1080,12 @@ pub fn a_primal_dino_character_on_version_change(mut this: blood_ark_client_core
     if heard.on && (b130) {
         heard.call("><lambda_947170ea4026bfa628d79fad96c2aa12%3e::operator()(${heard.thing(blood_ark_client_core.ark_place(4, -566))})")
     }
-    this.b_is_landing = (if b48 { this.b_is_landing } else { ((this.f_0x14e4 & 0x1u8) != 0u8) })
-    this.b_can_charge = (if b48 { this.b_can_charge } else { ((this.f_0x14e4 & 0x2u8) != 0u8) })
-    this.b_cancel_interpolation = (if b48 { this.b_cancel_interpolation } else { ((this.f_0x14e4 & 0x4u8) != 0u8) })
-    this.b_is_charging = (if b48 { this.b_is_charging } else { ((this.f_0x14e4 & 0x8u8) != 0u8) })
-    this.b_charge_damage_structures = (if b48 { this.b_charge_damage_structures } else { ((this.f_0x14e4 & 0x10u8) != 0u8) })
-    this.b_replicate_pitch_while_swimming = (if b48 { this.b_replicate_pitch_while_swimming } else { ((this.f_0x14e4 & 0x20u8) != 0u8) })
+    this.b_is_landing = this.b_is_landing
+    this.b_can_charge = this.b_can_charge
+    this.b_cancel_interpolation = this.b_cancel_interpolation
+    this.b_is_charging = this.b_is_charging
+    this.b_charge_damage_structures = this.b_charge_damage_structures
+    this.b_replicate_pitch_while_swimming = this.b_replicate_pitch_while_swimming
 }
 
 /// @derived pure-blood APrimalProjectileFlare::ApplyRandomMovement

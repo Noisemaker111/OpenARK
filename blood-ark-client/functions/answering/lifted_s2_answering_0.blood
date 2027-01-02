@@ -3386,5 +3386,5 @@ pub fn a_mission_type_modular_mission_base_deactivate_modules(mut this: blood_ar
     }
     this.mission_completed = (if this.b_deactivated_modules { ((this.f_0xaf0 & 0x1u8) != 0u8) } else { this.mission_completed })
     this.current_module_completed = (if this.b_deactivated_modules { ((this.f_0xaf0 & 0x2u8) != 0u8) } else { this.current_module_completed })
-    this.b_deactivated_modules = (b1 || ((this.f_0xaf0 & 0x4u8) != 0u8))
+    this.b_deactivated_modules = (b1 || this.b_deactivated_modules)
 }
