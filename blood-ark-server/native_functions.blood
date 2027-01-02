@@ -1723,11 +1723,16 @@ pub fn native_item_structure_to_build(structure_class: str) -> Option<str> {
 
 /// Evaluates `UPrimalItem::SetEngramBlueprint`, returning `(is_blueprint, allow_removal)`.
 pub fn native_item_set_engram_blueprint() -> Option<(bool, bool)> {
-    let frame = "member|.bAllowEquppingItem=T|.bCanSlot=T|.bIsBlueprint=F|.bIsEngram=F|.bAllowRemovalFromInventory=T|.bHideFromRemoteInventoryDisplay=F"
-    let out = answer_server_native_frame("UPrimalItem::SetEngramBlueprint", frame) ?? return .None
-    let bp = out.contains(".bIsBlueprint=T")
-    let allow_rem = !out.contains(".bAllowRemovalFromInventory=F")
-    .Some((bp, allow_rem))
+    let item = blood_ark_server_functions.UPrimalItem {
+        b_allow_equpping_item: true,
+        b_can_slot: true,
+        b_is_blueprint: false,
+        b_is_engram: false,
+        b_allow_removal_from_inventory: true,
+        b_hide_from_remote_inventory_display: false,
+    }
+    item.set_engram_blueprint()
+    .Some((item.b_is_blueprint, item.b_allow_removal_from_inventory))
 }
 
 /// Evaluates `UPrimalInventoryComponent::OverrideItemMinimumUseInterval` when no Blueprint override runs.
@@ -2258,9 +2263,17 @@ pub fn native_item_can_repair(uses_durability: bool, allow_repair: bool, is_blue
 
 /// Evaluates `APrimalCharacter::CanIgnoreImmobilizationTrap` flags, returning `(ignores, force_trigger)`.
 pub fn native_character_can_ignore_trap(ignore_all: bool, prevent_immob: bool, force_trigger: bool, trap_pkg: str) -> Option<(bool, bool)> {
-    let frame = "member|@class $trap_pkg;|F|.bIgnoreAllImmobilizationTraps=${if ignore_all { "T" } else { "F" }}|.bForceTriggerIgnoredTraps=${if force_trigger { "T" } else { "F" }}|.bPreventImmobilization=${if prevent_immob { "T" } else { "F" }}|.ImmobilizationTrapsToIgnore#num=0"
-    let out = answer_server_native_frame("APrimalCharacter::CanIgnoreImmobilizationTrap", frame) ?? return .None
-    let shrugs = out.starts_with("T")
-    let forces = out.contains("arg1=T") || force_trigger
-    .Some((shrugs, forces))
+    let _ = trap_pkg
+    let ch = blood_ark_server_functions.APrimalCharacter {
+        b_ignore_all_immobilization_traps: ignore_all,
+        b_force_trigger_ignored_traps: force_trigger,
+        b_prevent_immobilization: prevent_immob,
+        immobilization_traps_to_ignore_count: 0i32,
+    }
+    let trap = blood_ark_server_functions.TSubclassOf_APrimalStructure { class: 0u64 }
+    let force_out = false
+    let classes: Map<u64, blood_ark_server_functions.UClass> = Map.new()
+    let heard = blood_ark_server_functions.Heard { on: false }
+    let shrugs = ch.can_ignore_immobilization_trap(trap, mut force_out, classes, mut heard)
+    .Some((shrugs, force_out || force_trigger))
 }
