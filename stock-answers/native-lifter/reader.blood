@@ -3344,6 +3344,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname.ends_with("::GetInitialCapacity")
         || (cname.starts_with("TSet<") && cname.ends_with("::Rehash"))
         || (cname.starts_with("TSparseArray<") && cname.ends_with("::RemoveAtUninitialized"))
+        || (cname.starts_with("TBitArray<") && cname.ends_with("::Realloc"))
         || (cname.starts_with("TSet<TPair<FName,FString>,") && cname.ends_with("::Remove"))
         || (cname.starts_with("TSet<TPair<__int64,FActiveSubtitle>,") && cname.ends_with("::Remove"))
         || cname == "UPrimalUI::HighlightedWidgetPressed"
@@ -3882,6 +3883,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         return true
     }
     if cname.starts_with("DefaultCalculateSlack<") || cname.ends_with("::CalculateSlack")
+        || cname == "CheckVA"
         || cname == "towupper" || cname == "toupper" || cname == "towlower" || cname == "tolower" {
         let rcx = s.get_reg(mut r.arena, REG_RCX)
         s.set_reg(mut r.arena, REG_RAX, rcx)
