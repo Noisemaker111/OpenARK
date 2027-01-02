@@ -433,3 +433,21 @@ test "TSparseArray::AddUninitialized allocates heap slot when Data is null" {
     let elem_ptr = r.fetch_mem(pe, syms, mut pl, ptr_addr, 8u32, s) catch { _ => z64 }
     assert(!r.arena.is_const_val(elem_ptr, 0u64))
 }
+
+test "AreAllCollideableDescendantsRelative returns symbolic pred bool" {
+    let r = SymReader.new()
+    let pe = PeImage.empty()
+    let syms = SymbolTable.empty()
+    let pl = Places.empty()
+    let s = SymState.new()
+    let comp_sym = r.arena.intern_sym("comp")
+    let comp_ptr = r.arena.ptr_sym(comp_sym, 0i64)
+    s.set_reg(mut r.arena, REG_RCX, comp_ptr)
+    assert(r.try_intrinsic(pe, syms, mut pl, "UPrimitiveComponent::AreAllCollideableDescendantsRelative", mut s) catch { _ => false })
+    let ret = s.get_reg(mut r.arena, REG_RAX)
+    match r.arena.nodes[ret.to_u64()].op.clone() {
+        .Named { sym } => assert(r.arena.sym_str(sym).starts_with("pred_all_collideable_relative_"))
+        _ => assert(false)
+    }
+    assert(s.calls.len() == 1u64 && s.calls[0u64].name == ">UPrimitiveComponent::AreAllCollideableDescendantsRelative")
+}

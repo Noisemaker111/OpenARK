@@ -211,14 +211,14 @@ fn SymReader.weak_ptr_class_in(r: SymReader, nid: u32, depth: u32) -> str {
     }
 }
 
-fn SymReader.is_actor_ptr(mut r: SymReader, mut pl: Places, node: u32, depth: u32) -> bool {
+fn SymReader.is_class_ptr(mut r: SymReader, mut pl: Places, node: u32, target_cls: str, depth: u32) -> bool {
     if depth >= 4u32 { return false }
     match r.arena.nodes[node.to_u64()].op.clone() {
         .Ite { t, f, .. } => {
             let t_zero = r.arena.is_const_val(t, 0u64)
             let f_zero = r.arena.is_const_val(f, 0u64)
-            let t_ok = t_zero || r.is_actor_ptr(mut pl, t, depth + 1u32)
-            let f_ok = f_zero || r.is_actor_ptr(mut pl, f, depth + 1u32)
+            let t_ok = t_zero || r.is_class_ptr(mut pl, t, target_cls.clone(), depth + 1u32)
+            let f_ok = f_zero || r.is_class_ptr(mut pl, f, target_cls.clone(), depth + 1u32)
             t_ok && f_ok && !(t_zero && f_zero)
         }
         .Cat { parts } => {
@@ -247,20 +247,20 @@ fn SymReader.is_actor_ptr(mut r: SymReader, mut pl: Places, node: u32, depth: u3
             let f_all = r.arena.cat(f_parts)
             let t_zero = r.arena.is_const_val(t_all, 0u64)
             let f_zero = r.arena.is_const_val(f_all, 0u64)
-            let t_ok = t_zero || r.is_actor_ptr(mut pl, t_all, depth + 1u32)
-            let f_ok = f_zero || r.is_actor_ptr(mut pl, f_all, depth + 1u32)
+            let t_ok = t_zero || r.is_class_ptr(mut pl, t_all, target_cls.clone(), depth + 1u32)
+            let f_ok = f_zero || r.is_class_ptr(mut pl, f_all, target_cls.clone(), depth + 1u32)
             t_ok && f_ok && !(t_zero && f_zero)
         }
         _ => {
             match r.resolve_ptr(node) {
                 .Some(tp) => {
                     let bk = r.base_kinds.lookup(tp.0) ?? ""
-                    let found = bk == "AActor"
+                    let found = bk == target_cls
                     if !found && !bk.is_empty() {
                         let bases = pl.all_bases(bk.clone())
                         let bi = 0u64
                         while bi < bases.len() {
-                            if bases[bi].1 == "AActor" { found = true; break }
+                            if bases[bi].1 == target_cls { found = true; break }
                             bi += 1u64
                         }
                     }
@@ -2573,7 +2573,7 @@ pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, m
         }
         // Case C4b: UE4 `AActor::Destroy(bool bNetForce, bool bShouldModifyLevel)` is virtual slot `0x510`.
         if slot == 0x510i64 {
-            let is_actor = r.is_actor_ptr(mut pl, rcx, 0u32)
+            let is_actor = r.is_class_ptr(mut pl, rcx, "AActor", 0u32)
             if is_actor {
                 let rdx_b = r.arena.ext(s.get_reg(mut r.arena, REG_RDX), 0u32, 1u32)
                 let r8_b = r.arena.ext(s.get_reg(mut r.arena, REG_R8), 0u32, 1u32)
@@ -2590,6 +2590,32 @@ pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, m
                 s.set_reg(mut r.arena, REG_RAX, z)
                 return
             }
+        }
+        // Case C4c: UE4 `USceneComponent::GetCollisionEnabled()` is virtual slot `0x4d8` (including `Ite` merges from `TSizedInlineAllocator`).
+        if slot == 0x4d8i64 && r.is_class_ptr(mut pl, rcx, "USceneComponent", 0u32) {
+            let args = Vec.new<u32>()
+            args.push(rcx)
+            s.calls.push(CallRecord.simple(">USceneComponent::GetCollisionEnabled", args))
+            let lf = LeafDef { at: 0x3e0u32 * 8u32, width: 8u32, kind: "byte", to: "", paths: [".CollisionEnabled"] }
+            let base_sym = match r.resolve_ptr(rcx) { .Some(p) => p.0, .None => r.arena.intern_sym("comp_${r.arena.nodes.len()}") }
+            let lid = r.intern_leaf(base_sym, "UPrimitiveComponent", lf)
+            let ce = r.arena.leaf(8u32, base_sym, lid, false)
+            let ce64 = r.arena.zext(ce, 64u32)
+            s.set_reg(mut r.arena, REG_RAX, ce64)
+            return
+        }
+        // Case C4d: UE4 `UPrimitiveComponent::GetCollisionObjectType()` is virtual slot `0x4f0`.
+        if slot == 0x4f0i64 && r.is_class_ptr(mut pl, rcx, "UPrimitiveComponent", 0u32) {
+            let args = Vec.new<u32>()
+            args.push(rcx)
+            s.calls.push(CallRecord.simple(">UPrimitiveComponent::GetCollisionObjectType", args))
+            let lf = LeafDef { at: 0x3e1u32 * 8u32, width: 8u32, kind: "byte", to: "", paths: [".ObjectType"] }
+            let base_sym = match r.resolve_ptr(rcx) { .Some(p) => p.0, .None => r.arena.intern_sym("comp_${r.arena.nodes.len()}") }
+            let lid = r.intern_leaf(base_sym, "UPrimitiveComponent", lf)
+            let ot = r.arena.leaf(8u32, base_sym, lid, false)
+            let ot64 = r.arena.zext(ot, 64u32)
+            s.set_reg(mut r.arena, REG_RAX, ot64)
+            return
         }
         // Case C5: `TAutoConsoleVariable<T>` global `.data`/`.bss` pointer dereferenced through
         // `IConsoleVariable::GetInt()` (`0x60`) or `IConsoleVariable::GetFloat()` (`0x68`).
@@ -2637,7 +2663,11 @@ pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, m
                     "leaf_${r.leaf_meta[leaf_id.to_u64()].obj_class}"
                 } else { "leaf" }
             }
-            .Ite { .. } => "ite"
+            .Ite { t, f, .. } => {
+                let tt = match r.resolve_ptr(t) { .Some(p) => r.base_kinds.lookup(p.0) ?? r.arena.sym_str(p.0), .None => "none" }
+                let ft = match r.resolve_ptr(f) { .Some(p) => r.base_kinds.lookup(p.0) ?? r.arena.sym_str(p.0), .None => "none" }
+                "ite(${tt},${ft})"
+            }
             .Cat { .. } => "cat"
             _ => "other"
         }
@@ -3329,8 +3359,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         let item_sym = r.arena.intern_sym("found_item_${id_num}")
         if !r.base_kinds.contains(item_sym) { r.base_kinds.insert(item_sym, "UPrimalItem") }
         let item_ptr = r.arena.ptr_sym(item_sym, 0i64)
-        let pred_sym = r.arena.intern_sym("pred_item_found_${id_num}")
-        let found_cond = r.arena.named(pred_sym, "pred_item_found_${id_num}")
+        let found_cond = r.arena.named(64u32, "pred_item_found_${id_num}")
         let found_b = r.arena.ext(found_cond, 0u32, 1u32)
         let z64 = r.arena.const_u64(0u64, 64u32)
         let res = r.arena.ite(found_b, item_ptr, z64)
@@ -3339,6 +3368,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
     }
     if cname == "USkinnedMeshComponent::ShouldUpdateTransform"
         || cname == "USkeletalMeshComponent::ShouldUpdateTransform"
+        || cname == "UPrimitiveComponent::AreAllCollideableDescendantsRelative"
         || cname == "APawn::IsLocallyControlledByPlayer"
         || cname == "APlayerController::IsLocalPlayerController"
         || cname == "APlayerController::IsLocalController"
@@ -3350,11 +3380,12 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         let id_num = r.arena.nodes.len()
         let p_name = if cname == "USkinnedMeshComponent::ShouldUpdateTransform" || cname == "USkeletalMeshComponent::ShouldUpdateTransform" {
             "pred_should_update_transform_${id_num}"
+        } else if cname == "UPrimitiveComponent::AreAllCollideableDescendantsRelative" {
+            "pred_all_collideable_relative_${id_num}"
         } else {
             "pred_is_local_${id_num}"
         }
-        let pred_sym = r.arena.intern_sym(p_name.clone())
-        let pred_v = r.arena.named(pred_sym, p_name)
+        let pred_v = r.arena.named(64u32, p_name)
         s.set_reg(mut r.arena, REG_RAX, pred_v)
         return true
     }
@@ -3557,8 +3588,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.calls.push(CallRecord.simple(">${cname}", args))
         let id_num = r.arena.nodes.len()
         let p_name = "pred_class_key_valid_${id_num}"
-        let pred_sym = r.arena.intern_sym(p_name.clone())
-        let pred_v = r.arena.named(pred_sym, p_name)
+        let pred_v = r.arena.named(64u32, p_name)
         s.set_reg(mut r.arena, REG_RAX, pred_v)
         return true
     }
