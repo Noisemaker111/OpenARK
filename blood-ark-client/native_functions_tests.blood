@@ -181,4 +181,15 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
     blood_ark_functions.u_overlay_slot_set_horizontal_alignment(mut osl, 1u64, heard)
     blood_ark_functions.u_overlay_slot_set_vertical_alignment(mut osl, 2u64, heard)
     assert osl.horizontal_alignment == 1u8 && osl.vertical_alignment == 2u8
+
+    assert blood_ark_functions.u_panel_widget_get_children_count(blood_ark_functions.Nl_UPanelWidget { slots_count: 5i32 }, heard) == 5i32
+    let tb = blood_ark_functions.Nl_UTextBlock {}
+    blood_ark_functions.u_text_block_set_font_draw_scalar(mut tb, std.f32.to_bits(1.5f32).to_u64(), heard)
+    assert tb.font_font_draw_scalar == 1.5f32 && tb.widget_style_font_font_draw_scalar == 1.5f32
+    let sw = blood_ark_functions.Nl_UWidgetSwitcher {}
+    blood_ark_functions.u_widget_switcher_set_active_widget_index(mut sw, 3u64, heard)
+    assert sw.active_widget_index == 3i32
+    let brd = blood_ark_functions.Nl_UBorder {}
+    blood_ark_functions.u_border_set_horizontal_alignment(mut brd, 2u64, heard)
+    assert brd.horizontal_alignment == 2u8
 }

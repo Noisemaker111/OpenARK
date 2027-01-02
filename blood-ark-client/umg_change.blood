@@ -93,7 +93,11 @@ pub fn UmgDocument.set_render_pivot(mut doc: UmgDocument, id: u64, x: f32, y: f3
 pub fn UmgDocument.set_clip_children(mut doc: UmgDocument, id: u64, yes: bool) { doc.nodes[id].clip_children = yes }
 
 /// @derived UPanelWidget::GetChildrenCount, UWidgetSwitcher::GetNumWidgets (ShooterGame.pdb)
-pub fn UmgDocument.children_count(doc: UmgDocument, id: u64) -> i32 { doc.nodes[id].children.len().to_i32() }
+pub fn UmgDocument.children_count(doc: UmgDocument, id: u64) -> i32 {
+    let panel = blood_ark_functions.Nl_UPanelWidget { slots_count: doc.nodes[id].children.len().to_i32() }
+    let heard = blood_ark_functions.Heard {}
+    blood_ark_functions.u_panel_widget_get_children_count(panel, heard)
+}
 
 /// Takes the child at that place out of its panel, and says whether there was one.
 /// @derived UPanelWidget::RemoveChildAt, UPanelWidget::RemoveChild (ShooterGame.pdb)
@@ -285,7 +289,10 @@ pub fn UmgDocument.set_content_color(mut doc: UmgDocument, id: u64, c: UmgColor)
 /// How large a text's letters are drawn, as a part of its font's.
 /// @derived UTextBlock::SetFontDrawScalar (ShooterGame.pdb)
 pub fn UmgDocument.set_font_scalar(mut doc: UmgDocument, id: u64, v: f32) {
-    doc.nodes[id].font.draw_scalar = v
+    let tb = blood_ark_functions.Nl_UTextBlock {}
+    let heard = blood_ark_functions.Heard {}
+    blood_ark_functions.u_text_block_set_font_draw_scalar(mut tb, std.f32.to_bits(v).to_u64(), heard)
+    doc.nodes[id].font.draw_scalar = tb.font_font_draw_scalar
     doc.nodes[id].font.has_draw_scalar = true
 }
 
@@ -317,7 +324,11 @@ pub fn UmgDocument.slider_value(doc: UmgDocument, id: u64) -> f32 { doc.nodes[id
 
 /// @derived UWidgetSwitcher::SetActiveWidgetIndex (ShooterGame.pdb)
 pub fn UmgDocument.set_active_child(mut doc: UmgDocument, id: u64, k: i32) {
-    doc.nodes[id].active_widget_index = std.num.clamp(k, 0i32, std.num.max(doc.children_count(id) - 1i32, 0i32))
+    let clamped = std.num.clamp(k, 0i32, std.num.max(doc.children_count(id) - 1i32, 0i32))
+    let sw = blood_ark_functions.Nl_UWidgetSwitcher {}
+    let heard = blood_ark_functions.Heard {}
+    blood_ark_functions.u_widget_switcher_set_active_widget_index(mut sw, clamped.to_u32().to_u64(), heard)
+    doc.nodes[id].active_widget_index = sw.active_widget_index
 }
 
 /// @derived UWidgetSwitcher::GetActiveWidgetIndex (ShooterGame.pdb)
@@ -529,8 +540,13 @@ pub fn UmgDocument.set_checked(mut doc: UmgDocument, id: u64, state: u32) {
 
 /// @derived UBorder::SetHorizontalAlignment (ShooterGame.pdb)
 pub fn UmgDocument.set_inside_h_align(mut doc: UmgDocument, id: u64, a: UmgHAlign) {
-    doc.nodes[id].content_h_align = a
-    if !doc.nodes[id].children.is_empty() { doc.nodes[doc.nodes[id].children[0]].slot.h_align = a }
+    let raw = match a { .Fill => 0u64, .Left => 1u64, .Center => 2u64, .Right => 3u64 }
+    let border = blood_ark_functions.Nl_UBorder {}
+    let heard = blood_ark_functions.Heard {}
+    blood_ark_functions.u_border_set_horizontal_alignment(mut border, raw, heard)
+    let out = match border.horizontal_alignment { 1u8 => UmgHAlign.Left, 2u8 => UmgHAlign.Center, 3u8 => UmgHAlign.Right, _ => UmgHAlign.Fill }
+    doc.nodes[id].content_h_align = out
+    if !doc.nodes[id].children.is_empty() { doc.nodes[doc.nodes[id].children[0]].slot.h_align = out }
 }
 
 /// Whether the pad's stick may go from an element to another panel: no canvas around it says no.
