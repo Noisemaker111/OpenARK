@@ -152,4 +152,15 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
     let ssl = blood_ark_functions.SSlider {}
     sl.set_value(0.75f32, mut ssl, mut heard)
     assert sl.value == 0.75f32
+
+    let bget = blood_ark_functions.SButton {
+        normal_image: 1u64, hover_image: 2u64, pressed_image: 3u64, disabled_image: 4u64,
+        b_is_hovered: true, b_is_pressed: false, b_enable_custom_disabled_style: true, enabled_state_value: true,
+    }
+    assert bget.get_border(mut heard) == 2u64
+    let cbget = blood_ark_functions.SCustomButtonWidget {
+        normal_image: 1u64, hover_image: 2u64, pressed_image: 3u64, disabled_image: 4u64,
+        b_is_toggle_button: true, b_is_toggled_on: true, enabled_state_value: true,
+    }
+    assert cbget.get_border(mut heard) == 3u64
 }

@@ -82,7 +82,18 @@ pub fn umg_canvas_parts(n: UmgWidgetNode, c: UmgCanvas, tint: UmgColor, content_
 fn umg_primal_button_brush(n: UmgWidgetNode) -> UmgBrush {
     let broken = n.item_durability <= 0.0f32 && n.item_durability >= 0.0f32
     if broken && n.primal is .Some(s) {
-        let b = if n.is_disabled && n.undimmed { s.broken_disabled.clone() } else if n.is_down() { s.broken_pressed.clone() } else if n.is_hovered { s.broken_hovered.clone() } else { s.broken_normal.clone() }
+        let cb = blood_ark_functions.SCustomButtonWidget {
+            normal_image: 1u64, hover_image: 2u64, pressed_image: 3u64, disabled_image: 4u64,
+            b_is_hovered: n.is_hovered,
+            b_is_pressed: n.is_pressed || n.is_selected,
+            b_is_toggle_button: n.live.toggles,
+            b_is_toggled_on: n.live.toggled,
+            b_enable_custom_disabled_style: n.undimmed,
+            enabled_state_value: !n.is_disabled,
+        }
+        let heard = blood_ark_functions.Heard {}
+        let slot = cb.get_border(mut heard)
+        let b = if slot == 4u64 { s.broken_disabled.clone() } else if slot == 3u64 { s.broken_pressed.clone() } else if slot == 2u64 { s.broken_hovered.clone() } else { s.broken_normal.clone() }
         if b.present && b.draw_as != .None { return b }
     }
     n.button_brush(!n.is_disabled)
@@ -91,9 +102,16 @@ fn umg_primal_button_brush(n: UmgWidgetNode) -> UmgBrush {
 /// The picture of a button's state.
 /// @derived SButton::GetBorder, SCustomButtonWidget::GetBorder (ShooterGame.pdb)
 fn UmgWidgetNode.button_brush(n: UmgWidgetNode, enabled: bool) -> UmgBrush {
-    if !enabled && n.undimmed { return n.brush_disabled.clone() }
-    if n.is_down() { return n.brush_pressed.clone() }
-    if n.is_hovered { n.brush_hovered.clone() } else { n.brush.clone() }
+    let btn = blood_ark_functions.SButton {
+        normal_image: 1u64, hover_image: 2u64, pressed_image: 3u64, disabled_image: 4u64,
+        b_is_hovered: n.is_hovered,
+        b_is_pressed: n.is_down(),
+        b_enable_custom_disabled_style: n.undimmed,
+        enabled_state_value: enabled,
+    }
+    let heard = blood_ark_functions.Heard {}
+    let slot = btn.get_border(mut heard)
+    if slot == 4u64 { n.brush_disabled.clone() } else if slot == 3u64 { n.brush_pressed.clone() } else if slot == 2u64 { n.brush_hovered.clone() } else { n.brush.clone() }
 }
 
 /// Turns what is on a canvas into what the graphics card draws, one over the other.
