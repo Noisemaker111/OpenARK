@@ -83,58 +83,8 @@ pub fn wire_hear(class: str, mut r: ClientBitReader, buf: [u8], mut known: WireI
     .Some(call.read_body(raw.view_of(), bits, mut known)?)
 }
 
-/// Reads the craft queue call in ARK's five-field `FItemCraftQueueEntry` layout or the legacy
-/// three-field layout emitted by the frozen `52e73ab41` server fixtures. Both layouts end exactly at
-/// the call boundary, so only one parse consumes every bit.
-fn read_craft_queue_call(call: WireCall, raw: [u8], bits: u64, known: WireItems) -> Option<WireHeard> {
-    let current: Option<WireHeard> = try { .Some(parse_craft_queue_call(call.clone(), raw, bits, known.clone(), false)?) } catch { ClientNetError { .. } => .None }
-    if current is .Some(heard) { return .Some(heard) }
-    let legacy: Option<WireHeard> = try { .Some(parse_craft_queue_call(call, raw, bits, known, true)?) } catch { ClientNetError { .. } => .None }
-    legacy
-}
-
-fn parse_craft_queue_call(call: WireCall, raw: [u8], bits: u64, known: WireItems, legacy: bool) -> WireHeard fails { ClientNetError } {
-    let r = ClientBitReader.new(bits)
-    let words = Vec.new<WireValue>()
-    for word in call.words {
-        if word.ty.kind != WireKind.Bit && !r.read_bit(raw)? {
-            words.push(word.ty.nothing())
-            continue
-        }
-        if word.ty.kind == WireKind.List && word.ty.parts[0].ty.group == "ItemCraftQueueEntry" {
-            let count = r.read_u16(raw)?.to_u64()
-            if count > r.bits_left() { fail ClientNetError { detail: "a craft queue of $count does not fit what is left" } }
-            let list = wire_group([])
-            let et = word.ty.parts[0].ty.clone()
-            for _ in 0u64..count {
-                if legacy {
-                    let id = wire_pair(r.read_u32(raw)?, r.read_u32(raw)?)
-                    let quantity = wire_whole(r.read_u32(raw)?.to_i32())
-                    let repair = wire_bit(r.read_bit(raw)?)
-                    let entry = et.nothing()
-                    entry.parts[et.at("ItemID")] = id
-                    entry.parts[et.at("Quantity")] = quantity
-                    entry.parts[et.at("bIsRepair")] = repair
-                    list.parts.push(entry)
-                } else {
-                    list.parts.push(et.read(mut r, raw, known.clone())?)
-                }
-            }
-            words.push(list)
-        } else {
-            words.push(word.ty.read(mut r, raw, known.clone())?)
-        }
-    }
-    if !r.at_end() { fail ClientNetError { detail: "craft queue call has ${r.bits_left()} bits more than its words" } }
-    WireHeard { call: call.clone(), words }
-}
-
 /// Class defaults affect item serialization on both native and Blueprint calls.
 fn WireCall.read_body(call: WireCall, raw: [u8], bits: u64, mut known: WireItems) -> WireHeard fails { ClientNetError } {
-    if call.name == "ClientUpdateInventoryCraftQueue" {
-        let compat = read_craft_queue_call(call.clone(), raw, bits, known.clone())
-        if compat is .Some(heard) { return heard }
-    }
     let new = call.new_item(raw, bits, known)
     if new is .Some(object) {
         let ways = Vec.new<WireHeard>()

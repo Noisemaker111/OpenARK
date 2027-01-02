@@ -2157,9 +2157,9 @@ pub fn decode_server_client_rpc_block_with_cache(
                     item_id2: id.parts[1].n.to_u32(),
                     quantity: waiting,
                     is_repair: e.parts[et.at("bIsRepair")].n != 0u64,
-                    ignore_inventory_requirement: e.parts[et.at("bIgnoreInventoryRequirement")].n != 0u64,
-                    repair_percentage: e.parts[et.at("RepairPercentage")].f32(),
-                    repair_speed_multiplier: e.parts[et.at("RepairSpeedMultiplier")].f32(),
+                    ignore_inventory_requirement: false,
+                    repair_percentage: 0.0f32,
+                    repair_speed_multiplier: 1.0f32,
                 })
             }
             if events.is_remote(inv) {

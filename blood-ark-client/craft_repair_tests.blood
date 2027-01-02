@@ -25,7 +25,7 @@ priv fn rep_synth_doc() -> UmgDocument {
 
 fn rep_abs_close(a: f32, b: f32) -> bool { std.f32.abs(a - b) < 0.0005f32 }
 
-test "craft queue wire round trip preserves all five ItemCraftQueueEntry fields and UI row values" {
+test "craft queue wire round trip matches stock three-field ItemCraftQueueEntry layout" {
     let cache = craft_guid_cache()
     let ev = LiveRpcEvents.empty()
     ev.note_own_inventory(7689u32)
@@ -34,20 +34,14 @@ test "craft queue wire round trip preserves all five ItemCraftQueueEntry fields 
         .None => { assert false; return }
     }
     let et = wire_type("{ItemCraftQueueEntry}")
-    assert et.parts.len() == 6u64
+    assert et.parts.len() == 3u64
     assert et.at("ItemID") == 0u64 && et.parts[0u64].place == 0u32
     assert et.at("Quantity") == 1u64 && et.parts[1u64].place == 8u32
     assert et.at("bIsRepair") == 2u64 && et.parts[2u64].place == 12u32
-    assert et.at("bIgnoreInventoryRequirement") == 3u64 && et.parts[3u64].place == 13u32
-    assert et.at("RepairPercentage") == 4u64 && et.parts[4u64].place == 16u32
-    assert et.at("RepairSpeedMultiplier") == 5u64 && et.parts[5u64].place == 20u32
     let entry = et.nothing()
     entry.parts[et.at("ItemID")] = wire_pair(65537u32, 9u32)
     entry.parts[et.at("Quantity")] = wire_whole(3i32)
     entry.parts[et.at("bIsRepair")] = wire_bit(true)
-    entry.parts[et.at("bIgnoreInventoryRequirement")] = wire_bit(true)
-    entry.parts[et.at("RepairPercentage")] = wire_float(0.625f32)
-    entry.parts[et.at("RepairSpeedMultiplier")] = wire_float(2.5f32)
     let params = ClientBitWriter.new()
     call.write(mut params, [wire_object(7689u32), wire_group([entry])], WireItems.none())?
     let rpc = ClientBitWriter.new()
@@ -59,16 +53,16 @@ test "craft queue wire round trip preserves all five ItemCraftQueueEntry fields 
     assert ev.craft_queue_entries.len() == 1u64
     let e = ev.craft_queue_entries[0]
     assert e.item_id1 == 65537u32 && e.item_id2 == 9u32 && e.quantity == 3u32 && e.is_repair
-    assert e.ignore_inventory_requirement && rep_abs_close(e.repair_percentage, 0.625f32)
-    assert rep_abs_close(e.repair_speed_multiplier, 2.5f32)
+    assert !e.ignore_inventory_requirement && e.repair_percentage == 0.0f32
+    assert rep_abs_close(e.repair_speed_multiplier, 1.0f32)
     let ui = build_inventory_ui_state(
         "Survivor", "TheIsland", true, ReplicatedPlayerStatus.default_empty(), ev,
         [], 1u32, 0u64, .None, "", 12.0f32,
     )
     assert ui.craft_queue.len() == 1u64
     let row = ui.craft_queue[0]
-    assert row.is_repair && row.ignore_inventory_requirement && row.waiting == 3u32
-    assert rep_abs_close(row.repair_percentage, 0.625f32) && rep_abs_close(row.repair_speed_multiplier, 2.5f32)
+    assert row.is_repair && !row.ignore_inventory_requirement && row.waiting == 3u32
+    assert row.repair_percentage == 0.0f32 && rep_abs_close(row.repair_speed_multiplier, 1.0f32)
 }
 
 test "synchronized world time and status crafting speed drive original get_crafting_percent progress" {
