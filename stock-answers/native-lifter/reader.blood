@@ -3798,6 +3798,37 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || (cname == "APrimalStructure::GetPlacingGroundLocation" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
         || (cname == "APrimalStructure::GetSnapToLocation" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
         || (cname == "UUI_HostSession::UpdateSettings" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname.starts_with("TArray<") && cname.ends_with("::operator=") && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname.starts_with("TArray<") && cname.contains("::FindByPredicate<") && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname.starts_with("TSet<") && cname.contains("::Emplace<") && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname.starts_with("TFunction<") && cname.contains("::TFunction<"))
+        || (cname.starts_with("TBaseDelegate") && cname.contains("::Bind"))
+        || (cname.starts_with("TOctree<") && cname.contains("::AdvanceToNextIntersectingElement") && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || cname == "FPaths::FileExists"
+        || cname == "FCanvas::GetBatchedElements"
+        || cname == "SetBlendState"
+        || cname == "SWidget::OnControllerAnalogValueChanged"
+        || (cname == "UUI_HostSession::GetNumericValue" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "UUI_Cooking::GetLocalInventoryComp" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "APrimalStructure::CanBePainted" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "APrimalDinoCharacter::GetDinoColor" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "UPrimalLocalProfile::HasSeenGen2Intro" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "APlayerController::BuildInputStack" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "UUI_PreviewWidget::DoZoom" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "AShooterCharacter::CheckAndHandleBasedPlayersBeingPushedThroughWalls" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "UPrimalCharacterStatusComponent::DrawLocalPlayerHUD" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || cname == "FComponentReregisterContextBase::UnRegister"
+        || (cname.starts_with("AActor::GetComponents<") && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "UEngine::GetGamePlayers" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "UEngine::GetFirstGamePlayer" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "UShooterGameViewportClient::ValidateInput" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "UUI_HostSession::GetIntNumericValue" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "UUI_HostSession::RefreshSettings" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || cname == "UGameplayStatics::SpawnEmitterAtLocation"
+        || cname == "AActor::MulticastDrawDebugCapsule_Implementation"
+        || (cname.starts_with("TAttribute<") && cname.contains("::TAttribute<"))
+        || cname == "UE4Function_Private::FFunctionStorage::GetBoundObject"
+        || (cname == "USkeletalMeshComponent::FillSpaceBases" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
         || cname == "AShooterGameMode::IsTribeWar"
         || cname == "LegacyShaderPlatformToShaderFormat"
         || cname == "APrimalCharacter::IsSubmerged"

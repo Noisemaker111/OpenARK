@@ -185,3 +185,21 @@ test "emit_typed_fn emits program global leaves as program fields instead of thi
     assert(src.contains("program.f_0x4ba658c"))
     assert(!src.contains("this.f_0x4ba658c"))
 }
+
+test "mark_promoted_refs and rewrite_promoted_refs handle string interpolation and skip literals" {
+    let var_stage = Map.new<str, u64>()
+    var_stage.insert("v10", 0u64)
+    var_stage.insert("b20", 1u64)
+    var_stage.insert("v30", 1u64)
+    let promoted = Set.new<str>()
+    let code = "if heard.on && b20 { heard.call(\">Foo::v10($${heard.thing(v10)},$${this.v10})\") }"
+    mark_promoted_refs(code, 2u64, var_stage, mut promoted)
+    assert(promoted.contains("v10"))
+    assert(promoted.contains("b20"))
+    assert(!promoted.contains("v30"))
+    let out = rewrite_promoted_refs(code, 2u64, var_stage, promoted)
+    assert(out.contains("&& st.b20"))
+    assert(out.contains(">Foo::v10("))
+    assert(out.contains("heard.thing(st.v10)"))
+    assert(out.contains("this.v10"))
+}

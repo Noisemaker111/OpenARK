@@ -125,7 +125,7 @@ fn write_line(s: str) needs { std.sys.Stdio } {
 /// when the dynamic state joins would exceed the arena guard or budget.
 fn lift_function_with_fallback(pe: PeImage, syms: SymbolTable, mut pl: Places, sig: FnSig, emit_name: str, code: [u8], start: u64) -> Result<(SymReader, LiftedFunction), LiftError> {
     let r = SymReader.new()
-    r.max_insns = 100000u64
+    r.max_insns = 250000u64
     let first: Result<LiftedFunction, LiftError> = try {
         let lifted = r.lift_function_full(pe, syms, mut pl, true, sig.clone(), emit_name.clone(), code, start)?
         if r.arena.nodes.len() > 524288u64 {
@@ -334,9 +334,9 @@ pub fn main() -> u8 {
                     report.push(report_row(name, family, "stop", if cols.len() == 1u64 { "missing or ambiguous symbol, supply RVA and size" } else { "invalid target row" }))
                     continue
                 }
-                if size > 65536u64 {
+                if size > 262144u64 {
                     stop_cnt += 1u64
-                    report.push(report_row(name, family, "stop", "function exceeds 65536 bytes"))
+                    report.push(report_row(name, family, "stop", "function exceeds 262144 bytes"))
                     continue
                 }
                 let .Some(code) = pe.read_rva(rva, size) else {

@@ -82,6 +82,130 @@ fn count_refs(arena: ExprArena, root: u32, mut counts: Map<u32, u32>, mut order:
     }
 }
 
+fn is_ident_byte(b: u8) -> bool {
+    (b >= 97u8 && b <= 122u8) || (b >= 65u8 && b <= 90u8) || (b >= 48u8 && b <= 57u8) || b == 95u8
+}
+
+fn is_digit_byte(b: u8) -> bool {
+    b >= 48u8 && b <= 57u8
+}
+
+/// Scans Blood code (including `${...}` interpolations inside string literals, while skipping literal text
+/// and member accesses after `.`) for standalone `v<N>` / `b<N>` tokens and inserts any token present in
+/// `var_stage` with stage `< cur_stg` into `promoted`.
+fn mark_promoted_refs(code: str, cur_stg: u64, var_stage: Map<str, u64>, mut promoted: Set<str>) {
+    let b = std.bytes.of_str(code)
+    let v = b.view_of()
+    let n = v.len()
+    let i = 0u64
+    let in_str = false
+    let interp_depth = 0u32
+    while i < n {
+        let c = v[i]
+        if in_str && interp_depth == 0u32 {
+            if c == 92u8 && i + 1u64 < n { i += 2u64; continue }
+            if c == 36u8 && i + 1u64 < n && v[i + 1u64] == 123u8 {
+                interp_depth = 1u32
+                i += 2u64
+                continue
+            }
+            if c == 34u8 { in_str = false }
+            i += 1u64
+            continue
+        }
+        if in_str && interp_depth > 0u32 {
+            if c == 123u8 { interp_depth += 1u32; i += 1u64; continue }
+            if c == 125u8 { interp_depth -= 1u32; i += 1u64; continue }
+        } else if c == 34u8 {
+            in_str = true
+            i += 1u64
+            continue
+        }
+        if (c == 118u8 || c == 98u8) && (i == 0u64 || (!is_ident_byte(v[i - 1u64]) && v[i - 1u64] != 46u8)) {
+            let j = i + 1u64
+            while j < n && is_digit_byte(v[j]) { j += 1u64 }
+            if j > i + 1u64 && (j == n || !is_ident_byte(v[j])) {
+                let tok = std.text.from_utf8_slice(v[i..j]) catch { _ => "" }
+                if !tok.is_empty() {
+                    if var_stage.lookup(tok.clone()) is .Some(ds) {
+                        if ds < cur_stg {
+                            let _ = promoted.insert(tok)
+                        }
+                    }
+                }
+                i = j
+                continue
+            }
+        }
+        i += 1u64
+    }
+}
+
+/// Rewrites standalone `v<N>` / `b<N>` tokens (including `${...}` interpolations inside string literals,
+/// while skipping literal text and member accesses after `.`) that belong to `promoted` with
+/// `var_stage[tok] < cur_stg` to `st.<tok>`.
+fn rewrite_promoted_refs(code: str, cur_stg: u64, var_stage: Map<str, u64>, promoted: Set<str>) -> str {
+    let b = std.bytes.of_str(code)
+    let v = b.view_of()
+    let n = v.len()
+    let out = std.bytes.Bytes.with_capacity(n + 256u64)
+    let i = 0u64
+    let in_str = false
+    let interp_depth = 0u32
+    while i < n {
+        let c = v[i]
+        if in_str && interp_depth == 0u32 {
+            out.push_byte(c)
+            if c == 92u8 && i + 1u64 < n {
+                out.push_byte(v[i + 1u64])
+                i += 2u64
+                continue
+            }
+            if c == 36u8 && i + 1u64 < n && v[i + 1u64] == 123u8 {
+                out.push_byte(v[i + 1u64])
+                interp_depth = 1u32
+                i += 2u64
+                continue
+            }
+            if c == 34u8 { in_str = false }
+            i += 1u64
+            continue
+        }
+        if in_str && interp_depth > 0u32 {
+            if c == 123u8 { interp_depth += 1u32; out.push_byte(c); i += 1u64; continue }
+            if c == 125u8 { interp_depth -= 1u32; out.push_byte(c); i += 1u64; continue }
+        } else if c == 34u8 {
+            in_str = true
+            out.push_byte(c)
+            i += 1u64
+            continue
+        }
+        if (c == 118u8 || c == 98u8) && (i == 0u64 || (!is_ident_byte(v[i - 1u64]) && v[i - 1u64] != 46u8)) {
+            let j = i + 1u64
+            while j < n && is_digit_byte(v[j]) { j += 1u64 }
+            if j > i + 1u64 && (j == n || !is_ident_byte(v[j])) {
+                let tok = std.text.from_utf8_slice(v[i..j]) catch { _ => "" }
+                let do_prefix = false
+                if !tok.is_empty() && promoted.contains(tok.clone()) {
+                    if var_stage.lookup(tok.clone()) is .Some(ds) {
+                        if ds < cur_stg { do_prefix = true }
+                    }
+                }
+                if do_prefix {
+                    out.push_str("st.${tok}")
+                } else {
+                    out.push_str(tok)
+                }
+                i = j
+                continue
+            }
+        }
+        out.push_byte(c)
+        i += 1u64
+    }
+    out.to_str() catch { _ => code }
+}
+
 fn is_raw_leaf(arena: ExprArena, id: u32) -> bool {
     match arena.nodes[id.to_u64()].op {
         .Leaf { leaf_id, .. } => leaf_id >= 0x80000000u32
@@ -873,20 +997,25 @@ pub fn emit_typed_fn(
                 if rhs_check == "${prefix}.${fname}" { continue }
                 let sub_bclass = extra_types.lookup(prefix.clone()) ?? ""
                 if !sub_bclass.is_empty() {
-                    let sub_fields = mp.fields.lookup(sub_bclass.clone()) ?? Vec.new<FieldSpec>()
-                    let has_sf = false
-                    let sfi = 0u64
-                    while sfi < sub_fields.len() {
-                        if sub_fields[sfi].name == fname { has_sf = true; break }
-                        sfi += 1u64
+                    if sub_bclass == bclass {
+                        if !seen_names.contains(fname.clone()) {
+                            let _ = seen_names.insert(fname.clone())
+                            existing_kinds.insert(fname.clone(), fkind.clone())
+                            existing.push(FieldSpec { off: b0, width: lf.width, name: fname.clone(), kind: fkind.clone() })
+                        }
+                    } else {
+                        let sub_fields = mp.fields.lookup(sub_bclass.clone()) ?? Vec.new<FieldSpec>()
+                        let has_sf = false
+                        let sfi = 0u64
+                        while sfi < sub_fields.len() {
+                            if sub_fields[sfi].name == fname { has_sf = true; break }
+                            sfi += 1u64
+                        }
+                        if !has_sf {
+                            sub_fields.push(FieldSpec { off: b0, width: lf.width, name: fname.clone(), kind: fkind.clone() })
+                            mp.fields.insert(sub_bclass.clone(), sub_fields)
+                        }
                     }
-                    if !has_sf {
-                        sub_fields.push(FieldSpec { off: b0, width: lf.width, name: fname.clone(), kind: fkind.clone() })
-                        mp.fields.insert(sub_bclass.clone(), sub_fields)
-                    }
-                }
-                if !seen_names.contains(fname.clone()) && bclass == (extra_types.lookup(prefix.clone()) ?? "") {
-                    let _ = seen_names.insert(fname.clone());
                 }
                 extra_write_specs.push((prefix.clone(), fname.clone(), fkind.clone(), fval))
                 write_fvals.push(fval)
@@ -1017,18 +1146,43 @@ pub fn emit_typed_fn(
     }
     let sig_params = std.text.join(param_decls, ", ")
 
+    let ro_param_decls = Vec.new<str>()
+    let ro_arg_names = Vec.new<str>()
+    ro_param_decls.push("this: ${this_ty}")
+    ro_arg_names.push("this")
+    if used_reg_args.contains("arg1") { ro_param_decls.push("arg1: u64"); ro_arg_names.push("arg1") }
+    if used_reg_args.contains("arg2") { ro_param_decls.push("arg2: u64"); ro_arg_names.push("arg2") }
+    if used_reg_args.contains("arg3") { ro_param_decls.push("arg3: u64"); ro_arg_names.push("arg3") }
+    if used_reg_args.contains("xmm0") { ro_param_decls.push("xmm0: u64"); ro_arg_names.push("xmm0") }
+    if used_reg_args.contains("xmm1") { ro_param_decls.push("xmm1: u64"); ro_arg_names.push("xmm1") }
+    if used_reg_args.contains("xmm2") { ro_param_decls.push("xmm2: u64"); ro_arg_names.push("xmm2") }
+    if used_reg_args.contains("xmm3") { ro_param_decls.push("xmm3: u64"); ro_arg_names.push("xmm3") }
+    let repi = 0u64
+    while repi < extra_params.len() {
+        let (epn, ept) = extra_params[repi].clone()
+        ro_param_decls.push("${epn}: ${ept}")
+        ro_arg_names.push(epn)
+        repi += 1u64
+    }
+    let rnpi = 0u64
+    while rnpi < named_ptrs.len() {
+        let (npn, _) = named_ptrs[rnpi].clone()
+        ro_param_decls.push("${npn}: u64")
+        ro_arg_names.push(npn)
+        rnpi += 1u64
+    }
+    if has_program_leaf && !extra_types.contains("program") {
+        ro_param_decls.push("program: ArkProgram")
+        ro_arg_names.push("program")
+    }
+    let rlvi = 0u64
+    while rlvi < loop_vars.len() {
+        ro_param_decls.push("${loop_vars[rlvi]}: u64")
+        ro_arg_names.push(loop_vars[rlvi].clone())
+        rlvi += 1u64
+    }
+
     let out = std.bytes.Bytes.with_capacity(512u64)
-    out.push_str("/// @derived pure-blood ${lifted.name}\n")
-    if is_void {
-        out.push_str("pub fn ${fn_name}(${sig_params}) {\n")
-    } else {
-        out.push_str("pub fn ${fn_name}(${sig_params}) -> ${ret_kind} {\n")
-    }
-    let lvi = 0u64
-    while lvi < loop_vars.len() {
-        out.push_str("    let ${loop_vars[lvi]}: u64 = 0u64\n")
-        lvi += 1u64
-    }
     w.size = 0u64
     let next_tmp = 1u32
     let depths = Map.new<u32, u32>()
@@ -1127,17 +1281,51 @@ pub fn emit_typed_fn(
         }
         depths.insert(nid, d)
     }
+    // Build level-ordered `let` batches (each batch up to 40 nodes from the same level).
+    let batches = Vec.new<Vec<u32>>()
     let lvl_i = 1u32
     while lvl_i <= max_lvl {
         let lst = by_level.lookup(lvl_i) ?? Vec.new<u32>()
         let off = 0u64
         while off < lst.len() {
             let end = if off + 40u64 < lst.len() { off + 40u64 } else { lst.len() }
-            let names = Vec.new<str>()
-            let exprs = Vec.new<str>()
+            let batch = Vec.new<u32>()
             let k = off
             while k < end {
-                let nid = lst[k]
+                batch.push(lst[k])
+                k += 1u64
+            }
+            if !batch.is_empty() { batches.push(batch) }
+            off = end
+        }
+        lvl_i += 1u32
+    }
+
+    let SPLIT_STAGE_LETS = 100u64
+    let SPLIT_STAGE_CALLS = 180u64
+    let need_split = batches.len() > SPLIT_STAGE_LETS || lifted.calls.len() > SPLIT_STAGE_CALLS
+
+    if !need_split {
+        out.push_str("/// @derived pure-blood ${lifted.name}\n")
+        if is_void {
+            out.push_str("pub fn ${fn_name}(${sig_params}) {\n")
+        } else {
+            out.push_str("pub fn ${fn_name}(${sig_params}) -> ${ret_kind} {\n")
+        }
+        let lvi = 0u64
+        while lvi < loop_vars.len() {
+            out.push_str("    let ${loop_vars[lvi]}: u64 = 0u64\n")
+            lvi += 1u64
+        }
+        let bi = 0u64
+        while bi < batches.len() {
+            let batch = batches[bi].clone()
+            bi += 1u64
+            let names = Vec.new<str>()
+            let exprs = Vec.new<str>()
+            let k = 0u64
+            while k < batch.len() {
+                let nid = batch[k]
                 k += 1u64
                 let nw = arena.width(nid)
                 w.size = 0u64
@@ -1168,16 +1356,310 @@ pub fn emit_typed_fn(
                 let ejoin = std.text.join(exprs, ", ")
                 out.push_str("    let (${njoin}) = (${ejoin})\n")
             }
-            off = end
         }
-        lvl_i += 1u32
-    }
-    w.size = 0u64
-    let cstmts = emit_call_stmts(mut w, arena, lifted.calls.clone())?
-    let ci = 0u64
-    while ci < cstmts.len() {
-        out.push_str(cstmts[ci])
-        ci += 1u64
+        w.size = 0u64
+        let cstmts = emit_call_stmts(mut w, arena, lifted.calls.clone())?
+        let ci = 0u64
+        while ci < cstmts.len() {
+            out.push_str(cstmts[ci])
+            ci += 1u64
+        }
+    } else {
+        // 1. Emit each stage with plain local names `vN` / `bN`, tracking each var's defining stage and type.
+        let num_stages = if batches.is_empty() { 0u64 } else { (batches.len() + SPLIT_STAGE_LETS - 1u64) / SPLIT_STAGE_LETS }
+        let var_stage = Map.new<str, u64>()
+        let stage_defs = Vec.new<Vec<(str, str)>>()
+        let stage_raw = Vec.new<str>()
+        let si = 0u64
+        while si < num_stages {
+            let sbuf = std.bytes.Bytes.with_capacity(4096u64)
+            let s_start = si * SPLIT_STAGE_LETS
+            let s_end = if s_start + SPLIT_STAGE_LETS < batches.len() { s_start + SPLIT_STAGE_LETS } else { batches.len() }
+            let defs = Vec.new<(str, str)>()
+            let bi = s_start
+            while bi < s_end {
+                let batch = batches[bi].clone()
+                bi += 1u64
+                let names = Vec.new<str>()
+                let exprs = Vec.new<str>()
+                let k = 0u64
+                while k < batch.len() {
+                    let nid = batch[k]
+                    k += 1u64
+                    let nw = arena.width(nid)
+                    w.size = 0u64
+                    let expr_opt: Option<str> = if nw == 1u32 {
+                        try { .Some(w.b(arena, nid)?) } catch { _ => .None }
+                    } else {
+                        try { .Some(w.u(arena, nid)?) } catch { _ => .None }
+                    }
+                    match expr_opt {
+                        .Some(expr_s) => {
+                            let vname = if nw == 1u32 { "b${next_tmp}" } else { "v${next_tmp}" }
+                            let vkind = if nw == 1u32 { "bool" } else { "u${wide(nw)}" }
+                            next_tmp += 1u32
+                            names.push(vname.clone())
+                            exprs.push(expr_s)
+                            var_stage.insert(vname.clone(), si)
+                            defs.push((vname.clone(), vkind))
+                            if nw == 1u32 {
+                                w.named_b.insert(nid, vname)
+                            } else {
+                                w.named_u.insert(nid, vname)
+                            }
+                        }
+                        .None => {}
+                    }
+                }
+                if names.len() == 1u64 {
+                    sbuf.push_str("    let ${names[0u64]} = ${exprs[0u64]}\n")
+                } else if names.len() > 1u64 {
+                    let njoin = std.text.join(names, ", ")
+                    let ejoin = std.text.join(exprs, ", ")
+                    sbuf.push_str("    let (${njoin}) = (${ejoin})\n")
+                }
+            }
+            stage_defs.push(defs)
+            stage_raw.push(sbuf.to_str() catch { _ => "" })
+            si += 1u64
+        }
+
+        // 2. Emit calls, writes, and return expression with plain local names, then compute exact promoted set.
+        w.size = 0u64
+        let cstmts_raw = emit_call_stmts(mut w, arena, lifted.calls.clone())?
+        let write_stmts_raw = Vec.new<str>()
+        let wsi_p = 0u64
+        while wsi_p < write_specs.len() {
+            let (wfname, wfkind, wfval) = write_specs[wsi_p].clone()
+            wsi_p += 1u64
+            w.size = 0u64
+            let rhs_opt: Option<str> = try {
+                let rs = if wfkind == "f32" || wfkind == "f64" {
+                    w.f(arena, wfval)?
+                } else if wfkind == "bool" {
+                    let b1n = if arena.width(wfval) == 1u32 { wfval } else { arena.ext(wfval, 0u32, 1u32) }
+                    w.b(arena, b1n)?
+                } else if wfkind.starts_with("i") {
+                    w.s(arena, wfval)?
+                } else {
+                    w.u(arena, wfval)?
+                }
+                .Some(rs)
+            } catch { _ => .None }
+            if rhs_opt is .Some(rhs) {
+                let pfx = if wfname.contains("override") || wfname.contains("tolerance") || wfname.contains("epsilon") || wfname.contains("headroom") {
+                    "    // ${lifted.name}\n"
+                } else { "" }
+                write_stmts_raw.push("${pfx}    this.${wfname} = ${rhs}\n")
+            }
+        }
+        let ewsi_p = 0u64
+        while ewsi_p < extra_write_specs.len() {
+            let (prefix, wfname, wfkind, wfval) = extra_write_specs[ewsi_p].clone()
+            ewsi_p += 1u64
+            w.size = 0u64
+            let rhs_opt: Option<str> = try {
+                let rs = if wfkind == "f32" || wfkind == "f64" {
+                    w.f(arena, wfval)?
+                } else if wfkind == "bool" {
+                    let b1n = if arena.width(wfval) == 1u32 { wfval } else { arena.ext(wfval, 0u32, 1u32) }
+                    w.b(arena, b1n)?
+                } else if wfkind.starts_with("i") {
+                    w.s(arena, wfval)?
+                } else {
+                    w.u(arena, wfval)?
+                }
+                .Some(rs)
+            } catch { _ => .None }
+            if rhs_opt is .Some(rhs) {
+                write_stmts_raw.push("    ${prefix}.${wfname} = ${rhs}\n")
+            }
+        }
+        w.size = 0u64
+        let ret_s_raw = if is_void {
+            ""
+        } else if ret_kind == "f32" || ret_kind == "f64" {
+            w.f(arena, ret_node)?
+        } else if ret_kind == "bool" {
+            w.b(arena, ret_node)?
+        } else if ret_kind.starts_with("i") {
+            w.s(arena, ret_node)?
+        } else {
+            w.u(arena, ret_node)?
+        }
+
+        let promoted = Set.new<str>()
+        let msi = 0u64
+        while msi < stage_raw.len() {
+            mark_promoted_refs(stage_raw[msi], msi, var_stage, mut promoted)
+            msi += 1u64
+        }
+        let mci = 0u64
+        while mci < cstmts_raw.len() {
+            mark_promoted_refs(cstmts_raw[mci], num_stages, var_stage, mut promoted)
+            mci += 1u64
+        }
+        let mwi = 0u64
+        while mwi < write_stmts_raw.len() {
+            mark_promoted_refs(write_stmts_raw[mwi], num_stages, var_stage, mut promoted)
+            mwi += 1u64
+        }
+        if !is_void {
+            mark_promoted_refs(ret_s_raw, num_stages, var_stage, mut promoted)
+        }
+
+        // 3. Emit `priv struct NlS_<fn_name>` with every promoted variable.
+        let state_ty = "NlS_${fn_name}"
+        let state_fields = Vec.new<(str, str)>()
+        let fsi = 0u64
+        while fsi < stage_defs.len() {
+            let defs = stage_defs[fsi].clone()
+            let di = 0u64
+            while di < defs.len() {
+                let (vn, vk) = defs[di].clone()
+                if promoted.contains(vn.clone()) {
+                    state_fields.push((vn, vk))
+                }
+                di += 1u64
+            }
+            fsi += 1u64
+        }
+        let has_state = !state_fields.is_empty()
+        if has_state {
+            out.push_str("priv struct ${state_ty} {\n")
+            let sfi = 0u64
+            while sfi < state_fields.len() {
+                let (sfn, sfk) = state_fields[sfi].clone()
+                sfi += 1u64
+                out.push_str("    pub ${sfn}: ${sfk} = ${default_val_for_kind(sfk)}\n")
+            }
+            out.push_str("}\n\n")
+        }
+
+        // 4. Emit stage helper functions with earlier-stage promoted vars rewritten to `st.<tok>`.
+        let ro_p_joined = std.text.join(ro_param_decls, ", ")
+        let ro_a_joined = std.text.join(ro_arg_names, ", ")
+        let st_i = 0u64
+        while st_i < stage_raw.len() {
+            let st_param = if has_state { ", mut st: ${state_ty}" } else { "" }
+            out.push_str("priv fn ${fn_name}_s${st_i}(${ro_p_joined}${st_param}, heard: Heard) {\n")
+            let body = if has_state {
+                rewrite_promoted_refs(stage_raw[st_i].clone(), st_i, var_stage, promoted)
+            } else {
+                stage_raw[st_i].clone()
+            }
+            out.push_str(body)
+            let defs = stage_defs[st_i].clone()
+            let di = 0u64
+            while di < defs.len() {
+                let (vn, _) = defs[di].clone()
+                if promoted.contains(vn.clone()) {
+                    out.push_str("    st.${vn} = ${vn}\n")
+                }
+                di += 1u64
+            }
+            out.push_str("}\n\n")
+            st_i += 1u64
+        }
+
+        // 5. Emit call helpers with all promoted vars rewritten to `st.<tok>`.
+        let num_call_chunks = if cstmts_raw.len() > SPLIT_STAGE_CALLS {
+            (cstmts_raw.len() + SPLIT_STAGE_CALLS - 1u64) / SPLIT_STAGE_CALLS
+        } else {
+            0u64
+        }
+        let cci_s = 0u64
+        while cci_s < num_call_chunks {
+            let cs_start = cci_s * SPLIT_STAGE_CALLS
+            let cs_end = if cs_start + SPLIT_STAGE_CALLS < cstmts_raw.len() { cs_start + SPLIT_STAGE_CALLS } else { cstmts_raw.len() }
+            let st_param = if has_state { ", st: ${state_ty}" } else { "" }
+            out.push_str("priv fn ${fn_name}_c${cci_s}(${ro_p_joined}${st_param}, mut heard: Heard) {\n")
+            let k = cs_start
+            while k < cs_end {
+                let cs = if has_state {
+                    rewrite_promoted_refs(cstmts_raw[k].clone(), num_stages, var_stage, promoted)
+                } else {
+                    cstmts_raw[k].clone()
+                }
+                out.push_str(cs)
+                k += 1u64
+            }
+            out.push_str("}\n\n")
+            cci_s += 1u64
+        }
+
+        // 6. Emit public entry point calling stage helpers, call helpers, writes, and return.
+        out.push_str("/// @derived pure-blood ${lifted.name}\n")
+        if is_void {
+            out.push_str("pub fn ${fn_name}(${sig_params}) {\n")
+        } else {
+            out.push_str("pub fn ${fn_name}(${sig_params}) -> ${ret_kind} {\n")
+        }
+        let lvi = 0u64
+        while lvi < loop_vars.len() {
+            out.push_str("    let ${loop_vars[lvi]}: u64 = 0u64\n")
+            lvi += 1u64
+        }
+        if has_state {
+            out.push_str("    let st = ${state_ty} {}\n")
+        }
+        let call_si = 0u64
+        while call_si < stage_raw.len() {
+            let st_arg = if has_state { ", mut st" } else { "" }
+            out.push_str("    ${fn_name}_s${call_si}(${ro_a_joined}${st_arg}, heard)\n")
+            call_si += 1u64
+        }
+        if num_call_chunks > 0u64 {
+            let call_ci = 0u64
+            while call_ci < num_call_chunks {
+                let st_arg = if has_state { ", st" } else { "" }
+                out.push_str("    ${fn_name}_c${call_ci}(${ro_a_joined}${st_arg}, mut heard)\n")
+                call_ci += 1u64
+            }
+        } else {
+            let ci = 0u64
+            while ci < cstmts_raw.len() {
+                let cs = if has_state {
+                    rewrite_promoted_refs(cstmts_raw[ci].clone(), num_stages, var_stage, promoted)
+                } else {
+                    cstmts_raw[ci].clone()
+                }
+                out.push_str(cs)
+                ci += 1u64
+            }
+        }
+        let woi = 0u64
+        while woi < write_stmts_raw.len() {
+            let ws = if has_state {
+                rewrite_promoted_refs(write_stmts_raw[woi].clone(), num_stages, var_stage, promoted)
+            } else {
+                write_stmts_raw[woi].clone()
+            }
+            out.push_str(ws)
+            woi += 1u64
+        }
+        let param_sizes = Vec.new<u32>()
+        let psi = 0u64
+        while psi < sig.param_kinds.len() {
+            let pk = sig.param_kinds[psi].clone()
+            let sz = if pk == "bool" { 1u32 } else if pk == "i8" || pk == "u8" { 8u32 } else if pk == "i16" || pk == "u16" { 16u32 } else if pk == "i32" || pk == "u32" || pk == "f32" { 4u32 } else if pk == "i64" || pk == "u64" || pk == "f64" { 8u32 } else { pl.size_of(pk.clone()) catch { _ => 0u32 } }
+            param_sizes.push(sz)
+            psi += 1u64
+        }
+        if is_void {
+            out.push_str("}\n")
+            let bind = emit_frame_binding_full(lifted.name, if use_this_struct { this_kind } else { "" }, true, "void", read_fields, written_fields, used_reg_args, extra_params, extra_reads, extra_muts, extra_written_fields, sig, this_mut, has_calls, param_sizes, named_ptrs)
+            return (out.to_str() catch { _ => "" }, bind)
+        }
+        let ret_final = if has_state {
+            rewrite_promoted_refs(ret_s_raw, num_stages, var_stage, promoted)
+        } else {
+            ret_s_raw
+        }
+        out.push_str("    ${ret_final}\n")
+        out.push_str("}\n")
+        let bind = emit_frame_binding_full(lifted.name, if use_this_struct { this_kind } else { "" }, false, ret_kind, read_fields, written_fields, used_reg_args, extra_params, extra_reads, extra_muts, extra_written_fields, sig, this_mut, has_calls, param_sizes, named_ptrs)
+        return (out.to_str() catch { _ => "" }, bind)
     }
     let wsi = 0u64
     while wsi < write_specs.len() {
