@@ -195,3 +195,9 @@ test "fx_distribution_curve_ops distinguishes constant vs random single-key curv
     let (v_rand, f_rand, _, _) = fx_distribution_curve_ops((1.0f32, 2.0f32, 3.0f32), (9.0f32, 2.0f32, 3.0f32), 4.0f32, 8.0f32)
     assert v_const != v_rand && f_const != f_rand && rf == 0u64 && rv == 0u64
 }
+
+test "fx_module_bytes_and_pivot_offset matches UE4 byte footprints and centering" {
+    let (cam, bs, sk, mr, pd, px, py) = fx_module_bytes_and_pivot_offset(2i32, 3i32, 1i32, 0.25f32, 0.75f32)
+    assert cam == 8u32 && bs == 96u32 && sk == 148u32 && mr == 8u32 && pd == 8u32
+    assert std.f32.abs(px + 0.25f32) < 1.0e-5f32 && std.f32.abs(py - 0.25f32) < 1.0e-5f32
+}

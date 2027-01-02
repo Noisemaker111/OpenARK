@@ -641,6 +641,27 @@ pub fn fx_distribution_curve_ops(
     (vu.get_operation(), fu.get_operation(), rf, rv)
 }
 
+/// Queries particle module per-particle/per-instance byte requirements and pivot offset centering
+/// via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe UParticleModuleLocationBoneSocket::RequiredBytesPerInstance
+@budget(max_heap_allocs: 0)
+pub fn fx_module_bytes_and_pivot_offset(
+    bone_sources: i32,
+    valid_bones: i32,
+    seed_count: i32,
+    pivot_x: f32,
+    pivot_y: f32,
+) -> (u32, u32, u32, u32, u32, f32, f32) {
+    let cam_off = blood_ark_functions.UParticleModuleCameraOffset {}.required_bytes(0u64, blood_ark_functions.FParticleEmitterInstance {})
+    let bs_bytes = blood_ark_functions.UParticleModuleLocationBoneSocket { source_locations_count: bone_sources }.required_bytes_per_instance(0u64)
+    let sk_bytes = blood_ark_functions.UParticleModuleLocationSkelVertSurface { valid_associated_bones_count: valid_bones }.required_bytes_per_instance(0u64)
+    let mr_bytes = blood_ark_functions.UParticleModuleMeshRotation_Seeded { random_seed_info_random_seeds_count: seed_count }.required_bytes_per_instance(0u64)
+    let pd_bytes = blood_ark_functions.UParticleModuleParameterDynamic_Seeded { random_seed_info_random_seeds_count: seed_count }.required_bytes_per_instance(0u64)
+    let info = blood_ark_functions.FParticleEmitterBuildInfo {}
+    blood_ark_functions.UParticleModulePivotOffset { pivot_offset_x: pivot_x, pivot_offset_y: pivot_y }.compile_module(mut info)
+    (cam_off, bs_bytes, sk_bytes, mr_bytes, pd_bytes, info.pivot_offset_x, info.pivot_offset_y)
+}
+
 /// Returns the dynamic vertex stride for a mesh emitter via lifted `ShooterGame.exe`.
 /// @derived ShooterGame.exe FDynamicMeshEmitterData::GetDynamicVertexStride
 @budget(max_heap_allocs: 0)
