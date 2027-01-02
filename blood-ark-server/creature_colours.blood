@@ -78,10 +78,16 @@ fn coloured_from(roots: ArkMapRoots, package: str, female: bool) -> (str, [u8; 6
     push_class_chain(roots, package, mut body)
     let male = chain_object(body, "RandomColorSetsMale")
     // Colours nothing unless its class says so.
-    if male.is_empty() || !read_class_settings(roots, package).on("bUseColorization") { return ("", [0u8; 6]) }
-    let open: [u8; 6] = [1u8; 6]
+    let uses = read_class_settings(roots, package).on("bUseColorization")
+    if male.is_empty() || !uses { return ("", [0u8; 6]) }
+    let prevented: [u8; 6] = [0u8; 6]
     for part in 0u64..6u64 {
-        if cooked_flag(roots, package, "PreventColorizationRegions", part.to_u32().to_i32()) { open[part] = 0u8 }
+        if cooked_flag(roots, package, "PreventColorizationRegions", part.to_u32().to_i32()) { prevented[part] = 1u8 }
+    }
+    let open: [u8; 6] = [0u8; 6]
+    for part in 0u64..6u64 {
+        let ok = native_dino_uses_colorization_region(uses, prevented, part.to_i32()) ?? (prevented[part] == 0u8)
+        open[part] = if ok { 1u8 } else { 0u8 }
     }
     let own = chain_object(body, "RandomColorSetsFemale")
     (if female && !own.is_empty() { own } else { male }, open)

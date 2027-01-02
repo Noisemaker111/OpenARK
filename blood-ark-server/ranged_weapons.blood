@@ -280,7 +280,8 @@ fn ArkServer.spend_round(mut srv: ArkServer, pi: u64, ai: u64) -> Option<u64> ne
     srv.inventories[ai].items[slot].clip.rounds = rounds
     let _ = srv.send_char_rpc(pi, "NetSimulatedForceUpdateAimedActors", [RepPropValue.Float { v: 0.0f32 }])
     if item_uses_stats(item.kind) {
-        let _ = srv.wear_item(ai, item.id, -s.durability_per_shot)
+        let cost = native_weapon_consume_durability_per_shot(s.durability_per_shot) ?? s.durability_per_shot
+        let _ = srv.wear_item(ai, item.id, -cost)
     }
     if !s.infinite_ammo {
         if s.consume_on_use { srv.take_ammo(pi, ai, s.ammo_kind, takes.to_u32()) }

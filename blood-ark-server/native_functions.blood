@@ -1516,3 +1516,109 @@ pub fn native_primitive_can_step_up(can_step_up_on: u8) -> Option<bool> {
         .None => .None
     }
 }
+
+/// Evaluates `UPrimalEngramEntry::GetEngramBitFlag` for a single engram group value.
+pub fn native_engram_bit_flag(group: i32) -> Option<i32> {
+    let frame = "member|.EngramGroup=$group|.AdditionalEngramGroups#num=0"
+    let out = answer_server_native_frame("UPrimalEngramEntry::GetEngramBitFlag", frame) ?? return .None
+    parse_native_i32_prefix(out)
+}
+
+/// Evaluates `APrimalDinoCharacter::GetUsesColorizationRegion` for color region `part` (0..6).
+pub fn native_dino_uses_colorization_region(use_color: bool, prevented: [u8; 6], part: i32) -> Option<bool> {
+    let frame = "member|$part|.bUseColorization=${if use_color { "T" } else { "F" }}|.PreventColorizationRegions.0=${prevented[0]}|.PreventColorizationRegions.1=${prevented[1]}|.PreventColorizationRegions.2=${prevented[2]}|.PreventColorizationRegions.3=${prevented[3]}|.PreventColorizationRegions.4=${prevented[4]}|.PreventColorizationRegions.5=${prevented[5]}"
+    let out = answer_server_native_frame("APrimalDinoCharacter::GetUsesColorizationRegion", frame) ?? return .None
+    .Some(out.starts_with("T"))
+}
+
+/// Evaluates `AShooterWeapon::GetConsumeDurabilityPerShot` for base per-shot durability cost.
+pub fn native_weapon_consume_durability_per_shot(per_shot: f32) -> Option<f32> {
+    let frame = "member|.WeaponConfig.ItemDurabilityToConsumePerShot=${frame_f32(per_shot)}|.bAllowSettingColorizeRegions=F|.bColorizeRegions.0=F|.bColorizeRegions.1=F|.bColorizeRegions.2=F|.bColorizeRegions.3=F|.bColorizeRegions.4=F|.bColorizeRegions.5=F"
+    let out = answer_server_native_frame("AShooterWeapon::GetConsumeDurabilityPerShot", frame) ?? return .None
+    parse_native_f32_prefix(out)
+}
+
+/// Evaluates `UPrimalItem::HandleShieldDamageBlocking_Implementation` durability damage absorbed.
+pub fn native_item_shield_damage_durability(ratio: f32, damage: f32) -> Option<f32> {
+    let frame = "member|@pawn;|${frame_f32(damage)}|(FDamageEvent DamageTypeClass=@;)|@ctrl;|@causer;|.ShieldDamageToDurabilityRatio=${frame_f32(ratio)}"
+    let out = answer_server_native_frame("UPrimalItem::HandleShieldDamageBlocking_Implementation", frame) ?? return .None
+    parse_native_f32_prefix(out)
+}
+
+/// Evaluates `UPrimalInventoryComponent::AllowAddingToArkTribute`.
+pub fn native_inventory_allow_ark_tribute(allow: bool) -> Option<bool> {
+    let frame = "member|.bAllowAddingToArkTribute=${if allow { "T" } else { "F" }}"
+    let out = answer_server_native_frame("UPrimalInventoryComponent::AllowAddingToArkTribute", frame) ?? return .None
+    .Some(out.starts_with("T"))
+}
+
+/// Evaluates `UPrimalInventoryComponent::GetCurrentNumInventoryItems`.
+pub fn native_inventory_current_num_items(total: i32, default_count: i32) -> Option<i32> {
+    let frame = "member|.InventoryItems#num=$total|.DefaultInventoryItems#num=$default_count"
+    let out = answer_server_native_frame("UPrimalInventoryComponent::GetCurrentNumInventoryItems", frame) ?? return .None
+    parse_native_i32_prefix(out)
+}
+
+/// Evaluates `APrimalDinoCharacter::IsRiftDino`.
+pub fn native_dino_is_rift(is_rift: bool, has_owner_rift: bool) -> Option<bool> {
+    let owner = if has_owner_rift { "@rift;" } else { "@;" }
+    let frame = "member|.bIsRiftDino=${if is_rift { "T" } else { "F" }}|.OwnerRift=$owner"
+    let out = answer_server_native_frame("APrimalDinoCharacter::IsRiftDino", frame) ?? return .None
+    .Some(out.starts_with("T"))
+}
+
+/// Evaluates `APrimalDinoCharacter::AllowZoneAutoKill`.
+pub fn native_dino_allow_zone_auto_kill(stasised: bool, targeting_team: i32) -> Option<bool> {
+    let frame = "member|.bStasised=${if stasised { "T" } else { "F" }}|.TargetingTeam=$targeting_team"
+    let out = answer_server_native_frame("APrimalDinoCharacter::AllowZoneAutoKill", frame) ?? return .None
+    .Some(out.starts_with("T"))
+}
+
+/// Evaluates `APrimalCharacter::IsWildSlow`.
+pub fn native_character_is_wild_slow(targeting_team: i32) -> Option<bool> {
+    let frame = "member|.TargetingTeam=$targeting_team"
+    let out = answer_server_native_frame("APrimalCharacter::IsWildSlow", frame) ?? return .None
+    .Some(out.starts_with("T"))
+}
+
+/// Evaluates `APrimalDinoCharacter::UseHighQualityMovement`.
+pub fn native_dino_use_high_quality_movement(targeting_team: i32) -> Option<bool> {
+    let frame = "member|.TargetingTeam=$targeting_team"
+    let out = answer_server_native_frame("APrimalDinoCharacter::UseHighQualityMovement", frame) ?? return .None
+    .Some(out.starts_with("T"))
+}
+
+/// Evaluates `APrimalCharacter::IsRagdolled`.
+pub fn native_character_is_ragdolled(is_dead: bool, is_sleeping: bool, sleep_ragdoll: bool) -> Option<bool> {
+    let frame = "member|.bIsDead=${if is_dead { "T" } else { "F" }}|.bIsSleeping=${if is_sleeping { "T" } else { "F" }}|.bSleepingUseRagdoll=${if sleep_ragdoll { "T" } else { "F" }}"
+    let out = answer_server_native_frame("APrimalCharacter::IsRagdolled", frame) ?? return .None
+    .Some(out.starts_with("T"))
+}
+
+/// Evaluates `APrimalCharacter::GetCorpseDecayRate`.
+pub fn native_character_corpse_decay_rate(being_dragged: bool, dragged_rate: f32) -> Option<f32> {
+    let frame = "member|.bIsBeingDragged=${if being_dragged { "T" } else { "F" }}|.CorpseDraggedDecayRate=${frame_f32(dragged_rate)}"
+    let out = answer_server_native_frame("APrimalCharacter::GetCorpseDecayRate", frame) ?? return .None
+    parse_native_f32_prefix(out)
+}
+
+/// Evaluates `AMissionType::BPAllowPlayerToLeaveMission_Implementation`.
+pub fn native_mission_allow_leave(force_prevent: bool) -> Option<bool> {
+    let frame = "member|@player;|.bAbsoluteForcePreventLeavingMission=${if force_prevent { "T" } else { "F" }}"
+    let out = answer_server_native_frame("AMissionType::BPAllowPlayerToLeaveMission_Implementation", frame) ?? return .None
+    .Some(out.starts_with("T"))
+}
+
+/// Evaluates `AMissionType::GetCurrentMissionPhaseIndex`.
+pub fn native_mission_current_phase_index(phases_count: i32, phase_index: i32) -> Option<i32> {
+    let frame = "member|.Phases#num=$phases_count|.MissionPhaseIndex=$phase_index"
+    let out = answer_server_native_frame("AMissionType::GetCurrentMissionPhaseIndex", frame) ?? return .None
+    parse_native_i32_prefix(out)
+}
+
+/// Evaluates `APrimalTargetableActor::AllowRadialDamageWithoutVisiblityTrace`.
+pub fn native_targetable_allow_radial_no_trace(allow: bool) -> Option<bool> {
+    let frame = "member|.bDoAllowRadialDamageWithoutVisiblityTrace=${if allow { "T" } else { "F" }}"
+    let out = answer_server_native_frame("APrimalTargetableActor::AllowRadialDamageWithoutVisiblityTrace", frame) ?? return .None
+    .Some(out.starts_with("T"))
+}

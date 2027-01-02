@@ -57,7 +57,9 @@ priv fn engram_group_of(pk: Packages, file: u64, v: blood_ark_core.PropertyValue
 }
 
 /// @derived ShooterGameServer.pdb UPrimalEngramEntry::GetEngramBitFlag (0x00726770): 0x82 stands for 0x100
-priv fn engram_group_bit(group: i32) -> i32 { if group == 0x82i32 { 0x100i32 } else { group } }
+priv fn engram_group_bit(group: i32) -> i32 {
+    native_engram_bit_flag(group) ?? (if group == 0x82i32 { 0x100i32 } else { group })
+}
 
 /// @derived ShooterGameServer.pdb UPrimalGameData::GetPlayerLevelEngramPoints (0x00734060)
 pub struct EngramBook {

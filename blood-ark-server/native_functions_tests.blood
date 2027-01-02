@@ -590,6 +590,36 @@ test "damage type victim buff, primitive step-up, and remaining 9 gameplay class
 
     assert native_primitive_can_step_up(1u8) == .Some(true)
     assert native_primitive_can_step_up(0u8) == .Some(false)
+
+    // Bulk batch: 15 lifted server native checks.
+    assert native_engram_bit_flag(0x82i32) == .Some(0x100i32)
+    assert native_engram_bit_flag(8i32) == .Some(8i32)
+    assert native_dino_uses_colorization_region(true, [0u8, 1u8, 0u8, 0u8, 0u8, 0u8], 0i32) == .Some(true)
+    assert native_dino_uses_colorization_region(true, [0u8, 1u8, 0u8, 0u8, 0u8, 0u8], 1i32) == .Some(false)
+    assert native_dino_uses_colorization_region(false, [0u8; 6], 0i32) == .Some(false)
+    assert native_weapon_consume_durability_per_shot(2.5f32) == .Some(2.5f32)
+    assert native_item_shield_damage_durability(0.0f32, 50.0f32) == .Some(0.0f32)
+    assert native_inventory_allow_ark_tribute(true) == .Some(true)
+    assert native_inventory_allow_ark_tribute(false) == .Some(false)
+    assert native_inventory_current_num_items(12i32, 2i32) == .Some(10i32)
+    assert native_dino_is_rift(true, true) == .Some(true)
+    assert native_dino_is_rift(true, false) == .Some(false)
+    assert native_dino_allow_zone_auto_kill(true, 10i32) == .Some(true)
+    assert native_dino_allow_zone_auto_kill(true, 50000i32) == .Some(false)
+    assert native_character_is_wild_slow(10i32) == .Some(true)
+    assert native_character_is_wild_slow(50000i32) == .Some(false)
+    assert native_dino_use_high_quality_movement(50000i32) == .Some(true)
+    assert native_dino_use_high_quality_movement(10i32) == .Some(false)
+    assert native_character_is_ragdolled(true, false, false) == .Some(true)
+    assert native_character_is_ragdolled(false, true, true) == .Some(true)
+    assert native_character_is_ragdolled(false, true, false) == .Some(false)
+    assert native_character_corpse_decay_rate(true, 0.25f32) == .Some(0.25f32)
+    assert native_mission_allow_leave(false) == .Some(true)
+    assert native_mission_allow_leave(true) == .Some(false)
+    assert native_mission_current_phase_index(3i32, 1i32) == .Some(1i32)
+    assert native_mission_current_phase_index(3i32, 9i32) == .Some(-1i32)
+    assert native_targetable_allow_radial_no_trace(true) == .Some(true)
+    assert native_targetable_allow_radial_no_trace(false) == .Some(false)
 }
 
 test "step_charges stops on sharp turn and applies knock-back impulse on ram" {
