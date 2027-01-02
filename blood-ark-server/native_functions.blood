@@ -1589,6 +1589,29 @@ pub fn native_item_durability_percentage(durability: f32, max_override: f32, sta
     parse_native_f32_prefix(out)
 }
 
+/// Evaluates `APrimalCharacter::GetKillXP` for a character at `level` with `base` XP and `per_level` multiplier.
+pub fn native_character_kill_xp(base: f32, per_level: f32, level: i32) -> Option<f32> {
+    let frame = "member|.KillXPBase=${frame_f32(base)}|.MyCharacterStatusComponent=@status;|.MyCharacterStatusComponent.KillXPMultiplierPerCharacterLevel=${frame_f32(per_level)}|.MyCharacterStatusComponent.BaseCharacterLevel=$level|.MyCharacterStatusComponent.ExtraCharacterLevel=0"
+    let out = answer_server_native_frame("APrimalCharacter::GetKillXP", frame) ?? return .None
+    parse_native_f32_prefix(out)
+}
+
+/// Evaluates `AMissionType::GetRemainingTime` for a mission lasting `duration` seconds after `elapsed` seconds.
+pub fn native_mission_remaining_time(duration: f32, elapsed: f32) -> Option<f32> {
+    let frame = "member|.ObjectFlags=0|.MissionMaxDurationSeconds=${frame_f32(duration)}|.MissionStartNetworkTime=${frame_f64(0.0)}|.Outer=@level;|.Outer.ObjectFlags=0|.Outer.OwningWorld=@world;|.Outer.OwningWorld.GameState=@gs;|.Outer.OwningWorld.GameState.Class=@class AShooterGameState;|.Outer.OwningWorld.GameState.NetworkTime=${frame_f64(elapsed.to_f64())}"
+    let out = answer_server_native_frame("AMissionType::GetRemainingTime", frame) ?? return .None
+    parse_native_f32_prefix(out)
+}
+
+/// Evaluates `UPrimalCharacterStatusComponent::UpdateInventoryWeight` and returns the updated max inventory weight.
+pub fn native_status_update_inventory_weight(max_weight: f32, min_weight: f32, infinite: bool) -> Option<f32> {
+    let frame = "member|@char;|.MaxStatusValues.7=${frame_f32(max_weight)}|.MinInventoryWeight=${frame_f32(min_weight)}|.bInfiniteWeight=${if infinite { "T" } else { "F" }}|.char.MyInventoryComponent=@inv;|.char.MyInventoryComponent.bMaxInventoryWeightUseCharacterStatus=T|.char.MyInventoryComponent.MaxInventoryWeight=${frame_f32(0.0f32)}"
+    let out = answer_server_native_frame("UPrimalCharacterStatusComponent::UpdateInventoryWeight", frame) ?? return .None
+    let marker = ".MaxInventoryWeight="
+    let at = out.find(marker) catch { std.NotFound { .. } => return .None }
+    parse_native_f32_prefix(out[at + marker.len()..out.len()].clone())
+}
+
 /// Evaluates `APrimalCharacter::CanIgnoreImmobilizationTrap` flags, returning `(ignores, force_trigger)`.
 pub fn native_character_can_ignore_trap(ignore_all: bool, prevent_immob: bool, force_trigger: bool, trap_pkg: str) -> Option<(bool, bool)> {
     let frame = "member|@class $trap_pkg;|F|.bIgnoreAllImmobilizationTraps=${if ignore_all { "T" } else { "F" }}|.bForceTriggerIgnoredTraps=${if force_trigger { "T" } else { "F" }}|.bPreventImmobilization=${if prevent_immob { "T" } else { "F" }}|.ImmobilizationTrapsToIgnore#num=0"

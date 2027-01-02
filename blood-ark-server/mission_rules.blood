@@ -67,7 +67,8 @@ pub fn MissionRules.world_buffs(m: MissionRules, anyone_finished: bool) -> Vec<W
 /// The seconds left of it, or -1 for one without an end of its own.
 /// @derived ShooterGameServer.pdb AMissionType::GetRemainingTime (0x0037ad60)
 pub fn MissionRules.time_left(m: MissionRules, elapsed: f32) -> f32 {
-    if m.seconds <= 0.0f32 { -1.0f32 } else { std.f32.clamp(m.seconds - elapsed, 0.0f32, m.seconds) }
+    native_mission_remaining_time(m.seconds, elapsed)
+        ?? (if m.seconds <= 0.0f32 { -1.0f32 } else { std.f32.clamp(m.seconds - elapsed, 0.0f32, m.seconds) })
 }
 
 /// What it says under a name, if it has words for it.

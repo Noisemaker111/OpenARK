@@ -90,7 +90,8 @@ fn GrowthRules.heard_within(g: GrowthRules) -> f32 { if g.shares && !g.never { g
 /// What the death of one of this class at `level` is worth, of a class worth `base`.
 /// @derived ShooterGameServer.pdb APrimalCharacter::GetKillXP (0x0051b260), UPrimalCharacterStatusComponent::KillXPMultiplierPerCharacterLevel
 fn GrowthRules.worth(g: GrowthRules, base: f32, level: i32) -> f32 {
-    base * (1.0f32 + g.worth_per_level * (if level > 1i32 { (level - 1i32).to_f32() } else { 0.0f32 }))
+    native_character_kill_xp(base, g.worth_per_level, level)
+        ?? (base * (1.0f32 + g.worth_per_level * (if level > 1i32 { (level - 1i32).to_f32() } else { 0.0f32 })))
 }
 
 /// The growth rules of survivor or creature `i`.

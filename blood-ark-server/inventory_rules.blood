@@ -156,7 +156,10 @@ fn ArkServer.stacks_allowed(srv: ArkServer, s: ClassSettings, at: InventoryRef) 
 /// The most the inventory at `at` may weigh, for one that has a limit.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::MaxInventoryWeight, UPrimalCharacterStatusComponent::UpdateInventoryWeight (0x0056cdf0) bMaxInventoryWeightUseCharacterStatus
 priv fn ArkServer.weight_allowed(srv: ArkServer, s: ClassSettings, at: InventoryRef) -> f32 {
-    if at is .Actor { i } && s.on("bMaxInventoryWeightUseCharacterStatus") && i < srv.gameplay.is_dead.len() { return if i < srv.inventories.len() { srv.inventories[i].max_weight } else { srv.gameplay.max_weight[i] } }
+    if at is .Actor { i } && s.on("bMaxInventoryWeightUseCharacterStatus") && i < srv.gameplay.is_dead.len() {
+        let raw = if i < srv.inventories.len() { srv.inventories[i].max_weight } else { srv.gameplay.max_weight[i] }
+        return native_status_update_inventory_weight(raw, 0.0f32, false) ?? raw
+    }
     s.number("MaxInventoryWeight")
 }
 
