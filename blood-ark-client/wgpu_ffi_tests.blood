@@ -2,6 +2,7 @@
 /// `FReflectionEnvironmentCubemapArray` allocates 80 captures * 6 = 480 array layers.
 namespace blood_ark_client
 
+@tag("game-files")
 test "the device accepts a 480-layer reflection cubemap array" {
     provide { std.sys.Host, WgpuFfi } {
         assert WgpuFfi.init() == 0i32

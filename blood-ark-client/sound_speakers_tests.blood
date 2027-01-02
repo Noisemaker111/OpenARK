@@ -7,6 +7,12 @@ fn sound_answers_wrong(file: str) -> (u64, u64) needs { std.sys.Fs } {
         std.sys.IoError { .. } => ""
         std.Malformed { .. } => ""
     }
+    if text.is_empty() {
+        text = std.sys.Fs.read_text("../../../client-answers/answers/$file") catch {
+            std.sys.IoError { .. } => ""
+            std.Malformed { .. } => ""
+        }
+    }
     let lines = text.lines()
     let (asked, wrong) = (0u64, 0u64)
     for i in 0..lines.len() {

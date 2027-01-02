@@ -163,12 +163,6 @@ priv fn umg_compute_desired_size(
         let sz = blood_ark_client_ui_widgets.s_theme_color_blocks_bar__compute_desired_size((blood_ark_client_core.SThemeColorBlocksBar {}))
         return (sz.x * ui_scale, sz.y * ui_scale)
     }
-    if cls == "Slider" {
-        let st = blood_ark_client_core.FSliderStyle { normal_thumb_image_image_size_y: n.fill_brush.image_h }
-        let orient = if n.live.slider_vertical { 1u32 } else { 0u32 }
-        let sz = blood_ark_client_ui_widgets.s_slider__compute_desired_size((blood_ark_client_core.SSlider { style: 1u64, orientation: orient }), st)
-        return (sz.x * ui_scale, sz.y * ui_scale)
-    }
     if cls == "FxWidget" {
         let (cw, ch) = if !n.children.is_empty() { umg_compute_desired_size(doc, n.children[0], bank, ui_scale, depth + 1u32) } else { (0.0f32, 0.0f32) }
         let sz = blood_ark_client_ui_widgets.s_fx_widget__compute_desired_size((blood_ark_client_core.SFxWidget { layout_scale_value: 1.0f32 }), blood_ark_client_core.SWidget { desired_size_x: cw, desired_size_y: ch })
@@ -187,6 +181,12 @@ priv fn umg_compute_desired_size(
         return (sz.x, sz.y)
     }
     if n.own_size is .Some((w, h)) { return (w * ui_scale, h * ui_scale) }
+    if cls == "Slider" {
+        let st = blood_ark_client_core.FSliderStyle { normal_thumb_image_image_size_y: n.fill_brush.image_h }
+        let orient = if n.live.slider_vertical { 1u32 } else { 0u32 }
+        let sz = blood_ark_client_ui_widgets.s_slider__compute_desired_size((blood_ark_client_core.SSlider { style: 1u64, orientation: orient }), st)
+        return (sz.x * ui_scale, sz.y * ui_scale)
+    }
     if cls == "VerticalBox" {
         // ComputeDesiredSizeForBox<1> @ 0x1423d6cf0
         let max_w = 0.0f32

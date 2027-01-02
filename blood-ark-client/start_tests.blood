@@ -4,6 +4,7 @@
 /// Needs the driver and `wgpu-native`: `bash tools/gpu-setup.sh` puts both in place.
 namespace blood_ark_client
 
+@tag("game-files")
 test "the client starts and draws one frame" {
     provide { std.sys.Host, WgpuFfi } {
         provide { ArkWgpuHostBlood } {
