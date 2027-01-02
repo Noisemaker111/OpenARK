@@ -191,6 +191,165 @@ pub fn build_server_request_my_spawn_points_rpc_bunch(ignore_bed_id: i32) -> Cli
     wire_send("AShooterPlayerState", "ServerRequestMySpawnPoints", [wire_whole(ignore_bed_id), wire_object(0u32)])
 }
 
+/// Encodes wire-exact Client -> Server `AShooterWeapon` RPCs (9/9).
+pub fn build_weapon_start_fire_rpc_bunch(weapon_guid: u32) -> ClientBitWriter {
+    wire_send_part(weapon_guid, "AShooterWeapon", "ServerStartFire", [])
+}
+
+pub fn build_weapon_stop_fire_rpc_bunch(weapon_guid: u32) -> ClientBitWriter {
+    wire_send_part(weapon_guid, "AShooterWeapon", "ServerStopFire", [])
+}
+
+pub fn build_weapon_start_alt_fire_rpc_bunch(weapon_guid: u32) -> ClientBitWriter {
+    wire_send_part(weapon_guid, "AShooterWeapon", "ServerStartAltFire", [])
+}
+
+pub fn build_weapon_stop_alt_fire_rpc_bunch(weapon_guid: u32) -> ClientBitWriter {
+    wire_send_part(weapon_guid, "AShooterWeapon", "ServerStopAltFire", [])
+}
+
+pub fn build_weapon_start_reload_rpc_bunch(weapon_guid: u32) -> ClientBitWriter {
+    wire_send_part(weapon_guid, "AShooterWeapon", "ServerStartReload", [])
+}
+
+pub fn build_weapon_start_secondary_action_rpc_bunch(weapon_guid: u32) -> ClientBitWriter {
+    wire_send_part(weapon_guid, "AShooterWeapon", "ServerStartSecondaryAction", [])
+}
+
+pub fn build_weapon_stop_secondary_action_rpc_bunch(weapon_guid: u32) -> ClientBitWriter {
+    wire_send_part(weapon_guid, "AShooterWeapon", "ServerStopSecondaryAction", [])
+}
+
+pub fn build_weapon_toggle_accessory_rpc_bunch(weapon_guid: u32) -> ClientBitWriter {
+    wire_send_part(weapon_guid, "AShooterWeapon", "ServerToggleAccessory", [])
+}
+
+pub fn build_weapon_set_colorize_region_rpc_bunch(weapon_guid: u32, color_region: i32, val: bool) -> ClientBitWriter {
+    wire_send_part(weapon_guid, "AShooterWeapon", "ServerSetColorizeRegion", [wire_whole(color_region), wire_bit(val)])
+}
+
+/// Encodes wire-exact Client -> Server `APrimalDinoCharacter` RPCs (9/9).
+pub fn build_dino_request_attack_rpc_bunch(attack_index: i32) -> ClientBitWriter {
+    wire_send("APrimalDinoCharacter", "ServerRequestAttack", [wire_whole(attack_index)])
+}
+
+pub fn build_dino_toggle_flight_rpc_bunch() -> ClientBitWriter {
+    wire_send("APrimalDinoCharacter", "ServerRequestToggleFlight", [])
+}
+
+pub fn build_dino_water_surface_jump_rpc_bunch() -> ClientBitWriter {
+    wire_send("APrimalDinoCharacter", "ServerRequestWaterSurfaceJump", [])
+}
+
+pub fn build_dino_request_braking_rpc_bunch(wants_brake: bool) -> ClientBitWriter {
+    wire_send("APrimalDinoCharacter", "ServerRequestBraking", [wire_bit(wants_brake)])
+}
+
+pub fn build_dino_toggle_charging_rpc_bunch() -> ClientBitWriter {
+    wire_send("APrimalDinoCharacter", "ServerToggleCharging", [])
+}
+
+pub fn build_dino_interrupt_landing_rpc_bunch() -> ClientBitWriter {
+    wire_send("APrimalDinoCharacter", "ServerInterruptLanding", [])
+}
+
+pub fn build_dino_finished_landing_rpc_bunch() -> ClientBitWriter {
+    wire_send("APrimalDinoCharacter", "ServerFinishedLanding", [])
+}
+
+pub fn build_dino_update_attack_targets_rpc_bunch(target_guid: u32, x: f32, y: f32, z: f32) -> ClientBitWriter {
+    wire_send("APrimalDinoCharacter", "ServerUpdateAttackTargets", [wire_object(target_guid), wire_vector(x, y, z)])
+}
+
+pub fn build_dino_mounted_weapon_rotation_rpc_bunch(pitch: f32, yaw: f32, roll: f32) -> ClientBitWriter {
+    wire_send("APrimalDinoCharacter", "ServerSetRiderMountedWeaponRotation", [wire_vector(pitch, yaw, roll)])
+}
+
+/// Encodes wire-exact Client -> Server controller & character gameplay RPCs.
+pub fn build_server_stop_weapon_fire_rpc_bunch(weapon_guid: u32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerStopWeaponFire", [wire_object(weapon_guid)])
+}
+
+pub fn build_server_stop_weapon_alt_fire_rpc_bunch(weapon_guid: u32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerStopWeaponAltFire", [wire_object(weapon_guid)])
+}
+
+pub fn build_server_clear_craft_queue_rpc_bunch(inv_comp_guid: u32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerInventoryClearCraftQueue", [wire_object(inv_comp_guid)])
+}
+
+pub fn build_server_fast_travel_rpc_bunch(from_spawn_id: i32, to_spawn_id: i32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRequestFastTravelToPoint", [wire_whole(from_spawn_id), wire_whole(to_spawn_id)])
+}
+
+pub fn build_server_request_dino_char_stats_rpc_bunch(dino_guid: u32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRequestDinoCharStats", [wire_object(dino_guid)])
+}
+
+pub fn build_server_request_dino_ancestors_rpc_bunch(dino_guid: u32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRequestDinoAncestors", [wire_object(dino_guid)])
+}
+
+pub fn build_server_repeat_multi_use_rpc_bunch(for_object_guid: u32, use_index: i32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRepeatMultiUse", [wire_object(for_object_guid), wire_whole(use_index)])
+}
+
+pub fn build_server_grind_item_rpc_bunch(inv_comp_guid: u32, item_id1: u32, item_id2: u32, grind_stack: bool) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerGrindItemInRemoteInventory", [wire_object(inv_comp_guid), wire_pair(item_id1, item_id2), wire_bit(grind_stack)])
+}
+
+pub fn build_server_remove_item_skin_rpc_bunch(inv_comp_guid: u32, item_id1: u32, item_id2: u32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRequestRemoveItemSkin", [wire_object(inv_comp_guid), wire_pair(item_id1, item_id2)])
+}
+
+pub fn build_server_remove_weapon_clip_ammo_rpc_bunch(inv_comp_guid: u32, item_id1: u32, item_id2: u32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRequestRemoveWeaponClipAmmo", [wire_object(inv_comp_guid), wire_pair(item_id1, item_id2)])
+}
+
+pub fn build_server_request_taming_info_list_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRequestTamingInfoList", [])
+}
+
+pub fn build_server_show_motd_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerShowMessageOfTheDay", [])
+}
+
+pub fn build_server_set_motd_rpc_bunch(message: str) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerSetMessageOfTheDay", [wire_text(message)])
+}
+
+pub fn build_server_send_direct_message_rpc_bunch(steam_id: str, message: str) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerSendDirectMessage", [wire_text(steam_id), wire_text(message)])
+}
+
+pub fn build_server_save_world_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerSaveWorld", [])
+}
+
+pub fn build_server_remove_dino_from_taming_list_rpc_bunch(id1: i32, id2: i32) -> ClientBitWriter {
+    wire_send("AShooterPlayerController", "ServerRequestRemoveDinoFromTamingListByID", [wire_whole(id1), wire_whole(id2)])
+}
+
+pub fn build_server_add_item_to_slot_rpc_bunch(inv_comp_guid: u32, item_id1: u32, item_id2: u32, slot_index: i32) -> ClientBitWriter {
+    wire_send_part(inv_comp_guid, "UPrimalInventoryComponent", "ServerAddItemToSlot", [wire_pair(item_id1, item_id2), wire_whole(slot_index)])
+}
+
+pub fn build_server_set_viewing_inventory_rpc_bunch(is_viewing: bool) -> ClientBitWriter {
+    wire_send("AShooterCharacter", "ServerSetViewingInventory", [wire_bit(is_viewing)])
+}
+
+pub fn build_server_set_targeting_rpc_bunch(new_targeting: bool) -> ClientBitWriter {
+    wire_send("AShooterCharacter", "ServerSetTargeting", [wire_bit(new_targeting)])
+}
+
+pub fn build_server_check_drinking_water_rpc_bunch() -> ClientBitWriter {
+    wire_send("AShooterCharacter", "ServerCheckDrinkingWater", [])
+}
+
+pub fn build_play_emote_animation_rpc_bunch(emote_index: u8) -> ClientBitWriter {
+    wire_send("AShooterCharacter", "PlayEmoteAnimation", [wire_whole(emote_index.to_i32())])
+}
+
 /// Encodes wire-exact Client -> Server `ShooterPlayerController::ServerStartWeaponAltFire` (RPC 342)
 /// to trigger authoritative foliage/resource harvesting on `blood-ark-server`.
 /// @derived ShooterGameServer.pdb AShooterPlayerController::ServerStartWeaponAltFire_Implementation

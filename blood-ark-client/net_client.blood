@@ -2213,6 +2213,45 @@ pub fn LiveUdpSession.send_request_my_spawn_points_rpc(mut sess: LiveUdpSession,
     sess.send_framed_rpc(CLIENT_CH_PLAYER_STATE, build_server_request_my_spawn_points_rpc_bunch(ignore_bed_id))
 }
 
+pub fn LiveUdpSession.send_dino_attack_rpc(mut sess: LiveUdpSession, dino_guid: u32, attack_index: i32) -> bool needs { std.sys.Net } {
+    let ch_idx = sess.dino_channels.lookup(dino_guid) ?? CLIENT_CH_FIRST_DINO
+    sess.send_framed_rpc(ch_idx, build_dino_request_attack_rpc_bunch(attack_index))
+}
+
+pub fn LiveUdpSession.send_dino_toggle_flight_rpc(mut sess: LiveUdpSession, dino_guid: u32) -> bool needs { std.sys.Net } {
+    let ch_idx = sess.dino_channels.lookup(dino_guid) ?? CLIENT_CH_FIRST_DINO
+    sess.send_framed_rpc(ch_idx, build_dino_toggle_flight_rpc_bunch())
+}
+
+pub fn LiveUdpSession.send_dino_braking_rpc(mut sess: LiveUdpSession, dino_guid: u32, wants_brake: bool) -> bool needs { std.sys.Net } {
+    let ch_idx = sess.dino_channels.lookup(dino_guid) ?? CLIENT_CH_FIRST_DINO
+    sess.send_framed_rpc(ch_idx, build_dino_request_braking_rpc_bunch(wants_brake))
+}
+
+pub fn LiveUdpSession.send_clear_craft_queue_rpc(mut sess: LiveUdpSession, inv_comp_guid: u32) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_clear_craft_queue_rpc_bunch(inv_comp_guid))
+}
+
+pub fn LiveUdpSession.send_fast_travel_rpc(mut sess: LiveUdpSession, from_spawn_id: i32, to_spawn_id: i32) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_fast_travel_rpc_bunch(from_spawn_id, to_spawn_id))
+}
+
+pub fn LiveUdpSession.send_request_taming_info_list_rpc(mut sess: LiveUdpSession) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_CONTROLLER, build_server_request_taming_info_list_rpc_bunch())
+}
+
+pub fn LiveUdpSession.send_set_viewing_inventory_rpc(mut sess: LiveUdpSession, is_viewing: bool) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_SHOOTER_CHARACTER, build_server_set_viewing_inventory_rpc_bunch(is_viewing))
+}
+
+pub fn LiveUdpSession.send_set_targeting_rpc(mut sess: LiveUdpSession, new_targeting: bool) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_SHOOTER_CHARACTER, build_server_set_targeting_rpc_bunch(new_targeting))
+}
+
+pub fn LiveUdpSession.send_add_item_to_slot_rpc(mut sess: LiveUdpSession, inv_comp_guid: u32, item_id1: u32, item_id2: u32, slot_index: i32) -> bool needs { std.sys.Net } {
+    sess.send_framed_rpc(CLIENT_CH_SHOOTER_CHARACTER, build_server_add_item_to_slot_rpc_bunch(inv_comp_guid, item_id1, item_id2, slot_index))
+}
+
 /// Returns the live replicated inventory item currently assigned to 0-based hotbar `slot_idx` (`0..9`), if any.
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetItemAtSlot
 pub fn LiveUdpSession.item_at_hotbar_slot(sess: LiveUdpSession, slot_idx: u32) -> Option<ReplicatedInventoryItem> {

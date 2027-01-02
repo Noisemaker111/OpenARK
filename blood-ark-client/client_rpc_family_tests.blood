@@ -669,3 +669,65 @@ test "Chat send mode parsing and live RPC event drain into HudUiState chat lines
     assert !drain_rpc_events_to_hud_chat(mut chat, ev, mut hud)
     assert hud.chat_lines.len() == 3u64
 }
+
+test "Outgoing weapon, dino, combat, craft-queue, and character RPC builders encode and round-trip" {
+    let bunches = [
+        build_weapon_start_fire_rpc_bunch(700u32),
+        build_weapon_stop_fire_rpc_bunch(700u32),
+        build_weapon_start_alt_fire_rpc_bunch(700u32),
+        build_weapon_stop_alt_fire_rpc_bunch(700u32),
+        build_weapon_start_reload_rpc_bunch(700u32),
+        build_weapon_start_secondary_action_rpc_bunch(700u32),
+        build_weapon_stop_secondary_action_rpc_bunch(700u32),
+        build_weapon_toggle_accessory_rpc_bunch(700u32),
+        build_weapon_set_colorize_region_rpc_bunch(700u32, 2i32, true),
+        build_dino_request_attack_rpc_bunch(1i32),
+        build_dino_toggle_flight_rpc_bunch(),
+        build_dino_water_surface_jump_rpc_bunch(),
+        build_dino_request_braking_rpc_bunch(true),
+        build_dino_toggle_charging_rpc_bunch(),
+        build_dino_interrupt_landing_rpc_bunch(),
+        build_dino_finished_landing_rpc_bunch(),
+        build_dino_update_attack_targets_rpc_bunch(800u32, 1.0f32, 2.0f32, 3.0f32),
+        build_dino_mounted_weapon_rotation_rpc_bunch(10.0f32, 20.0f32, 0.0f32),
+        build_server_stop_weapon_fire_rpc_bunch(700u32),
+        build_server_stop_weapon_alt_fire_rpc_bunch(700u32),
+        build_server_clear_craft_queue_rpc_bunch(500u32),
+        build_server_fast_travel_rpc_bunch(10i32, 20i32),
+        build_server_request_dino_char_stats_rpc_bunch(800u32),
+        build_server_request_dino_ancestors_rpc_bunch(800u32),
+        build_server_request_actor_items_rpc_bunch(500u32, true, false),
+        build_server_repeat_multi_use_rpc_bunch(900u32, 100i32),
+        build_server_grind_item_rpc_bunch(501u32, 65537u32, 2u32, true),
+        build_server_remove_item_skin_rpc_bunch(500u32, 65537u32, 3u32),
+        build_server_remove_weapon_clip_ammo_rpc_bunch(500u32, 65537u32, 4u32),
+        build_server_request_taming_info_list_rpc_bunch(),
+        build_server_show_motd_rpc_bunch(),
+        build_server_set_motd_rpc_bunch("Hello"),
+        build_server_send_direct_message_rpc_bunch("76561198000000000", "hi"),
+        build_server_save_world_rpc_bunch(),
+        build_server_remove_dino_from_taming_list_rpc_bunch(1i32, 2i32),
+        build_server_add_item_to_slot_rpc_bunch(500u32, 65537u32, 5u32, 3i32),
+        build_server_set_viewing_inventory_rpc_bunch(true),
+        build_server_set_targeting_rpc_bunch(true),
+        build_server_check_drinking_water_rpc_bunch(),
+        build_play_emote_animation_rpc_bunch(4u8),
+    ]
+    for b in bunches {
+        assert b.num_bits > 0u64
+    }
+
+    let items = WireItems.none()
+    let ft = inner_actor_rpc("AShooterPlayerController", "ServerRequestFastTravelToPoint", [wire_whole(10i32), wire_whole(20i32)])?
+    let ftr = ClientBitReader.new(ft.num_bits)
+    let .Some(ft_h) = wire_hear("AShooterPlayerController", mut ftr, ft.buf.view_of(), mut items)? else { assert false; return }
+    assert ft_h.call.name == "ServerRequestFastTravelToPoint"
+    assert ft_h.word("fromSpawnPointID").i32() == 10i32
+    assert ft_h.word("spawnPointID").i32() == 20i32
+
+    let atk = inner_actor_rpc("APrimalDinoCharacter", "ServerRequestAttack", [wire_whole(2i32)])?
+    let atkr = ClientBitReader.new(atk.num_bits)
+    let .Some(atk_h) = wire_hear("APrimalDinoCharacter", mut atkr, atk.buf.view_of(), mut items)? else { assert false; return }
+    assert atk_h.call.name == "ServerRequestAttack"
+    assert atk_h.word("AttackIndex").i32() == 2i32
+}
