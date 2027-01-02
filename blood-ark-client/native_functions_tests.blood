@@ -234,4 +234,8 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
     }
     let woff = sp.calculate_wrapping_alignment(blood_ark_functions.FVector2D { x: 200.0f32, y: 100.0f32 }, 4i32)
     assert std.f32.abs(woff.x - 50.0f32) < 0.001f32 && woff.y == 0.0f32
+
+    let pq = blood_ark_functions.FQuat {}
+    (blood_ark_functions.FQuatFloat32NoW { packed: 0u32 }).to_quat(mut pq)
+    assert pq.x == 0.0f32 && pq.y == 0.0f32 && pq.z == 0.0f32 && std.f32.abs(pq.w - 1.0f32) < 0.001f32
 }

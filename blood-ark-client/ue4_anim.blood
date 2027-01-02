@@ -495,15 +495,6 @@ priv fn read_shared_range(mut r: Reader, buf: [u8]) -> [f32; 6] fails { Ue4Error
     out
 }
 
-/// A float of a sign, three bits of exponent and `mantissa` bits; no bits at all is zero.
-/// @derived ShooterGame.pdb FQuatFloat32NoW::ToQuat
-priv fn small_float(v: u32, mantissa: u32) -> f32 {
-    if v == 0u32 { return 0.0f32 }
-    let sign = (v >> (mantissa + 3u32)) << 31u32
-    let exponent = ((v >> mantissa) & 7u32) + 123u32
-    std.f32.from_bits(sign | (exponent << 23u32) | ((v & ((1u32 << mantissa) - 1u32)) << (23u32 - mantissa)))
-}
-
 priv fn quat_from_xyz(x: f32, y: f32, z: f32) -> AnimQuat {
     let w2 = 1.0f32 - x * x - y * y - z * z
     let w = if w2 > 0.0f32 { std.f32.sqrt(w2) } else { 0.0f32 }
@@ -542,7 +533,9 @@ priv fn read_anim_quat_key(mut r: Reader, buf: [u8], format: u32, mask: u32, ran
     }
     if format == ACF_FLOAT32 {
         let p = r.u32(buf)?
-        return quat_from_xyz(small_float(p >> 21u32, 7u32), small_float((p >> 10u32) & 0x7FFu32, 7u32), small_float(p & 0x3FFu32, 6u32))
+        let q = blood_ark_functions.FQuat {}
+        (blood_ark_functions.FQuatFloat32NoW { packed: p }).to_quat(mut q)
+        return AnimQuat { x: q.x, y: q.y, z: q.z, w: q.w }
     }
     if format == ACF_IDENTITY {
         return AnimQuat.identity()
@@ -903,15 +896,16 @@ pub fn decode_anim_made_on(data: [u8], made_on: AnimSkeleton) -> DecodedAnimSequ
 /// @derived ShooterGame.pdb UAnimSequence::IsValidAdditive, UAnimSequence::GetAdditiveBasePose
 priv fn adds_of(pkg: Ue4Package, ap: AnimHeaderProps) -> Option<AnimAdds> {
     let in_body = ap.additive == "AAT_RotationOffsetMeshSpace"
-    if !in_body && ap.additive != "AAT_LocalSpaceBase" { return .None }
-    if ap.ref_type == "ABPT_RefPose" { return .Some(AnimAdds { in_body: in_body }) }
-    if ap.ref_seq == 0i32 { return .None }
+    let additive_type = if in_body || ap.additive == "AAT_LocalSpaceBase" { 1u8 } else { 0u8 }
+    let ref_type = if ap.ref_type == "ABPT_RefPose" { 1u8 } else if ap.ref_type == "ABPT_AnimScaled" { 2u8 } else if ap.ref_type == "ABPT_AnimFrame" { 3u8 } else { 0u8 }
+    let ref_seq = if ap.ref_seq == 0i32 { 0u64 } else { 1u64 }
+    if !anim_sequence_is_valid_additive(additive_type, ref_type, ref_seq, ap.ref_frame) { return .None }
+    if ref_type == 1u8 { return .Some(AnimAdds { in_body: in_body }) }
     let over_itself = ap.ref_seq > 0i32
     let over = if over_itself { "" } else { resolve_import_root_pkg(pkg, ap.ref_seq) }
-    if ap.ref_type == "ABPT_AnimScaled" { return .Some(AnimAdds { in_body: in_body, over: over, over_itself }) }
+    if ref_type == 2u8 { return .Some(AnimAdds { in_body: in_body, over: over, over_itself }) }
     // The frame, which `anim_added_at` turns into a part of that sequence.
-    if ap.ref_type == "ABPT_AnimFrame" && ap.ref_frame >= 0i32 { return .Some(AnimAdds { in_body: in_body, over: over, over_itself, at: .Some(ap.ref_frame.to_f32()) }) }
-    .None
+    .Some(AnimAdds { in_body: in_body, over: over, over_itself, at: .Some(ap.ref_frame.to_f32()) })
 }
 
 /// The file of the skeleton a sequence was made on.
