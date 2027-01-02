@@ -79,6 +79,8 @@ pub fn GameSounds.listen(mut g: GameSounds, head: SoundHead, dt: f32) {
 /// @derived ShooterGame.pdb FAudioDevice::Update
 pub fn GameSounds.frame(mut g: GameSounds, mixer: std.sync.Mutex<SoundMixer>, to_read: std.sync.Channel<SoundToRead>, dt: f32, paused: bool) {
     if !audio_device_has_listener(1i32) { return }
+    let engine_max = sound_node_vehicle_engine_max_children()
+    if engine_max <= 0i32 { return }
     g.time += dt.to_f64()
     let (ended, card) = mixer.with { mut m => (std.mem.take(mut m.ended), m.card) }
     g.player.step(mut g.files.cues, mut g.files.board, g.ears, dt, g.time, paused, ended)
@@ -91,7 +93,7 @@ pub fn GameSounds.frame(mut g: GameSounds, mixer: std.sync.Mutex<SoundMixer>, to
         let cue = g.files.cues[g.player.sounds[i].cue]
         if !sound_cue_is_playable(if cue.first >= 0i64 { 1u64 } else { 0u64 }) { continue }
         let w = cue.waves[h.wave].clone()
-        let loops = h.loops || sound_wave_duration(w.lasts, h.loops) >= 10000.0f32
+        let loops = h.loops || sound_wave_duration(w.lasts, h.loops) >= sound_node_looping_duration()
         let cue_gain = sound_cue_volume_multiplier(1.0f32)
         let max_dist = sound_wave_max_audible_distance(false, 0u8, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
         let dx = s.at.x - g.head.at.x
@@ -388,4 +390,24 @@ pub fn sound_wave_max_audible_distance(
     }
     let h = blood_ark_functions.Heard { on: false }
     blood_ark_functions.u_sound_wave_get_max_audible_distance(sw, att, mut h)
+}
+
+/// Returns looping sound node duration (`10000.0`) via lifted `ShooterGame.exe`
+/// `USoundNodeLooping::GetDuration` (`blood_ark_functions`).
+/// @derived ShooterGame.exe USoundNodeLooping::GetDuration
+@budget(max_heap_allocs: 0)
+pub fn sound_node_looping_duration() -> f32 {
+    let node = blood_ark_functions.Nl_USoundNodeLooping {}
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.u_sound_node_looping_get_duration(node, h)
+}
+
+/// Returns max child nodes for a vehicle engine sound node via lifted `ShooterGame.exe`
+/// `USoundNodeVehicleEngine::GetMaxChildNodes` (`blood_ark_functions`).
+/// @derived ShooterGame.exe USoundNodeVehicleEngine::GetMaxChildNodes
+@budget(max_heap_allocs: 0)
+pub fn sound_node_vehicle_engine_max_children() -> i32 {
+    let node = blood_ark_functions.Nl_USoundNodeVehicleEngine {}
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.u_sound_node_vehicle_engine_get_max_child_nodes(node, h)
 }

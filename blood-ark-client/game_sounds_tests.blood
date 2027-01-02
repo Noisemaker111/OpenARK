@@ -151,4 +151,6 @@ test "sound_wave_duration and audio_device_has_listener match lifted UE4 audio f
     assert sound_wave_max_audible_distance(false, 0u8, 0.0f32, 0.0f32, 0.0f32, 0.0f32) > 100000.0f32
     assert std.f32.abs(sound_wave_max_audible_distance(true, 0u8, 100.0f32, 0.0f32, 0.0f32, 400.0f32) - 500.0f32) < 1.0e-3f32
     assert std.f32.abs(sound_wave_max_audible_distance(true, 1u8, 30.0f32, 40.0f32, 0.0f32, 100.0f32) - 150.0f32) < 1.0e-3f32
+    assert std.f32.abs(sound_node_looping_duration() - 10000.0f32) < 1.0e-2f32
+    assert sound_node_vehicle_engine_max_children() == 32i32
 }
