@@ -164,13 +164,13 @@ pub fn ArkNativeHost.mission_book(mut host: ArkNativeHost, who: ObjectId, needed
 /// @runs AMissionType::BPOnPlayerAddedToMission
 fn ArkNativeHost.join_mission(mut host: ArkNativeHost, mission: ObjectId, who: ObjectId, forced: bool) -> bool {
     if !host.is_valid_object(who) || host.held_flag(who, "bIsDead") || host.held_flag(who, "bIsSleeping") || host.place_on_mission(mission, who).is_some() { return false }
-    let .Some(mind) = host.get_controller_of(who) else { return false }
     let buff = class_arg_name(host.held(mission, "MissionBuffType"))
     let on = host.active_buff_actors(who)
     if !buff.is_empty() {
         for i in 0..on.len() { if host.is_a(on[i], buff) { return false } }
         let _ = host.add_buff(buff, who, .None, .Some(mission))
     }
+    let .Some(mind) = host.get_controller_of(who) else { return false }
     if host.held(mission, "BuffTagsThatPreventMission") is .Array(kept_off) {
         for t in 0..kept_off.len() { for i in 0..on.len() { if eq_ignore_ascii_case(host.held(on[i], "CustomTag").as_str_value(), kept_off[t].as_str_value()) { return false } } }
     }

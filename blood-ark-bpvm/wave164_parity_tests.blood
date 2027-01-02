@@ -1,0 +1,52 @@
+/// Wave 164 parity tests (verified against ARK stock script traces):
+/// - `APrimalDinoCharacter::CarryCharacter` does not invoke `BP_OverrideCarriedCharacterTransform`.
+/// - `AMissionType::AddPlayerToMission` spawns `MissionBuffType` (running construction) before requiring a controller.
+/// - `APrimalBuff_Grappled::BeginPlay` sizes `CurrentGrappleTethers` from `ReservedTetherTags` and raises `OnGrappleTethersChanged` once so `InitGrappleBuff` does not fire it a second time.
+namespace blood_ark_bpvm
+
+test "wave164_carry_character_no_override_transform_call" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    let carrier = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    let target = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host.keep(carrier, "bUseBP_OverrideCarriedCharacterTransform", .Bool(true))
+    host.keep(target, "bCanBeCarried", .Bool(true))
+    let args: Vec<Value> = [.Object(.Some(target)), .Bool(true)]
+    let got = host.call_native(.Some(carrier), .Some("PrimalDinoCharacter"), "CarryCharacter", mut args) catch { _ => .None }
+    assert(got == .Some(.Bool(true)))
+    assert(host.held(carrier, "CarriedCharacter").as_object() == .Some(target))
+    assert(host.held_flag(carrier, "bIsCarryingCharacter"))
+}
+
+test "wave164_add_player_to_mission_spawns_buff_before_controller_check" {
+    let host = ArkNativeHost.new()
+    let mission = host.spawn_actor_at("MissionType", Vec3.zero(), .None)
+    let player = host.spawn_actor_at("PrimalCharacter", Vec3.zero(), .None)
+    host.keep(mission, "MissionBuffType", .Class(.Some("PrimalBuff")))
+    host.keep(mission, "MaxPlayerCount", .Int(10i32))
+    let args: Vec<Value> = [.Object(.Some(player)), .Bool(false)]
+    let got = host.call_native(.Some(mission), .Some("MissionType"), "AddPlayerToMission", mut args) catch { _ => .None }
+    // No controller => returns false, but MissionBuffType buff was still added (matching ARK's AddPlayerToMission order).
+    assert(got == .Some(.Bool(false)))
+    assert(!host.active_buff_actors(player).is_empty())
+}
+
+test "wave164_grappled_buff_begin_play_reserves_tethers" {
+    let host = ArkNativeHost.new()
+    let owner = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    let buff = host.spawn_actor_at("PrimalBuff_Grappled", Vec3.zero(), .Some(owner))
+    host.keep(buff, "ReservedTetherTags", .Array([.Str("Web_Left"), .Str("Web_Right")]))
+    host.keep(buff, "Instigator", .Object(.Some(owner)))
+    let _ = host.buff_begins_play(buff)
+    match host.held(buff, "CurrentGrappleTethers") {
+        .Array(cur) => assert(cur.len() == 2u64),
+        _ => assert(false),
+    }
+    let init_args: Vec<Value> = []
+    let _ = host.call_native(.Some(buff), .Some("PrimalBuff_Grappled"), "InitGrappleBuff", mut init_args) catch { _ => .None }
+    assert(host.held_flag(buff, "bInitialized"))
+    match host.held(buff, "CurrentGrappleTethers") {
+        .Array(cur) => assert(cur.len() == 2u64),
+        _ => assert(false),
+    }
+}

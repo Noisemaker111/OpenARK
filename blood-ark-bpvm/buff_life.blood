@@ -561,11 +561,19 @@ pub fn ArkNativeHost.buff_begins_play(mut host: ArkNativeHost, buff: ObjectId) -
         host.spawn_companion_for_player(buff, pc)
     }
     if host.is_a(buff, "PrimalBuff_Grappled") {
+        if host.held(buff, "ReservedTetherTags") is .Array(tags) && !tags.is_empty() {
+            let cur = match host.held(buff, "CurrentGrappleTethers") { .Array(l) => l.clone(), _ => [] }
+            if cur.len() < tags.len() {
+                while cur.len() < tags.len() { cur.push(.Struct { type_name: "GrappleTether", fields: [] }) }
+                host.keep(buff, "CurrentGrappleTethers", .Array(move cur))
+            }
+        }
         let pending = host.held(buff, "PendingGrappleTether")
         if !(pending is .None) {
             host.keep(buff, "PendingGrappleTether", .None)
             host.add_grapple_tether(buff, pending, host.wearer(buff))
         }
+        let _ = host.raise(buff, "OnGrappleTethersChanged", [])
     }
     host.is_valid_object(buff)
 }

@@ -89,8 +89,8 @@ fn ArkNativeHost.carry_answer(mut host: ArkNativeHost, id: ObjectId, lower: str,
             let .Some(may) = host.may_carry(id, one) else { return .None }
             .Some(.Bool(may))
         }
-        // @derived ShooterGameServer.pdb APrimalDinoCharacter::CarryCharacter CarriedCharacter, PreviousCarriedCharacter, LastStartedCarryingCharacterTime, bIsCarryingCharacter, BP_OverrideCarriedCharacterTransform
-        // @runs APrimalDinoCharacter::BPDidSetCarriedCharacter APrimalDinoCharacter::BP_OverrideCarriedCharacterTransform
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::CarryCharacter CarriedCharacter, PreviousCarriedCharacter, LastStartedCarryingCharacterTime, bIsCarryingCharacter
+        // @runs APrimalDinoCharacter::BPDidSetCarriedCharacter
         "carrycharacter" => {
             if !host.is_a(id, "PrimalDinoCharacter") { return .None }
             let .Some(one) = who else { return .Some(.Some(.Bool(false))) }
@@ -110,7 +110,6 @@ fn ArkNativeHost.carry_answer(mut host: ArkNativeHost, id: ObjectId, lower: str,
             host.keep(id, "bIsCarryingCharacter", .Bool(true))
             let _ = host.raise(id, "BPDidSetCarriedCharacter", [.Object(before.as_object())])
             let _ = host.try_native(id, "GetDragSocketDinoName", [.Object(.Some(one))])
-            let _ = host.raise_if(id, "bUseBP_OverrideCarriedCharacterTransform", "BP_OverrideCarriedCharacterTransform", [.Object(.Some(one)), .Transform(host.get_actor_transform(one))])
             host.keep(id, "PreviousCarriedCharacter", .Object(.Some(one)))
             let _ = host.raise(one, "BP_OnStartCarried", [.Object(.Some(id))])
             .Some(.Bool(true))
