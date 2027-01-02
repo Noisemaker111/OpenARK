@@ -451,3 +451,32 @@ test "AreAllCollideableDescendantsRelative returns symbolic pred bool" {
     }
     assert(s.calls.len() == 1u64 && s.calls[0u64].name == ">UPrimitiveComponent::AreAllCollideableDescendantsRelative")
 }
+
+test "GetPlayerController, GetNetMode, and TConsoleVariableData return typed symbolic leaves" {
+    let r = SymReader.new()
+    let pe = PeImage.empty()
+    let syms = SymbolTable.empty()
+    let pl = Places.empty()
+    let s = SymState.new()
+    let ctx_ptr = r.arena.ptr_sym(r.arena.intern_sym("ctx"), 0i64)
+    s.set_reg(mut r.arena, REG_RCX, ctx_ptr)
+    assert(r.try_intrinsic(pe, syms, mut pl, "FLocalPlayerContext::GetPlayerController", mut s) catch { _ => false })
+    let pc = s.get_reg(mut r.arena, REG_RAX)
+    match r.arena.nodes[pc.to_u64()].op.clone() {
+        .Ite { t, f, .. } => {
+            assert(r.arena.is_const_val(f, 0u64))
+            let .Some(pair) = r.resolve_ptr(t) else { assert(false); return }
+            assert((r.base_kinds.lookup(pair.0) ?? "") == "APlayerController")
+        }
+        _ => assert(false)
+    }
+
+    assert(r.try_intrinsic(pe, syms, mut pl, "AActor::GetNetMode", mut s) catch { _ => false })
+    let nm = s.get_reg(mut r.arena, REG_RAX)
+    assert(!r.arena.is_const_val(nm, 0u64))
+
+    let z64 = r.arena.const_u64(0u64, 64u32)
+    s.set_reg(mut r.arena, REG_RCX, z64)
+    assert(r.try_intrinsic(pe, syms, mut pl, "TConsoleVariableData<int>::GetValueOnRenderThread", mut s) catch { _ => false })
+    assert(r.arena.is_const_val(s.get_reg(mut r.arena, REG_RAX), 0u64))
+}

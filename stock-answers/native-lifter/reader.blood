@@ -226,11 +226,13 @@ fn SymReader.is_class_ptr(mut r: SymReader, mut pl: Places, node: u32, target_cl
             let t_parts = Vec.with_capacity<u32>(parts.len())
             let f_parts = Vec.with_capacity<u32>(parts.len())
             let common_c: Option<u32> = .None
+            let saw_ite = false
             let ok = true
             let pi = 0u64
             while pi < parts.len() {
                 match r.arena.nodes[parts[pi].to_u64()].op.clone() {
                     .Ite { cond, t, f } => {
+                        saw_ite = true
                         match common_c {
                             .None => { common_c = .Some(cond) }
                             .Some(cc) => { if cc != cond { ok = false; break } }
@@ -238,11 +240,15 @@ fn SymReader.is_class_ptr(mut r: SymReader, mut pl: Places, node: u32, target_cl
                         t_parts.push(t)
                         f_parts.push(f)
                     }
+                    .Const { .. } => {
+                        t_parts.push(parts[pi])
+                        f_parts.push(parts[pi])
+                    }
                     _ => { ok = false; break }
                 }
                 pi += 1u64
             }
-            if !ok { return false }
+            if !ok || !saw_ite { return false }
             let t_all = r.arena.cat(t_parts)
             let f_all = r.arena.cat(f_parts)
             let t_zero = r.arena.is_const_val(t_all, 0u64)
@@ -2650,7 +2656,21 @@ pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, m
             }
             .Ite { .. } => "ite"
             .Elem { .. } => "elem"
-            .Cat { .. } => "cat"
+            .Cat { parts } => {
+                if parts.len() > 0u64 {
+                    let p0 = match r.arena.nodes[parts[0u64].to_u64()].op.clone() {
+                        .Ite { t, f, .. } => {
+                            let tt = match r.arena.nodes[t.to_u64()].op.clone() { .Ext { .. } => "ext", .Const { .. } => "const", .Leaf { .. } => "leaf", _ => "oth" }
+                            let ft = match r.arena.nodes[f.to_u64()].op.clone() { .Ext { .. } => "ext", .Const { .. } => "const", .Leaf { .. } => "leaf", _ => "oth" }
+                            "ite(${tt},${ft})"
+                        }
+                        .Ext { .. } => "ext"
+                        .Const { .. } => "const"
+                        _ => "oth"
+                    }
+                    "cat${parts.len()}_${p0}"
+                } else { "cat0" }
+            }
             .Binary { op, .. } => "bin_${op}"
             .Table { .. } => "table"
             _ => "other"
@@ -2668,7 +2688,21 @@ pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, m
                 let ft = match r.resolve_ptr(f) { .Some(p) => r.base_kinds.lookup(p.0) ?? r.arena.sym_str(p.0), .None => "none" }
                 "ite(${tt},${ft})"
             }
-            .Cat { .. } => "cat"
+            .Cat { parts } => {
+                if parts.len() > 0u64 {
+                    let p0 = match r.arena.nodes[parts[0u64].to_u64()].op.clone() {
+                        .Ite { t, f, .. } => {
+                            let tt = match r.arena.nodes[t.to_u64()].op.clone() { .Ext { .. } => "ext", .Const { .. } => "const", .Leaf { .. } => "leaf", _ => "oth" }
+                            let ft = match r.arena.nodes[f.to_u64()].op.clone() { .Ext { .. } => "ext", .Const { .. } => "const", .Leaf { .. } => "leaf", _ => "oth" }
+                            "ite(${tt},${ft})"
+                        }
+                        .Ext { .. } => "ext"
+                        .Const { .. } => "const"
+                        _ => "oth"
+                    }
+                    "cat${parts.len()}_${p0}"
+                } else { "cat0" }
+            }
             _ => "other"
         }
         fail .NotPlain { reason: "indirect call (${fn_tag}, rcx=${rcx_tag}, slot=${format_hex_u64(slot.to_u64())}) at ${format_hex_u64(insn.addr)}" }
@@ -2888,7 +2922,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         return true
     }
     if cname == "_vsnwprintf" || cname == "_vsnprintf" || cname == "_vswprintf_c_l" || cname == "DecodePointer"
-        || cname == "QueryPerformanceCounter" || cname == "GetCurrentThreadId" || cname == "GetCurrentProcessId"
+        || cname == "QueryPerformanceCounter" || cname == "GetCurrentThreadId" || cname == "GetCurrentProcessId" || cname == "TlsAlloc"
         || cname == "atexit" || cname == "_onexit" || cname == "IsDebuggerPresent"
         || cname.starts_with("ucln_")
         || cname.starts_with("icu_53::")
@@ -3325,6 +3359,23 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, ce64)
         return true
     }
+    if ((cname == "UPrimalInventoryComponent::NotifyClientsItemStatus"
+            || cname == "APrimalCharacter::SetSleeping") && r.call_depth >= 3u32)
+        || (cname == "UPrimalItem::RemoveItemFromInventory" && r.call_depth >= 2u32) {
+        let args = Vec.new<u32>()
+        args.push(s.get_reg(mut r.arena, REG_RCX))
+        args.push(s.get_reg(mut r.arena, REG_RDX))
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        if cname == "UPrimalItem::RemoveItemFromInventory" {
+            let p_name = "pred_removed_item_${r.arena.nodes.len()}"
+            let pred_v = r.arena.named(64u32, p_name)
+            s.set_reg(mut r.arena, REG_RAX, pred_v)
+        } else {
+            let z = r.arena.const_u64(0u64, 64u32)
+            s.set_reg(mut r.arena, REG_RAX, z)
+        }
+        return true
+    }
     if (cname == "APrimalCharacter::Unstasis"
         || cname == "APrimalCharacter::EnableIK"
         || cname == "APrimalCharacter::OnRep_RagdollPositions"
@@ -3337,6 +3388,74 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.calls.push(CallRecord.simple(">${cname}", args))
         let z = r.arena.const_u64(0u64, 64u32)
         s.set_reg(mut r.arena, REG_RAX, z)
+        return true
+    }
+    if cname == "FLocalPlayerContext::GetPlayerController" {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let args = Vec.new<u32>()
+        args.push(rcx)
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let id_num = r.arena.nodes.len()
+        let pc_sym = r.arena.intern_sym("player_controller_${id_num}")
+        if !r.base_kinds.contains(pc_sym) { r.base_kinds.insert(pc_sym, "APlayerController") }
+        let pc_ptr = r.arena.ptr_sym(pc_sym, 0i64)
+        let has_pc = r.arena.named(64u32, "pred_has_pc_${id_num}")
+        let has_b = r.arena.ext(has_pc, 0u32, 1u32)
+        let z64 = r.arena.const_u64(0u64, 64u32)
+        let res = r.arena.ite(has_b, pc_ptr, z64)
+        s.set_reg(mut r.arena, REG_RAX, res)
+        return true
+    }
+    if cname == "AActor::GetNetMode" || cname == "UWorld::GetNetMode" {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let args = Vec.new<u32>()
+        args.push(rcx)
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let lf = LeafDef { at: 0u32, width: 8u32, kind: "byte", to: "", paths: [".NetMode"] }
+        let wsym = r.arena.intern_sym("world")
+        if !r.base_kinds.contains(wsym) { r.base_kinds.insert(wsym, "UWorld") }
+        let lid = r.intern_leaf(wsym, "UWorld", lf)
+        let nm = r.arena.leaf(8u32, wsym, lid, false)
+        let nm64 = r.arena.zext(nm, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, nm64)
+        return true
+    }
+    if cname == "TConsoleVariableData<int>::GetValueOnRenderThread"
+        || cname == "TConsoleVariableData<int>::GetValueOnGameThread"
+        || cname == "TConsoleVariableData<float>::GetValueOnRenderThread"
+        || cname == "TConsoleVariableData<float>::GetValueOnGameThread" {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let args = Vec.new<u32>()
+        args.push(rcx)
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let val_addr = r.arena.add(rcx, r.arena.const_u64(4u64, 64u32))
+        let v32 = if r.arena.is_const_val(rcx, 0u64) {
+            r.arena.const_u64(0u64, 32u32)
+        } else {
+            r.fetch_mem(pe, syms, mut pl, val_addr, 4u32, s) catch { _ => r.arena.const_u64(0u64, 32u32) }
+        }
+        if cname.contains("<float>") {
+            let v128 = r.arena.zext(v32, 128u32)
+            s.set_reg(mut r.arena, REG_XMM0, v128)
+        } else {
+            let v64 = r.arena.zext(v32, 64u32)
+            s.set_reg(mut r.arena, REG_RAX, v64)
+        }
+        return true
+    }
+    if cname == "FRenderResource::InitResource" || cname == "FRenderTargetPool::FindFreeElement" {
+        let args = Vec.new<u32>()
+        args.push(s.get_reg(mut r.arena, REG_RCX))
+        args.push(s.get_reg(mut r.arena, REG_RDX))
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        if cname == "FRenderTargetPool::FindFreeElement" {
+            let p_name = "pred_found_rt_${r.arena.nodes.len()}"
+            let pred_v = r.arena.named(64u32, p_name)
+            s.set_reg(mut r.arena, REG_RAX, pred_v)
+        } else {
+            let z = r.arena.const_u64(0u64, 64u32)
+            s.set_reg(mut r.arena, REG_RAX, z)
+        }
         return true
     }
     if cname == "UPrimalInventoryComponent::FindItem" || cname == "UPrimalInventoryComponent::FindInventoryStackableItemCompareQuantity" {
