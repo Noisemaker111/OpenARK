@@ -3661,6 +3661,10 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
     if cname == "USkinnedMeshComponent::ShouldUpdateTransform"
         || cname == "USkeletalMeshComponent::ShouldUpdateTransform"
         || cname == "UPrimitiveComponent::AreAllCollideableDescendantsRelative"
+        || cname == "APrimalCharacter::IsGameInputAllowed"
+        || cname == "AShooterCharacter::IsGameInputAllowed"
+        || cname == "AShooterPlayerController::IsGameInputAllowed"
+        || cname == "ABasePlayerController::IsGameInputAllowed"
         || cname == "APawn::IsLocallyControlledByPlayer"
         || cname == "APlayerController::IsLocalPlayerController"
         || cname == "APlayerController::IsLocalController"
@@ -3674,6 +3678,8 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
             "pred_should_update_transform_${id_num}"
         } else if cname == "UPrimitiveComponent::AreAllCollideableDescendantsRelative" {
             "pred_all_collideable_relative_${id_num}"
+        } else if cname.ends_with("::IsGameInputAllowed") {
+            "pred_game_input_allowed_${id_num}"
         } else {
             "pred_is_local_${id_num}"
         }
