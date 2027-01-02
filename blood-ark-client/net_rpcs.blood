@@ -175,6 +175,34 @@ pub fn decode_inventory_subobject_rpc_block(
             events.set_inventory_free_crafting(inv_guid, enabled)
             1u64
         }
+        "UpdateTribeGroupInventoryRank" => {
+            events.inventory_tribe_ranks.insert(inv_guid, h.word("NewRank").n.to_u8())
+            1u64
+        }
+        "SetNextItemSpoilingID" => {
+            let id = h.word("NextItemID")
+            events.next_spoiling_item_by_inv.insert(inv_guid, (id.parts[0].n.to_u32(), id.parts[1].n.to_u32()))
+            1u64
+        }
+        "SetNextItemConsumptionID" => {
+            let id = h.word("NextItemID")
+            events.next_consumption_item_by_inv.insert(inv_guid, (id.parts[0].n.to_u32(), id.parts[1].n.to_u32()))
+            1u64
+        }
+        "ClientOnArkTributeItemsAdded" => {
+            events.ark_tribute_items_added_events += 1u64
+            1u64
+        }
+        "ClientItemMessageNotification" => {
+            let id = h.word("ItemID")
+            events.item_message_notifications.push((
+                inv_guid,
+                id.parts[0].n.to_u32(),
+                id.parts[1].n.to_u32(),
+                h.word("ItemMessageType").n.to_u8(),
+            ))
+            1u64
+        }
         _ => 0u64
     }
 }
@@ -979,6 +1007,62 @@ pub fn decode_server_client_rpc_block_with_cache(
         "ClientLoginToVivox" => {
             events.vivox_username = h.word("VivoxUsername").text.clone()
         }
+        "PlayHitMarkerStructureAlly" => { events.hit_markers_structure_ally += 1u64 }
+        "PlayHitMarkerStructure" => { events.hit_markers_structure += 1u64 }
+        "OnDisableSpectator" => { events.spectator_disabled_events += 1u64 }
+        "NotifyTribeWarStatus" => {
+            events.last_tribe_war_enemy = h.word("EnemyTribeString").text.clone()
+            events.last_tribe_war_status = h.word("StatusType").i32()
+        }
+        "ClientUploadDino" => {
+            events.last_uploaded_dino_guid = h.word("DownloadedDino").n.to_u32()
+        }
+        "ClientStartSurfaceCameraForPassenger" => {
+            events.passenger_cam_yaw = h.word("Yaw").f32()
+            events.passenger_cam_pitch = h.word("Pitch").f32()
+            events.passenger_cam_roll = h.word("Roll").f32()
+            events.passenger_cam_invert = h.word("bInvertTurnInput").n != 0u64
+        }
+        "ClientDrawUndermeshSphere" => {
+            events.last_undermesh_sphere_radius = h.word("Radius").i32()
+        }
+        "ClientDrawBrushComponentInGame" => {
+            events.last_draw_brush_guid = h.word("BrushComponent").n.to_u32()
+        }
+        "ClientJoinVivoxChannel" => {
+            events.vivox_channel_name = h.word("ChannelName").text.clone()
+            events.vivox_channel_type = h.word("AtlasChannelTypeAsInt").i32()
+        }
+        "Client_ReceiveBuffFromDayCycle" => {
+            events.day_cycle_buffs_received.push((
+                h.word("GiveBuffClass").n.to_u32(),
+                h.word("FromDayCycle").n.to_u32(),
+            ))
+        }
+        "SyncGrapHookDistance" => {
+            events.grap_hook_distance = h.word("Distance").f32()
+        }
+        "DetachGrapHookCable" => {
+            events.grap_hook_distance = 0.0f32
+            events.grap_hook_detached_events += 1u64
+        }
+        "AttachToLadder" => {
+            events.attached_ladder_guid = h.word("Parent").n.to_u32()
+        }
+        "DetachFromLadder" => {
+            events.attached_ladder_guid = 0u32
+        }
+        "RenamePlayer" => {
+            events.renamed_player_name = h.word("NewName").text.clone()
+        }
+        "NetSetHeadHairPercent" => {
+            events.head_hair_percent = h.word("thePercent").f32()
+            events.head_hair_index = h.word("newHeadHairIndex").i32()
+        }
+        "NetSetFacialHairPercent" => {
+            events.facial_hair_percent = h.word("thePercent").f32()
+            events.facial_hair_index = h.word("newFacialHairIndex").i32()
+        }
         _ => { if !client_command(h.call.name) { return 0u64 } }
     }
     1u64
@@ -1312,6 +1396,37 @@ pub struct LiveRpcEvents {
     pub ark_items_load_finished_guid: u32
     pub ark_items_load_finished_count: u64
     pub vivox_username: str
+    /// Inventory subobject RPCs (`UpdateTribeGroupInventoryRank`, spoiling/consumption, tribute, item msg).
+    pub inventory_tribe_ranks: Map<u32, u8>
+    pub next_spoiling_item_by_inv: Map<u32, (u32, u32)>
+    pub next_consumption_item_by_inv: Map<u32, (u32, u32)>
+    pub ark_tribute_items_added_events: u64
+    pub item_message_notifications: Vec<(u32, u32, u32, u8)>
+    /// Hit markers, tribe war, spectator, passenger camera, voice channel, day-cycle buffs.
+    pub hit_markers_structure_ally: u64
+    pub hit_markers_structure: u64
+    pub spectator_disabled_events: u64
+    pub last_tribe_war_enemy: str
+    pub last_tribe_war_status: i32
+    pub last_uploaded_dino_guid: u32
+    pub passenger_cam_yaw: f32
+    pub passenger_cam_pitch: f32
+    pub passenger_cam_roll: f32
+    pub passenger_cam_invert: bool
+    pub last_undermesh_sphere_radius: i32
+    pub last_draw_brush_guid: u32
+    pub vivox_channel_name: str
+    pub vivox_channel_type: i32
+    pub day_cycle_buffs_received: Vec<(u32, u32)>
+    /// Grapple hook, ladder, rename, and hair state.
+    pub grap_hook_distance: f32
+    pub grap_hook_detached_events: u64
+    pub attached_ladder_guid: u32
+    pub renamed_player_name: str
+    pub head_hair_percent: f32
+    pub head_hair_index: i32
+    pub facial_hair_percent: f32
+    pub facial_hair_index: i32
     /// Persistent object graph backing generated `UPrimalItem::get_crafting_percent`.
     pub craft_graph: CraftRuntimeGraph
 }
@@ -1465,6 +1580,34 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
         ark_items_load_finished_guid: 0u32,
         ark_items_load_finished_count: 0u64,
         vivox_username: "",
+        inventory_tribe_ranks: Map.new(),
+        next_spoiling_item_by_inv: Map.new(),
+        next_consumption_item_by_inv: Map.new(),
+        ark_tribute_items_added_events: 0u64,
+        item_message_notifications: Vec.new<(u32, u32, u32, u8)>(),
+        hit_markers_structure_ally: 0u64,
+        hit_markers_structure: 0u64,
+        spectator_disabled_events: 0u64,
+        last_tribe_war_enemy: "",
+        last_tribe_war_status: 0i32,
+        last_uploaded_dino_guid: 0u32,
+        passenger_cam_yaw: 0.0f32,
+        passenger_cam_pitch: 0.0f32,
+        passenger_cam_roll: 0.0f32,
+        passenger_cam_invert: false,
+        last_undermesh_sphere_radius: 0i32,
+        last_draw_brush_guid: 0u32,
+        vivox_channel_name: "",
+        vivox_channel_type: 0i32,
+        day_cycle_buffs_received: Vec.new<(u32, u32)>(),
+        grap_hook_distance: 0.0f32,
+        grap_hook_detached_events: 0u64,
+        attached_ladder_guid: 0u32,
+        renamed_player_name: "",
+        head_hair_percent: 0.0f32,
+        head_hair_index: 0i32,
+        facial_hair_percent: 0.0f32,
+        facial_hair_index: 0i32,
         craft_graph: CraftRuntimeGraph.new(),
     }
 }

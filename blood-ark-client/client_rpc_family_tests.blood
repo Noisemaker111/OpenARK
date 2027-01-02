@@ -253,3 +253,74 @@ test "AShooterCharacter and remaining AShooterPlayerController RPCs decode into 
     assert ev.last_steam_inv_refresh_success is .Some(true) && ev.ark_items_load_finished_guid == 7693u32
     assert ev.ark_items_load_finished_count == 1u64 && ev.vivox_username == "survivor_1"
 }
+
+priv fn inv_rpc_bunch(inv_guid: u32, name: str, args: Vec<WireValue>) -> ClientBunch {
+    let body = ClientBitWriter.new()
+    body.write_bit(false)
+    body.write_bit(false)
+    body.write_u32(inv_guid)
+    body.write_bit(true)
+    body.write_bit(false)
+    body.write_call("UPrimalInventoryComponent", name, args)
+    ClientBunch {
+        ch_index: CLIENT_CH_FIRST_STRUCTURE, ch_type: NET_CH_ACTOR, open: false, close: false,
+        has_guids: false, has_must_be_mapped_guids: false,
+        num_bits: body.num_bits, data: move body.buf,
+    }
+}
+
+test "UPrimalInventoryComponent subobject RPCs and hit-marker/grapple/ladder/hair/voice RPCs decode" {
+    let cache = craft_guid_cache()
+    let ev = LiveRpcEvents.empty()
+    let ch_actors = Map.new<u32, u32>()
+    ch_actors.insert(CLIENT_CH_FIRST_STRUCTURE, 200u32)
+    let guid_cache = ClientNetGuidCache.new()
+    let status = ReplicatedPlayerStatus.default_empty()
+    let actors = Map.new<u32, ReplicatedActorState>()
+    let structures = Map.new<u32, ReplicatedStructureState>()
+    let day_t: Option<f32> = .None
+    let dino_channels = Map.new<u32, u32>()
+
+    let _ = decode_actor_channel_bunch_full_into(inv_rpc_bunch(9101u32, "UpdateTribeGroupInventoryRank", [wire_number_for_test(2u64)]), mut guid_cache, mut ch_actors, mut status, mut actors, mut structures, mut day_t, mut dino_channels, mut ev)?
+    let _ = decode_actor_channel_bunch_full_into(inv_rpc_bunch(9101u32, "SetNextItemSpoilingID", [wire_pair(65537u32, 3u32)]), mut guid_cache, mut ch_actors, mut status, mut actors, mut structures, mut day_t, mut dino_channels, mut ev)?
+    let _ = decode_actor_channel_bunch_full_into(inv_rpc_bunch(9101u32, "SetNextItemConsumptionID", [wire_pair(65537u32, 4u32)]), mut guid_cache, mut ch_actors, mut status, mut actors, mut structures, mut day_t, mut dino_channels, mut ev)?
+    let _ = decode_actor_channel_bunch_full_into(inv_rpc_bunch(9101u32, "ClientOnArkTributeItemsAdded", []), mut guid_cache, mut ch_actors, mut status, mut actors, mut structures, mut day_t, mut dino_channels, mut ev)?
+    let _ = decode_actor_channel_bunch_full_into(inv_rpc_bunch(9101u32, "ClientItemMessageNotification", [wire_pair(65537u32, 5u32), wire_number_for_test(1u64)]), mut guid_cache, mut ch_actors, mut status, mut actors, mut structures, mut day_t, mut dino_channels, mut ev)?
+    assert (ev.inventory_tribe_ranks.lookup(9101u32) ?? 0u8) == 2u8
+    assert ev.next_spoiling_item_by_inv.lookup(9101u32) is .Some(sp) && sp.1 == 3u32
+    assert ev.next_consumption_item_by_inv.lookup(9101u32) is .Some(cn) && cn.1 == 4u32
+    assert ev.ark_tribute_items_added_events == 1u64
+    assert ev.item_message_notifications.len() == 1u64 && ev.item_message_notifications[0].2 == 5u32
+
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("PlayHitMarkerStructureAlly", [], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("PlayHitMarkerStructure", [], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("OnDisableSpectator", [], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("NotifyTribeWarStatus", [wire_text("RedTribe"), wire_whole(2i32)], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientUploadDino", [wire_object(900u32)], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientStartSurfaceCameraForPassenger", [wire_float(10.0f32), wire_float(-5.0f32), wire_float(0.0f32), wire_bit(true)], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientDrawUndermeshSphere", [wire_whole(500i32)], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientDrawBrushComponentInGame", [wire_object(901u32), wire_float(1.0f32), wire_bit(false)], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("ClientJoinVivoxChannel", [wire_text("tribe_1"), wire_whole(1i32), wire_whole(0i32), wire_whole(100i32), wire_whole(10i32), wire_number_for_test(std.f64.to_bits(1.0f64))], WireItems.none())?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, craft_rpc_payload("Client_ReceiveBuffFromDayCycle", [wire_object(902u32), wire_object(903u32)], WireItems.none())?)? == 1u64
+    assert ev.hit_markers_structure_ally == 1u64 && ev.hit_markers_structure == 1u64 && ev.spectator_disabled_events == 1u64
+    assert ev.last_tribe_war_enemy == "RedTribe" && ev.last_tribe_war_status == 2i32
+    assert ev.last_uploaded_dino_guid == 900u32 && ev.passenger_cam_invert
+    assert ev.last_undermesh_sphere_radius == 500i32 && ev.last_draw_brush_guid == 901u32
+    assert ev.vivox_channel_name == "tribe_1" && ev.vivox_channel_type == 1i32
+    assert ev.day_cycle_buffs_received.len() == 1u64 && ev.day_cycle_buffs_received[0].0 == 902u32
+
+    assert craft_decode(mut ev, cache, CLIENT_CH_SHOOTER_CHARACTER, char_rpc_payload("SyncGrapHookDistance", [wire_float(125.0f32)])?)? == 1u64
+    assert rep_abs_close(ev.grap_hook_distance, 125.0f32)
+    assert craft_decode(mut ev, cache, CLIENT_CH_SHOOTER_CHARACTER, char_rpc_payload("DetachGrapHookCable", [])?)? == 1u64
+    assert rep_abs_close(ev.grap_hook_distance, 0.0f32) && ev.grap_hook_detached_events == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_SHOOTER_CHARACTER, char_rpc_payload("AttachToLadder", [wire_object(777u32)])?)? == 1u64
+    assert ev.attached_ladder_guid == 777u32
+    assert craft_decode(mut ev, cache, CLIENT_CH_SHOOTER_CHARACTER, char_rpc_payload("DetachFromLadder", [])?)? == 1u64
+    assert ev.attached_ladder_guid == 0u32
+    assert craft_decode(mut ev, cache, CLIENT_CH_SHOOTER_CHARACTER, char_rpc_payload("RenamePlayer", [wire_text("SurvivorPrime")])?)? == 1u64
+    assert ev.renamed_player_name == "SurvivorPrime"
+    assert craft_decode(mut ev, cache, CLIENT_CH_SHOOTER_CHARACTER, char_rpc_payload("NetSetHeadHairPercent", [wire_float(0.75f32), wire_whole(3i32)])?)? == 1u64
+    assert craft_decode(mut ev, cache, CLIENT_CH_SHOOTER_CHARACTER, char_rpc_payload("NetSetFacialHairPercent", [wire_float(0.5f32), wire_whole(2i32)])?)? == 1u64
+    assert rep_abs_close(ev.head_hair_percent, 0.75f32) && ev.head_hair_index == 3i32
+    assert rep_abs_close(ev.facial_hair_percent, 0.5f32) && ev.facial_hair_index == 2i32
+}
