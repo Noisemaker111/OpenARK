@@ -1,0 +1,46 @@
+/// Wave 167 parity tests (verified against ARK stock script traces):
+/// - `APrimalDinoCharacter::SetLastAttackTimeForAttack` updates `AttackInfos[idx].LastAttackTime` (`Scout_Character_BP::Tracker Missed`).
+/// - `APrimalDinoCharacter::CycleAttackWeightsForAttackAtIndex` rotates `AttackInfos[idx].AttackAnimationWeights` left by one (`Therizino_Character_BP::SetClawAttackAnimByMovement`).
+namespace blood_ark_bpvm
+
+test "wave167_set_last_attack_time_for_attack_updates_attack_info" {
+    let host = ArkNativeHost.new()
+    let ddef = ClassDef.new("Wave167Scout_C", .Some("PrimalDinoCharacter"))
+    host.memory.register_class(move ddef)
+    let dino = host.spawn_actor_at("Wave167Scout_C", Vec3.zero(), .None)
+    host.keep(dino, "AttackInfos", .Array([
+        .Struct { type_name: "DinoAttackInfo", fields: [StructFieldEntry { name: "LastAttackTime", val: .Double(0.0) }] },
+    ]))
+    let args: Vec<Value> = [.Int(0i32), .Double(-1.0)]
+    let _ = host.call_native(.Some(dino), .Some("PrimalDinoCharacter"), "SetLastAttackTimeForAttack", mut args) catch { _ => .None }
+    match host.held(dino, "AttackInfos") {
+        .Array(infos) => assert(infos[0].get_struct_field("LastAttackTime") == .Double(-1.0)),
+        _ => assert(false),
+    }
+}
+
+test "wave167_cycle_attack_weights_rotates_left" {
+    let host = ArkNativeHost.new()
+    let ddef = ClassDef.new("Wave167Therizino_C", .Some("PrimalDinoCharacter"))
+    host.memory.register_class(move ddef)
+    let dino = host.spawn_actor_at("Wave167Therizino_C", Vec3.zero(), .None)
+    host.keep(dino, "AttackInfos", .Array([
+        .Struct { type_name: "DinoAttackInfo", fields: [StructFieldEntry { name: "AttackAnimationWeights", val: .Array([.Float(1.0f32), .Float(0.0f32), .Float(0.0f32)]) }] },
+    ]))
+    let args: Vec<Value> = [.Int(0i32)]
+    let _ = host.call_native(.Some(dino), .Some("PrimalDinoCharacter"), "CycleAttackWeightsForAttackAtIndex", mut args) catch { _ => .None }
+    match host.held(dino, "AttackInfos") {
+        .Array(infos) => {
+            match infos[0].get_struct_field("AttackAnimationWeights") {
+                .Array(w) => {
+                    assert(w.len() == 3u64)
+                    assert(w[0] == .Float(0.0f32))
+                    assert(w[1] == .Float(0.0f32))
+                    assert(w[2] == .Float(1.0f32))
+                }
+                _ => assert(false),
+            }
+        }
+        _ => assert(false),
+    }
+}

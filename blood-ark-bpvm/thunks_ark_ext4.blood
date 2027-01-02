@@ -186,8 +186,23 @@ priv fn call_ark_ext4_dino_status_item(
             if arg_at(args, 0).as_object() is .Some(who) { host.asked.push(AskedOfServer { what: "RemovePassenger", who }) }
             .None
         }
-        "setlastattacktimeforattack"
-        | "bpdinoprepareforarkuploading" => .None
+        // Updates AttackInfos[idx].LastAttackTime (APrimalDinoCharacter::SetLastAttackTimeForAttack)
+        "setlastattacktimeforattack" => {
+            if target is .Some(id) {
+                let idx = arg_at(args, 0).as_i32()
+                let t = arg_at(args, 1).as_f64()
+                if idx >= 0i32 && host.held(id, "AttackInfos") is .Array(infos) {
+                    let i = idx.to_u64()
+                    if i < infos.len() {
+                        let next = infos.clone()
+                        next[i] = next[i].with_struct_field("LastAttackTime", .Double(t))
+                        host.keep(id, "AttackInfos", .Array(move next))
+                    }
+                }
+            }
+            .None
+        }
+        "bpdinoprepareforarkuploading" => .None
         "createclonefertilizedegg" => .Some(.Object(.None))
 
         // --- UPrimalItem ---

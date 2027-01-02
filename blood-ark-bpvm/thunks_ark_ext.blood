@@ -196,8 +196,24 @@ priv fn call_ark_ext_char_thunk(
             .Some(.Float(mult))
         }
 
-        // --- APrimalDinoCharacter::CycleAttackWeightsForAttackAtIndex / TamedProcessOrder / NetUpdateDinoNameStrings / AddDinoReferenceInLatchingStructure / StopActiveState ---
-        "cycleattackweightsforattackatindex" => .None
+        // @derived ShooterGameServer.pdb APrimalDinoCharacter::CycleAttackWeightsForAttackAtIndex
+        "cycleattackweightsforattackatindex" => {
+            if target is .Some(id) {
+                let idx = arg_at(args, 0).as_i32()
+                if idx >= 0i32 && host.held(id, "AttackInfos") is .Array(infos) {
+                    let i = idx.to_u64()
+                    if i < infos.len() && infos[i].get_struct_field("AttackAnimationWeights") is .Array(weights) && weights.len() > 1u64 {
+                        let rot = Vec.with_capacity<Value>(weights.len())
+                        for k in 1u64..weights.len() { rot.push(weights[k].clone()) }
+                        rot.push(weights[0].clone())
+                        let next = infos.clone()
+                        next[i] = next[i].with_struct_field("AttackAnimationWeights", .Array(move rot))
+                        host.keep(id, "AttackInfos", .Array(move next))
+                    }
+                }
+            }
+            .None
+        }
         "tamedprocessorder" => .None
         "netupdatedinonamestrings" => {
             if target is .Some(id) {
