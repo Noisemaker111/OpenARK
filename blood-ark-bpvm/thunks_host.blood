@@ -2136,6 +2136,9 @@ priv fn ArkNativeHost.dispatch_native_in(
     if dispatch_canonical_native(mut host, target, class_hint, func_name, lower, mut args) is .Some(res) {
         return (res, family)
     }
+    if dispatch_native_bridge(mut host, target, lower, args) is .Some(res) {
+        return (res, family)
+    }
     if unanswered_event(lower) is .Some(nothing) {
         return (.Some(nothing), family)
     }

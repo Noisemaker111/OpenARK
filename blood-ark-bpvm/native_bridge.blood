@@ -1,0 +1,469 @@
+/// General Blueprint `exec*` parameter-unpacking and declarative dispatch bridge.
+///
+/// Eliminates per-thunk boilerplate across UE4/ARK native families (`UObject`, `AActor`,
+/// `UActorComponent`, `USceneComponent`, `UPrimitiveComponent`, `UWidget`, `UUserWidget`,
+/// `APrimalCharacter`, `APrimalDinoCharacter`, `UPrimalItem`, `UPrimalInventoryComponent`,
+/// `APrimalBuff`, `UPrimalCharacterStatusComponent`) by providing:
+///   1. `ThunkArgs`: unified typed argument unpacking and out-param writeback.
+///   2. `BridgeOp` / `BridgeRule`: compact, class-guarded operations executed over real
+///      `ArkNativeHost` object state (getters, setters, predicates, safe casts, slot casts,
+///      array/map/struct helpers).
+///   3. `dispatch_native_bridge`: declarative dispatch router invoked by
+///      `ArkNativeHost.dispatch_native_in` for methods not covered by `native_table.blood`.
+/// @derived ShooterGameServer.pdb UObject::ProcessInternal and exec* property getters/setters
+namespace blood_ark_bpvm
+
+/// Typed wrapper over a Blueprint native call's receiver and argument list.
+pub struct ThunkArgs {
+    pub target: Option<ObjectId>
+    pub args: Vec<Value>
+}
+
+pub fn ThunkArgs.new(target: Option<ObjectId>, move args: Vec<Value>) -> ThunkArgs {
+    ThunkArgs { target, args: move args }
+}
+
+pub fn ThunkArgs.len(a: ThunkArgs) -> u64 { a.args.len() }
+
+pub fn ThunkArgs.has(a: ThunkArgs, idx: u64) -> bool { idx < a.args.len() }
+
+pub fn ThunkArgs.raw(a: ThunkArgs, idx: u64) -> Value {
+    if idx < a.args.len() { a.args[idx].clone() } else { .None }
+}
+
+pub fn ThunkArgs.require_target(a: ThunkArgs) -> Option<ObjectId> { a.target }
+
+pub fn ThunkArgs.bool_at(a: ThunkArgs, idx: u64) -> bool { a.raw(idx).as_bool() }
+pub fn ThunkArgs.byte_at(a: ThunkArgs, idx: u64) -> u8 { a.raw(idx).as_u8() }
+pub fn ThunkArgs.int_at(a: ThunkArgs, idx: u64) -> i32 { a.raw(idx).as_i32() }
+pub fn ThunkArgs.int64_at(a: ThunkArgs, idx: u64) -> i64 { a.raw(idx).as_i64() }
+pub fn ThunkArgs.float_at(a: ThunkArgs, idx: u64) -> f32 { a.raw(idx).as_f32() }
+pub fn ThunkArgs.double_at(a: ThunkArgs, idx: u64) -> f64 { a.raw(idx).as_f64() }
+pub fn ThunkArgs.str_at(a: ThunkArgs, idx: u64) -> str { a.raw(idx).as_str_value() }
+pub fn ThunkArgs.name_at(a: ThunkArgs, idx: u64) -> str { a.raw(idx).as_str_value() }
+pub fn ThunkArgs.vec_at(a: ThunkArgs, idx: u64) -> Vec3 { a.raw(idx).as_vector() }
+pub fn ThunkArgs.rot_at(a: ThunkArgs, idx: u64) -> Rotator { a.raw(idx).as_rotator() }
+pub fn ThunkArgs.quat_at(a: ThunkArgs, idx: u64) -> Quat { a.raw(idx).as_quat() }
+pub fn ThunkArgs.transform_at(a: ThunkArgs, idx: u64) -> Transform { a.raw(idx).as_transform() }
+pub fn ThunkArgs.obj_at(a: ThunkArgs, idx: u64) -> Option<ObjectId> { a.raw(idx).as_object() }
+pub fn ThunkArgs.class_at(a: ThunkArgs, idx: u64) -> str { class_arg_name(a.raw(idx)) }
+
+pub fn ThunkArgs.bool_or(a: ThunkArgs, idx: u64, def: bool) -> bool {
+    if idx < a.args.len() { a.args[idx].as_bool() } else { def }
+}
+
+pub fn ThunkArgs.int_or(a: ThunkArgs, idx: u64, def: i32) -> i32 {
+    if idx < a.args.len() { a.args[idx].as_i32() } else { def }
+}
+
+pub fn ThunkArgs.float_or(a: ThunkArgs, idx: u64, def: f32) -> f32 {
+    if idx < a.args.len() { a.args[idx].as_f32() } else { def }
+}
+
+pub fn ThunkArgs.str_or(a: ThunkArgs, idx: u64, def: str) -> str {
+    if idx < a.args.len() { a.args[idx].as_str_value() } else { def.clone() }
+}
+
+pub fn ThunkArgs.array_at(a: ThunkArgs, idx: u64) -> Vec<Value> {
+    match a.raw(idx) {
+        .Array(items) => items
+        _ => []
+    }
+}
+
+pub fn ThunkArgs.map_at(a: ThunkArgs, idx: u64) -> Vec<MapEntry> {
+    match a.raw(idx) {
+        .Map(entries) => entries
+        _ => []
+    }
+}
+
+/// Writes an out-parameter value back into `args[idx]` when present.
+pub fn ThunkArgs.set_out(mut a: ThunkArgs, idx: u64, move val: Value) -> bool {
+    if idx < a.args.len() {
+        a.args[idx] = move val
+        true
+    } else {
+        false
+    }
+}
+
+/// Declarative operation executed by the native dispatch bridge over real `ArkNativeHost` state.
+pub enum BridgeOp {
+    Defer
+    Void
+    Const(Value)
+    // Property getters (typed zero-default when unset in standalone mode)
+    GetProp(str, Value)
+    GetBool(str)
+    GetByte(str)
+    GetInt(str)
+    GetInt64(str)
+    GetFloat(str)
+    GetDouble(str)
+    GetStr(str)
+    GetName(str)
+    GetVec(str)
+    GetRot(str)
+    GetObj(str)
+    GetClass(str)
+    GetArray(str)
+    GetMap(str)
+    // Property setters
+    SetArg(str, u64)
+    SetBoolArg(str, u64)
+    SetByteArg(str, u64)
+    SetIntArg(str, u64)
+    SetInt64Arg(str, u64)
+    SetFloatArg(str, u64)
+    SetDoubleArg(str, u64)
+    SetStrArg(str, u64)
+    SetNameArg(str, u64)
+    SetVecArg(str, u64)
+    SetRotArg(str, u64)
+    SetObjArg(str, u64)
+    SetConst(str, Value)
+    // Predicates
+    HasFlag(str)
+    NotFlag(str)
+    EqInt(str, i32)
+    GeInt(str, i32)
+    LeInt(str, i32)
+    HasObj(str)
+    IsA(str)
+    ArgIsA(u64, str)
+    // Safe typed casts & UWidget slot casts
+    CastSelf(str)
+    CastArg(u64, str)
+    SlotAs(str)
+    // Array / Map / Struct helpers
+    ArrayLen(str)
+    ArrayIsEmpty(str)
+    ArrayGet(str, u64)
+    ArrayContains(str, u64)
+    MapLen(str)
+    MapContains(str, u64)
+    GetStructField(str, str, Value)
+    // UObject metadata
+    GetOuterMost
+    GetPathName
+}
+
+/// Class-guarded rule evaluated in order for a lowercase native function name.
+pub struct BridgeRule {
+    pub cls: str
+    pub op: BridgeOp
+}
+
+priv fn bridge_read_typed(host: ArkNativeHost, id: ObjectId, prop: str, fallback: Value) -> Option<Option<Value>> {
+    match host_get_prop_opt(host, id, prop) {
+        .Some(v) => .Some(.Some(v))
+        .None => .Some(.Some(fallback.clone()))
+    }
+}
+
+priv fn bridge_set_typed(mut host: ArkNativeHost, id: ObjectId, prop: str, move val: Value) -> Option<Option<Value>> {
+    host_set_prop_quiet(mut host, id, prop, move val)
+    .Some(.None)
+}
+
+priv fn bridge_outermost(host: ArkNativeHost, start: ObjectId) -> ObjectId {
+    let cur = start
+    for _ in 0u64..64u64 {
+        match host.get_owner(cur) {
+            .Some(next) => {
+                if next.id == cur.id { return cur }
+                cur = next
+            }
+            .None => return cur
+        }
+    }
+    cur
+}
+
+/// Evaluates a single `BridgeOp` against a live `ArkNativeHost` and receiver object.
+pub fn eval_bridge_op(
+    mut host: ArkNativeHost,
+    id: ObjectId,
+    op: BridgeOp,
+    args: Vec<Value>,
+) -> Option<Option<Value>> {
+    match op {
+        .Defer => .None
+        .Void => .Some(.None)
+        .Const(v) => .Some(.Some(v.clone()))
+
+        // Getters
+        .GetProp(field, fallback) => bridge_read_typed(host, id, field, fallback)
+        .GetBool(field) => .Some(.Some(.Bool(host.held(id, field).as_bool())))
+        .GetByte(field) => .Some(.Some(.Byte(host.held(id, field).as_u8())))
+        .GetInt(field) => .Some(.Some(.Int(host.held(id, field).as_i32())))
+        .GetInt64(field) => .Some(.Some(.Int64(host.held(id, field).as_i64())))
+        .GetFloat(field) => .Some(.Some(.Float(host.held(id, field).as_f32())))
+        .GetDouble(field) => .Some(.Some(.Double(host.held(id, field).as_f64())))
+        .GetStr(field) => .Some(.Some(.Str(host.held(id, field).as_str_value())))
+        .GetName(field) => {
+            let s = host.held(id, field).as_str_value()
+            .Some(.Some(.Name(if s.is_empty() { "None" } else { s })))
+        }
+        .GetVec(field) => .Some(.Some(.Vector(host.held(id, field).as_vector())))
+        .GetRot(field) => .Some(.Some(.Rotator(host.held(id, field).as_rotator())))
+        .GetObj(field) => .Some(.Some(.Object(host.held(id, field).as_object())))
+        .GetClass(field) => {
+            let raw = host.held(id, field)
+            let val: Value = match raw {
+                .Class(c) => .Class(c.clone())
+                .Object(.None) | .None => .Class(.None)
+                other => {
+                    let s = other.as_str_value()
+                    if s.is_empty() { .Class(.None) } else { .Class(.Some(s)) }
+                }
+            }
+            .Some(.Some(move val))
+        }
+        .GetArray(field) => {
+            let items: Vec<Value> = match host.held(id, field) {
+                .Array(arr) => arr
+                _ => []
+            }
+            .Some(.Some(.Array(move items)))
+        }
+        .GetMap(field) => {
+            let entries: Vec<MapEntry> = match host.held(id, field) {
+                .Map(m) => m
+                _ => []
+            }
+            .Some(.Some(.Map(move entries)))
+        }
+
+        // Setters
+        .SetArg(field, idx) => bridge_set_typed(mut host, id, field, arg_at(args, idx))
+        .SetBoolArg(field, idx) => bridge_set_typed(mut host, id, field, .Bool(arg_at(args, idx).as_bool()))
+        .SetByteArg(field, idx) => bridge_set_typed(mut host, id, field, .Byte(arg_at(args, idx).as_u8()))
+        .SetIntArg(field, idx) => bridge_set_typed(mut host, id, field, .Int(arg_at(args, idx).as_i32()))
+        .SetInt64Arg(field, idx) => bridge_set_typed(mut host, id, field, .Int64(arg_at(args, idx).as_i64()))
+        .SetFloatArg(field, idx) => bridge_set_typed(mut host, id, field, .Float(arg_at(args, idx).as_f32()))
+        .SetDoubleArg(field, idx) => bridge_set_typed(mut host, id, field, .Double(arg_at(args, idx).as_f64()))
+        .SetStrArg(field, idx) => bridge_set_typed(mut host, id, field, .Str(arg_at(args, idx).as_str_value()))
+        .SetNameArg(field, idx) => bridge_set_typed(mut host, id, field, .Name(arg_at(args, idx).as_str_value()))
+        .SetVecArg(field, idx) => bridge_set_typed(mut host, id, field, .Vector(arg_at(args, idx).as_vector()))
+        .SetRotArg(field, idx) => bridge_set_typed(mut host, id, field, .Rotator(arg_at(args, idx).as_rotator()))
+        .SetObjArg(field, idx) => bridge_set_typed(mut host, id, field, .Object(arg_at(args, idx).as_object()))
+        .SetConst(field, val) => bridge_set_typed(mut host, id, field, val.clone())
+
+        // Predicates
+        .HasFlag(field) => .Some(.Some(.Bool(host.held(id, field).as_bool())))
+        .NotFlag(field) => .Some(.Some(.Bool(!host.held(id, field).as_bool())))
+        .EqInt(field, expected) => .Some(.Some(.Bool(host.held(id, field).as_i32() == expected)))
+        .GeInt(field, threshold) => .Some(.Some(.Bool(host.held(id, field).as_i32() >= threshold)))
+        .LeInt(field, threshold) => .Some(.Some(.Bool(host.held(id, field).as_i32() <= threshold)))
+        .HasObj(field) => .Some(.Some(.Bool(host.held(id, field).as_object().is_some())))
+        .IsA(cls) => .Some(.Some(.Bool(host.is_a(id, cls))))
+        .ArgIsA(idx, cls) => {
+            let ok = match arg_at(args, idx).as_object() {
+                .Some(oid) => host.is_a(oid, cls)
+                .None => false
+            }
+            .Some(.Some(.Bool(ok)))
+        }
+
+        // Safe typed casts & UWidget slot casts
+        .CastSelf(cls) => {
+            let out: Option<ObjectId> = if host.is_a(id, cls) { .Some(id) } else { .None }
+            .Some(.Some(.Object(out)))
+        }
+        .CastArg(idx, cls) => {
+            let out: Option<ObjectId> = match arg_at(args, idx).as_object() {
+                .Some(oid) => if host.is_a(oid, cls) { .Some(oid) } else { .None }
+                .None => .None
+            }
+            .Some(.Some(.Object(out)))
+        }
+        .SlotAs(slot_cls) => {
+            let widget = match arg_at(args, 0u64).as_object() {
+                .Some(oid) => oid
+                .None => id
+            }
+            let out: Option<ObjectId> = match host.held(widget, "Slot").as_object() {
+                .Some(slot) => if host.is_a(slot, slot_cls) { .Some(slot) } else { .None }
+                .None => .None
+            }
+            .Some(.Some(.Object(out)))
+        }
+
+        // Array / Map / Struct helpers
+        .ArrayLen(field) => {
+            let n: i32 = match host.held(id, field) {
+                .Array(arr) => arr.len().to_i32()
+                _ => 0i32
+            }
+            .Some(.Some(.Int(n)))
+        }
+        .ArrayIsEmpty(field) => {
+            let empty = match host.held(id, field) {
+                .Array(arr) => arr.is_empty()
+                _ => true
+            }
+            .Some(.Some(.Bool(empty)))
+        }
+        .ArrayGet(field, idx_arg) => {
+            let idx = arg_at(args, idx_arg).as_i32()
+            let val: Value = match host.held(id, field) {
+                .Array(arr) => {
+                    if idx >= 0i32 && idx.to_u64() < arr.len() {
+                        arr[idx.to_u64()].clone()
+                    } else {
+                        .None
+                    }
+                }
+                _ => .None
+            }
+            .Some(.Some(move val))
+        }
+        .ArrayContains(field, needle_arg) => {
+            let needle = arg_at(args, needle_arg)
+            let found = match host.held(id, field) {
+                .Array(arr) => {
+                    let hit = false
+                    for i in 0u64..arr.len() {
+                        if Value.ue_eq(arr[i], needle) {
+                            hit = true
+                            break
+                        }
+                    }
+                    hit
+                }
+                _ => false
+            }
+            .Some(.Some(.Bool(found)))
+        }
+        .MapLen(field) => {
+            let n: i32 = match host.held(id, field) {
+                .Map(entries) => entries.len().to_i32()
+                _ => 0i32
+            }
+            .Some(.Some(.Int(n)))
+        }
+        .MapContains(field, key_arg) => {
+            let key = arg_at(args, key_arg)
+            let found = match host.held(id, field) {
+                .Map(entries) => {
+                    let hit = false
+                    for i in 0u64..entries.len() {
+                        if Value.ue_eq(entries[i].key, key) {
+                            hit = true
+                            break
+                        }
+                    }
+                    hit
+                }
+                _ => false
+            }
+            .Some(.Some(.Bool(found)))
+        }
+        .GetStructField(prop, field_name, fallback) => {
+            let s = host.held(id, prop)
+            let v = s.get_struct_field(field_name)
+            if v is .None {
+                .Some(.Some(fallback.clone()))
+            } else {
+                .Some(.Some(move v))
+            }
+        }
+
+        // UObject metadata
+        .GetOuterMost => .Some(.Some(.Object(.Some(bridge_outermost(host, id)))))
+        .GetPathName => {
+            let name = match host.memory.get_object_name(id) {
+                .Some(n) => n
+                .None => ""
+            }
+            .Some(.Some(.Str(move name)))
+        }
+    }
+}
+
+/// Declarative rules for real UE4/ARK native methods not yet routed by `native_table.blood`
+/// or `plain_natives.blood`. Verified against `ark-server-list/stock.tsv`,
+/// `ark-client-list/stock.tsv`, and `ark-server-list/functions.tsv`.
+priv fn bridge_native_rules(lower: str) -> Vec<BridgeRule> {
+    match lower {
+        // --- UObject metadata ---
+        "getoutermost" => [BridgeRule { cls: "Object", op: .GetOuterMost }]
+        "getpathname" => [BridgeRule { cls: "Object", op: .GetPathName }]
+
+        // --- AActor ---
+        "actortoworld" => [BridgeRule { cls: "Actor", op: .GetProp("ActorToWorld", .Transform(Transform.identity())) }]
+        "allowsaving" => [BridgeRule { cls: "Actor", op: .HasFlag("bAllowSaving") }]
+
+        // --- USceneComponent / UPrimitiveComponent ---
+        "attachparent" => [BridgeRule { cls: "SceneComponent", op: .GetObj("AttachParent") }]
+        "attachsocketname" => [BridgeRule { cls: "SceneComponent", op: .GetName("AttachSocketName") }]
+        "boundsscale" => [BridgeRule { cls: "PrimitiveComponent", op: .GetFloat("BoundsScale") }]
+        "cachedmaxdrawdistance" => [BridgeRule { cls: "PrimitiveComponent", op: .GetFloat("CachedMaxDrawDistance") }]
+        "castshadow" => [BridgeRule { cls: "PrimitiveComponent", op: .HasFlag("CastShadow") }]
+
+        // --- UWidget / UUserWidget ---
+        "gettooltip" => [BridgeRule { cls: "Widget", op: .GetObj("ToolTipWidget") }]
+        "getdpiscale" => [BridgeRule { cls: "UserWidget", op: .GetFloat("DPIScale") }]
+        "getfullscreenalignment" => [BridgeRule { cls: "UserWidget", op: .GetProp("FullScreenAlignment", .None) }]
+        "getfullscreenoffset" => [BridgeRule { cls: "UserWidget", op: .GetProp("FullScreenOffset", .None) }]
+        "getfullscreenzorder" => [BridgeRule { cls: "UserWidget", op: .GetInt("FullScreenZOrder") }]
+        "getviewportanchors" => [BridgeRule { cls: "UserWidget", op: .GetProp("ViewportAnchors", .None) }]
+        "getrootwidgetcomponent" => [BridgeRule { cls: "UserWidget", op: .GetObj("RootWidgetComponent") }]
+
+        // --- APrimalCharacter / APrimalDinoCharacter ---
+        "absolutebaselevel" => [BridgeRule { cls: "PrimalDinoCharacter", op: .GetInt("AbsoluteBaseLevel") }]
+        "addedimprintingquality" => [BridgeRule { cls: "PrimalDinoCharacter", op: .GetFloat("AddedImprintingQuality") }]
+        "additionalmaxusedistance" => [BridgeRule { cls: "PrimalCharacter", op: .GetFloat("AdditionalMaxUseDistance") }]
+        "allowfalldamage" => [BridgeRule { cls: "PrimalCharacter", op: .HasFlag("bAllowFallDamage") }]
+        "allowhurtanimation" => [BridgeRule { cls: "PrimalCharacter", op: .HasFlag("bAllowHurtAnimation") }]
+        "allowoverrideflyingvelocity" => [BridgeRule { cls: "PrimalCharacter", op: .HasFlag("bAllowOverrideFlyingVelocity") }]
+        "aicombatrotationratemodifier" => [BridgeRule { cls: "PrimalDinoCharacter", op: .GetFloat("AICombatRotationRateModifier") }]
+        "acceptablelandingradius" => [BridgeRule { cls: "PrimalDinoCharacter", op: .GetFloat("AcceptableLandingRadius") }]
+
+        // --- UPrimalItem ---
+        "getitemqualityindex" => [BridgeRule { cls: "PrimalItem", op: .GetByte("ItemQualityIndex") }]
+        "allowslotting" => [BridgeRule { cls: "PrimalItem", op: .HasFlag("bAllowSlotting") }]
+        "allowuseininventory" => [BridgeRule { cls: "PrimalItem", op: .HasFlag("bAllowUseInInventory") }]
+        "allowinventoryitem" => [BridgeRule { cls: "PrimalItem", op: .HasFlag("bAllowInventoryItem") }]
+
+        // --- UPrimalInventoryComponent ---
+        "absolutemaxinventoryitems" => [BridgeRule { cls: "PrimalInventoryComponent", op: .GetInt("AbsoluteMaxInventoryItems") }]
+        "actionwheelaccessinventorypriority" => [BridgeRule { cls: "PrimalInventoryComponent", op: .GetFloat("ActionWheelAccessInventoryPriority") }]
+
+        // --- APrimalBuff ---
+        "aoebuffintervalmax" => [BridgeRule { cls: "PrimalBuff", op: .GetFloat("AOEBuffIntervalMax") }]
+        "aoebuffintervalmin" => [BridgeRule { cls: "PrimalBuff", op: .GetFloat("AOEBuffIntervalMin") }]
+        "aoebuffrange" => [BridgeRule { cls: "PrimalBuff", op: .GetFloat("AOEBuffRange") }]
+        "aoeotherbufftoapply" => [BridgeRule { cls: "PrimalBuff", op: .GetClass("AOEOtherBuffToApply") }]
+        "activepreventsbuffclasses" => [BridgeRule { cls: "PrimalBuff", op: .GetArray("ActivePreventsBuffClasses") }]
+        "addbuffmaxnumstacks" => [BridgeRule { cls: "PrimalBuff", op: .GetInt("AddBuffMaxNumStacks") }]
+
+        // --- UPrimalCharacterStatusComponent ---
+        "additionalstatusvalues" => [BridgeRule { cls: "PrimalCharacterStatusComponent", op: .GetArray("AdditionalStatusValues") }]
+
+        _ => []
+    }
+}
+
+/// Evaluates `bridge_native_rules` for a call not already handled by `dispatch_canonical_native`.
+pub fn dispatch_native_bridge(
+    mut host: ArkNativeHost,
+    target: Option<ObjectId>,
+    lower: str,
+    args: Vec<Value>,
+) -> Option<Option<Value>> {
+    let .Some(id) = target else { return .None }
+    let rules = bridge_native_rules(lower)
+    for i in 0u64..rules.len() {
+        if !host.is_a(id, rules[i].cls) { continue }
+        return eval_bridge_op(mut host, id, rules[i].op, args)
+    }
+    .None
+}
+
+/// Whether `bridge_native_rules` defines a rule for `lower`.
+pub fn has_bridge_native(lower: str) -> bool {
+    !bridge_native_rules(lower).is_empty()
+}

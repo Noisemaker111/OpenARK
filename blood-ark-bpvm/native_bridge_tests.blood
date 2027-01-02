@@ -1,0 +1,129 @@
+/// Unit tests for `native_bridge.blood`: typed parameter unpacking (`ThunkArgs`),
+/// out-param writeback, declarative `BridgeOp` operations over real `ArkNativeHost` state,
+/// class-guarded rule dispatch, safe casts, `SlotAs`, array/map/struct helpers, and
+/// `ArkNativeHost.call_native` integration.
+namespace blood_ark_bpvm
+
+test "ThunkArgs unpacks typed arguments, defaults, and writes out params" {
+    let host = ArkNativeHost.new()
+    let obj = host.memory.spawn_object("TestActor", "Actor")
+    let raw: Vec<Value> = [
+        .Bool(true),
+        .Byte(7u8),
+        .Int(42i32),
+        .Float(3.5f32),
+        .Str("hello"),
+        .Vector(Vec3.new(1.0f32, 2.0f32, 3.0f32)),
+        .Rotator(Rotator.new(10.0f32, 20.0f32, 30.0f32)),
+        .Object(.Some(obj)),
+        .Class(.Some("PrimalDinoCharacter")),
+        .Array([.Int(1i32), .Int(2i32)]),
+    ]
+    let args = ThunkArgs.new(.Some(obj), move raw)
+    assert args.len() == 10u64
+    assert args.has(0u64)
+    assert !args.has(10u64)
+    assert args.require_target() == .Some(obj)
+    assert args.bool_at(0u64)
+    assert args.byte_at(1u64) == 7u8
+    assert args.int_at(2u64) == 42i32
+    assert args.float_at(3u64) == 3.5f32
+    assert args.str_at(4u64) == "hello"
+    assert args.vec_at(5u64) == Vec3.new(1.0f32, 2.0f32, 3.0f32)
+    assert args.rot_at(6u64) == Rotator.new(10.0f32, 20.0f32, 30.0f32)
+    assert args.obj_at(7u64) == .Some(obj)
+    assert args.class_at(8u64) == "PrimalDinoCharacter"
+    assert args.array_at(9u64).len() == 2u64
+    assert args.int_or(99u64, -5i32) == -5i32
+    assert args.float_or(99u64, 1.25f32) == 1.25f32
+    assert args.bool_or(99u64, true)
+    assert args.str_or(99u64, "fallback") == "fallback"
+    assert args.set_out(2u64, .Int(100i32))
+    assert args.int_at(2u64) == 100i32
+    assert !args.set_out(99u64, .Int(1i32))
+}
+
+test "BridgeOp getters, setters, predicates, and casts run on real host state" {
+    let host = ArkNativeHost.new()
+    let dino = host.memory.spawn_object("Rex_Test", "PrimalDinoCharacter")
+    let widget = host.memory.spawn_object("HUD_Test", "Widget")
+    let slot = host.memory.spawn_object("CanvasSlot_0", "CanvasPanelSlot")
+    host.keep(widget, "Slot", .Object(.Some(slot)))
+
+    assert eval_bridge_op(mut host, dino, .SetIntArg("AbsoluteBaseLevel", 0u64), [.Int(150i32)]) == .Some(.None)
+    assert eval_bridge_op(mut host, dino, .GetInt("AbsoluteBaseLevel"), []) == .Some(.Some(.Int(150i32)))
+    assert eval_bridge_op(mut host, dino, .GeInt("AbsoluteBaseLevel", 100i32), []) == .Some(.Some(.Bool(true)))
+    assert eval_bridge_op(mut host, dino, .LeInt("AbsoluteBaseLevel", 100i32), []) == .Some(.Some(.Bool(false)))
+    assert eval_bridge_op(mut host, dino, .EqInt("AbsoluteBaseLevel", 150i32), []) == .Some(.Some(.Bool(true)))
+
+    assert eval_bridge_op(mut host, dino, .SetBoolArg("bAllowFallDamage", 0u64), [.Bool(true)]) == .Some(.None)
+    assert eval_bridge_op(mut host, dino, .HasFlag("bAllowFallDamage"), []) == .Some(.Some(.Bool(true)))
+    assert eval_bridge_op(mut host, dino, .NotFlag("bAllowFallDamage"), []) == .Some(.Some(.Bool(false)))
+
+    assert eval_bridge_op(mut host, dino, .SetFloatArg("AddedImprintingQuality", 0u64), [.Float(0.75f32)]) == .Some(.None)
+    assert eval_bridge_op(mut host, dino, .GetFloat("AddedImprintingQuality"), []) == .Some(.Some(.Float(0.75f32)))
+
+    assert eval_bridge_op(mut host, dino, .SetNameArg("AttachSocketName", 0u64), [.Str("SaddleSocket")]) == .Some(.None)
+    assert eval_bridge_op(mut host, dino, .GetName("AttachSocketName"), []) == .Some(.Some(.Name("SaddleSocket")))
+
+    assert eval_bridge_op(mut host, dino, .IsA("PrimalCharacter"), []) == .Some(.Some(.Bool(true)))
+    assert eval_bridge_op(mut host, dino, .IsA("PrimalBuff"), []) == .Some(.Some(.Bool(false)))
+    assert eval_bridge_op(mut host, dino, .CastSelf("Actor"), []) == .Some(.Some(.Object(.Some(dino))))
+    assert eval_bridge_op(mut host, dino, .CastSelf("PrimalBuff"), []) == .Some(.Some(.Object(.None)))
+
+    assert eval_bridge_op(mut host, widget, .SlotAs("CanvasPanelSlot"), [.Object(.Some(widget))]) == .Some(.Some(.Object(.Some(slot))))
+    assert eval_bridge_op(mut host, widget, .SlotAs("BorderSlot"), [.Object(.Some(widget))]) == .Some(.Some(.Object(.None)))
+}
+
+test "BridgeOp array, map, and struct helpers work cleanly" {
+    let host = ArkNativeHost.new()
+    let buff = host.memory.spawn_object("Buff_Test", "PrimalBuff")
+    host.keep(buff, "Tags", .Array([.Name("Fire"), .Name("Boss")]))
+    host.keep(buff, "Weights", .Map([
+        MapEntry { key: .Name("HP"), val: .Float(2.0f32) },
+        MapEntry { key: .Name("DMG"), val: .Float(1.5f32) },
+    ]))
+    host.keep(buff, "Meta", .Struct {
+        type_name: "TestMeta",
+        fields: [StructFieldEntry { name: "Tier", val: .Int(3i32) }],
+    })
+
+    assert eval_bridge_op(mut host, buff, .ArrayLen("Tags"), []) == .Some(.Some(.Int(2i32)))
+    assert eval_bridge_op(mut host, buff, .ArrayIsEmpty("Tags"), []) == .Some(.Some(.Bool(false)))
+    assert eval_bridge_op(mut host, buff, .ArrayGet("Tags", 0u64), [.Int(1i32)]) == .Some(.Some(.Name("Boss")))
+    assert eval_bridge_op(mut host, buff, .ArrayGet("Tags", 0u64), [.Int(9i32)]) == .Some(.Some(.None))
+    assert eval_bridge_op(mut host, buff, .ArrayContains("Tags", 0u64), [.Name("Fire")]) == .Some(.Some(.Bool(true)))
+    assert eval_bridge_op(mut host, buff, .ArrayContains("Tags", 0u64), [.Name("Ice")]) == .Some(.Some(.Bool(false)))
+
+    assert eval_bridge_op(mut host, buff, .MapLen("Weights"), []) == .Some(.Some(.Int(2i32)))
+    assert eval_bridge_op(mut host, buff, .MapContains("Weights", 0u64), [.Name("HP")]) == .Some(.Some(.Bool(true)))
+    assert eval_bridge_op(mut host, buff, .MapContains("Weights", 0u64), [.Name("SPD")]) == .Some(.Some(.Bool(false)))
+
+    assert eval_bridge_op(mut host, buff, .GetStructField("Meta", "Tier", .Int(0i32)), []) == .Some(.Some(.Int(3i32)))
+    assert eval_bridge_op(mut host, buff, .GetStructField("Meta", "Missing", .Int(9i32)), []) == .Some(.Some(.Int(9i32)))
+}
+
+test "ArkNativeHost.call_native dispatches bridge rules with class guards" {
+    let host = ArkNativeHost.new()
+    let item = host.memory.spawn_object("Item_Sword", "PrimalItem")
+    host.keep(item, "ItemQualityIndex", .Byte(4u8))
+    let args0: Vec<Value> = []
+    let q = host.call_native(.Some(item), .None, "GetItemQualityIndex", mut args0) catch { _ => .None }
+    assert q == .Some(.Byte(4u8))
+
+    let inv = host.memory.spawn_object("Inv_0", "PrimalInventoryComponent")
+    host.keep(inv, "AbsoluteMaxInventoryItems", .Int(300i32))
+    let args1: Vec<Value> = []
+    let max_i = host.call_native(.Some(inv), .None, "AbsoluteMaxInventoryItems", mut args1) catch { _ => .None }
+    assert max_i == .Some(.Int(300i32))
+
+    // Class guard refuses mismatched receiver
+    let widget = host.memory.spawn_object("NotAnItem", "Widget")
+    let args2: Vec<Value> = []
+    let refused = host.call_native(.Some(widget), .None, "GetItemQualityIndex", mut args2) catch { _ => .Some(.Bool(false)) }
+    assert refused == .Some(.Bool(false))
+
+    assert has_bridge_native("getitemqualityindex")
+    assert has_bridge_native("absolutemaxinventoryitems")
+    assert !has_bridge_native("totally_fake_bridge_method_xyz")
+}
