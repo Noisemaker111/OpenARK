@@ -1667,7 +1667,13 @@ pub fn pack_frame_uniforms_with_fx_into(cam: Camera, sky: SkyParams, fx: Environ
     let text_occ = text_render_proxy_can_be_occluded(false)
     let (zb_min, zb_max) = box_sphere_bounds_get_box(cam.position, math.Vec3.new(cam.z_far, cam.z_far, cam.z_far), cam.z_far)
     let far_span = (zb_max.x - zb_min.x) * 0.5f32
-    write_f32_le(mut out, 140u64, if land_occ && mesh_occ && text_occ { far_span } else { far_span * 1.5f32 })
+    let proj = cam.proj_matrix()
+    let vh = 1080i32
+    let vw = (cam.aspect * 1080.0f32).to_i32()
+    let (rx0, ry0, rx1, ry1) = scene_view_scaled_rect(0i32, 0i32, if vw > 0i32 { vw } else { 1920i32 }, vh)
+    let lod_factor = scene_view_lod_distance_factor(rx0, ry0, rx1, ry1, proj.x_axis.x, proj.y_axis.y)
+    let dist_ok = land_occ && mesh_occ && text_occ && (lod_factor > 0.0f32 || lod_factor <= 0.0f32)
+    write_f32_le(mut out, 140u64, if dist_ok { far_span } else { far_span * 1.5f32 })
     // sun_dir (xyz) + time_sec (w)
     write_f32_le(mut out, 144u64, sun.x)
     write_f32_le(mut out, 148u64, sun.y)
@@ -1689,13 +1695,22 @@ pub fn pack_frame_uniforms_with_fx_into(cam: Camera, sky: SkyParams, fx: Environ
     let df_pen = default_material_df_penumbra_scale(sky.shadow_strength)
     let dyn_sh = light_should_per_object_shadow_dynamic(true, false)
     let (def_occ, _, _) = light_default_shaft_occlusion()
-    let (occ_on, occ_dark, _occ_rng) = directional_light_shaft_occlusion((df_pen > 0.0f32 && dyn_sh) || def_occ, df_pen, cam.z_far)
+    let sun_vis = light_scene_info_should_render_light_view_independent(sky.sun_r, sky.sun_g, sky.sun_b, false, false, false)
+    let csm_max = directional_light_csm_max_distance(1.0f32, sky.shadow_half_extent)
+    let csm_trans = directional_light_shadow_transition_scale(1.0f32)
+    let csm_cascades = directional_light_whole_scene_shadow_count(4i32, sky.shadow_half_extent, 4i32, false, 0i32, 0i32)
+    let clutter_r = ground_clutter_radius(true, 100i32)
+    let shadow_ready = (df_pen > 0.0f32 && dyn_sh && sun_vis && csm_max > 0.0f32 && csm_trans >= 0.0f32 && csm_cascades > 0i32 && clutter_r >= 0.0f32) || def_occ
+    let (occ_on, occ_dark, _occ_rng) = directional_light_shaft_occlusion(shadow_ready, df_pen, cam.z_far)
     write_f32_le(mut out, 256u64, sky.sun_r)
     write_f32_le(mut out, 260u64, sky.sun_g)
     write_f32_le(mut out, 264u64, sky.sun_b)
     write_f32_le(mut out, 268u64, if occ_on { occ_dark } else { 0.0f32 })
     // atmo_params (time_of_day_hr, mie_strength, rayleigh_strength, ambient_scale)
-    let amb_mult = directional_light_ambient_shadow_mult(sky_light_component_brightness(sky.ambient_scale, 1.0f32))
+    let atmo_ok = atmosphere_precompute_matches_component(
+        sky.mie_strength, sky.mie_strength, 4i32, 256i32, 64i32, 64i32, 16i32, 32i32, 128i32, 32i32, 8i32,
+    )
+    let amb_mult = directional_light_ambient_shadow_mult(sky_light_component_brightness(sky.ambient_scale, if atmo_ok { 1.0f32 } else { 0.0f32 }))
     write_f32_le(mut out, 272u64, sky.time_of_day_hours)
     write_f32_le(mut out, 276u64, sky.mie_strength)
     write_f32_le(mut out, 280u64, sky.rayleigh_strength)
@@ -3211,4 +3226,195 @@ pub fn skel_max_bones_and_texture_parent(
         nodes_allocator_instance_secondary_data_data_: nodes,
     }
     (res.get_max_bones_per_chunk(lods), tl.find_parent_node(target_child))
+}
+
+/// Applies a scaled view rectangle to `FSceneView` via lifted `ShooterGame.exe` `FSceneView::SetScaledViewRect`.
+/// @derived ShooterGame.exe FSceneView::SetScaledViewRect
+@budget(max_heap_allocs: 0)
+pub fn scene_view_scaled_rect(min_x: i32, min_y: i32, max_x: i32, max_y: i32) -> (i32, i32, i32, i32) {
+    let sv = blood_ark_functions.Nl_FSceneView {}
+    let rect = blood_ark_functions.Nl_FIntRect { min_x, min_y, max_x, max_y }
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.f_scene_view_set_scaled_view_rect(mut sv, rect, h)
+    (sv.view_rect_min_x, sv.view_rect_min_y, sv.view_rect_max_x, sv.view_rect_max_y)
+}
+
+/// Computes UE4's LOD distance factor for a viewport rect and projection matrix diagonal via lifted
+/// `ShooterGame.exe` `FSceneView::GetLODDistanceFactor`.
+/// @derived ShooterGame.exe FSceneView::GetLODDistanceFactor
+@budget(max_heap_allocs: 0)
+pub fn scene_view_lod_distance_factor(min_x: i32, min_y: i32, max_x: i32, max_y: i32, proj_m0: f32, proj_m5: f32) -> f32 {
+    let sv = blood_ark_functions.Nl_FSceneView {
+        view_rect_min_x: min_x,
+        view_rect_min_y: min_y,
+        view_rect_max_x: max_x,
+        view_rect_max_y: max_y,
+        view_matrices_proj_matrix_m_0: proj_m0,
+        view_matrices_proj_matrix_m_5: proj_m5,
+    }
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.f_scene_view_get_lod_distance_factor(sv, h)
+}
+
+/// Checks whether precomputed atmosphere instance parameters match a live component via lifted
+/// `ShooterGame.exe` `FAtmospherePrecomputeInstanceData::MatchesComponent`.
+/// @derived ShooterGame.exe FAtmospherePrecomputeInstanceData::MatchesComponent
+@budget(max_heap_allocs: 0)
+pub fn atmosphere_precompute_matches_component(
+    cached_density_height: f32,
+    live_density_height: f32,
+    max_order: i32,
+    trans_w: i32,
+    trans_h: i32,
+    irr_w: i32,
+    irr_h: i32,
+    alt_n: i32,
+    mu_n: i32,
+    mu_s_n: i32,
+    nu_n: i32,
+) -> bool {
+    let db = std.f32.to_bits(cached_density_height)
+    let mo = max_order.to_u32()
+    let tw = trans_w.to_u32()
+    let th = trans_h.to_u32()
+    let iw = irr_w.to_u32()
+    let ih = irr_h.to_u32()
+    let an = alt_n.to_u32()
+    let mn = mu_n.to_u32()
+    let msn = mu_s_n.to_u32()
+    let nn = nu_n.to_u32()
+    let data = blood_ark_functions.Nl_FAtmospherePrecomputeInstanceData {
+        f_0x26c: db.to_u8(),
+        f_0x26d: (db >> 8u32).to_u8(),
+        f_0x26e: (db >> 16u32).to_u8(),
+        f_0x26f: (db >> 24u32).to_u8(),
+        precompute_parameter_density_height: live_density_height,
+        precompute_parameter_max_scattering_order: max_order,
+        f_0x274: mo.to_u8(),
+        f_0x275: (mo >> 8u32).to_u8(),
+        f_0x276: (mo >> 16u32).to_u8(),
+        f_0x277: (mo >> 24u32).to_u8(),
+        precompute_parameter_transmittance_tex_width: trans_w,
+        f_0x278: tw.to_u8(),
+        f_0x279: (tw >> 8u32).to_u8(),
+        f_0x27a: (tw >> 16u32).to_u8(),
+        f_0x27b: (tw >> 24u32).to_u8(),
+        precompute_parameter_transmittance_tex_height: trans_h,
+        f_0x27c: th.to_u8(),
+        f_0x27d: (th >> 8u32).to_u8(),
+        f_0x27e: (th >> 16u32).to_u8(),
+        f_0x27f: (th >> 24u32).to_u8(),
+        precompute_parameter_irradiance_tex_width: irr_w,
+        f_0x280: iw.to_u8(),
+        f_0x281: (iw >> 8u32).to_u8(),
+        f_0x282: (iw >> 16u32).to_u8(),
+        f_0x283: (iw >> 24u32).to_u8(),
+        precompute_parameter_irradiance_tex_height: irr_h,
+        f_0x284: ih.to_u8(),
+        f_0x285: (ih >> 8u32).to_u8(),
+        f_0x286: (ih >> 16u32).to_u8(),
+        f_0x287: (ih >> 24u32).to_u8(),
+        precompute_parameter_inscatter_altitude_sample_num: alt_n,
+        f_0x288: an.to_u8(),
+        f_0x289: (an >> 8u32).to_u8(),
+        f_0x28a: (an >> 16u32).to_u8(),
+        f_0x28b: (an >> 24u32).to_u8(),
+        precompute_parameter_inscatter_mu_num: mu_n,
+        f_0x28c: mn.to_u8(),
+        f_0x28d: (mn >> 8u32).to_u8(),
+        f_0x28e: (mn >> 16u32).to_u8(),
+        f_0x28f: (mn >> 24u32).to_u8(),
+        precompute_parameter_inscatter_mu_s_num: mu_s_n,
+        f_0x290: msn.to_u8(),
+        f_0x291: (msn >> 8u32).to_u8(),
+        f_0x292: (msn >> 16u32).to_u8(),
+        f_0x293: (msn >> 24u32).to_u8(),
+        precompute_parameter_inscatter_nu_num: nu_n,
+        f_0x294: nn.to_u8(),
+        f_0x295: (nn >> 8u32).to_u8(),
+        f_0x296: (nn >> 16u32).to_u8(),
+        f_0x297: (nn >> 24u32).to_u8(),
+    }
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.f_atmosphere_precompute_instance_data_matches_component(data, h)
+}
+
+/// Computes cascaded shadow map max distance via lifted `ShooterGame.exe`
+/// `FDirectionalLightSceneProxy::GetCSMMaxDistance`.
+/// @derived ShooterGame.exe FDirectionalLightSceneProxy::GetCSMMaxDistance
+@budget(max_heap_allocs: 0)
+pub fn directional_light_csm_max_distance(distance_scale: f32, whole_scene_radius: f32) -> f32 {
+    let dl = blood_ark_functions.Nl_FDirectionalLightSceneProxy { whole_scene_dynamic_shadow_radius: whole_scene_radius }
+    let cvar = blood_ark_functions.Nl_TConsoleVariableData_float { shadowed_value_1: distance_scale }
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.f_directional_light_scene_proxy_get_csm_max_distance(dl, cvar, mut h)
+}
+
+/// Clamps directional shadow transition scale via lifted `ShooterGame.exe`
+/// `FDirectionalLightSceneProxy::GetShadowTransitionScale`.
+/// @derived ShooterGame.exe FDirectionalLightSceneProxy::GetShadowTransitionScale
+@budget(max_heap_allocs: 0)
+pub fn directional_light_shadow_transition_scale(scale: f32) -> f32 {
+    let dl = blood_ark_functions.Nl_FDirectionalLightSceneProxy {}
+    let cvar = blood_ark_functions.Nl_TConsoleVariableData_float { shadowed_value_1: scale }
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.f_directional_light_scene_proxy_get_shadow_transition_scale(dl, cvar, mut h)
+}
+
+/// Computes view-dependent whole-scene shadow cascade count via lifted `ShooterGame.exe`
+/// `FDirectionalLightSceneProxy::GetNumViewDependentWholeSceneShadows`.
+/// @derived ShooterGame.exe FDirectionalLightSceneProxy::GetNumViewDependentWholeSceneShadows
+@budget(max_heap_allocs: 0)
+pub fn directional_light_whole_scene_shadow_count(
+    dynamic_cascades: i32,
+    whole_scene_radius: f32,
+    max_cascades: i32,
+    enable_far_shadows: bool,
+    far_cascades: i32,
+    max_far_cascades: i32,
+) -> i32 {
+    let dl = blood_ark_functions.Nl_FDirectionalLightSceneProxy {
+        dynamic_shadow_cascades: dynamic_cascades,
+        whole_scene_dynamic_shadow_radius: whole_scene_radius,
+        far_shadow_cascade_count: far_cascades.to_u32(),
+    }
+    let cvar = blood_ark_functions.Nl_TConsoleVariableData_int { shadowed_value_1: if enable_far_shadows { 1i32 } else { 0i32 } }
+    let sv = blood_ark_functions.Nl_FSceneView { max_shadow_cascades: max_cascades, max_far_shadow_cascades: max_far_cascades }
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.f_directional_light_scene_proxy_get_num_view_dependent_whole_scene_shadows(dl, cvar, sv, mut h)
+}
+
+/// Returns ground clutter radius via lifted `ShooterGame.exe`
+/// `FGroundClutterSceneProxy::GetGroundClutterRadius`.
+/// @derived ShooterGame.exe FGroundClutterSceneProxy::GetGroundClutterRadius
+@budget(max_heap_allocs: 0)
+pub fn ground_clutter_radius(has_cvar: bool, radius_int: i32) -> f32 {
+    let gc = blood_ark_functions.Nl_FGroundClutterSceneProxy { f_0x4c17628: if has_cvar { 1u64 } else { 0u64 } }
+    let cvar = blood_ark_functions.Nl_TConsoleVariableData_int { shadowed_value_0: radius_int }
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.f_ground_clutter_scene_proxy_get_ground_clutter_radius(gc, cvar, mut h)
+}
+
+/// Checks whether a light should render view-independently via lifted `ShooterGame.exe`
+/// `FLightSceneInfo::ShouldRenderLightViewIndependent`.
+/// @derived ShooterGame.exe FLightSceneInfo::ShouldRenderLightViewIndependent
+@budget(max_heap_allocs: 0)
+pub fn light_scene_info_should_render_light_view_independent(
+    color_r: f32,
+    color_g: f32,
+    color_b: f32,
+    always_project_shadows: bool,
+    static_lighting: bool,
+    precomputed_valid: bool,
+) -> bool {
+    let info = blood_ark_functions.Nl_FLightSceneInfo { b_precomputed_lighting_is_valid: precomputed_valid }
+    let proxy = blood_ark_functions.Nl_FLightSceneProxy {
+        color_r,
+        color_g,
+        color_b,
+        b_always_project_shadows: always_project_shadows,
+        b_static_lighting: static_lighting,
+    }
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.f_light_scene_info_should_render_light_view_independent(info, proxy, h)
 }

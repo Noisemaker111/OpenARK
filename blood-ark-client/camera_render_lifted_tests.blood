@@ -399,3 +399,31 @@ test "static mesh proxy scale/mesh, skeletal max bones per chunk, and texture la
     let (_, p_miss) = skel_max_bones_and_texture_parent(bones, kids, 99i32)
     assert max_b == 75i32 && p_found == 1i32 && p_miss == -1i32
 }
+
+test "scene view scaled rect, LOD distance factor, and atmosphere precompute match" {
+    let (x0, y0, x1, y1) = scene_view_scaled_rect(10i32, 20i32, 1290i32, 740i32)
+    assert x0 == 10i32 && y0 == 20i32 && x1 == 1290i32 && y1 == 740i32
+
+    let lod = scene_view_lod_distance_factor(0i32, 0i32, 1920i32, 1080i32, 1.0f32, 1.7777778f32)
+    assert lod > 1.0f32 && std.f32.is_finite(lod)
+
+    assert atmosphere_precompute_matches_component(0.5f32, 0.5f32, 4i32, 256i32, 64i32, 64i32, 16i32, 32i32, 128i32, 32i32, 8i32)
+    assert !atmosphere_precompute_matches_component(0.5f32, 0.8f32, 4i32, 256i32, 64i32, 64i32, 16i32, 32i32, 128i32, 32i32, 8i32)
+}
+
+test "directional light CSM/transition/cascades, ground clutter radius, and view-independent light culling" {
+    assert std.f32.abs(directional_light_csm_max_distance(1.5f32, 100.0f32) - 150.0f32) < 1.0e-3f32
+    assert std.f32.abs(directional_light_csm_max_distance(5.0f32, 100.0f32) - 200.0f32) < 1.0e-3f32
+    assert std.f32.abs(directional_light_csm_max_distance(0.01f32, 100.0f32) - 10.0f32) < 1.0e-3f32
+    assert std.f32.abs(directional_light_shadow_transition_scale(3.0f32) - 2.0f32) < 1.0e-3f32
+    assert std.f32.abs(directional_light_shadow_transition_scale(-1.0f32) - 0.0f32) < 1.0e-3f32
+    assert directional_light_whole_scene_shadow_count(4i32, 100.0f32, 3i32, false, 2i32, 2i32) == 3i32
+    assert directional_light_whole_scene_shadow_count(4i32, 100.0f32, 3i32, true, 2i32, 1i32) == 4i32
+    assert directional_light_whole_scene_shadow_count(4i32, 0.0f32, 3i32, false, 2i32, 2i32) == 0i32
+    assert ground_clutter_radius(false, 120i32) == 0.0f32
+    assert std.f32.abs(ground_clutter_radius(true, 120i32) - 120.0f32) < 1.0e-3f32
+    assert light_scene_info_should_render_light_view_independent(1.0f32, 1.0f32, 1.0f32, false, false, false)
+    assert !light_scene_info_should_render_light_view_independent(0.0f32, 0.0f32, 0.0f32, false, false, false)
+    assert !light_scene_info_should_render_light_view_independent(1.0f32, 1.0f32, 1.0f32, false, true, true)
+    assert light_scene_info_should_render_light_view_independent(1.0f32, 1.0f32, 1.0f32, false, true, false)
+}
