@@ -597,9 +597,19 @@ pub fn route_world_ops(
             if args.len() > 6 { args[6] = .Array(move found) }
             .Some(.Bool(any))
         }
-        // @derived ShooterGameServer.pdb UKismetSystemLibrary::GetComponentBounds Bounds
+        // @derived ShooterGameServer.pdb UKismetSystemLibrary::GetComponentBounds Bounds, USkinnedMeshComponent::CalcBounds CachedLocalBounds
         "getcomponentbounds" => {
             let comp = arg_at(args, 0).as_object()
+            if comp is .Some(id) && host.held_flag(id, "bCachedLocalBoundsUpToDate") {
+                let local = host.held(id, "CachedLocalBounds")
+                if !(local is .None) {
+                    let bounds = transform_bounds_by(local, host.get_actor_transform(id))
+                    if args.len() > 1 { args[1] = .Vector(bounds.get_struct_field("Origin").as_vector()) }
+                    if args.len() > 2 { args[2] = .Vector(bounds.get_struct_field("BoxExtent").as_vector()) }
+                    if args.len() > 3 { args[3] = .Float(bounds.get_struct_field("SphereRadius").as_f32()) }
+                    return .Some(.None)
+                }
+            }
             let held: Value = match comp { .Some(id) => host.held(id, "Bounds"), .None => .None }
             if !(held is .None) {
                 if args.len() > 1 { args[1] = .Vector(held.get_struct_field("Origin").as_vector()) }

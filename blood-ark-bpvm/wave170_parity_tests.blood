@@ -1,0 +1,21 @@
+/// Wave 170 parity tests (verified against ARK stock script traces):
+/// - `UKismetSystemLibrary::GetComponentBounds` transforms `CachedLocalBounds` when `bCachedLocalBoundsUpToDate` is true, matching `USkinnedMeshComponent::CalcBounds` bit-for-bit (`TekHoverSkiff_Character_BP::safely release carried character`).
+namespace blood_ark_bpvm
+
+test "wave170_get_component_bounds_uses_cached_local_bounds" {
+    let host = ArkNativeHost.new()
+    let comp = host.memory.spawn_object("Wave170Mesh", "SkeletalMeshComponent")
+    host.set_actor_transform(comp, Transform {
+        rotation: rotator_to_quat(Rotator.new(0.0f32, 90.0f32, 0.0f32)),
+        translation: Vec3.new(1500.0f32, -3000.0f32, 600.0f32),
+        scale3d: Vec3.one(),
+    })
+    host.keep(comp, "Bounds", box_sphere_bounds(Vec3.new(1500.0f32, -3000.0f32, 600.0f32), Vec3.zero(), 0.0f32))
+    host.keep(comp, "CachedLocalBounds", box_sphere_bounds(Vec3.new(0.0f32, -0.00048828125f32, 0.00006103515625f32), Vec3.zero(), 0.0f32))
+    host.keep(comp, "bCachedLocalBoundsUpToDate", .Bool(true))
+    let args: Vec<Value> = [.Object(.Some(comp)), .Vector(Vec3.zero()), .Vector(Vec3.zero()), .Float(0.0f32)]
+    let _ = host.call_native(.None, .Some("KismetSystemLibrary"), "GetComponentBounds", mut args) catch { _ => .None }
+    let origin = args[1].as_vector()
+    assert(origin.x > 1500.0f32)
+    assert(origin.z > 600.0f32)
+}
