@@ -62,9 +62,14 @@ fn ArkServer.load_of(srv: ArkServer, at: InventoryRef, inv: ActorInventory) -> f
     for n in 0..inv.items.len() {
         let it = inv.items[n]
         if it.is_engram { continue }
-        if it.is_blueprint { total += srv.loads.blueprints.lookup(it.kind) ?? BLUEPRINT_WEIGHT; continue }
+        if it.is_blueprint {
+            let bp_w = srv.loads.blueprints.lookup(it.kind) ?? BLUEPRINT_WEIGHT
+            total += native_item_weight(true, 0.0f32, bp_w, false, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
+            continue
+        }
         let worn = if it.skin == ITEM_NONE { 0.0f32 } else { srv.loads.worn.lookup(it.skin) ?? 0.0f32 }
-        total += (srv.workshop_mods.effective_item_weight(it.kind) + worn) * it.quantity.to_f32() * srv.spoil_book.lightens(list, it.kind)
+        let base_w = srv.workshop_mods.effective_item_weight(it.kind)
+        total += native_item_weight(false, base_w, 0.0f32, it.skin != ITEM_NONE, worn, 0.0f32, 0.0f32, 0.0f32, 0.0f32) * it.quantity.to_f32() * srv.spoil_book.lightens(list, it.kind)
     }
     total
 }

@@ -1077,3 +1077,16 @@ test "APrimalStructureItemContainer.can_be_activated checks underwater, fuel, an
     }
     assert !uw.can_be_activated(days, objs.items, levels, worlds, mut objs.program, outer, world, gi, outer, mut heard)
 }
+
+test "recovers_in and level_within route through lifted server methods" {
+    assert recovers_in(MODE_WALKING, false)
+    assert recovers_in(MODE_FLYING, false)
+    assert recovers_in(MODE_NONE, false)
+    assert !recovers_in(MODE_SWIMMING, false)
+    assert recovers_in(MODE_SWIMMING, true)
+
+    assert level_within(50i32, 10i32, 60i32)
+    assert !level_within(5i32, 10i32, 60i32)
+    assert level_within(100i32, 10i32, 0i32)
+    assert !level_within(70i32, 10i32, 60i32)
+}

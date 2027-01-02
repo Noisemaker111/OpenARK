@@ -487,7 +487,31 @@ priv fn BodyOwner.settled(w: BodyOwner) -> bool {
 /// Whether moving like this lets a body recover: one at home in water does so in any way of moving.
 /// @derived ShooterGameServer.pdb APrimalCharacter::IsValidForStatusRecovery (0x00527df0) bIsWaterDino, bCanLandOnWater, bIsAmphibious, bUseAmphibiousTargeting
 @budget(max_heap_allocs: 0)
-fn recovers_in(mode: u8, at_home_in_water: bool) -> bool { mode == MODE_WALKING || mode == MODE_FLYING || mode == MODE_NONE || at_home_in_water }
+fn recovers_in(mode: u8, at_home_in_water: bool) -> bool {
+    let ue_mode: u8 = if mode == MODE_WALKING { 1u8 }
+        else if mode == MODE_FLYING { 4u8 }
+        else if mode == MODE_NONE { 0u8 }
+        else if mode == MODE_SWIMMING { 3u8 }
+        else { 2u8 }
+    let ch = blood_ark_server_functions.APrimalCharacter {
+        b_is_water_dino: at_home_in_water,
+        b_can_land_on_water: at_home_in_water,
+        b_is_amphibious: at_home_in_water,
+        b_use_amphibious_targeting: at_home_in_water,
+        buffs_count: 0i32,
+    }
+    let cmc = blood_ark_server_functions.UCharacterMovementComponent {
+        movement_mode: ue_mode,
+        acceleration_x: 0.0f32,
+        acceleration_y: 0.0f32,
+        acceleration_z: 0.0f32,
+        velocity_x: 10.0f32,
+        velocity_y: 0.0f32,
+    }
+    let buffs = Vec.new<blood_ark_server_functions.APrimalBuff>()
+    let heard = blood_ark_server_functions.Heard { on: false }
+    ch.is_valid_for_status_recovery(buffs, cmc, mut heard)
+}
 
 /// @derived ShooterGameServer.pdb UPrimalCharacterStatusComponent::GetStatusValueRecoveryRate (0x005704b0) the torpor of a higher level goes faster, though not by as much as there is more of it
 priv const TORPOR_ASLEEP_WILD: f32 = 0.525f32
