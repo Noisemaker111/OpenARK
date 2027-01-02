@@ -2815,3 +2815,91 @@ pub fn static_mesh_has_distance_field(
     let df = blood_ark_functions.FDistanceFieldVolumeData { size_x: sx, size_y: sy, size_z: sz }
     sm.has_distance_field_representation(df)
 }
+
+/// Queries `UMaterial` internal blend mode, shading model, downsample factor, opacity mask clip,
+/// refraction depth bias, and secondary target flag via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe UMaterial::GetBlendMode_Internal
+@budget(max_heap_allocs: 0)
+pub fn material_internal_properties(
+    domain: u8,
+    blend_mode: u8,
+    shading_model: u8,
+    downsample: i32,
+    clip_value: f32,
+    refraction_bias: f32,
+    secondary_target: bool,
+) -> (u32, u32, i32, f32, f32, bool) {
+    let m = blood_ark_functions.UMaterial {
+        material_domain: domain,
+        blend_mode,
+        shading_model,
+        downsample_factor: downsample,
+        opacity_mask_clip_value: clip_value,
+        refraction_depth_bias: refraction_bias,
+        b_output_to_secondary_target: secondary_target,
+    }
+    let out_ref = 0.0f32
+    let _ = m.get_refraction_settings(mut out_ref)
+    (
+        m.get_blend_mode_internal(),
+        m.get_shading_model_internal(),
+        m.get_downsample_factor_internal(),
+        m.get_opacity_mask_clip_value_internal(),
+        out_ref,
+        m.is_secondary_target_internal(),
+    )
+}
+
+/// Queries `UMaterialInstance` blend mode, shading model, and opacity mask clip overrides via
+/// lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe UMaterialInstance::GetBlendModeOverride
+@budget(max_heap_allocs: 0)
+pub fn material_instance_overrides_full(
+    override_base: bool,
+    ov_blend: bool, blend_val: u8,
+    ov_shade: bool, shade_val: u8,
+    ov_clip: bool, clip_val: f32,
+) -> ((bool, u32), (bool, u32), (bool, f32)) {
+    let mi = blood_ark_functions.UMaterialInstance {
+        b_override_base_properties: override_base,
+        base_property_overrides_b_override_blend_mode: ov_blend,
+        base_property_overrides_blend_mode: blend_val,
+        base_property_overrides_b_override_shading_model: ov_shade,
+        base_property_overrides_shading_model: shade_val,
+        base_property_overrides_b_override_opacity_mask_clip_value: ov_clip,
+        base_property_overrides_opacity_mask_clip_value: clip_val,
+    }
+    let bm = 0u32
+    let sm = 0u32
+    let cv = 0.0f32
+    let has_bm = mi.get_blend_mode_override(mut bm)
+    let has_sm = mi.get_shading_model_override(mut sm)
+    let has_cv = mi.get_opacity_mask_clip_value_override(mut cv)
+    ((has_bm, bm), (has_sm, sm), (has_cv, cv))
+}
+
+/// Queries dynamic texture resource sizes and shared pool bucket index via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe FSharedPoolPolicyData::GetPoolBucketIndex
+@budget(max_heap_allocs: 0)
+pub fn texture_resource_sizes_and_pool_bucket(
+    dyn_w: i32,
+    dyn_h: i32,
+    alloc_bytes: u32,
+) -> (u32, u32, u32) {
+    let dt_res = blood_ark_functions.FTexture2DDynamicResource {}
+    let dt = blood_ark_functions.UTexture2DDynamic { size_x: dyn_w, size_y: dyn_h }
+    let bucket = blood_ark_functions.FSharedPoolPolicyData {}.get_pool_bucket_index(alloc_bytes)
+    (dt_res.get_size_x(dt), dt_res.get_size_y(dt), bucket)
+}
+
+/// Queries `FPrimitiveSceneProxy` static depth priority group and selection flag via lifted
+/// `ShooterGame.exe`.
+/// @derived ShooterGame.exe FPrimitiveSceneProxy::GetStaticDepthPriorityGroup
+@budget(max_heap_allocs: 0)
+pub fn primitive_proxy_dpg_and_selected(dpg: u8, selected: bool) -> (u8, bool) {
+    let p = blood_ark_functions.FPrimitiveSceneProxy {
+        static_depth_priority_group: dpg,
+        b_selected: selected,
+    }
+    (p.get_static_depth_priority_group(), p.is_selected())
+}

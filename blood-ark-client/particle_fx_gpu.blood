@@ -589,6 +589,27 @@ pub fn fx_module_light_type_and_max_burst(burst_counts: Vec<i32>) -> (u32, i32) 
     (lt, sp.get_maximum_burst_count())
 }
 
+/// Evaluates seeded particle module per-instance byte sizes and LOD module identity via lifted
+/// `ShooterGame.exe`.
+/// @derived ShooterGame.exe UParticleModuleColor_Seeded::RequiredBytesPerInstance
+@budget(max_heap_allocs: 0)
+pub fn fx_seeded_module_bytes_and_lod_identity(
+    seed_count: i32,
+    lod_duplicate: bool,
+    lod_percentage: f32,
+) -> (u32, u32, u32, bool) {
+    let col = blood_ark_functions.UParticleModuleColor_Seeded { random_seed_info_random_seeds_count: seed_count }
+    let life = blood_ark_functions.UParticleModuleLifetime_Seeded { random_seed_info_random_seeds_count: seed_count }
+    let lgt = blood_ark_functions.UParticleModuleLight_Seeded { random_seed_info_random_seeds_count: seed_count }
+    let pm = blood_ark_functions.UParticleModule { lod_duplicate }
+    (
+        col.required_bytes_per_instance(0u64),
+        life.required_bytes_per_instance(0u64),
+        lgt.required_bytes_per_instance(0u64),
+        pm.will_generated_module_be_identical(0u64, 0u64, lod_percentage),
+    )
+}
+
 /// Returns the dynamic vertex stride for a mesh emitter via lifted `ShooterGame.exe`.
 /// @derived ShooterGame.exe FDynamicMeshEmitterData::GetDynamicVertexStride
 @budget(max_heap_allocs: 0)

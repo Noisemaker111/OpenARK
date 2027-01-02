@@ -283,3 +283,32 @@ test "particle distribution vector constant locking and light/spawn module helpe
     let (lt, max_b) = fx_module_light_type_and_max_burst(bursts)
     assert lt == 7u32 && max_b == 20i32
 }
+
+test "material internal properties, material instance overrides, texture sizes, pool bucket, and primitive proxy" {
+    let (bm, sm, ds, clip, ref_bias, sec) = material_internal_properties(0u8, 2u8, 1u8, 2i32, 0.33f32, 0.5f32, true)
+    assert bm == 2u32 && sm == 1u32 && ds == 2i32
+    assert std.f32.abs(clip - 0.33f32) < 1.0e-5f32 && std.f32.abs(ref_bias - 0.5f32) < 1.0e-5f32 && sec
+
+    let ((h_bm, v_bm), (h_sm, v_sm), (h_cv, v_cv)) = material_instance_overrides_full(
+        true, true, 1u8, true, 3u8, true, 0.45f32,
+    )
+    assert h_bm && v_bm == 1u32 && h_sm && v_sm == 3u32 && h_cv && std.f32.abs(v_cv - 0.45f32) < 1.0e-5f32
+
+    let ((h_bm0, _), (h_sm0, _), (h_cv0, _)) = material_instance_overrides_full(
+        false, true, 1u8, true, 3u8, true, 0.45f32,
+    )
+    assert !h_bm0 && !h_sm0 && !h_cv0
+
+    let (dx, dy, bucket) = texture_resource_sizes_and_pool_bucket(256i32, 128i32, 200u32)
+    assert dx == 256u32 && dy == 128u32 && bucket == 4u32
+
+    let (dpg, sel) = primitive_proxy_dpg_and_selected(1u8, true)
+    assert dpg == 1u8 && sel
+}
+
+test "seeded particle module byte sizes and LOD identity check" {
+    let (c1, l1, g1, id1) = fx_seeded_module_bytes_and_lod_identity(2i32, false, 100.0f32)
+    assert c1 > 0u32 && l1 > 0u32 && g1 > 0u32 && id1
+    let (c0, l0, g0, id0) = fx_seeded_module_bytes_and_lod_identity(0i32, false, 50.0f32)
+    assert c0 == 0u32 && l0 == 0u32 && g0 == 0u32 && !id0
+}
