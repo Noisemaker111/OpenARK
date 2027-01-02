@@ -52,8 +52,199 @@ priv fn lifted_client_call_8_tied_1(function: str, mut f: Frame) -> bool {
             f.give("-")
         }
         "UPrimalInventoryComponent::ServerSplitItemStack_Implementation" => {
-            let this = UPrimalInventoryComponent {  }
-            u_primal_inventory_component_server_split_item_stack_implementation(this, mut f.heard)
+            let this = UPrimalInventoryComponent { b_can_inventory_items: f.bool(["this.bCanInventoryItems"]), inventory_items_count: f.number(["this.InventoryItems#num"]).to_i32(), absolute_max_inventory_items: f.number(["this.AbsoluteMaxInventoryItems"]).to_i32(), cached_owner: f.thing(["this.CachedOwner"]), b_allow_item_stacking: f.bool(["this.bAllowItemStacking"]), object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_receiving_inventory_items: f.bool(["this.bReceivingInventoryItems"]), b_notify_added_on_client_receive: f.bool(["this.bNotifyAddedOnClientReceive"]), inventory_items_room: f.number(["this.InventoryItems#max"]).to_i32(), inventory_items_data: f.thing(["this.InventoryItems#data"]), dino_auto_healing_items_count: f.number(["this.DinoAutoHealingItems#num"]).to_i32(), dino_auto_healing_items_room: f.number(["this.DinoAutoHealingItems#max"]).to_i32(), dino_auto_healing_items_data: f.thing(["this.DinoAutoHealingItems#data"]), b_receiving_equipped_items: f.bool(["this.bReceivingEquippedItems"]), inv_updated_frame: f.number(["this.InvUpdatedFrame"]).to_i32(), item_spoiling_time_multipliers_count: f.number(["this.ItemSpoilingTimeMultipliers#num"]).to_i32(), item_spoiling_time_multipliers_room: f.number(["this.ItemSpoilingTimeMultipliers#max"]).to_i32(), item_spoiling_time_multipliers_data: f.thing(["this.ItemSpoilingTimeMultipliers#data"]) }
+            let arg2 = f.number(["arg1"])
+            let pred_item_found_189 = f.number(["pred_item_found_189"])
+            let found_item_189 = UPrimalItem {}
+            let n49_127 = UPrimalCharacterStatusComponent { b_can_suffocate: f.bool(["*49_127.bCanSuffocate"]), b_can_suffocate_if_tamed: f.bool(["*49_127.bCanSuffocateIfTamed"]), b_can_get_hungry: f.bool(["*49_127.bCanGetHungry"]), b_use_stamina: f.bool(["*49_127.bUseStamina"]), b_walking_consumes_stamina: f.bool(["*49_127.bWalkingConsumesStamina"]), b_running_consumes_stamina: f.bool(["*49_127.bRunningConsumesStamina"]), b_consume_food_automatically: f.bool(["*49_127.bConsumeFoodAutomatically"]), b_infinite_food: f.bool(["*49_127.bInfiniteFood"]), b_add_experience_automatically: f.bool(["*49_127.bAddExperienceAutomatically"]), b_consume_water_automatically: f.bool(["*49_127.bConsumeWaterAutomatically"]), b_automatically_update_temperature: f.bool(["*49_127.bAutomaticallyUpdateTemperature"]), b_replicate_global_status_values: f.bool(["*49_127.bReplicateGlobalStatusValues"]), b_allow_level_ups: f.bool(["*49_127.bAllowLevelUps"]), b_infinite_stats: f.bool(["*49_127.bInfiniteStats"]), b_allow_sharing_xp_with_tribe: f.bool(["*49_127.bAllowSharingXPWithTribe"]), b_use_status_speed_modifiers: f.bool(["*49_127.bUseStatusSpeedModifiers"]), b_status_speed_modifier_only_full_or_none: f.bool(["*49_127.bStatusSpeedModifierOnlyFullOrNone"]), b_ignore_status_speed_modifier_if_swimming: f.bool(["*49_127.bIgnoreStatusSpeedModifierIfSwimming"]), b_prevent_jump: f.bool(["*49_127.bPreventJump"]), b_initialized_base_level_max_status_values: f.bool(["*49_127.bInitializedBaseLevelMaxStatusValues"]), b_initialized_me: f.bool(["*49_127.bInitializedMe"]), b_server_first_initialized: f.bool(["*49_127.bServerFirstInitialized"]), b_running_use_default_speed: f.bool(["*49_127.bRunningUseDefaultSpeed"]), b_never_allow_xp: f.bool(["*49_127.bNeverAllowXP"]), b_prevent_tamed_stat_replication: f.bool(["*49_127.bPreventTamedStatReplication"]), b_use_bp_adjust_status_value_modification: f.bool(["*49_127.bUseBPAdjustStatusValueModification"]), b_force_default_speed: f.bool(["*49_127.bForceDefaultSpeed"]), b_force_refresh_weight: f.bool(["*49_127.bForceRefreshWeight"]), b_hide_food_status_from_hud: f.bool(["*49_127.bHideFoodStatusFromHUD"]), b_use_bp_get_status_name_string: f.bool(["*49_127.bUseBPGetStatusNameString"]), b_hide_stamina_status_from_hud: f.bool(["*49_127.bHideStaminaStatusFromHUD"]), b_dont_use_speed_multiple_as_speed: f.bool(["*49_127.bDontUseSpeedMultipleAsSpeed"]) }
+            let e_17_7 = UPrimalInventoryComponent {}
+            let n18_9 = AActor {}
+            let n18_9_a_primal_structure = APrimalStructure {}
+            let e_48_125 = APrimalDinoCharacter {}
+            let n20_12 = UObject {}
+            let n14_13 = UClass {}
+            let e_30_18 = UObjectBase {}
+            let world = UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]), game_state: f.thing(["world.GameState"]), time_seconds: f.f64(["world.TimeSeconds"]), persistent_level: f.thing(["world.PersistentLevel"]) }
+            let n21_25 = AShooterGameState { item_stack_size_multiplier: f.f32(["world.GameState.ItemStackSizeMultiplier"]), global_spoiling_time_multiplier: f.f32(["world.GameState.GlobalSpoilingTimeMultiplier"]), override_item_max_quantity_map_pairs_elements_data_count: f.number(["world.GameState.OverrideItemMaxQuantityMap.Pairs.Elements.Data#num"]).to_i32(), override_item_max_quantity_map_pairs_elements_num_free_indices: f.number(["world.GameState.OverrideItemMaxQuantityMap.Pairs.Elements.NumFreeIndices"]).to_i32(), override_item_max_quantity_count: f.number(["world.GameState.OverrideItemMaxQuantity#num"]).to_i32(), override_item_max_quantity_map_pairs_elements_data_data: f.thing(["world.GameState.OverrideItemMaxQuantityMap.Pairs.Elements.Data#data"]), override_item_max_quantity_map_pairs_hash_size: f.number(["world.GameState.OverrideItemMaxQuantityMap.Pairs.HashSize"]).to_i32() }
+            let n21_20 = AShooterGameMode { item_stack_size_multiplier: f.f32(["world.AuthorityGameMode.ItemStackSizeMultiplier"]), override_engram_entries_count: f.number(["world.AuthorityGameMode.OverrideEngramEntries#num"]).to_i32(), global_spoiling_time_multiplier: f.f32(["world.AuthorityGameMode.GlobalSpoilingTimeMultiplier"]), override_max_item_quantity_map_pairs_hash_size: f.number(["world.AuthorityGameMode.OverrideMaxItemQuantityMap.Pairs.HashSize"]).to_i32(), override_max_item_quantity_map_pairs_hash_secondary_data_data: f.thing(["world.AuthorityGameMode.OverrideMaxItemQuantityMap.Pairs.Hash.SecondaryData.Data"]) }
+            let n19_2147486960 = UPrimalCharacterStatusComponent { b_add_experience_automatically: f.bool(["*19_2147486960.bAddExperienceAutomatically"]), b_consume_water_automatically: f.bool(["*19_2147486960.bConsumeWaterAutomatically"]), b_automatically_update_temperature: f.bool(["*19_2147486960.bAutomaticallyUpdateTemperature"]), b_replicate_global_status_values: f.bool(["*19_2147486960.bReplicateGlobalStatusValues"]), b_allow_level_ups: f.bool(["*19_2147486960.bAllowLevelUps"]), b_infinite_stats: f.bool(["*19_2147486960.bInfiniteStats"]), b_allow_sharing_xp_with_tribe: f.bool(["*19_2147486960.bAllowSharingXPWithTribe"]), b_use_status_speed_modifiers: f.bool(["*19_2147486960.bUseStatusSpeedModifiers"]), b_status_speed_modifier_only_full_or_none: f.bool(["*19_2147486960.bStatusSpeedModifierOnlyFullOrNone"]), b_ignore_status_speed_modifier_if_swimming: f.bool(["*19_2147486960.bIgnoreStatusSpeedModifierIfSwimming"]), b_prevent_jump: f.bool(["*19_2147486960.bPreventJump"]), b_initialized_base_level_max_status_values: f.bool(["*19_2147486960.bInitializedBaseLevelMaxStatusValues"]), b_initialized_me: f.bool(["*19_2147486960.bInitializedMe"]), b_server_first_initialized: f.bool(["*19_2147486960.bServerFirstInitialized"]), b_running_use_default_speed: f.bool(["*19_2147486960.bRunningUseDefaultSpeed"]), b_never_allow_xp: f.bool(["*19_2147486960.bNeverAllowXP"]), b_prevent_tamed_stat_replication: f.bool(["*19_2147486960.bPreventTamedStatReplication"]), b_use_bp_adjust_status_value_modification: f.bool(["*19_2147486960.bUseBPAdjustStatusValueModification"]), b_force_default_speed: f.bool(["*19_2147486960.bForceDefaultSpeed"]), b_force_refresh_weight: f.bool(["*19_2147486960.bForceRefreshWeight"]), b_hide_food_status_from_hud: f.bool(["*19_2147486960.bHideFoodStatusFromHUD"]), b_use_bp_get_status_name_string: f.bool(["*19_2147486960.bUseBPGetStatusNameString"]), b_hide_stamina_status_from_hud: f.bool(["*19_2147486960.bHideStaminaStatusFromHUD"]), b_dont_use_speed_multiple_as_speed: f.bool(["*19_2147486960.bDontUseSpeedMultipleAsSpeed"]) }
+            let n109_473 = AShooterCharacter {}
+            let e_111_510 = APrimalDinoCharacter {}
+            let n109_473_a_primal_character = APrimalCharacter {}
+            let obj_68 = UPrimalItem { spoiling_time: f.f32(["obj_68.SpoilingTime"]), last_spoiling_time: f.f64(["obj_68.LastSpoilingTime"]), next_spoiling_time: f.f64(["obj_68.NextSpoilingTime"]), item_skin_template_class: f.thing(["obj_68.ItemSkinTemplate.Class"]) }
+            let obj_84 = UPrimalItem { b_is_misssion_item: f.bool(["obj_84.bIsMisssionItem"]), b_throw_on_hot_key_use: f.bool(["obj_84.bThrowOnHotKeyUse"]), b_is_blueprint: f.bool(["obj_84.bIsBlueprint"]), b_can_be_blueprint: f.bool(["obj_84.bCanBeBlueprint"]), b_prevent_upload: f.bool(["obj_84.bPreventUpload"]), b_is_engram: f.bool(["obj_84.bIsEngram"]), b_is_custom_recipe: f.bool(["obj_84.bIsCustomRecipe"]), b_is_food_recipe: f.bool(["obj_84.bIsFoodRecipe"]), slot_index: f.number(["obj_84.SlotIndex"]).to_i32(), expiration_time_utc: f.number(["obj_84.ExpirationTimeUTC"]).to_u32(), item_quantity: f.number(["obj_84.ItemQuantity"]).to_i32(), b_can_build_structures: f.bool(["obj_84.bCanBuildStructures"]), b_use_bp_can_unequip_saddle_with_structures: f.bool(["obj_84.bUseBPCanUnequipSaddleWithStructures"]), b_allow_equpping_item: f.bool(["obj_84.bAllowEquppingItem"]), b_prevent_equip_on_taxidermy_base: f.bool(["obj_84.bPreventEquipOnTaxidermyBase"]), b_allow_inventory_item: f.bool(["obj_84.bAllowInventoryItem"]), b_is_repairing: f.bool(["obj_84.bIsRepairing"]), b_equipped_item: f.bool(["obj_84.bEquippedItem"]), b_can_slot: f.bool(["obj_84.bCanSlot"]), b_use_item_colors: f.bool(["obj_84.bUseItemColors"]), b_use_bp_init_item_colors: f.bool(["obj_84.bUseBPInitItemColors"]), b_refresh_on_dye_used: f.bool(["obj_84.bRefreshOnDyeUsed"]), b_use_bp_post_add_buff_to_give_owner_character: f.bool(["obj_84.bUseBPPostAddBuffToGiveOwnerCharacter"]), b_force_dedi_attachments: f.bool(["obj_84.bForceDediAttachments"]), b_allow_custom_colors: f.bool(["obj_84.bAllowCustomColors"]), b_force_allow_removal_when_dead: f.bool(["obj_84.bForceAllowRemovalWhenDead"]), b_auto_craft_blueprint: f.bool(["obj_84.bAutoCraftBlueprint"]), b_hide_from_inventory_display: f.bool(["obj_84.bHideFromInventoryDisplay"]), b_use_item_stats: f.bool(["obj_84.bUseItemStats"]), b_use_spawn_actor_when_riding: f.bool(["obj_84.bUseSpawnActorWhenRiding"]), b_use_spawn_actor: f.bool(["obj_84.bUseSpawnActor"]), b_allow_default_character_attachment: f.bool(["obj_84.bAllowDefaultCharacterAttachment"]), b_use_item_durability: f.bool(["obj_84.bUseItemDurability"]), b_new_weapon_auto_fill_clip_ammo: f.bool(["obj_84.bNewWeaponAutoFillClipAmmo"]), b_destroy_broken_item: f.bool(["obj_84.bDestroyBrokenItem"]), temp_slot_index: f.number(["obj_84.TempSlotIndex"]).to_i32(), custom_folders_names_count: f.number(["obj_84.CustomFoldersNames#num"]).to_i32(), custom_folders_names_room: f.number(["obj_84.CustomFoldersNames#max"]).to_i32(), custom_folders_names_data: f.thing(["obj_84.CustomFoldersNames#data"]), upload_earliest_valid_time: f.f64(["obj_84.UploadEarliestValidTime"]), last_spoiling_time: f.f64(["obj_84.LastSpoilingTime"]), next_spoiling_time: f.f64(["obj_84.NextSpoilingTime"]), object_flags: f.number(["obj_84.ObjectFlags"]).to_u32(), b_non_blocking_shield: f.bool(["obj_84.bNonBlockingShield"]), b_net_info_from_client: f.bool(["obj_84.bNetInfoFromClient"]), b_added_to_world_item_map: f.bool(["obj_84.bAddedToWorldItemMap"]), b_force_allow_skin_colorization: f.bool(["obj_84.bForceAllowSkinColorization"]), b_disable_item_ui_tooltip: f.bool(["obj_84.bDisableItemUITooltip"]), b_prevent_deposit_dropping: f.bool(["obj_84.bPreventDepositDropping"]), b_equip_add_tek_extended_info: f.bool(["obj_84.bEquipAddTekExtendedInfo"]), b_allow_crafting_with_starter_ammo: f.bool(["obj_84.bAllowCraftingWithStarterAmmo"]), name: f.name(["obj_84.Name"]) }
+            let n1_924 = AActor { role: f.number(["this.CachedOwner.Role"]).to_u8() }
+            let n188_824 = UClass {}
+            let e_201_932 = UObjectBase {}
+            let pred_item_found_91630 = f.number(["pred_item_found_91630"])
+            let pred_class_key_valid_131618 = f.number(["pred_class_key_valid_131618"])
+            let e_258_1289 = UPrimalInventoryComponent {}
+            let n259_1291 = AActor {}
+            let n259_1291_a_primal_character = APrimalCharacter {}
+            let pred_is_local_134406 = f.number(["pred_is_local_134406"])
+            let n260_1294 = AShooterPlayerController {}
+            let n263_1296 = APlayerController {}
+            let n259_1291_a_shooter_character = AShooterCharacter {}
+            let e_283_1422 = AController {}
+            let n52_161 = AActor { value: f.thing(["world.PersistentLevel.Actors.Items.Data#data"]) }
+            let n288_1461 = UPrimalCharacterStatusComponent { b_can_suffocate: f.bool(["*288_1461.bCanSuffocate"]), b_can_suffocate_if_tamed: f.bool(["*288_1461.bCanSuffocateIfTamed"]), b_can_get_hungry: f.bool(["*288_1461.bCanGetHungry"]), b_use_stamina: f.bool(["*288_1461.bUseStamina"]), b_walking_consumes_stamina: f.bool(["*288_1461.bWalkingConsumesStamina"]), b_running_consumes_stamina: f.bool(["*288_1461.bRunningConsumesStamina"]), b_consume_food_automatically: f.bool(["*288_1461.bConsumeFoodAutomatically"]), b_infinite_food: f.bool(["*288_1461.bInfiniteFood"]), b_add_experience_automatically: f.bool(["*288_1461.bAddExperienceAutomatically"]), b_consume_water_automatically: f.bool(["*288_1461.bConsumeWaterAutomatically"]), b_automatically_update_temperature: f.bool(["*288_1461.bAutomaticallyUpdateTemperature"]), b_replicate_global_status_values: f.bool(["*288_1461.bReplicateGlobalStatusValues"]), b_allow_level_ups: f.bool(["*288_1461.bAllowLevelUps"]), b_infinite_stats: f.bool(["*288_1461.bInfiniteStats"]), b_allow_sharing_xp_with_tribe: f.bool(["*288_1461.bAllowSharingXPWithTribe"]), b_use_status_speed_modifiers: f.bool(["*288_1461.bUseStatusSpeedModifiers"]), b_status_speed_modifier_only_full_or_none: f.bool(["*288_1461.bStatusSpeedModifierOnlyFullOrNone"]), b_ignore_status_speed_modifier_if_swimming: f.bool(["*288_1461.bIgnoreStatusSpeedModifierIfSwimming"]), b_prevent_jump: f.bool(["*288_1461.bPreventJump"]), b_initialized_base_level_max_status_values: f.bool(["*288_1461.bInitializedBaseLevelMaxStatusValues"]), b_initialized_me: f.bool(["*288_1461.bInitializedMe"]), b_server_first_initialized: f.bool(["*288_1461.bServerFirstInitialized"]), b_running_use_default_speed: f.bool(["*288_1461.bRunningUseDefaultSpeed"]), b_never_allow_xp: f.bool(["*288_1461.bNeverAllowXP"]), b_prevent_tamed_stat_replication: f.bool(["*288_1461.bPreventTamedStatReplication"]), b_use_bp_adjust_status_value_modification: f.bool(["*288_1461.bUseBPAdjustStatusValueModification"]), b_force_default_speed: f.bool(["*288_1461.bForceDefaultSpeed"]), b_force_refresh_weight: f.bool(["*288_1461.bForceRefreshWeight"]), b_hide_food_status_from_hud: f.bool(["*288_1461.bHideFoodStatusFromHUD"]), b_use_bp_get_status_name_string: f.bool(["*288_1461.bUseBPGetStatusNameString"]), b_hide_stamina_status_from_hud: f.bool(["*288_1461.bHideStaminaStatusFromHUD"]), b_dont_use_speed_multiple_as_speed: f.bool(["*288_1461.bDontUseSpeedMultipleAsSpeed"]) }
+            let n1_924_a_primal_structure = APrimalStructure { saddle_dino_object_serial_number: f.number(["this.CachedOwner.SaddleDino.ObjectSerialNumber"]).to_i32(), saddle_dino_object_index: f.number(["this.CachedOwner.SaddleDino.ObjectIndex"]).to_i32() }
+            let e_287_1459 = APrimalDinoCharacter {}
+            let found_item_91630 = UPrimalItem { last_slot_index: f.number(["found_item_91630.LastSlotIndex"]).to_i32(), slot_index: f.number(["found_item_91630.SlotIndex"]).to_i32(), temp_slot_index: f.number(["found_item_91630.TempSlotIndex"]).to_i32(), custom_folders_names_count: f.number(["found_item_91630.CustomFoldersNames#num"]).to_i32(), custom_folders_names_room: f.number(["found_item_91630.CustomFoldersNames#max"]).to_i32(), custom_folders_names_data: f.thing(["found_item_91630.CustomFoldersNames#data"]) }
+            let e_229_1086 = UPrimalInventoryComponent { absolute_max_inventory_items: f.number(["*e_229_1086.AbsoluteMaxInventoryItems"]).to_i32(), inv_updated_frame: f.number(["*e_229_1086.InvUpdatedFrame"]).to_i32() }
+            let n205_1088 = UPrimalItem {}
+            let n205_1089 = UPrimalItem {}
+            let n230_1126 = AActor {}
+            let e_234_1136 = UPrimalItem { last_slot_index: f.number(["*e_234_1136.LastSlotIndex"]).to_i32(), slot_index: f.number(["*e_234_1136.SlotIndex"]).to_i32(), temp_slot_index: f.number(["*e_234_1136.TempSlotIndex"]).to_i32() }
+            let e_236_1141 = UPrimalInventoryComponent {}
+            let n237_1145 = AActor {}
+            let n237_1145_a_shooter_character = AShooterCharacter {}
+            let n244_1237 = UPrimalCharacterStatusComponent { b_can_suffocate: f.bool(["*244_1237.bCanSuffocate"]), b_can_suffocate_if_tamed: f.bool(["*244_1237.bCanSuffocateIfTamed"]), b_can_get_hungry: f.bool(["*244_1237.bCanGetHungry"]), b_use_stamina: f.bool(["*244_1237.bUseStamina"]), b_walking_consumes_stamina: f.bool(["*244_1237.bWalkingConsumesStamina"]), b_running_consumes_stamina: f.bool(["*244_1237.bRunningConsumesStamina"]), b_consume_food_automatically: f.bool(["*244_1237.bConsumeFoodAutomatically"]), b_infinite_food: f.bool(["*244_1237.bInfiniteFood"]), b_add_experience_automatically: f.bool(["*244_1237.bAddExperienceAutomatically"]), b_consume_water_automatically: f.bool(["*244_1237.bConsumeWaterAutomatically"]), b_automatically_update_temperature: f.bool(["*244_1237.bAutomaticallyUpdateTemperature"]), b_replicate_global_status_values: f.bool(["*244_1237.bReplicateGlobalStatusValues"]), b_allow_level_ups: f.bool(["*244_1237.bAllowLevelUps"]), b_infinite_stats: f.bool(["*244_1237.bInfiniteStats"]), b_allow_sharing_xp_with_tribe: f.bool(["*244_1237.bAllowSharingXPWithTribe"]), b_use_status_speed_modifiers: f.bool(["*244_1237.bUseStatusSpeedModifiers"]), b_status_speed_modifier_only_full_or_none: f.bool(["*244_1237.bStatusSpeedModifierOnlyFullOrNone"]), b_ignore_status_speed_modifier_if_swimming: f.bool(["*244_1237.bIgnoreStatusSpeedModifierIfSwimming"]), b_prevent_jump: f.bool(["*244_1237.bPreventJump"]), b_initialized_base_level_max_status_values: f.bool(["*244_1237.bInitializedBaseLevelMaxStatusValues"]), b_initialized_me: f.bool(["*244_1237.bInitializedMe"]), b_server_first_initialized: f.bool(["*244_1237.bServerFirstInitialized"]), b_running_use_default_speed: f.bool(["*244_1237.bRunningUseDefaultSpeed"]), b_never_allow_xp: f.bool(["*244_1237.bNeverAllowXP"]), b_prevent_tamed_stat_replication: f.bool(["*244_1237.bPreventTamedStatReplication"]), b_use_bp_adjust_status_value_modification: f.bool(["*244_1237.bUseBPAdjustStatusValueModification"]), b_force_default_speed: f.bool(["*244_1237.bForceDefaultSpeed"]), b_force_refresh_weight: f.bool(["*244_1237.bForceRefreshWeight"]), b_hide_food_status_from_hud: f.bool(["*244_1237.bHideFoodStatusFromHUD"]), b_use_bp_get_status_name_string: f.bool(["*244_1237.bUseBPGetStatusNameString"]), b_hide_stamina_status_from_hud: f.bool(["*244_1237.bHideStaminaStatusFromHUD"]), b_dont_use_speed_multiple_as_speed: f.bool(["*244_1237.bDontUseSpeedMultipleAsSpeed"]) }
+            let n230_1126_a_primal_structure = APrimalStructure {}
+            let e_243_1235 = APrimalDinoCharacter {}
+            let n188_880 = SharedPointerInternals_FReferenceControllerState { shared_reference_count: f.number(["*188_880.SharedReferenceCount"]).to_i32(), weak_reference_count: f.number(["*188_880.WeakReferenceCount"]).to_i32() }
+            let n53_162 = AActor {}
+            let n18_9_a_player_controller = APlayerController {}
+            let n18_9_a_shooter_character = AShooterCharacter {}
+            let e_102_419 = AShooterPlayerController {}
+            let n103_421 = APrimalDinoCharacter {}
+            let pred_class_key_valid_4388 = f.number(["pred_class_key_valid_4388"])
+            let pred_class_key_valid_79440 = f.number(["pred_class_key_valid_79440"])
+            let arr_528_u64: Vec<u64> = []
+            let arr_537_i32: Vec<i32> = []
+            let arr_537_u64: Vec<u64> = []
+            let arr_11430_i32: Vec<i32> = []
+            let arr_11430_u64: Vec<u64> = []
+            let arr_2698_i32: Vec<i32> = []
+            let arr_2921_i32: Vec<i32> = []
+            let arr_2921_u64: Vec<u64> = []
+            let arr_38622_i32: Vec<i32> = []
+            let arr_38622_u64: Vec<u64> = []
+            let arr_78374_i32: Vec<i32> = []
+            let arr_78711_i32: Vec<i32> = []
+            let arr_78711_u64: Vec<u64> = []
+            let arr_4767_u64: Vec<u64> = []
+            let arr_133698_i32: Vec<i32> = []
+            let arr_133698_u64: Vec<u64> = []
+            let arr_143814_u64: Vec<u64> = []
+            let arr_154138_i32: Vec<i32> = []
+            let arr_154138_u64: Vec<u64> = []
+            let arr_158466_i32: Vec<i32> = []
+            let arr_158466_u64: Vec<u64> = []
+            let arr_95911_i32: Vec<i32> = []
+            let arr_95911_u64: Vec<u64> = []
+            let arr_98677_u64: Vec<u64> = []
+            let arr_100714_i32: Vec<i32> = []
+            let arr_100714_u64: Vec<u64> = []
+            let arr_116003_i32: Vec<i32> = []
+            let arr_116003_u64: Vec<u64> = []
+            let arr_28577_i32: Vec<i32> = []
+            let arr_28577_u64: Vec<u64> = []
+            let obj_84_ptr = f.thing(["obj_84"])
+            let found_item_91630_ptr = f.thing(["found_item_91630"])
+            let obj_68_ptr = f.thing(["obj_68"])
+            let found_item_189_ptr = f.thing(["found_item_189"])
+            let world_ptr = f.thing(["program.GWorld.World"])
+            let engine_ptr = f.thing(["program.GEngine"])
+            u_primal_inventory_component_server_split_item_stack_implementation(this, arg2, pred_item_found_189, found_item_189, mut n49_127, e_17_7, n18_9, n18_9_a_primal_structure, e_48_125, n20_12, n14_13, e_30_18, world, n21_25, n21_20, mut n19_2147486960, n109_473, e_111_510, n109_473_a_primal_character, mut obj_68, mut obj_84, n1_924, n188_824, e_201_932, pred_item_found_91630, pred_class_key_valid_131618, e_258_1289, n259_1291, n259_1291_a_primal_character, pred_is_local_134406, n260_1294, n263_1296, n259_1291_a_shooter_character, e_283_1422, n52_161, mut n288_1461, n1_924_a_primal_structure, e_287_1459, mut found_item_91630, mut e_229_1086, n205_1088, n205_1089, n230_1126, mut e_234_1136, e_236_1141, n237_1145, n237_1145_a_shooter_character, mut n244_1237, n230_1126_a_primal_structure, e_243_1235, mut n188_880, n53_162, n18_9_a_player_controller, n18_9_a_shooter_character, e_102_419, n103_421, pred_class_key_valid_4388, pred_class_key_valid_79440, arr_528_u64, arr_537_i32, arr_537_u64, arr_11430_i32, arr_11430_u64, arr_2698_i32, arr_2921_i32, arr_2921_u64, arr_38622_i32, arr_38622_u64, arr_78374_i32, arr_78711_i32, arr_78711_u64, arr_4767_u64, arr_133698_i32, arr_133698_u64, arr_143814_u64, arr_154138_i32, arr_154138_u64, arr_158466_i32, arr_158466_u64, arr_95911_i32, arr_95911_u64, arr_98677_u64, arr_100714_i32, arr_100714_u64, arr_116003_i32, arr_116003_u64, arr_28577_i32, arr_28577_u64, obj_84_ptr, found_item_91630_ptr, obj_68_ptr, found_item_189_ptr, world_ptr, engine_ptr, ArkProgram {}, mut f.heard)
+            f.put(["*49_127.bCanSuffocate"], if n49_127.b_can_suffocate { "T" } else { "F" })
+            f.put(["*49_127.bCanSuffocateIfTamed"], if n49_127.b_can_suffocate_if_tamed { "T" } else { "F" })
+            f.put(["*49_127.bCanGetHungry"], if n49_127.b_can_get_hungry { "T" } else { "F" })
+            f.put(["*49_127.bUseStamina"], if n49_127.b_use_stamina { "T" } else { "F" })
+            f.put(["*49_127.bWalkingConsumesStamina"], if n49_127.b_walking_consumes_stamina { "T" } else { "F" })
+            f.put(["*49_127.bRunningConsumesStamina"], if n49_127.b_running_consumes_stamina { "T" } else { "F" })
+            f.put(["*49_127.bConsumeFoodAutomatically"], if n49_127.b_consume_food_automatically { "T" } else { "F" })
+            f.put(["*49_127.bInfiniteFood"], if n49_127.b_infinite_food { "T" } else { "F" })
+            f.put(["*49_127.bAddExperienceAutomatically"], if n49_127.b_add_experience_automatically { "T" } else { "F" })
+            f.put(["*49_127.bConsumeWaterAutomatically"], if n49_127.b_consume_water_automatically { "T" } else { "F" })
+            f.put(["*49_127.bAutomaticallyUpdateTemperature"], if n49_127.b_automatically_update_temperature { "T" } else { "F" })
+            f.put(["*49_127.bReplicateGlobalStatusValues"], if n49_127.b_replicate_global_status_values { "T" } else { "F" })
+            f.put(["*49_127.bAllowLevelUps"], if n49_127.b_allow_level_ups { "T" } else { "F" })
+            f.put(["*49_127.bInfiniteStats"], if n49_127.b_infinite_stats { "T" } else { "F" })
+            f.put(["*49_127.bAllowSharingXPWithTribe"], if n49_127.b_allow_sharing_xp_with_tribe { "T" } else { "F" })
+            f.put(["*49_127.bUseStatusSpeedModifiers"], if n49_127.b_use_status_speed_modifiers { "T" } else { "F" })
+            f.put(["*49_127.bStatusSpeedModifierOnlyFullOrNone"], if n49_127.b_status_speed_modifier_only_full_or_none { "T" } else { "F" })
+            f.put(["*49_127.bIgnoreStatusSpeedModifierIfSwimming"], if n49_127.b_ignore_status_speed_modifier_if_swimming { "T" } else { "F" })
+            f.put(["*49_127.bPreventJump"], if n49_127.b_prevent_jump { "T" } else { "F" })
+            f.put(["*49_127.bInitializedBaseLevelMaxStatusValues"], if n49_127.b_initialized_base_level_max_status_values { "T" } else { "F" })
+            f.put(["*49_127.bInitializedMe"], if n49_127.b_initialized_me { "T" } else { "F" })
+            f.put(["*49_127.bServerFirstInitialized"], if n49_127.b_server_first_initialized { "T" } else { "F" })
+            f.put(["*49_127.bRunningUseDefaultSpeed"], if n49_127.b_running_use_default_speed { "T" } else { "F" })
+            f.put(["*49_127.bNeverAllowXP"], if n49_127.b_never_allow_xp { "T" } else { "F" })
+            f.put(["*49_127.bPreventTamedStatReplication"], if n49_127.b_prevent_tamed_stat_replication { "T" } else { "F" })
+            f.put(["*49_127.bUseBPAdjustStatusValueModification"], if n49_127.b_use_bp_adjust_status_value_modification { "T" } else { "F" })
+            f.put(["*49_127.bForceDefaultSpeed"], if n49_127.b_force_default_speed { "T" } else { "F" })
+            f.put(["*49_127.bForceRefreshWeight"], if n49_127.b_force_refresh_weight { "T" } else { "F" })
+            f.put(["*49_127.bHideFoodStatusFromHUD"], if n49_127.b_hide_food_status_from_hud { "T" } else { "F" })
+            f.put(["*49_127.bUseBPGetStatusNameString"], if n49_127.b_use_bp_get_status_name_string { "T" } else { "F" })
+            f.put(["*49_127.bHideStaminaStatusFromHUD"], if n49_127.b_hide_stamina_status_from_hud { "T" } else { "F" })
+            f.put(["*49_127.bDontUseSpeedMultipleAsSpeed"], if n49_127.b_dont_use_speed_multiple_as_speed { "T" } else { "F" })
+            f.put(["*288_1461.bCanSuffocate"], if n288_1461.b_can_suffocate { "T" } else { "F" })
+            f.put(["*288_1461.bCanSuffocateIfTamed"], if n288_1461.b_can_suffocate_if_tamed { "T" } else { "F" })
+            f.put(["*288_1461.bCanGetHungry"], if n288_1461.b_can_get_hungry { "T" } else { "F" })
+            f.put(["*288_1461.bUseStamina"], if n288_1461.b_use_stamina { "T" } else { "F" })
+            f.put(["*288_1461.bWalkingConsumesStamina"], if n288_1461.b_walking_consumes_stamina { "T" } else { "F" })
+            f.put(["*288_1461.bRunningConsumesStamina"], if n288_1461.b_running_consumes_stamina { "T" } else { "F" })
+            f.put(["*288_1461.bConsumeFoodAutomatically"], if n288_1461.b_consume_food_automatically { "T" } else { "F" })
+            f.put(["*288_1461.bInfiniteFood"], if n288_1461.b_infinite_food { "T" } else { "F" })
+            f.put(["*288_1461.bAddExperienceAutomatically"], if n288_1461.b_add_experience_automatically { "T" } else { "F" })
+            f.put(["*288_1461.bConsumeWaterAutomatically"], if n288_1461.b_consume_water_automatically { "T" } else { "F" })
+            f.put(["*288_1461.bAutomaticallyUpdateTemperature"], if n288_1461.b_automatically_update_temperature { "T" } else { "F" })
+            f.put(["*288_1461.bReplicateGlobalStatusValues"], if n288_1461.b_replicate_global_status_values { "T" } else { "F" })
+            f.put(["*288_1461.bAllowLevelUps"], if n288_1461.b_allow_level_ups { "T" } else { "F" })
+            f.put(["*288_1461.bInfiniteStats"], if n288_1461.b_infinite_stats { "T" } else { "F" })
+            f.put(["*288_1461.bAllowSharingXPWithTribe"], if n288_1461.b_allow_sharing_xp_with_tribe { "T" } else { "F" })
+            f.put(["*288_1461.bUseStatusSpeedModifiers"], if n288_1461.b_use_status_speed_modifiers { "T" } else { "F" })
+            f.put(["*288_1461.bStatusSpeedModifierOnlyFullOrNone"], if n288_1461.b_status_speed_modifier_only_full_or_none { "T" } else { "F" })
+            f.put(["*288_1461.bIgnoreStatusSpeedModifierIfSwimming"], if n288_1461.b_ignore_status_speed_modifier_if_swimming { "T" } else { "F" })
+            f.put(["*288_1461.bPreventJump"], if n288_1461.b_prevent_jump { "T" } else { "F" })
+            f.put(["*288_1461.bInitializedBaseLevelMaxStatusValues"], if n288_1461.b_initialized_base_level_max_status_values { "T" } else { "F" })
+            f.put(["*288_1461.bInitializedMe"], if n288_1461.b_initialized_me { "T" } else { "F" })
+            f.put(["*288_1461.bServerFirstInitialized"], if n288_1461.b_server_first_initialized { "T" } else { "F" })
+            f.put(["*288_1461.bRunningUseDefaultSpeed"], if n288_1461.b_running_use_default_speed { "T" } else { "F" })
+            f.put(["*288_1461.bNeverAllowXP"], if n288_1461.b_never_allow_xp { "T" } else { "F" })
+            f.put(["*288_1461.bPreventTamedStatReplication"], if n288_1461.b_prevent_tamed_stat_replication { "T" } else { "F" })
+            f.put(["*288_1461.bUseBPAdjustStatusValueModification"], if n288_1461.b_use_bp_adjust_status_value_modification { "T" } else { "F" })
+            f.put(["*288_1461.bForceDefaultSpeed"], if n288_1461.b_force_default_speed { "T" } else { "F" })
+            f.put(["*288_1461.bForceRefreshWeight"], if n288_1461.b_force_refresh_weight { "T" } else { "F" })
+            f.put(["*288_1461.bHideFoodStatusFromHUD"], if n288_1461.b_hide_food_status_from_hud { "T" } else { "F" })
+            f.put(["*288_1461.bUseBPGetStatusNameString"], if n288_1461.b_use_bp_get_status_name_string { "T" } else { "F" })
+            f.put(["*288_1461.bHideStaminaStatusFromHUD"], if n288_1461.b_hide_stamina_status_from_hud { "T" } else { "F" })
+            f.put(["*288_1461.bDontUseSpeedMultipleAsSpeed"], if n288_1461.b_dont_use_speed_multiple_as_speed { "T" } else { "F" })
+            f.put(["*244_1237.bCanSuffocate"], if n244_1237.b_can_suffocate { "T" } else { "F" })
+            f.put(["*244_1237.bCanSuffocateIfTamed"], if n244_1237.b_can_suffocate_if_tamed { "T" } else { "F" })
+            f.put(["*244_1237.bCanGetHungry"], if n244_1237.b_can_get_hungry { "T" } else { "F" })
+            f.put(["*244_1237.bUseStamina"], if n244_1237.b_use_stamina { "T" } else { "F" })
+            f.put(["*244_1237.bWalkingConsumesStamina"], if n244_1237.b_walking_consumes_stamina { "T" } else { "F" })
+            f.put(["*244_1237.bRunningConsumesStamina"], if n244_1237.b_running_consumes_stamina { "T" } else { "F" })
+            f.put(["*244_1237.bConsumeFoodAutomatically"], if n244_1237.b_consume_food_automatically { "T" } else { "F" })
+            f.put(["*244_1237.bInfiniteFood"], if n244_1237.b_infinite_food { "T" } else { "F" })
+            f.put(["*244_1237.bAddExperienceAutomatically"], if n244_1237.b_add_experience_automatically { "T" } else { "F" })
+            f.put(["*244_1237.bConsumeWaterAutomatically"], if n244_1237.b_consume_water_automatically { "T" } else { "F" })
+            f.put(["*244_1237.bAutomaticallyUpdateTemperature"], if n244_1237.b_automatically_update_temperature { "T" } else { "F" })
+            f.put(["*244_1237.bReplicateGlobalStatusValues"], if n244_1237.b_replicate_global_status_values { "T" } else { "F" })
+            f.put(["*244_1237.bAllowLevelUps"], if n244_1237.b_allow_level_ups { "T" } else { "F" })
+            f.put(["*244_1237.bInfiniteStats"], if n244_1237.b_infinite_stats { "T" } else { "F" })
+            f.put(["*244_1237.bAllowSharingXPWithTribe"], if n244_1237.b_allow_sharing_xp_with_tribe { "T" } else { "F" })
+            f.put(["*244_1237.bUseStatusSpeedModifiers"], if n244_1237.b_use_status_speed_modifiers { "T" } else { "F" })
+            f.put(["*244_1237.bStatusSpeedModifierOnlyFullOrNone"], if n244_1237.b_status_speed_modifier_only_full_or_none { "T" } else { "F" })
+            f.put(["*244_1237.bIgnoreStatusSpeedModifierIfSwimming"], if n244_1237.b_ignore_status_speed_modifier_if_swimming { "T" } else { "F" })
+            f.put(["*244_1237.bPreventJump"], if n244_1237.b_prevent_jump { "T" } else { "F" })
+            f.put(["*244_1237.bInitializedBaseLevelMaxStatusValues"], if n244_1237.b_initialized_base_level_max_status_values { "T" } else { "F" })
+            f.put(["*244_1237.bInitializedMe"], if n244_1237.b_initialized_me { "T" } else { "F" })
+            f.put(["*244_1237.bServerFirstInitialized"], if n244_1237.b_server_first_initialized { "T" } else { "F" })
+            f.put(["*244_1237.bRunningUseDefaultSpeed"], if n244_1237.b_running_use_default_speed { "T" } else { "F" })
+            f.put(["*244_1237.bNeverAllowXP"], if n244_1237.b_never_allow_xp { "T" } else { "F" })
+            f.put(["*244_1237.bPreventTamedStatReplication"], if n244_1237.b_prevent_tamed_stat_replication { "T" } else { "F" })
+            f.put(["*244_1237.bUseBPAdjustStatusValueModification"], if n244_1237.b_use_bp_adjust_status_value_modification { "T" } else { "F" })
+            f.put(["*244_1237.bForceDefaultSpeed"], if n244_1237.b_force_default_speed { "T" } else { "F" })
+            f.put(["*244_1237.bForceRefreshWeight"], if n244_1237.b_force_refresh_weight { "T" } else { "F" })
+            f.put(["*244_1237.bHideFoodStatusFromHUD"], if n244_1237.b_hide_food_status_from_hud { "T" } else { "F" })
+            f.put(["*244_1237.bUseBPGetStatusNameString"], if n244_1237.b_use_bp_get_status_name_string { "T" } else { "F" })
+            f.put(["*244_1237.bHideStaminaStatusFromHUD"], if n244_1237.b_hide_stamina_status_from_hud { "T" } else { "F" })
+            f.put(["*244_1237.bDontUseSpeedMultipleAsSpeed"], if n244_1237.b_dont_use_speed_multiple_as_speed { "T" } else { "F" })
+            f.put(["*188_880.SharedReferenceCount"], "${n188_880.shared_reference_count}")
+            f.put(["*188_880.WeakReferenceCount"], "${n188_880.weak_reference_count}")
             f.give("-")
         }
         "UPrimalShipAbilityComponent::Server_RequestUpdateAbilityState" => {

@@ -54647,6 +54647,10 @@ pub struct ArkProgram {
     pub f_0x4933948: u64 = 0u64
     pub f_0x49341b8: u64 = 0u64
     pub f_0x49341c8: u64 = 0u64
+    pub f_0x491bea8: u64 = 0u64
+    pub f_0x4933258: u64 = 0u64
+    pub f_0x49336b0: u64 = 0u64
+    pub f_0x4933ae8: u64 = 0u64
 }
 
 /// @derived ShooterGameServer.pdb FAbilityData
@@ -72802,4 +72806,32 @@ priv fn ark_table_3c83090_4_256_32(i: u64) -> u32 {
         255u64 => 0x3f800000u32
         _ => 0u32
     }
+}
+
+pub struct FAttachedInstancedHarvestingElement {
+    pub current_harvest_health: f32 = 0.0f32
+}
+
+pub struct FSaddlePassengerSeatDefinition {}
+
+pub struct UActorChannel {
+    pub spawn_acked: bool = false
+    pub b_actor_must_stay_dirty: bool = false
+    pub b_actor_still_initial: bool = false
+    pub b_is_replicating_actor: bool = false
+    pub b_force_net_update: bool = false
+    pub b_clear_recent_actor_refs: bool = false
+}
+
+pub struct UPrimalColorSet {
+    pub color_set_definitions_0_color_entry_names_count: i32 = 0i32
+    pub color_set_definitions_1_color_entry_names_count: i32 = 0i32
+    pub color_set_definitions_2_color_entry_names_count: i32 = 0i32
+    pub color_set_definitions_3_color_entry_names_count: i32 = 0i32
+    pub color_set_definitions_4_color_entry_names_count: i32 = 0i32
+    pub color_set_definitions_5_color_entry_names_count: i32 = 0i32
+}
+
+pub struct UPrimalStructureSettings {
+    pub decay_destruction_period_multiplier: f32 = 0.0f32
 }
