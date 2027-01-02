@@ -676,9 +676,10 @@ priv layer CraftCaptureNet(st: std.sync.Shared<std.sync.Mutex<CraftNetState>>): 
     ..
 }
 
-priv fn craft_offline_session(stage: u8) -> LiveUdpSession {
-    LiveUdpSession {
-        fd: std.os.from_raw(-1i32),
+priv fn craft_offline_session(stage: u8) -> Option<LiveUdpSession> {
+    let .Some(fd) = std.os.Fd.virtual(0u32) else { return .None }
+    .Some(LiveUdpSession {
+        fd: move fd,
         game_addr: std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 7777u16 },
         player_name: "Survivor",
         steam_id: "76561198000000905",
@@ -702,7 +703,7 @@ priv fn craft_offline_session(stage: u8) -> LiveUdpSession {
         rpc_events: LiveRpcEvents.empty(),
         rx_scratch: std.bytes.Bytes.with_capacity(2048u64),
         items_asked_of: 0u32,
-    }
+    })
 }
 
 priv fn craft_sent_packets(st: std.sync.Shared<std.sync.Mutex<CraftNetState>>) -> Vec<Vec<u8>> {
@@ -826,7 +827,7 @@ test "recipe craft uses an existing blueprint id and falls back to the direct re
     let net_st = std.sync.Shared.new_mutex<CraftNetState>(CraftNetState {})
     defer std.sync.Shared.release_mutex<CraftNetState>(move net_st)
     provide { std.sys.Host, CraftCaptureNet(net_st) } {
-        let sess = craft_offline_session(4u8)
+        let .Some(sess) = craft_offline_session(4u8) else { assert false; return }
         defer sess.disconnect_clean()
         sess.player_status.inventory_comp_guid = 7689u32
         let cache = craft_guid_cache()
@@ -914,7 +915,7 @@ test "populated paid stone-pick craft input sends blueprint ServerCraftItem, rea
         // Actual player input on the blueprint inventory slot: exact ServerCraftItem for 7689 / 65537:5.
         let bp_item = craft_rejoined_item(craft, 5u32)
         assert bp_item.is_blueprint && !bp_item.is_engram
-        let sess = craft_offline_session(4u8)
+        let .Some(sess) = craft_offline_session(4u8) else { assert false; return }
         defer sess.disconnect_clean()
         sess.player_status.inventory_comp_guid = 7689u32
         sess.rpc_events = craft.events.clone()

@@ -47,7 +47,7 @@ pub fn render_discover_audio_into(
     let ph2: f32 = 0.0
     let ph3: f32 = 0.0
     let rng: u64 = (cfg.seed ^ 0xD15C_0000_BEAF_1111u64) | 1u64
-    let svf = audio.CytomicSvf.new_at_sr(900.0, 2.5, sr_f)
+    let svf = audio.CytomicSvf.new(900.0, 2.5, sr_f)
 
     // Pre-compute climax & seal onset timestamps
     let c_start = duration_s * 0.70
@@ -64,7 +64,7 @@ pub fn render_discover_audio_into(
             let f = sample_discover_frame(prof, cfg, p)
             cur_climax = f.climax_pulse
             cur_res = f.resonance_glow
-            svf.set_params_at_sr(400.0 + cur_res * 2400.0, 2.5, sr_f)
+            svf.set_params(400.0 + cur_res * 2400.0, 2.5, sr_f)
         }
 
         let noise = audio.rng_bipolar(mut rng)

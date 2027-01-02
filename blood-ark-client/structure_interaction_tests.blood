@@ -42,9 +42,10 @@ priv layer StructureCaptureNet(st: std.sync.Shared<std.sync.Mutex<StructureNetSt
     ..
 }
 
-fn structure_offline_session(stage: u8) -> LiveUdpSession {
-    LiveUdpSession {
-        fd: std.os.from_raw(-1i32),
+fn structure_offline_session(stage: u8) -> Option<LiveUdpSession> {
+    let .Some(fd) = std.os.Fd.virtual(0u32) else { return .None }
+    .Some(LiveUdpSession {
+        fd: move fd,
         game_addr: std.sys.SocketAddr.V4 { ip: std.sys.Ipv4Addr.from_bits(0x7F00_0001u32), port: 7777u16 },
         player_name: "Survivor",
         steam_id: "76561198000000905",
@@ -68,7 +69,7 @@ fn structure_offline_session(stage: u8) -> LiveUdpSession {
         rpc_events: LiveRpcEvents.empty(),
         rx_scratch: std.bytes.Bytes.with_capacity(2048u64),
         items_asked_of: 0u32,
-    }
+    })
 }
 
 fn structure_sent_packets(st: std.sync.Shared<std.sync.Mutex<StructureNetState>>) -> Vec<Vec<u8>> {
@@ -368,7 +369,7 @@ test "a local lamp use during script events sends the stock request over the nor
         let lamp_class = fixture.lamp_class.clone()
         let use_bits = fixture.use_call.num_bits
         let use_buf = fixture.use_call.buf.clone()
-        let sess = structure_offline_session(4u8)
+        let .Some(sess) = structure_offline_session(4u8) else { assert false; return }
         defer sess.disconnect_clean()
         sess.scripts = .Some(move fixture.scripts)
         sess.channel_actors.insert(CLIENT_CH_PLAYER_CONTROLLER, controller_guid)
@@ -407,7 +408,7 @@ test "a lamp request from a pre-join script event waits for join and then sends 
         let controller_guid = fixture.controller_guid
         let use_bits = fixture.use_call.num_bits
         let use_buf = fixture.use_call.buf.clone()
-        let sess = structure_offline_session(3u8)
+        let .Some(sess) = structure_offline_session(3u8) else { assert false; return }
         defer sess.disconnect_clean()
         sess.scripts = .Some(move fixture.scripts)
         sess.channel_actors.insert(CLIENT_CH_PLAYER_CONTROLLER, controller_guid)
@@ -451,7 +452,7 @@ test "the lamp response arrives as a normal packet and repeats only on the next 
         let controller_guid = fixture.controller_guid
         let lamp_class = fixture.lamp_class.clone()
         let cached_path = "/Game/PrimalEarth/Structures/Electric/LampPost.LampPost_C"
-        let sess = structure_offline_session(4u8)
+        let .Some(sess) = structure_offline_session(4u8) else { assert false; return }
         defer sess.disconnect_clean()
         sess.scripts = .Some(move fixture.scripts)
         sess.channel_actors.insert(CLIENT_CH_PLAYER_CONTROLLER, controller_guid)
@@ -554,7 +555,7 @@ test "a rejoin open bunch carries the replicated lamp level into the opened clie
         payload.write_int_packed(props.num_bits.to_u32())
         payload.write_bits(props.buf.view_of(), props.num_bits)
 
-        let sess = structure_offline_session(4u8)
+        let .Some(sess) = structure_offline_session(4u8) else { assert false; return }
         defer sess.disconnect_clean()
         structure_queue_packet(net_st, structure_actor_packet(0i32, 256u32, 1i32, true, true, payload))
         let _ = sess.poll(4u64)
