@@ -9,6 +9,7 @@ struct AskedDamage {
     controller_allows_target: Map<str, bool> = Map.new<str, bool>()
     walk_prevented_cache: Map<str, bool> = Map.new<str, bool>()
     wander_has_bp_cache: Map<str, bool> = Map.new<str, bool>()
+    desir_has_bp_cache: Map<str, bool> = Map.new<str, bool>()
     hides: Map<str, Hide> = Map.new<str, Hide>()
     types: Map<str, WeaponDamage> = Map.new<str, WeaponDamage>()
     max_healths: Map<str, f32> = Map.new<str, f32>()
@@ -179,6 +180,40 @@ fn AskedDamage.override_wander(mut d: AskedDamage, roots: ArkMapRoots, pkg: str,
     Vec3.new(to.x, to.y, to.z)
 }
 
+/// Runs `APrimalDinoCharacter::BPGetTargetingDesirability(Attacker)` via `blood-ark-bpvm` when `bUseBPGetTargetingDesirability` is set on `prey`.
+fn AskedDamage.prey_desirability(mut d: AskedDamage, roots: ArkMapRoots, prey: str, hunter: str) -> Option<f32> needs { std.sys.Fs } {
+    if prey.is_empty() { return .None }
+    let has = match d.desir_has_bp_cache.lookup(prey) {
+        .Some(v) => v
+        .None => {
+            let flag = read_cooked_class_bool(roots, prey.clone(), "bUseBPGetTargetingDesirability") ?? false
+            let found = flag && chain_has_fn(roots, prey, "BPGetTargetingDesirability")
+            d.desir_has_bp_cache.insert(prey.clone(), found)
+            found
+        }
+    }
+    if !has { return .None }
+    d.ensure_server(roots)
+    let .Some(srv) = std.mem.take(mut d.srv) else { return .None }
+    let rt = srv.script_runtime()
+    rt.host.world_time = 1000.0
+    load_class_for_damage(mut rt, roots, prey, false)
+    if !hunter.is_empty() { load_class_for_damage(mut rt, roots, hunter, false) }
+    let victim = rt.spawn_bp_actor(class_name_of(prey), Vec3.zero(), .None)
+    let by_class = if !hunter.is_empty() && rt.host.memory.classes.contains(ascii_lower_str(class_name_of(hunter))) { class_name_of(hunter) } else { "PrimalDinoCharacter" }
+    let attacker = rt.spawn_bp_actor(by_class, Vec3.zero(), .None)
+    let out: Option<f32> = match rt.host.raise_if(victim, "bUseBPGetTargetingDesirability", "BPGetTargetingDesirability", [.Object(.Some(attacker))]) {
+        .Some(v) => .Some(v.as_f32())
+        .None => .None
+    }
+    rt.host.destroy_actor(attacker)
+    rt.host.destroy_actor(victim)
+    let _ = rt.host.flush_pending_kill()
+    srv.creature_scripts.rt = .Some(move rt)
+    d.srv = .Some(move srv)
+    out
+}
+
 fn AskedDamage.answer(mut d: AskedDamage, roots: ArkMapRoots, function: str, q: StockAnswer, facts: Map<str, str>) -> Vec<f32> needs { std.sys.Fs } {
     let n = Vec.new<f32>()
     for i in 0..q.inputs.len() { n.push(if q.inputs[i].len() == 8u64 { answer_f32(q.inputs[i]) } else { answer_int(q.inputs[i]).to_f32() }) }
@@ -278,7 +313,7 @@ fn AskedDamage.answer(mut d: AskedDamage, roots: ArkMapRoots, function: str, q: 
         rt.host.world_time = 1000.0
         if has_type || has_own {
             load_class_for_damage(mut rt, roots, q.subject, false)
-            if has_type { load_class_for_damage(mut rt, roots, type_pkg, true) }
+            load_class_for_damage(mut rt, roots, type_pkg, has_type)
         }
         let subj_class = class_name_of(q.subject)
         if !rt.host.memory.classes.contains(ascii_lower_str(subj_class)) {

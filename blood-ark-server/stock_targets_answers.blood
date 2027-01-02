@@ -39,7 +39,7 @@ priv fn AskedHunters.side(mut h: AskedHunters, roots: ArkMapRoots, package: str)
     team
 }
 
-fn AskedHunters.answer(mut h: AskedHunters, roots: ArkMapRoots, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
+fn AskedHunters.answer(mut h: AskedHunters, mut d: AskedDamage, roots: ArkMapRoots, function: str, q: StockAnswer) -> Vec<f32> needs { std.sys.Fs } {
     if function == MAY_LAND { return [one_if(h.of(roots, q.subject).flight.may_set_down(answer_f32(q.inputs[0])))] }
     if function == IN_REACH { return h.reaches(roots, q) }
     if function == ATTACK_CHOICE { return [one_if(may_attack(h.of(roots, q.subject), q))] }
@@ -52,6 +52,12 @@ fn AskedHunters.answer(mut h: AskedHunters, roots: ArkMapRoots, function: str, q
     let ai = h.of(roots, hunter)
     ai.traits.weighs_anger = q.inputs[5] != "0"
     let worth = if name == "Player" { TargetTraits.plain() } else if player { TargetTraits { desirability: LOGGED_OUT_DESIRABILITY, ..TargetTraits.plain() } } else { h.of(roots, prey).traits }
+    if !player && name != "itself" {
+        if d.prey_desirability(roots, prey, hunter) is .Some(bp_d) {
+            if bp_d < 0.0f32 { return [bp_d] }
+            worth.desirability = bp_d
+        }
+    }
     // Its own kind it never attacks; its team says the rest.
     let allowed = if player { ai.hunts_players } else { name != "itself" && (ai.hunts == std.u64.MAX || ai.hunts_team(h.side(roots, prey))) }
     let (given, says) = (answer_f32(q.inputs[6]), answer_f32(q.inputs[7]))
