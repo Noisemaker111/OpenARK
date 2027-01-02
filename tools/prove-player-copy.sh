@@ -27,12 +27,41 @@ if (( $# )); then
   SHAPES_CODE=$(mesh_reader_stamp)
   RECORDINGS_CODE=$(recording_reader_stamp)
   export SHAPES_CODE RECORDINGS_CODE
-  (cd blood-ark-client && blood build --dev blood_ark_client_stock.main -o "$cache/player-reader")
+  stock_key=$({
+    blood --version
+    printf 'profile=dev cc=%s tc=%s\n' "${BLOOD_CC:-}" "${BLOOD_TOOLCHAIN:-}"
+    find -L blood-ark-client blood-ark-bpvm blood-ark-core blood-ark-frame workspace.blood package.lock \
+      -name .blood -prune -o -type f \( -name '*.blood' -o -name '*.c' -o -name '*.h' -o -name 'package.lock' \) \
+      ! -name '*_tests.blood' -print 2>/dev/null | LC_ALL=C sort -u | xargs sha256sum
+  } | sha256sum | cut -c1-16)
+  shared_dir=${OPENARK_TOOLS_CACHE:-/insta_volume/box-cache/openark-tools}
+  reader_bin=$cache/bin/client-stock-$stock_key
+  shared_bin=$shared_dir/client-stock-$stock_key
+  if [ ! -x "$reader_bin" ] && [ -x "$shared_bin" ]; then
+    reader_bin=$shared_bin
+  elif [ ! -x "$reader_bin" ]; then
+    mkdir -p "$cache/bin"
+    (
+      flock 9
+      if [ -x "$reader_bin" ] || [ -x "$shared_bin" ]; then exit 0; fi
+      tmp=$reader_bin.$$.part
+      if ! (cd blood-ark-client && blood build --dev blood_ark_client_stock.main -o "$tmp"); then
+        (cd blood-ark-client && blood pkg fetch || true)
+        (cd blood-ark-client && blood build --dev blood_ark_client_stock.main -o "$tmp") || { rm -f "$tmp"; exit 1; }
+      fi
+      mv -f "$tmp" "$reader_bin"
+      if [ -d "$shared_dir" ] && [ -w "$shared_dir" ]; then
+        ln -f "$reader_bin" "$shared_bin.$$.part" 2>/dev/null || cp -f "$reader_bin" "$shared_bin.$$.part" 2>/dev/null || true
+        [ ! -e "$shared_bin.$$.part" ] || mv -f "$shared_bin.$$.part" "$shared_bin" 2>/dev/null || rm -f "$shared_bin.$$.part"
+      fi
+    ) 9>"$reader_bin.lock"
+    if [ ! -x "$reader_bin" ] && [ -x "$shared_bin" ]; then reader_bin=$shared_bin; fi
+  fi
   if [[ " $* " == *" --private "* ]]; then
     source tools/private-files.sh
     export PLAYER_TAR="$from/player-copy.tar"
   fi
-  exec "$venv/bin/python" client-answers/player_batch.py --client "$cache/player-reader" "$@"
+  exec "$venv/bin/python" client-answers/player_batch.py --client "$reader_bin" "$@"
 fi
 bash tools/client-answers.sh ask player_recordings meshes skinned_meshes
 bash tools/client-answers.sh FAsyncAudioDecompressWorker::DoWork

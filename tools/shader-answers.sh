@@ -26,10 +26,38 @@ venv=${STOCK_ANSWERS_CACHE:-/var/tmp/stock-answers}/shader-venv
 [ -x "$venv/bin/python" ] || python3 -m venv "$venv"
 "$venv/bin/python" -c "import wgpu, numpy" 2>/dev/null || "$venv/bin/pip" install -q wgpu==0.33.0 numpy==2.5.5
 out=${TMPDIR:-/var/tmp}/client-answers-lists
-mkdir -p "$out"
-(
-  cd blood-ark-client
-  blood pkg fetch >/dev/null 2>&1 || true
-  blood build --dev -o "$out/client" >"$out/build.log" 2>&1 || { cat "$out/build.log" >&2; exit 1; }
-)
-"$venv/bin/python" client-answers/shader_answers.py "$out/client" "$shaders" "$code" "$@"
+mkdir -p "$out/bin"
+client_dev_key=$({
+  blood --version
+  printf 'profile=dev entry=default cc=%s tc=%s\n' "${BLOOD_CC:-}" "${BLOOD_TOOLCHAIN:-}"
+  find -L blood-ark-client blood-ark-bpvm blood-ark-core blood-ark-frame workspace.blood package.lock \
+    -name .blood -prune -o -type f \( -name '*.blood' -o -name '*.c' -o -name '*.h' -o -name 'package.lock' \) \
+    ! -name '*_tests.blood' -print 2>/dev/null | LC_ALL=C sort -u | xargs sha256sum
+} | sha256sum | cut -c1-16)
+shared_dir=${OPENARK_TOOLS_CACHE:-/insta_volume/box-cache/openark-tools}
+client_bin=$out/bin/client-dev-$client_dev_key
+shared_bin=$shared_dir/client-dev-$client_dev_key
+if [ ! -x "$client_bin" ] && [ -x "$shared_bin" ]; then
+  client_bin=$shared_bin
+elif [ ! -x "$client_bin" ]; then
+  (
+    flock 9
+    if [ -x "$client_bin" ] || [ -x "$shared_bin" ]; then exit 0; fi
+    tmp=$client_bin.$$.part
+    if ! (cd blood-ark-client && blood build --dev -o "$tmp" >"$out/build.log" 2>&1); then
+      (cd blood-ark-client && blood pkg fetch >>"$out/build.log" 2>&1 || true)
+      if ! (cd blood-ark-client && blood build --dev -o "$tmp" >>"$out/build.log" 2>&1); then
+        rm -f "$tmp"
+        cat "$out/build.log" >&2
+        exit 1
+      fi
+    fi
+    mv -f "$tmp" "$client_bin"
+    if [ -d "$shared_dir" ] && [ -w "$shared_dir" ]; then
+      ln -f "$client_bin" "$shared_bin.$$.part" 2>/dev/null || cp -f "$client_bin" "$shared_bin.$$.part" 2>/dev/null || true
+      [ ! -e "$shared_bin.$$.part" ] || mv -f "$shared_bin.$$.part" "$shared_bin" 2>/dev/null || rm -f "$shared_bin.$$.part"
+    fi
+  ) 9>"$client_bin.lock"
+  if [ ! -x "$client_bin" ] && [ -x "$shared_bin" ]; then client_bin=$shared_bin; fi
+fi
+"$venv/bin/python" client-answers/shader_answers.py "$client_bin" "$shaders" "$code" "$@"
