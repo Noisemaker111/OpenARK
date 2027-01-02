@@ -1568,6 +1568,27 @@ pub fn native_item_is_dyed(use_item_colors: bool, allow_custom: bool, force_skin
     .Some(out.starts_with("T"))
 }
 
+/// Evaluates `APrimalCharacter::GetDragWeight` for a dragged character carried by a ground or flying actor.
+pub fn native_character_drag_weight(base_drag: f32, current_weight: f32, is_flyer: bool) -> Option<f32> {
+    let frame = "member|@dragger;|.DragWeight=${frame_f32(base_drag)}|.MyCharacterStatusComponent=@status;|.MyCharacterStatusComponent.CurrentStatusValues.7=${frame_f32(current_weight)}|.MyCharacterStatusComponent.AdditionalStatusValues.7=${frame_f32(0.0f32)}|.dragger.bIsFlyerDino=${if is_flyer { "T" } else { "F" }}"
+    let out = answer_server_native_frame("APrimalCharacter::GetDragWeight", frame) ?? return .None
+    parse_native_f32_prefix(out)
+}
+
+/// Evaluates `UPrimalInventoryComponent::GetCraftingSpeed` for an inventory with `item_speed` and owner crafting bonus.
+pub fn native_inventory_crafting_speed(item_speed: f32, owner_craft_bonus: f32) -> Option<f32> {
+    let frame = "member|.bHasCachedOwner=T|.CachedOwner=@owner;|.CraftingItemSpeed=${frame_f32(item_speed)}|.owner.Class=@class APrimalCharacter;|.owner.MyCharacterStatusComponent=@status;|.owner.MyCharacterStatusComponent.CurrentStatusValues.11=${frame_f32(owner_craft_bonus)}|.owner.MyCharacterStatusComponent.AdditionalStatusValues.11=${frame_f32(0.0f32)}"
+    let out = answer_server_native_frame("UPrimalInventoryComponent::GetCraftingSpeed", frame) ?? return .None
+    parse_native_f32_prefix(out)
+}
+
+/// Evaluates `UPrimalItem::GetDurabilityPercentage` when no Blueprint override is active.
+pub fn native_item_durability_percentage(durability: f32, max_override: f32, stat_value: u16, initial: f32, mult: f32, scale: f32, max_val: f32) -> Option<f32> {
+    let frame = "member|.bUseBPGetItemDurabilityPercentage=F|.OwnerInventory.ObjectIndex=0|.OwnerInventory.ObjectSerialNumber=0|.ItemDurability=${frame_f32(durability)}|.MaxDurabiltiyOverride=${frame_f32(max_override)}|.ItemStatInfos.2.bCalculateAsPercent=F|.ItemStatInfos.2.bDisplayAsPercent=F|.ItemStatInfos.2.bRequiresSubmerged=F|.ItemStatInfos.2.bPreventIfSubmerged=F|.ItemStatInfos.2.RandomizerRangeMultiplier=${frame_f32(mult)}|.ItemStatInfos.2.StateModifierScale=${frame_f32(scale)}|.ItemStatInfos.2.InitialValueConstant=${frame_f32(initial)}|.ItemStatInfos.2.AbsoluteMaxValue=${frame_f32(max_val)}|.ItemStatValues.2=$stat_value"
+    let out = answer_server_native_frame("UPrimalItem::GetDurabilityPercentage", frame) ?? return .None
+    parse_native_f32_prefix(out)
+}
+
 /// Evaluates `APrimalCharacter::CanIgnoreImmobilizationTrap` flags, returning `(ignores, force_trigger)`.
 pub fn native_character_can_ignore_trap(ignore_all: bool, prevent_immob: bool, force_trigger: bool, trap_pkg: str) -> Option<(bool, bool)> {
     let frame = "member|@class $trap_pkg;|F|.bIgnoreAllImmobilizationTraps=${if ignore_all { "T" } else { "F" }}|.bForceTriggerIgnoredTraps=${if force_trigger { "T" } else { "F" }}|.bPreventImmobilization=${if prevent_immob { "T" } else { "F" }}|.ImmobilizationTrapsToIgnore#num=0"

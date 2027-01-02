@@ -331,10 +331,14 @@ fn ArkServer.queue_player_craft(mut srv: ArkServer, pi: u64, ai: u64, target_ai:
 /// @derived ShooterGameServer.pdb UPrimalInventoryComponent::GetCraftingSpeed (0x0077ba90), UPrimalCharacterStatusComponent::GetCraftingSpeedModifier (0x0057ac50)
 fn ArkServer.craft_speed(srv: ArkServer, at: InventoryRef) -> f32 {
     match at {
-        .Actor { i } => if i < srv.gameplay.crafting_skill_mult.len() { srv.gameplay.crafting_skill_mult[i] } else { 1.0f32 },
+        .Actor { i } => {
+            let skill = if i < srv.gameplay.crafting_skill_mult.len() { srv.gameplay.crafting_skill_mult[i] } else { 1.0f32 }
+            native_inventory_crafting_speed(1.0f32, skill - 1.0f32) ?? skill
+        }
         .Structure { i } => {
             let kind = srv.structures.structures[i].kind.to_u64()
-            if kind < srv.container_craft_speeds.len() { srv.container_craft_speeds[kind] } else { 1.0f32 }
+            let item_speed = if kind < srv.container_craft_speeds.len() { srv.container_craft_speeds[kind] } else { 1.0f32 }
+            native_inventory_crafting_speed(item_speed, 0.0f32) ?? item_speed
         }
         _ => 1.0f32,
     }

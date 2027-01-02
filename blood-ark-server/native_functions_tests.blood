@@ -611,6 +611,12 @@ test "damage type victim buff, primitive step-up, and remaining 9 gameplay class
     assert native_item_is_dyed(true, true, false, false, false) == .Some(false)
     assert native_item_is_dyed(false, true, true, true, true) == .Some(true)
     assert native_item_is_dyed(true, false, false, false, true) == .Some(false)
+    assert native_character_drag_weight(35.0f32, 100.0f32, false) == .Some(35.0f32)
+    assert native_character_drag_weight(35.0f32, 100.0f32, true) == .Some(110.0f32)
+    assert native_inventory_crafting_speed(1.0f32, 0.5f32) == .Some(1.5f32)
+    assert native_inventory_crafting_speed(4.0f32, 0.0f32) == .Some(4.0f32)
+    assert native_item_durability_percentage(25.0f32, 100.0f32, 0u16, 0.0f32, 0.0f32, 0.0f32, 0.0f32) == .Some(0.25f32)
+    assert native_item_durability_percentage(50.0f32, 0.0f32, 100u16, 100.0f32, 0.01f32, 1.0f32, 0.0f32) == .Some(0.25f32)
 }
 
 test "step_charges stops on sharp turn and applies knock-back impulse on ram" {

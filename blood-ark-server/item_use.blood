@@ -409,7 +409,15 @@ priv fn ArkServer.eat_by_hand(mut srv: ArkServer, i: u64, kind: u16) {
 /// @derived ShooterGameServer.pdb UPrimalItem::GetDurabilityPercentage (0x007f4a60) MaxDurabiltiyOverride, else GetItemStatModifier(MaxDurability)
 fn ArkServer.durability_share(srv: ArkServer, s: ClassSettings, it: InventoryItem) -> f32 {
     let set = s.number("MaxDurabiltiyOverride")
-    let full = if set > 0.0f32 { set } else { srv.item_guids.full_durability(it.kind, it.roll) }
+    if set > 0.0f32 {
+        return native_item_durability_percentage(it.durability, set, 0u16, 0.0f32, 0.0f32, 0.0f32, 0.0f32) ?? (it.durability / set)
+    }
+    let rule = item_stat_rule(it.kind, ITEM_STAT_DURABILITY)
+    let stat_val = it.roll.stats[ITEM_STAT_DURABILITY.to_u64()]
+    if native_item_durability_percentage(it.durability, 0.0f32, stat_val, rule.initial, rule.mult, rule.scale, rule.max) is .Some(pct) {
+        if !std.f32.is_nan(pct) && !std.f32.is_infinite(pct) { return pct }
+    }
+    let full = srv.item_guids.full_durability(it.kind, it.roll)
     if full > 0.0f32 { it.durability / full } else { 0.0f32 }
 }
 

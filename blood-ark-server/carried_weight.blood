@@ -81,7 +81,11 @@ priv fn ArkServer.others_on(srv: ArkServer, ai: u64) -> f32 {
     total += srv.passengers_weigh(ai)
     let held = srv.gameplay.dragging[ai]
     if held >= 0i32 && held.to_u64() < srv.gameplay.is_dead.len() {
-        total += srv.drag_weight_of(held.to_u64()) + (if srv.actors.kind[ai] == KIND_FLYER { DRAGGED_LOAD_IN_AIR * srv.gameplay.weight[held.to_u64()] } else { 0.0f32 })
+        let base_drag = srv.drag_weight_of(held.to_u64())
+        let carried_w = srv.gameplay.weight[held.to_u64()]
+        let flyer = srv.actors.kind[ai] == KIND_FLYER
+        total += native_character_drag_weight(base_drag, carried_w, flyer)
+            ?? (base_drag + (if flyer { DRAGGED_LOAD_IN_AIR * carried_w } else { 0.0f32 }))
     }
     total
 }
