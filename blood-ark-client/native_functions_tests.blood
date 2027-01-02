@@ -238,4 +238,13 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
     let pq = blood_ark_functions.FQuat {}
     (blood_ark_functions.FQuatFloat32NoW { packed: 0u32 }).to_quat(mut pq)
     assert pq.x == 0.0f32 && pq.y == 0.0f32 && pq.z == 0.0f32 && std.f32.abs(pq.w - 1.0f32) < 0.001f32
+
+    assert (blood_ark_functions.UPrimalItem { item_quantity: 42i32 }).get_item_quantity() == 42i32
+    let sc = blood_ark_functions.USceneComponent {
+        relative_location_x: 10.0f32, relative_location_y: 20.0f32, relative_location_z: 30.0f32,
+        relative_scale3_d_x: 2.0f32, relative_scale3_d_y: 3.0f32, relative_scale3_d_z: 4.0f32,
+    }
+    let rel_ft = sc.get_relative_transform(mut heard)
+    assert rel_ft.translation_x == 10.0f32 && rel_ft.translation_y == 20.0f32 && rel_ft.translation_z == 30.0f32
+    assert rel_ft.scale3_d_x == 2.0f32 && rel_ft.scale3_d_y == 3.0f32 && rel_ft.scale3_d_z == 4.0f32
 }

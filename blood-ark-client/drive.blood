@@ -267,7 +267,8 @@ priv fn LiveUdpSession.quantity_of(sess: LiveUdpSession, id: (u32, u32)) -> u32 
     let (a, b) = id
     for i in 0..sess.rpc_events.inventory_items.len() {
         if sess.rpc_events.inventory_items[i].item_id1 == a && sess.rpc_events.inventory_items[i].item_id2 == b {
-            return sess.rpc_events.inventory_items[i].quantity
+            let item = blood_ark_functions.UPrimalItem { item_quantity: sess.rpc_events.inventory_items[i].quantity.to_i32() }
+            return item.get_item_quantity().to_u32()
         }
     }
     0u32

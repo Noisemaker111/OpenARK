@@ -405,7 +405,18 @@ priv fn drop_local(props: Vec<DropProp>) -> UeAffineTransform {
     let (tx, ty, tz) = drop_vec3(props, "RelativeLocation", "X", "Y", "Z", 0.0f32)
     let (pitch, yaw, roll) = drop_vec3(props, "RelativeRotation", "Pitch", "Yaw", "Roll", 0.0f32)
     let (sx, sy, sz) = drop_vec3(props, "RelativeScale3D", "X", "Y", "Z", 1.0f32)
-    ue_affine_from_trs(tx, ty, tz, pitch, yaw, roll, sx, sy, sz)
+    let sc = blood_ark_functions.USceneComponent {
+        relative_location_x: tx, relative_location_y: ty, relative_location_z: tz,
+        relative_rotation_pitch: pitch, relative_rotation_yaw: yaw, relative_rotation_roll: roll,
+        relative_scale3_d_x: sx, relative_scale3_d_y: sy, relative_scale3_d_z: sz,
+    }
+    let heard = blood_ark_functions.Heard {}
+    let ft = sc.get_relative_transform(mut heard)
+    drop_bone_affine(SkelTransform {
+        rot_x: ft.rotation_x, rot_y: ft.rotation_y, rot_z: ft.rotation_z, rot_w: ft.rotation_w,
+        pos_x: ft.translation_x, pos_y: ft.translation_y, pos_z: ft.translation_z,
+        scale_x: ft.scale3_d_x, scale_y: ft.scale3_d_y, scale_z: ft.scale3_d_z,
+    })
 }
 
 /// `child` expressed in `parent`'s space.
