@@ -3433,6 +3433,8 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || (cname == "APrimalTargetableActor::TakeDamage" && r.call_depth >= 1u32)
         || (cname == "APrimalCharacter::TakeDamage" && r.call_depth >= 1u32)
         || (cname == "UPrimalItem::InitFromNetInfo" && r.call_depth >= 1u32)
+        || (cname == "UPrimalItem::InitializeItem" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "UPrimalItem::SetQuantity" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
         || (cname == "UPrimalItem::IncrementItemQuantity" && r.call_depth >= 1u32)
         || (cname == "UPrimalItem::RemoveItemFromInventory" && r.call_depth >= 1u32) {
         let args = Vec.new<u32>()
@@ -3530,6 +3532,12 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
     if cname == "JsonHelpers::ToJsonObject"
         || cname.starts_with("FJsonObject::")
         || cname == "UPrimalGameData::GetPerMapItemOverrideForItem"
+        || cname == "AShooterGameMode::IsTribeWar"
+        || cname == "LegacyShaderPlatformToShaderFormat"
+        || cname == "APrimalCharacter::IsSubmerged"
+        || cname == "UEngine::CreateGameUserSettings"
+        || cname == "SWidget::SetHighlightState"
+        || cname == "APrimalStructure::GetSnapToParentStructures"
         || cname == "GetMaxSupportedFeatureLevel"
         || cname == "UPrimalUI::UnHighlightWidget"
         || (cname == "APrimalBuff::AddBuff" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
@@ -3575,6 +3583,18 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
             s.set_reg(mut r.arena, REG_RAX, pred_v)
         } else if cname == "GetMaxSupportedFeatureLevel" {
             let p_name = "pred_max_feature_level_${r.arena.nodes.len()}"
+            let pred_v = r.arena.named(64u32, p_name)
+            s.set_reg(mut r.arena, REG_RAX, pred_v)
+        } else if cname == "AShooterGameMode::IsTribeWar" {
+            let p_name = "pred_is_tribe_war_${r.arena.nodes.len()}"
+            let pred_v = r.arena.named(64u32, p_name)
+            s.set_reg(mut r.arena, REG_RAX, pred_v)
+        } else if cname == "APrimalCharacter::IsSubmerged" {
+            let p_name = "pred_is_submerged_${r.arena.nodes.len()}"
+            let pred_v = r.arena.named(64u32, p_name)
+            s.set_reg(mut r.arena, REG_RAX, pred_v)
+        } else if cname == "LegacyShaderPlatformToShaderFormat" {
+            let p_name = "pred_shader_format_${r.arena.nodes.len()}"
             let pred_v = r.arena.named(64u32, p_name)
             s.set_reg(mut r.arena, REG_RAX, pred_v)
         } else {
