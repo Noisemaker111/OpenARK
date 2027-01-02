@@ -432,3 +432,59 @@ pub fn LiveUdpSession.send_social_action(mut sess: LiveUdpSession, action: Socia
     let .Some((ch, body)) = encode_social_action_rpc(action, dino_ch) else { return false }
     sess.send_framed_rpc(ch, body)
 }
+
+/// Pure lifted `ShooterGame.exe` `AShooterWeapon`, `AActor`, `UVictoryCore`, and `AShooterPlayerController` helpers.
+pub struct ShooterWeaponRules {
+    pub raw: blood_ark_functions.AShooterWeapon
+}
+
+@budget(max_heap_allocs: 0)
+pub fn ShooterWeaponRules.can_run(w: ShooterWeaponRules) -> bool { w.raw.can_run() }
+@budget(max_heap_allocs: 0)
+pub fn ShooterWeaponRules.is_firing(w: ShooterWeaponRules) -> bool { w.raw.is_firing() }
+@budget(max_heap_allocs: 0)
+pub fn ShooterWeaponRules.is_in_melee_attack(w: ShooterWeaponRules) -> bool { w.raw.is_in_melee_attack() }
+@budget(max_heap_allocs: 0)
+pub fn ShooterWeaponRules.current_ammo(w: ShooterWeaponRules) -> i32 { w.raw.get_current_ammo() }
+@budget(max_heap_allocs: 0)
+pub fn ShooterWeaponRules.current_ammo_in_clip(w: ShooterWeaponRules) -> i32 { w.raw.get_current_ammo_in_clip() }
+@budget(max_heap_allocs: 0)
+pub fn ShooterWeaponRules.current_state(w: ShooterWeaponRules) -> u32 { w.raw.get_current_state() }
+@budget(max_heap_allocs: 0)
+pub fn ShooterWeaponRules.durability_per_shot(w: ShooterWeaponRules) -> f32 { w.raw.get_consume_durability_per_shot() }
+@budget(max_heap_allocs: 0)
+pub fn ShooterWeaponRules.pawn_owner(w: ShooterWeaponRules) -> u64 { w.raw.get_pawn_owner() }
+
+pub fn actor_has_authority(role: u8) -> bool {
+    let heard = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.AActor { role }.has_authority(mut heard)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn victory_is_distance_less_than(ax: f32, ay: f32, az: f32, bx: f32, by: f32, bz: f32, dist: f32) -> bool {
+    blood_ark_functions.UVictoryCore.is_distance_less_than(
+        blood_ark_functions.FVector { x: ax, y: ay, z: az },
+        blood_ark_functions.FVector { x: bx, y: by, z: bz },
+        dist,
+    )
+}
+
+pub fn victory_clamp_rot_axis(angle: f32, min_a: f32, max_a: f32) -> f32 {
+    let heard = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.UVictoryCore.clamp_rot_axis(angle, min_a, max_a, mut heard)
+}
+
+@budget(max_heap_allocs: 0)
+pub fn victory_lerp_fast(a: f32, b: f32, t: f32) -> f32 {
+    blood_ark_functions.UVictoryCore.bpf_lerp_fast(a, b, t)
+}
+
+pub fn victory_rotators_nearly_equal(ap: f32, ay: f32, ar: f32, bp: f32, by: f32, br: f32, tol: f32) -> bool {
+    let heard = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.UVictoryCore.are_rotators_nearly_equal(
+        blood_ark_functions.FRotator { pitch: ap, yaw: ay, roll: ar },
+        blood_ark_functions.FRotator { pitch: bp, yaw: by, roll: br },
+        tol,
+        mut heard,
+    )
+}

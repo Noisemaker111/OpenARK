@@ -1720,7 +1720,9 @@ pub fn decode_inventory_subobject_rpc_block(
     match h.call.name {
         "ClientUpdateFreeCraftingMode" => {
             let enabled = h.word("bNewFreeCraftingModeValue").n != 0u64
-            events.set_inventory_free_crafting(inv_guid, enabled)
+            let comp = blood_ark_functions.UPrimalInventoryComponent { b_free_crafting_mode: !enabled }
+            blood_ark_functions.UPrimalInventoryComponent.client_update_free_crafting_mode_implementation(mut comp, enabled)
+            events.set_inventory_free_crafting(inv_guid, comp.b_free_crafting_mode)
             1u64
         }
         "UpdateTribeGroupInventoryRank" => {

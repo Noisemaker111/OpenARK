@@ -679,6 +679,14 @@ test "Chat send mode parsing and live RPC event drain into HudUiState chat lines
     assert parse_chat_command("/t base clear") == .SendChat { mode: CHAT_MODE_TRIBE, text: "base clear" }
 }
 
+test "Lifted UVictoryCore and AActor pure client helpers match stock math" {
+    assert victory_is_distance_less_than(0.0f32, 0.0f32, 0.0f32, 3.0f32, 4.0f32, 0.0f32, 6.0f32)
+    assert !victory_is_distance_less_than(0.0f32, 0.0f32, 0.0f32, 3.0f32, 4.0f32, 0.0f32, 4.0f32)
+    assert rep_abs_close(victory_lerp_fast(10.0f32, 20.0f32, 0.5f32), 15.0f32)
+    assert victory_rotators_nearly_equal(10.0f32, 20.0f32, 0.0f32, 10.05f32, 20.0f32, 0.0f32, 0.1f32)
+    assert !victory_rotators_nearly_equal(10.0f32, 20.0f32, 0.0f32, 12.0f32, 20.0f32, 0.0f32, 0.1f32)
+}
+
 test "Outgoing weapon, dino, combat, craft-queue, and character RPC builders encode and round-trip" {
     let bunches = [
         build_weapon_start_fire_rpc_bunch(700u32),
