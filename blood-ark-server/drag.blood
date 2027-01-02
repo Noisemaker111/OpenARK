@@ -38,9 +38,12 @@ fn ArkServer.dragger_of(srv: ArkServer, t: u64) -> Option<u64> {
 /// @derived ShooterGameServer.pdb APrimalCharacter::CanBeDragged (0x00508430) bCanBeDragged, IsConscious
 fn ArkServer.can_be_dragged(srv: ArkServer, t: u64) -> bool {
     if t >= srv.gameplay.is_dead.len() || t >= srv.actors.len() || srv.actors.mode[t] == MODE_NONE { return false }
-    if srv.gameplay.is_dead[t] == 0u8 && srv.gameplay.unconscious[t] == 0u8 { return false }
-    if srv.actors.kind[t] != KIND_PLAYER && !srv.gameplay.ai[t].draggable { return false }
-    srv.dragger_of(t).is_none()
+    let can_drag = srv.actors.kind[t] == KIND_PLAYER || srv.gameplay.ai[t].draggable
+    let dead = srv.gameplay.is_dead[t] != 0u8
+    let sleeping = srv.gameplay.unconscious[t] != 0u8
+    let held = srv.dragger_of(t).is_some()
+    native_character_can_be_dragged(can_drag, dead, sleeping, held)
+        ?? (can_drag && (dead || sleeping) && !held)
 }
 
 /// @derived ShooterGameServer.pdb AShooterGameMode::IsTribeWar

@@ -70,7 +70,8 @@ pub fn CorpseLifespans.read_class(mut spans: CorpseLifespans, roots: ArkMapRoots
 /// @derived ShooterGameServer.pdb APrimalDinoCharacter::GetCorpseLifespan (0x00695bd0)
 pub fn CorpseLifespans.of_relevance(spans: CorpseLifespans, species_id: u16, is_tamed: bool, relevant: bool) -> f32 {
     let i = if species_id.to_u64() < spans.wild.len() { species_id.to_u64() } else { SPECIES_PLAYER.to_u64() }
-    if is_tamed { spans.tamed[i] } else if !relevant { spans.non_relevant[i] } else { spans.wild[i] }
+    native_dino_corpse_lifespan(spans.wild[i], spans.tamed[i], spans.non_relevant[i], is_tamed, relevant)
+        ?? (if is_tamed { spans.tamed[i] } else if !relevant { spans.non_relevant[i] } else { spans.wild[i] })
 }
 
 /// @derived ShooterGameServer.pdb APrimalCharacter::GetCorpseLifespan (0x004c55e0) APrimalDinoCharacter::GetCorpseLifespan (0x00695bd0)

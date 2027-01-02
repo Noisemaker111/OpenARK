@@ -52,7 +52,10 @@ fn set_up_item(c: ClassSettings, asked_as_blueprint: bool) -> ItemSetup {
         equips: c.on("bAllowEquppingItem") && !is_blueprint && (!bare_skin || trophy),
         spoils_in: c.number("SpoilingTime"),
         never_ground: c.on("bForcePreventGrinding") || class_name_of(c.package).contains("PrimalItemSkin_TT"),
-        structure: c.text("StructureToBuild"),
+        structure: {
+            let raw = c.text("StructureToBuild")
+            native_item_structure_to_build(raw) ?? raw
+        },
         sort_level: c.whole("NoLevelEngramSortingPriority"),
         tek: c.on("bTekItem"),
     }

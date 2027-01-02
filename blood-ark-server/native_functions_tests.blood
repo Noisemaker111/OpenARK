@@ -625,6 +625,15 @@ test "damage type victim buff, primitive step-up, and remaining 9 gameplay class
     assert native_status_update_inventory_weight(150.0f32, 50.0f32, false) == .Some(150.0f32)
     assert native_status_update_inventory_weight(10.0f32, 50.0f32, false) == .Some(50.0f32)
     assert native_status_update_inventory_weight(150.0f32, 50.0f32, true) == .Some(999999.0f32)
+    assert native_dino_corpse_lifespan(300.0f32, 1800.0f32, 120.0f32, false, true) == .Some(300.0f32)
+    assert native_dino_corpse_lifespan(300.0f32, 1800.0f32, 120.0f32, false, false) == .Some(120.0f32)
+    assert native_dino_corpse_lifespan(300.0f32, 1800.0f32, 120.0f32, true, false) == .Some(1800.0f32)
+    assert native_character_can_be_dragged(true, true, false, false) == .Some(true)
+    assert native_character_can_be_dragged(true, false, false, false) == .Some(false)
+    assert native_character_can_be_dragged(true, true, false, true) == .Some(false)
+    assert native_character_can_be_dragged(false, true, false, false) == .Some(false)
+    assert native_item_structure_to_build("PrimalStructure_Wall_Wood") == .Some("PrimalStructure_Wall_Wood")
+    assert native_item_structure_to_build("") == .Some("")
 }
 
 test "step_charges stops on sharp turn and applies knock-back impulse on ram" {
