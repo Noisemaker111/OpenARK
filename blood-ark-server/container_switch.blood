@@ -296,14 +296,14 @@ fn ArkServer.start_backup_generators(mut srv: ArkServer, dark: Vec<u64>) needs {
 /// The owner's "Enable Unpowered Auto-Activation". False leaves the use to others.
 /// @derived ShooterGameServer.pdb APrimalStructureItemContainer::TryMultiUse (0x009ae320) case 0x25f, LastLockStateChangeTime 0.4
 pub const MULTI_USE_START_ITSELF: i32 = 0x25fi32
-fn ArkServer.start_itself_multi_use(mut srv: ArkServer, ai: u64, target: NetworkGuid, use_idx: i32) -> bool {
+fn ArkServer.start_itself_multi_use(mut srv: ArkServer, pi: u64, ai: u64, target: NetworkGuid, use_idx: i32) -> bool {
     if use_idx != MULTI_USE_START_ITSELF { return false }
     let found: Option<u64> = match srv.structures.find_by_guid(target) { .Some(i) => .Some(i), .None => srv.structures.find_storage_by_inv_guid(target) }
     let .Some(si) = found else { return false }
     let k = srv.structures.structures[si].kind.to_u64()
     if k >= srv.devices.len() || !srv.devices[k].switch.may_start_itself { return false }
     let steam = if ai < srv.metadata.len() { srv.metadata[ai].steam_id } else { 0u64 }
-    if !is_structure_friendly(srv.structures.structures[si], srv.gameplay.targeting_team[ai], steam) { return true }
+    if !is_structure_friendly(srv.structures.structures[si], srv.gameplay.targeting_team[ai], steam) || !srv.rank_allows_structure(pi, si, false) { return true }
     let now = srv.world_time_secs()
     if now - srv.structures.structures[si].processor.start_itself_set <= 0.4 { return true }
     srv.structures.structures[si].processor.start_itself_set = now
