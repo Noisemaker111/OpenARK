@@ -28,6 +28,11 @@ pub struct Nl_UExporter {
     pub preferred_format_index: i32 = 0i32
     pub name: u64 = 0u64
     pub f_0x4ba5b50: u64 = 0u64
+    pub b_text: bool = false
+    pub b_force_file_operations: bool = false
+    pub export_root_scope: u64 = 0u64
+    pub text_indent: i32 = 0i32
+    pub b_selected_only: bool = false
 }
 
 /// @derived ShooterGame.pdb UField
@@ -121,6 +126,9 @@ pub struct Nl_UFunction {
     pub return_value_offset: u16 = 0u16
     pub children: u64 = 0u64
     pub internal_index: i32 = 0i32
+    pub name: u64 = 0u64
+    pub super_struct: u64 = 0u64
+    pub outer: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb UGameInstance
@@ -174,6 +182,10 @@ pub struct Nl_UGameUserSettings {
     pub scalability_quality_hfs_quality: i32 = 0i32
     pub scalability_quality_ground_clutter_radius: i32 = 0i32
     pub f_0x4b70e28: u64 = 0u64
+    pub version: u32 = 0u32
+    pub window_pos_x: i32 = 0i32
+    pub window_pos_y: i32 = 0i32
+    pub b_use_v_sync: bool = false
 }
 
 /// @derived ShooterGame.pdb UGameViewportClient
@@ -302,6 +314,7 @@ pub struct Nl_UGameplayStatics {
     pub f_0x4bc6a98: u64 = 0u64
     pub on_take_point_damage_invocation_list_count: i32 = 0i32
     pub f_0x4b850d8: u64 = 0u64
+    pub attenuation_settings: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb UGenericDataListEntry
@@ -532,6 +545,10 @@ pub struct Nl_UGroundClutterComponent {
     pub replacement_primitive_object_id_guid_d: u32 = 0u32
     pub proxy_mesh_link_next_link: u64 = 0u64
     pub proxy_mesh_link_prev_link: u64 = 0u64
+    pub active_clutter_layers_count: i32 = 0i32
+    pub scene_proxy: u64 = 0u64
+    pub active_clutter_layers_data: u64 = 0u64
+    pub active_clutter_layers_room: i32 = 0i32
 }
 
 /// @derived ShooterGame.pdb UHUDActiveMissionWidget
@@ -904,6 +921,8 @@ pub struct Nl_UHUDPingWidget {
     pub ping_off_screen_arrow: u64 = 0u64
     pub ping_off_screen_arrow_background: u64 = 0u64
     pub f_0x4b9e7d0: u64 = 0u64
+    pub player_context_local_player_object_serial_number: i32 = 0i32
+    pub player_context_local_player_object_index: i32 = 0i32
 }
 
 /// @derived ShooterGame.pdb UHUDPingsContainer
@@ -922,6 +941,10 @@ pub struct Nl_UHUDPingsContainer {
     pub f_0x75: u8 = 0u8
     pub f_0x76: u8 = 0u8
     pub f_0x77: u8 = 0u8
+    pub ping_widget_class_class: u64 = 0u64
+    pub player_context_local_player_object_serial_number: i32 = 0i32
+    pub player_context_local_player_object_index: i32 = 0i32
+    pub ping_container_canvas: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb UHUDPointOfInterestWidget
@@ -1029,6 +1052,10 @@ pub struct Nl_UHUDPointsOfInterestContainer {
     pub player_context_local_player_object_serial_number: i32 = 0i32
     pub player_context_local_player_object_index: i32 = 0i32
     pub b_should_validate_input_on_remove: bool = false
+    pub point_of_interest_widget_class_class: u64 = 0u64
+    pub taming_poi_tooltip: u64 = 0u64
+    pub taming_list_entry_template_class: u64 = 0u64
+    pub b_tooltip_visible: bool = false
 }
 
 /// @derived ShooterGame.pdb UHUDPressureBarWidget
@@ -1205,6 +1232,7 @@ pub struct Nl_UImage {
     pub brush_b_has_u_object_deprecated: bool = false
 
     pub my_image_shared_reference_count_reference_controller: u64 = 0u64
+    pub render_transform_angle: f32 = 0.0f32
 }
 
 /// @derived ShooterGame.pdb UInputComponent
@@ -1215,6 +1243,30 @@ pub struct Nl_UInputComponent {
     pub axis_bindings_room: i32 = 0i32
     pub axis_bindings_count: i32 = 0i32
     pub axis_bindings_data: u64 = 0u64
+    pub internal_index: i32 = 0i32
+    pub cached_owner: u64 = 0u64
+    pub b_registered: bool = false
+    pub b_render_state_dirty: bool = false
+    pub b_render_transform_dirty: bool = false
+    pub b_render_dynamic_data_dirty: bool = false
+    pub b_auto_register: bool = false
+    pub b_tick_in_editor: bool = false
+    pub b_never_needs_render_update: bool = false
+    pub b_allow_concurrent_tick: bool = false
+    pub b_created_by_construction_script: bool = false
+    pub b_auto_activate: bool = false
+    pub b_is_active: bool = false
+    pub b_wants_initialize_component: bool = false
+    pub b_has_been_created: bool = false
+    pub b_has_been_initialized: bool = false
+    pub b_always_replicate_property_conditional: bool = false
+    pub b_use_bp_on_component_tick: bool = false
+    pub b_use_bp_on_component_destroyed: bool = false
+    pub b_use_bp_on_component_created: bool = false
+    pub b_only_initial_replication: bool = false
+    pub object_flags: u32 = 0u32
+    pub class: u64 = 0u64
+    pub b_block_input: bool = false
 }
 
 /// @derived ShooterGame.pdb UInputKeyDisplayWidget
@@ -1297,6 +1349,20 @@ pub struct Nl_UInstancedStaticMeshComponent {
     pub static_mesh: u64 = 0u64
     pub world: u64 = 0u64
     pub removed_instances_count: i32 = 0i32
+    pub component_to_world_rotation_x: f32 = 0.0f32
+    pub component_to_world_rotation_w: f32 = 0.0f32
+    pub component_to_world_rotation_y: f32 = 0.0f32
+    pub component_to_world_rotation_z: f32 = 0.0f32
+    pub component_to_world_scale3_d_w: f32 = 0.0f32
+    pub component_to_world_scale3_d_x: f32 = 0.0f32
+    pub component_to_world_scale3_d_y: f32 = 0.0f32
+    pub component_to_world_scale3_d_z: f32 = 0.0f32
+    pub component_to_world_translation_x: f32 = 0.0f32
+    pub component_to_world_translation_y: f32 = 0.0f32
+    pub component_to_world_translation_z: f32 = 0.0f32
+    pub b_is_falling_tree: bool = false
+    pub mesh_unscaled_bounds: f32 = 0.0f32
+    pub mobility: u8 = 0u8
 }
 
 /// @derived ShooterGame.pdb UInterfaceProperty
@@ -1359,6 +1425,7 @@ pub struct Nl_UInterpData {
     pub all_event_names_room: i32 = 0i32
     pub all_event_names_data: u64 = 0u64
     pub all_event_names_count: i32 = 0i32
+    pub cached_director_group: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb UInterpGroup
@@ -2555,6 +2622,9 @@ pub struct Nl_ULevel {
     pub force_stream_textures_pairs_elements_allocation_flags_max_bits: i32 = 0i32
     pub precomputed_visibility_handler_precomputed_visibility_cell_buckets_room: i32 = 0i32
     pub precomputed_volume_distance_field_data_room: i32 = 0i32
+    pub pending_auto_receive_input_actors_count: i32 = 0i32
+    pub pending_auto_receive_input_actors_room: i32 = 0i32
+    pub pending_auto_receive_input_actors_data: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb ULevelBase
@@ -2800,6 +2870,7 @@ pub struct Nl_ULineBatchComponent {
     pub b_has_active_proxy_mesh_children: bool = false
     pub outer: u64 = 0u64
     pub b_cast_inset_shadow: bool = false
+    pub default_life_time: f32 = 0.0f32
 }
 
 /// @derived ShooterGame.pdb ULinker
@@ -2980,6 +3051,7 @@ pub struct Nl_ULocalPlayer {
 
     pub object_flags: u32 = 0u32
     pub value: u64 = 0u64
+    pub cached_unique_net_id_shared_reference_count_reference_controller: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb UMaterial
@@ -6187,6 +6259,15 @@ pub struct Nl_UNavigationSystem {
     pub on_nav_data_registered_event_invocation_list_data: u64 = 0u64
 
     pub nav_octree: u64 = 0u64
+    pub nav_data_registration_queue_count: i32 = 0i32
+    pub internal_index: i32 = 0i32
+    pub nav_data_registration_queue_data: u64 = 0u64
+    pub nav_data_registration_queue_room: i32 = 0i32
+    pub net_driver: u64 = 0u64
+    pub persistent_level: u64 = 0u64
+    pub custom_links_map_pairs_elements_first_free_index: i32 = 0i32
+    pub custom_links_map_pairs_elements_num_free_indices: i32 = 0i32
+    pub navigation_system: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb UNetConnection
@@ -6362,6 +6443,20 @@ pub struct Nl_UNetConnection {
     pub client_visible_level_names_count: i32 = 0i32
 
     pub actor_channels_pairs_elements_data_data: u64 = 0u64
+    pub resend_acks_count: i32 = 0i32
+    pub in_packet_id: i32 = 0i32
+    pub in_packets_lost: i32 = 0i32
+    pub queued_acks_data: u64 = 0u64
+    pub queued_acks_room: i32 = 0i32
+    pub queued_acks_count: i32 = 0i32
+    pub time_sensitive: bool = false
+    pub last_end_overflowed: bool = false
+    pub last_end_num: i64 = 0i64
+    pub last_start_overflowed: bool = false
+    pub last_start_num: i64 = 0i64
+    pub allow_merge: bool = false
+    pub out_packet_id: i32 = 0i32
+    pub queued_bytes: i32 = 0i32
 }
 
 /// @derived ShooterGame.pdb UNetDriver
@@ -6419,6 +6514,9 @@ pub struct Nl_UNetDriver {
     pub destroyed_startup_or_dormant_actors_pairs_elements_allocation_flags_num_bits: i32 = 0i32
     pub destroyed_startup_or_dormant_actors_pairs_elements_first_free_index: i32 = 0i32
     pub destroyed_startup_or_dormant_actors_pairs_elements_num_free_indices: i32 = 0i32
+    pub in_out_of_order_packets: u32 = 0u32
+    pub in_packets_lost: u32 = 0u32
+    pub keep_alive_time: f32 = 0.0f32
 }
 
 /// @derived ShooterGame.pdb UNumericProperty
@@ -6550,6 +6648,7 @@ pub struct Nl_UObjectMap {
     pub f_0x4ba5b50: u64 = 0u64
     pub objects_list_data: u64 = 0u64
     pub objects_list_count: i32 = 0i32
+    pub objects_pairs_elements_allocation_flags_num_bits: i32 = 0i32
 }
 
 /// @derived ShooterGame.pdb UObjectSerializer
@@ -6613,11 +6712,13 @@ pub struct Nl_UPackage {
     pub f_0x4ba56b8: u64 = 0u64
     pub internal_index: i32 = 0i32
     pub f_0x4ba5b50: u64 = 0u64
+    pub b_has_been_fully_loaded: bool = false
 }
 
 /// @derived ShooterGame.pdb UPackageMap
 pub struct Nl_UPackageMap {
     pub f_0x4bf2dc8: u64 = 0u64
+    pub class: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb UPackageMapClient
@@ -6663,6 +6764,10 @@ pub struct Nl_UPackageMapClient {
     pub f_0x4bf2dcd: u8 = 0u8
     pub f_0x4bf2dce: u8 = 0u8
     pub f_0x4bf2dcf: u8 = 0u8
+    pub export_net_guid_count: i32 = 0i32
+    pub export_bunches_data: u64 = 0u64
+    pub export_bunches_room: i32 = 0i32
+    pub export_bunches_count: i32 = 0i32
 }
 
 /// @derived ShooterGame.pdb UPaintingCache
@@ -8708,6 +8813,7 @@ pub struct Nl_UParticleSystemComponent {
     pub on_system_finished_function_name: u64 = 0u64
     pub on_system_finished_object_object_serial_number: i32 = 0i32
     pub on_system_finished_object_object_index: i32 = 0i32
+    pub depth_priority_group: u8 = 0u8
 }
 
 /// @derived ShooterGame.pdb UParticleSystemReplay
@@ -8752,6 +8858,7 @@ pub struct Nl_UPartyBeaconState {
     pub f_0x7: u8 = 0u8
     pub object_flags: u32 = 0u32
     pub internal_index: i32 = 0i32
+    pub num_consumed_reservations: i32 = 0i32
 }
 
 /// @derived ShooterGame.pdb UPawnAction
@@ -9133,6 +9240,7 @@ pub struct Nl_UPlayerHUDUI {
     pub slot_item_panel: u64 = 0u64
     pub current_ui_scaling: f32 = 0.0f32
     pub current_ui_quickbar_scaling: f32 = 0.0f32
+    pub extra_progress_bar: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb UPlayerInput
@@ -9428,6 +9536,27 @@ pub struct Nl_UPrimalCableComponent {
     pub b_has_active_proxy_mesh_children: bool = false
     pub outer: u64 = 0u64
     pub b_cast_inset_shadow: bool = false
+    pub materials_data: u64 = 0u64
+    pub materials_room: i32 = 0i32
+    pub attach_end_to_override_component_object_serial_number: i32 = 0i32
+    pub attach_end_to_override_component_object_index: i32 = 0i32
+    pub component_to_world_rotation_z: f32 = 0.0f32
+    pub component_to_world_scale3_d_y: f32 = 0.0f32
+    pub component_to_world_scale3_d_x: f32 = 0.0f32
+    pub component_to_world_scale3_d_w: f32 = 0.0f32
+    pub component_to_world_rotation_y: f32 = 0.0f32
+    pub component_to_world_rotation_x: f32 = 0.0f32
+    pub component_to_world_rotation_w: f32 = 0.0f32
+    pub component_to_world_scale3_d_z: f32 = 0.0f32
+    pub component_to_world_translation_y: f32 = 0.0f32
+    pub component_to_world_translation_x: f32 = 0.0f32
+    pub component_to_world_translation_z: f32 = 0.0f32
+    pub end_location_x: f32 = 0.0f32
+    pub end_location_y: f32 = 0.0f32
+    pub end_location_z: f32 = 0.0f32
+    pub primary_component_tick_tick_group: u8 = 0u8
+    pub scene_proxy: u64 = 0u64
+    pub b_render_first_half_only: bool = false
 }
 
 /// @derived ShooterGame.pdb UPrimalCharacterStatusComponent
@@ -9821,6 +9950,76 @@ pub struct Nl_UPrimalCharacterStatusComponent {
     pub additional_status_values_1: f32 = 0.0f32
 
     pub additional_status_values_11: f32 = 0.0f32
+    pub last_hypothermal_character_insulation_value: f32 = 0.0f32
+    pub last_hyperthermal_character_insulation_value: f32 = 0.0f32
+    pub additional_status_values_4: f32 = 0.0f32
+    pub suffocation_health_percent_decrease_speed: f32 = 0.0f32
+    pub hyperthermic_health_decrease_rate_base: f32 = 0.0f32
+    pub hyperthermic_health_decrease_rate_per_degree: f32 = 0.0f32
+    pub additional_status_values_6: f32 = 0.0f32
+    pub hypothermic_health_decrease_rate_base: f32 = 0.0f32
+    pub hypothermic_health_decrease_rate_per_degree: f32 = 0.0f32
+    pub additional_status_values_0: f32 = 0.0f32
+    pub starvation_health_consumption_rate: f32 = 0.0f32
+    pub dehyrdation_health_consumption_rate: f32 = 0.0f32
+    pub last_maxed_status_values_times_0: f64 = 0.0f64
+    pub last_depleted_status_values_times_0: f64 = 0.0f64
+    pub last_increased_status_values_times_1: f64 = 0.0f64
+    pub swimming_or_flying_stamina_consumption_rate: f32 = 0.0f32
+    pub last_maxed_status_values_times_1: f64 = 0.0f64
+    pub last_depleted_status_values_times_1: f64 = 0.0f64
+    pub last_increased_status_values_times_2: f64 = 0.0f64
+    pub additional_status_values_2: f32 = 0.0f32
+    pub starvation_torpidity_increase_rate: f32 = 0.0f32
+    pub dehyrdation_torpidity_increase_rate: f32 = 0.0f32
+    pub last_decreased_status_values_times_2: f64 = 0.0f64
+    pub last_increased_status_values_times_3: f64 = 0.0f64
+    pub submerged_oxygen_decrease_speed: f32 = 0.0f32
+    pub additional_status_values_3: f32 = 0.0f32
+    pub unsubmerged_oxygen_increase_speed: f32 = 0.0f32
+    pub last_maxed_status_values_times_3: f64 = 0.0f64
+    pub last_depleted_status_values_times_3: f64 = 0.0f64
+    pub last_increased_status_values_times_4: f64 = 0.0f64
+    pub base_food_consumption_rate: f32 = 0.0f32
+    pub last_maxed_status_values_times_4: f64 = 0.0f64
+    pub last_depleted_status_values_times_4: f64 = 0.0f64
+    pub last_increased_status_values_times_5: f64 = 0.0f64
+    pub base_water_consumption_rate: f32 = 0.0f32
+    pub submerged_water_increase_rate: f32 = 0.0f32
+    pub additional_status_values_5: f32 = 0.0f32
+    pub last_maxed_status_values_times_5: f64 = 0.0f64
+    pub last_depleted_status_values_times_5: f64 = 0.0f64
+    pub hypo_character_insulation_value: f32 = 0.0f32
+    pub default_hypothermic_insulation: f32 = 0.0f32
+    pub additional_status_values_10: f32 = 0.0f32
+    pub hyper_character_insulation_value: f32 = 0.0f32
+    pub default_hyperthermic_insulation: f32 = 0.0f32
+    pub last_increased_status_values_times_6: f64 = 0.0f64
+    pub last_decreased_status_values_times_6: f64 = 0.0f64
+    pub last_decreased_status_values_times_0: f64 = 0.0f64
+    pub experience_automatic_conscious_increase_speed: f32 = 0.0f32
+    pub last_decreased_status_values_times_3: f64 = 0.0f64
+    pub last_decreased_status_values_times_5: f64 = 0.0f64
+    pub last_decreased_status_values_times_1: f64 = 0.0f64
+    pub last_maxed_status_values_times_2: f64 = 0.0f64
+    pub last_depleted_status_values_times_2: f64 = 0.0f64
+    pub current_status_values_replication_interval: f32 = 0.0f32
+    pub min_inventory_weight: f32 = 0.0f32
+    pub dino_rider_weight_multiplier: f32 = 0.0f32
+    pub swimming_stamina_recovery_rate_multiplier: f32 = 0.0f32
+    pub dehydration_stamina_recovery_rate: f32 = 0.0f32
+    pub moving_stamina_recovery_rate_multiplier: f32 = 0.0f32
+    pub knocked_out_torpidity_recovery_rate_multiplier: f32 = 0.0f32
+    pub jump_stamina_consumption: f32 = 0.0f32
+    pub regain_oxygen_damage_type_class: u64 = 0u64
+    pub b_in_weight_lock: bool = false
+    pub last_increased_status_values_times_7: f64 = 0.0f64
+    pub mounted_dino_dino_weight_multiplier: f32 = 0.0f32
+    pub weight_multiplier_when_carried_or_based: f32 = 0.0f32
+    pub last_decreased_status_values_times_7: f64 = 0.0f64
+    pub recovery_rate_status_value_0: f32 = 0.0f32
+    pub health_recovery_decrease_food_multiplier: f32 = 0.0f32
+    pub baby_dino_starvation_health_decrease_rate_multiplier: f32 = 0.0f32
 }
 
 /// @derived ShooterGame.pdb UPrimalClimbingSettings
@@ -9850,6 +10049,20 @@ pub struct Nl_UPrimalClimbingSettings {
     pub switch_to_fpv_down_dot: f32 = 0.0f32
     pub switch_to_fpv_distance: f32 = 0.0f32
     pub jump_camera_transition_duration: f32 = 0.0f32
+    pub switch_to_fpv_transition_duration: f32 = 0.0f32
+    pub switch_from_fpv_transition_duration: f32 = 0.0f32
+    pub b_debug: bool = false
+    pub attach_anchored_trace_radius: f32 = 0.0f32
+    pub min_floor_direction_dot: f32 = 0.0f32
+    pub max_climb_anim_play_rate: f32 = 0.0f32
+    pub climb_anim_play_rate_distance_scale: f32 = 0.0f32
+    pub min_climb_anim_play_rate: f32 = 0.0f32
+    pub climbing_wait_after_quake_fall: f32 = 0.0f32
+    pub jump_up_velocity: f32 = 0.0f32
+    pub jump_forward_velocity: f32 = 0.0f32
+    pub jump_direction_velocity: f32 = 0.0f32
+    pub arm_switch_angle: f32 = 0.0f32
+    pub floor_trace_radius: f32 = 0.0f32
 }
 
 /// @derived ShooterGame.pdb UPrimalColorSet
@@ -9859,6 +10072,9 @@ pub struct Nl_UPrimalColorSet {
     pub color_set_definitions_2_color_entry_names_count: i32 = 0i32
     pub color_set_definitions_3_color_entry_names_count: i32 = 0i32
     pub color_set_definitions_4_color_entry_names_count: i32 = 0i32
+    pub color_set_definitions_5_color_entry_names_count: i32 = 0i32
+    pub color_set_definitions_0_min_level_data: u64 = 0u64
+    pub color_set_definitions_0_random_weights_room: i32 = 0i32
 }
 
 /// @derived ShooterGame.pdb UPrimalEngramEntry
@@ -9915,6 +10131,19 @@ pub struct Nl_UPrimalGameData {
     pub player_spawn_regions_data: u64 = 0u64
     pub object_flags: u32 = 0u32
     pub internal_index: i32 = 0i32
+    pub status_state_definitions_4_b_used: bool = false
+    pub status_state_definitions_4_status_value_type: u8 = 0u8
+    pub status_state_definitions_4_status_value_threshold_index: i32 = 0i32
+    pub status_state_definitions_2_b_used: bool = false
+    pub status_state_definitions_2_status_value_type: u8 = 0u8
+    pub status_state_definitions_2_status_value_threshold_index: i32 = 0i32
+    pub status_state_definitions_3_b_used: bool = false
+    pub status_state_definitions_3_status_value_type: u8 = 0u8
+    pub status_state_definitions_3_status_value_threshold_index: i32 = 0i32
+    pub status_state_definitions_6_b_used: bool = false
+    pub status_state_definitions_6_status_value_type: u8 = 0u8
+    pub status_state_definitions_6_status_value_threshold_index: i32 = 0i32
+    pub sound_clear_craft_queue: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb UPrimalGlobalUIData
@@ -9951,6 +10180,7 @@ pub struct Nl_UPrimalGlobalUIData {
 /// @derived ShooterGame.pdb UPrimalGlobals
 pub struct Nl_UPrimalGlobals {
     pub internal_index: i32 = 0i32
+    pub owning_game_instance: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb UPrimalHarvestingComponent
@@ -9979,6 +10209,7 @@ pub struct Nl_UPrimalHarvestingComponent {
     pub min_player_distance_replenishing: f32 = 0.0f32
     pub min_non_core_structure_distance_replenishing: f32 = 0.0f32
     pub min_structure_distance_replenishing: f32 = 0.0f32
+    pub current_harvest_health: f32 = 0.0f32
 }
 
 /// @derived ShooterGame.pdb UPrimalInventoryComponent
@@ -10294,6 +10525,48 @@ pub struct Nl_UPrimalInventoryComponent {
     pub b_remote_inventory_only_allow_tribe: bool = false
     pub b_remote_inventory_only_allow_self: bool = false
     pub max_inventory_access_distance: f32 = 0.0f32
+    pub tribe_group_inventory_rank: u8 = 0u8
+    pub b_max_inventory_weight_use_character_status: bool = false
+    pub num_item_sets_power: f32 = 0.0f32
+    pub additional_item_sets_count: i32 = 0i32
+    pub b_hide_saddle_from_inventory_display: bool = false
+    pub b_repairing_enabled: bool = false
+    pub b_override_crafting_min_durability_requirement: bool = false
+    pub b_remote_inventory_allow_add_items: bool = false
+    pub b_use_cheat_inventory: bool = false
+    pub b_allow_adding_to_ark_tribute: bool = false
+    pub b_show_item_default_folders: bool = false
+    pub b_disable_drop_all_items: bool = false
+    pub b_ignore_max_inventory_items: bool = false
+    pub primary_component_tick_b_tick_enabled: bool = false
+    pub item_craft_queue_entries_room: i32 = 0i32
+    pub min_item_sets: f32 = 0.0f32
+    pub max_item_sets: f32 = 0.0f32
+    pub generate_item_sets_quality_multiplier_min: f32 = 0.0f32
+    pub generate_item_sets_quality_multiplier_max: f32 = 0.0f32
+    pub ark_tribute_items_count: i32 = 0i32
+    pub ark_tribute_items_room: i32 = 0i32
+    pub ark_tribute_items_data: u64 = 0u64
+    pub item_spoiling_time_multipliers_room: i32 = 0i32
+    pub item_spoiling_time_multipliers_data: u64 = 0u64
+    pub only_allow_crafting_item_classes_count: i32 = 0i32
+    pub last_add_to_craft_queue_sound_time: f64 = 0.0f64
+    pub max_item_craft_queue_entries: i32 = 0i32
+    pub current_folder_path_count: i32 = 0i32
+    pub dropped_item_template_override_class: u64 = 0u64
+    pub primary_component_tick_enable_parent: u64 = 0u64
+    pub primary_component_tick_prerequisites_data: u64 = 0u64
+    pub primary_component_tick_actual_tick_group: u8 = 0u8
+    pub primary_component_tick_tick_visited_g_frame_counter: i32 = 0i32
+    pub primary_component_tick_tick_queued_g_frame_counter: i32 = 0i32
+    pub current_folder_path_data: u64 = 0u64
+    pub inv_updated_frame: i32 = 0i32
+    pub last_used_item_classes_count: i32 = 0i32
+    pub last_used_item_classes_room: i32 = 0i32
+    pub last_used_item_times_count: i32 = 0i32
+    pub last_used_item_times_room: i32 = 0i32
+    pub last_used_item_times_data: u64 = 0u64
+    pub item_crafting_sound_override: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb UPrimalItem
@@ -10939,6 +11212,35 @@ pub struct Nl_UPrimalItem {
     pub only_usable_on_specific_classes_count: i32 = 0i32
     pub custom_folders_names_count: i32 = 0i32
     pub custom_folders_names_room: i32 = 0i32
+    pub extra_throw_item_sound: u64 = 0u64
+    pub dropped_mesh_override: u64 = 0u64
+    pub dropped_mesh_material_override: u64 = 0u64
+    pub dropped_item_life_span_override: f32 = 0.0f32
+    pub widget_custom_broken_overlay_style_brush_tint_color_linked_specified_color_shared_reference_count_reference_6b303285: u64 = 0u64
+    pub last_time_to_show_info: f64 = 0.0f64
+    pub preserving_item_class_class: u64 = 0u64
+    pub death_mesh: u64 = 0u64
+    pub associated_weapon_object_serial_number: i32 = 0i32
+    pub associated_weapon_object_index: i32 = 0i32
+    pub b_does_override_collision: bool = false
+    pub death_mesh_collision: u64 = 0u64
+    pub command_chair: u64 = 0u64
+    pub last_slot_index: i32 = 0i32
+    pub show_animation_female: u64 = 0u64
+    pub show_animation_male: u64 = 0u64
+    pub b_hide_during_equip_animation: bool = false
+    pub saddle_override_rider_socket_name: u64 = 0u64
+    pub b_defer_weapon_begin_play_to_associated_item_set_time: bool = false
+    pub equipped_reduce_durability_interval: f32 = 0.0f32
+    pub last_equipped_reduce_durability_time: f64 = 0.0f64
+    pub equipped_reduce_durability_per_interval: f32 = 0.0f32
+    pub b_use_bp_get_item_description: bool = false
+    pub removed_from_other_item_sound: u64 = 0u64
+    pub costume_dino_saddle_override_mesh: u64 = 0u64
+    pub b_ignore_minimum_use_interval_for_dino_auto_eating_food: bool = false
+    pub b_use_bp_on_local_use: bool = false
+    pub last_local_use_time: f64 = 0.0f64
+    pub last_use_time: f64 = 0.0f64
 }
 
 /// @derived ShooterGame.pdb UPrimalItemInventoryToolTipWidget
@@ -11013,6 +11315,11 @@ pub struct Nl_UPrimalLocalProfile {
     pub f_0x4b9d9d8: u64 = 0u64
     pub my_ark_data_ark_tamed_dinos_data_room: i32 = 0i32
     pub my_ark_data_ark_tamed_dinos_data_data: u64 = 0u64
+    pub my_ark_data_ark_items_data: u64 = 0u64
+    pub my_ark_data_ark_items_room: i32 = 0i32
+    pub ark_items_to_add_data: u64 = 0u64
+    pub ark_items_to_add_room: i32 = 0i32
+    pub ark_items_to_add_count: i32 = 0i32
 }
 
 /// @derived ShooterGame.pdb UPrimalPlayerData
@@ -11098,6 +11405,7 @@ pub struct Nl_UPrimalRichTextBlock {
     pub text_history_object: u64 = 0u64
     pub text_flags: i32 = 0i32
     pub f_0x4bf2b48: u64 = 0u64
+    pub b_ignore_parsing: bool = false
 }
 
 /// @derived ShooterGame.pdb UPrimalShipAbilityComponent
@@ -11187,6 +11495,20 @@ pub struct Nl_UPrimalShipAbilityComponent {
 pub struct Nl_UPrimalShipCostumeItem {
     pub b_debug_logging: bool = false
     pub b_does_override_collision: bool = false
+    pub b_use_item_colors: bool = false
+    pub b_force_allow_skin_colorization: bool = false
+    pub my_item_skin: u64 = 0u64
+    pub my_map_override_item_skin: u64 = 0u64
+    pub weapon_clip_ammo: u32 = 0u32
+    pub owner_inventory_object_serial_number: i32 = 0i32
+    pub owner_inventory_object_index: i32 = 0i32
+    pub death_mesh_collision: u64 = 0u64
+    pub item_quantity: i32 = 0i32
+    pub item_color_id_0: i16 = 0i16
+    pub item_attachment_infos: u64 = 0u64
+    pub b_use_bp_get_item_durability_percentage: bool = false
+    pub item_durability: f32 = 0.0f32
+    pub max_durabiltiy_override: f32 = 0.0f32
 }
 
 /// @derived ShooterGame.pdb UPrimalStaticData
@@ -11394,4 +11716,5 @@ pub struct Nl_UPrimalUI {
     pub b_disable_highlight_set_after_animation_if_cycle_highlighted: bool = false
     pub components_count: i32 = 0i32
     pub b_initialized: bool = false
+    pub scene_stack_priority: i32 = 0i32
 }

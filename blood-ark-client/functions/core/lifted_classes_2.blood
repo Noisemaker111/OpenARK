@@ -1430,6 +1430,9 @@ pub struct Nl_FEngramCustomFolder {
 /// @derived ShooterGame.pdb FEnvQueryInstance
 pub struct Nl_FEnvQueryInstance {
     pub status: u8 = 0u8
+    pub options_count: i32 = 0i32
+    pub options_room: i32 = 0i32
+    pub options_data: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb FEnvQueryRequest
@@ -2108,6 +2111,7 @@ pub struct Nl_FFindFloorResult {
     pub hit_result_normal_y: f32 = 0.0f32
     pub line_dist: f32 = 0.0f32
     pub hit_result_normal_z: f32 = 0.0f32
+    pub floor_dist: f32 = 0.0f32
 }
 
 /// @derived ShooterGame.pdb FFloatingTextEntry
@@ -2986,6 +2990,33 @@ pub struct Nl_FGestureRecognizer {
     pub f_0x24d: u8 = 0u8
     pub f_0x24e: u8 = 0u8
     pub f_0x24f: u8 = 0u8
+    pub previous_touch_count: i32 = 0i32
+    pub anchor_points_0_x: f32 = 0.0f32
+    pub anchor_points_0_y: f32 = 0.0f32
+    pub anchor_points_1_x: f32 = 0.0f32
+    pub anchor_points_1_y: f32 = 0.0f32
+    pub anchor_points_2_x: f32 = 0.0f32
+    pub anchor_points_2_y: f32 = 0.0f32
+    pub anchor_points_3_x: f32 = 0.0f32
+    pub anchor_points_3_y: f32 = 0.0f32
+    pub anchor_points_4_x: f32 = 0.0f32
+    pub anchor_points_4_y: f32 = 0.0f32
+    pub anchor_points_5_x: f32 = 0.0f32
+    pub anchor_points_5_y: f32 = 0.0f32
+    pub anchor_points_6_x: f32 = 0.0f32
+    pub anchor_points_6_y: f32 = 0.0f32
+    pub anchor_points_7_x: f32 = 0.0f32
+    pub anchor_points_7_y: f32 = 0.0f32
+    pub anchor_points_8_x: f32 = 0.0f32
+    pub anchor_points_8_y: f32 = 0.0f32
+    pub anchor_points_9_x: f32 = 0.0f32
+    pub anchor_points_9_y: f32 = 0.0f32
+    pub anchor_points_10_x: f32 = 0.0f32
+    pub anchor_points_10_y: f32 = 0.0f32
+    pub anchor_distance: f32 = 0.0f32
+    pub flick_time: f32 = 0.0f32
+    pub flick_current_y: f32 = 0.0f32
+    pub flick_current_x: f32 = 0.0f32
 }
 
 /// @derived ShooterGame.pdb FGlobalBoundShaderStateResource
@@ -3028,6 +3059,54 @@ pub struct Nl_FGrappleTether {
     pub tether_anchor_visual_start_anchored_bone_name_data: u64 = 0u64
     pub tether_anchor_visual_end_anchored_bone_name_count: i32 = 0i32
     pub tether_anchor_visual_end_anchored_bone_name_data: u64 = 0u64
+    pub tether_tag_room: i32 = 0i32
+    pub tether_anchor_start_anchor_world_location_x: f32 = 0.0f32
+    pub tether_anchor_start_anchor_world_location_y: f32 = 0.0f32
+    pub tether_anchor_start_anchor_world_location_z: f32 = 0.0f32
+    pub tether_anchor_start_anchored_component: u64 = 0u64
+    pub tether_anchor_start_anchored_item_index: i32 = 0i32
+    pub tether_anchor_start_anchored_bone_name_room: i32 = 0i32
+    pub tether_anchor_start_anchor_relative_offset_x: f32 = 0.0f32
+    pub tether_anchor_start_anchor_relative_offset_y: f32 = 0.0f32
+    pub tether_anchor_start_anchor_relative_offset_z: f32 = 0.0f32
+    pub tether_anchor_end_anchor_world_location_x: f32 = 0.0f32
+    pub tether_anchor_end_anchor_world_location_y: f32 = 0.0f32
+    pub tether_anchor_end_anchor_world_location_z: f32 = 0.0f32
+    pub tether_anchor_end_anchored_component: u64 = 0u64
+    pub tether_anchor_end_anchored_item_index: i32 = 0i32
+    pub tether_anchor_end_anchored_bone_name_room: i32 = 0i32
+    pub tether_anchor_end_anchor_relative_offset_x: f32 = 0.0f32
+    pub tether_anchor_end_anchor_relative_offset_y: f32 = 0.0f32
+    pub tether_anchor_end_anchor_relative_offset_z: f32 = 0.0f32
+    pub tether_anchor_visual_start_anchor_world_location_x: f32 = 0.0f32
+    pub tether_anchor_visual_start_anchor_world_location_y: f32 = 0.0f32
+    pub tether_anchor_visual_start_anchor_world_location_z: f32 = 0.0f32
+    pub tether_anchor_visual_start_anchored_component: u64 = 0u64
+    pub tether_anchor_visual_start_anchored_item_index: i32 = 0i32
+    pub tether_anchor_visual_start_anchored_bone_name_room: i32 = 0i32
+    pub tether_anchor_visual_start_anchor_relative_offset_x: f32 = 0.0f32
+    pub tether_anchor_visual_start_anchor_relative_offset_y: f32 = 0.0f32
+    pub tether_anchor_visual_start_anchor_relative_offset_z: f32 = 0.0f32
+    pub tether_anchor_visual_end_anchor_world_location_x: f32 = 0.0f32
+    pub tether_anchor_visual_end_anchor_world_location_y: f32 = 0.0f32
+    pub tether_anchor_visual_end_anchor_world_location_z: f32 = 0.0f32
+    pub tether_anchor_visual_end_anchored_component: u64 = 0u64
+    pub tether_anchor_visual_end_anchored_item_index: i32 = 0i32
+    pub tether_anchor_visual_end_anchored_bone_name_room: i32 = 0i32
+    pub tether_anchor_visual_end_anchor_relative_offset_x: f32 = 0.0f32
+    pub tether_anchor_visual_end_anchor_relative_offset_y: f32 = 0.0f32
+    pub tether_anchor_visual_end_anchor_relative_offset_z: f32 = 0.0f32
+    pub grappled_parent_primal_char: u64 = 0u64
+    pub tether_lifetime: f32 = 0.0f32
+    pub tether_creation_time: f64 = 0.0f64
+    pub b_use_visual_anchor_start: bool = false
+    pub b_use_visual_anchor_end: bool = false
+    pub last_above_break_dist_past_tether_length_time: f64 = 0.0f64
+    pub dir_from_owner_current_x: f32 = 0.0f32
+    pub dir_from_owner_current_y: f32 = 0.0f32
+    pub dir_from_owner_current_z: f32 = 0.0f32
+    pub dist_to_owner_current: f32 = 0.0f32
+    pub owner_dist_from_tether_limit_current: f32 = 0.0f32
 }
 
 /// @derived ShooterGame.pdb FGroundClutterRenderData
@@ -3699,6 +3778,19 @@ pub struct Nl_FInBunch {
     pub b_dormant: u8 = 0u8
     pub ch_sequence: i32 = 0i32
     pub num: i64 = 0i64
+    pub extra_data_archives_myend: u64 = 0u64
+    pub b_partial: u8 = 0u8
+    pub b_partial_initial: u8 = 0u8
+    pub b_partial_final: u8 = 0u8
+    pub b_reliable: u8 = 0u8
+    pub b_has_gui_ds: u8 = 0u8
+    pub pos: i64 = 0i64
+    pub b_open: u8 = 0u8
+    pub buffer_count: i32 = 0i32
+    pub buffer_room: i32 = 0i32
+    pub b_has_must_be_mapped_gui_ds: u8 = 0u8
+    pub packet_id: i32 = 0i32
+    pub ar_is_error: bool = false
 }
 
 /// @derived ShooterGame.pdb FIndexBuffer
@@ -4167,6 +4259,8 @@ pub struct Nl_FItemAttachmentInfo {
     pub b_use_item_colors: bool = false
     pub b_use_ignore_attachment_when_equipment_of_type: bool = false
     pub b_hide_character_mesh: bool = false
+    pub attached_comp_reference_object_serial_number: i32 = 0i32
+    pub attached_comp_reference_object_index: i32 = 0i32
 }
 
 /// @derived ShooterGame.pdb FItemNetInfo
@@ -4277,6 +4371,9 @@ pub struct Nl_FItemNetInfo {
     pub egg_tamed_ineffectiveness_modifier: f32 = 0.0f32
     pub egg_gender_override: i32 = 0i32
     pub weapon_clip_ammo: u32 = 0u32
+    pub b_is_equipped: bool = false
+    pub b_is_slot: bool = false
+    pub steam_user_item_id_room: i32 = 0i32
 }
 
 /// @derived ShooterGame.pdb FItemStatInfo
@@ -6254,6 +6351,7 @@ pub struct Nl_FMeshBatch {
     pub reverse_culling: bool = false
     pub b_disable_backface_culling: bool = false
     pub lci: u64 = 0u64
+    pub b_can_apply_view_mode_overrides: bool = false
 }
 
 /// @derived ShooterGame.pdb FMeshBoneInfo
@@ -6680,6 +6778,9 @@ pub struct Nl_FNetBitWriter {
     pub buffer_count: i32 = 0i32
     pub buffer_room: i32 = 0i32
     pub buffer_data: u64 = 0u64
+    pub ar_is_loading: bool = false
+    pub ar_is_error: bool = false
+    pub ar_force_byte_swapping: bool = false
 }
 
 /// @derived ShooterGame.pdb FNetControlMessageInfo
@@ -6864,6 +6965,10 @@ pub struct Nl_FNetGUIDCache {
     pub pending_async_packages_pairs_elements_allocation_flags_secondary_data_data: u64 = 0u64
     pub f_0x4bbf4f8: u64 = 0u64
     pub f_0x4bbf510: u64 = 0u64
+    pub pending_async_packages_pairs_hash_size: i32 = 0i32
+    pub pending_async_packages_pairs_hash_inline_data_0: i32 = 0i32
+    pub pending_async_packages_pairs_elements_data_data: u64 = 0u64
+    pub is_exporting_net_guid_bunch: bool = false
 }
 
 /// @derived ShooterGame.pdb FNetGuidCacheObject
@@ -6900,6 +7005,25 @@ pub struct Nl_FNetworkPredictionData_Server_Character {
     pub server_time_stamp: f64 = 0.0f64
     pub b_burst_spike_detected: bool = false
     pub burst_spike_delay: f32 = 0.0f32
+    pub current_client_time_stamp: f32 = 0.0f32
+    pub b_speed_hack_detected: bool = false
+    pub pending_adjustment_new_vel_x: f32 = 0.0f32
+    pub pending_adjustment_new_vel_y: f32 = 0.0f32
+    pub pending_adjustment_new_base: u64 = 0u64
+    pub pending_adjustment_new_vel_z: f32 = 0.0f32
+    pub pending_adjustment_new_base_bone_name: u64 = 0u64
+    pub pending_adjustment_new_loc_x: f32 = 0.0f32
+    pub pending_adjustment_new_loc_y: f32 = 0.0f32
+    pub pending_adjustment_new_loc_z: f32 = 0.0f32
+    pub pending_adjustment_new_rot_pitch: f32 = 0.0f32
+    pub pending_adjustment_new_rot_yaw: f32 = 0.0f32
+    pub pending_adjustment_new_rot_roll: f32 = 0.0f32
+    pub pending_adjustment_b_base_relative_position: bool = false
+    pub pending_adjustment_time_stamp: f32 = 0.0f32
+    pub pending_adjustment_delta_time: f32 = 0.0f32
+    pub last_update_time: f64 = 0.0f64
+    pub pending_adjustment_b_ack_good_move: bool = false
+    pub pending_adjustment_movement_mode: u8 = 0u8
 }
 
 /// @derived ShooterGame.pdb FNiagaraEmitterParticleData
@@ -7174,6 +7298,8 @@ pub struct Nl_FObjectReplicator {
     pub rep_notifies_allocator_instance_inline_data_0_padding_pad_2: u8 = 0u8
     pub rep_notifies_allocator_instance_inline_data_0_padding_pad_3: u8 = 0u8
     pub rep_notifies_allocator_instance_inline_data_0_padding_pad_4: u8 = 0u8
+    pub remote_func_info_count: i32 = 0i32
+    pub remote_func_info_room: i32 = 0i32
 }
 
 /// @derived ShooterGame.pdb FOceanDinoSpawnEntry
@@ -7291,6 +7417,8 @@ pub struct Nl_FOutBunch {
     pub num: i64 = 0i64
     pub allow_resize: bool = false
     pub buffer_room: i32 = 0i32
+    pub ar_is_error: bool = false
+    pub ar_force_byte_swapping: bool = false
 }
 
 /// @derived ShooterGame.pdb FOutputDevice
@@ -8278,6 +8406,9 @@ pub struct Nl_FParticleSysParam {
     pub scalar: f32 = 0.0f32
     pub scalar_low: f32 = 0.0f32
     pub material: u64 = 0u64
+    pub vector_x: f32 = 0.0f32
+    pub vector_y: f32 = 0.0f32
+    pub vector_z: f32 = 0.0f32
 }
 
 /// @derived ShooterGame.pdb FParticleSystemSceneProxy
@@ -8314,6 +8445,25 @@ pub struct Nl_FParticleSystemSceneProxy {
     pub b_only_owner_see: bool = false
     pub b_owner_no_see: bool = false
     pub b_use_view_owner_depth_priority_group: bool = false
+    pub world_space_primitive_uniform_buffer_b_initialized: bool = false
+    pub bounds_origin_x: f32 = 0.0f32
+    pub bounds_origin_y: f32 = 0.0f32
+    pub bounds_origin_z: f32 = 0.0f32
+    pub bounds_sphere_radius: f32 = 0.0f32
+    pub bounds_box_extent_x: f32 = 0.0f32
+    pub bounds_box_extent_y: f32 = 0.0f32
+    pub bounds_box_extent_z: f32 = 0.0f32
+    pub actor_position_x: f32 = 0.0f32
+    pub actor_position_y: f32 = 0.0f32
+    pub actor_position_z: f32 = 0.0f32
+    pub b_receives_decals: bool = false
+    pub b_use_editor_depth_test: bool = false
+    pub local_bounds_origin_x: f32 = 0.0f32
+    pub local_bounds_box_extent_x: f32 = 0.0f32
+    pub local_bounds_origin_y: f32 = 0.0f32
+    pub local_bounds_box_extent_y: f32 = 0.0f32
+    pub local_bounds_origin_z: f32 = 0.0f32
+    pub local_bounds_box_extent_z: f32 = 0.0f32
 }
 
 /// @derived ShooterGame.pdb FParticleTrailsEmitterInstance_Base
@@ -8481,6 +8631,8 @@ pub struct Nl_FPhysScene {
     pub deferred_collision_disable_table_queue_room: i32 = 0i32
     pub deferred_collision_disable_table_queue_data: u64 = 0u64
     pub vehicle_manager: u64 = 0u64
+    pub delta_seconds: f32 = 0.0f32
+    pub max_physics_delta_time: f32 = 0.0f32
 }
 
 /// @derived ShooterGame.pdb FPhysXVehicleManager
@@ -8726,4 +8878,8 @@ pub struct Nl_FPostConstructInitializeProperties_FOverrides {
 /// @derived ShooterGame.pdb FPostConstructInitializeProperties::FOverrides::FOverride
 pub struct Nl_FPostConstructInitializeProperties_FOverrides_FOverride {
     pub component_name: u64 = 0u64
+    pub code: u64 = 0u64
+    pub current_native_function: u64 = 0u64
+    pub local_player_object_serial_number: i32 = 0i32
+    pub local_player_object_index: i32 = 0i32
 }

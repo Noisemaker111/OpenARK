@@ -395,6 +395,15 @@ pub struct Nl_UPrimitiveComponent {
     pub b_has_active_proxy_mesh_children: bool = false
     pub collision_enabled: u8 = 0u8
     pub min_draw_distance: f32 = 0.0f32
+    pub body_instance_owner_component_object_serial_number: i32 = 0i32
+    pub body_instance_owner_component_object_index: i32 = 0i32
+    pub b_has_cached_owner: bool = false
+    pub relative_scale3_d_x: f32 = 0.0f32
+    pub relative_scale3_d_y: f32 = 0.0f32
+    pub relative_scale3_d_z: f32 = 0.0f32
+    pub b_navigation_relevant: bool = false
+    pub b_cached_all_collideable_descendants_relative: bool = false
+    pub proxy_mesh_link_element: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb UProgressBar
@@ -434,6 +443,10 @@ pub struct Nl_UProgressBarWidget {
     pub cached_display_string_room: i32 = 0i32
     pub interpolation_key: i64 = 0i64
     pub target_percent: f32 = 0.0f32
+    pub progress_bar_background: u64 = 0u64
+    pub progress_bar_foreground: u64 = 0u64
+    pub display_string_count: i32 = 0i32
+    pub display_string_data: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb UProjectileMovementComponent
@@ -469,6 +482,21 @@ pub struct Nl_UProjectileMovementComponent {
     pub b_initial_velocity_in_local_space: bool = false
     pub b_auto_update_tick_registration: bool = false
     pub b_snap_to_plane_at_start: bool = false
+    pub updated_component: u64 = 0u64
+    pub b_update_only_if_rendered: bool = false
+    pub cached_owner: u64 = 0u64
+    pub min_lifespan_to_update: f32 = 0.0f32
+    pub velocity_x: f32 = 0.0f32
+    pub previous_velocity_x: f32 = 0.0f32
+    pub velocity_y: f32 = 0.0f32
+    pub previous_velocity_y: f32 = 0.0f32
+    pub previous_velocity_z: f32 = 0.0f32
+    pub initial_speed: f32 = 0.0f32
+    pub homing_target_component_offset_x: f32 = 0.0f32
+    pub homing_target_component_offset_y: f32 = 0.0f32
+    pub homing_target_component_offset_z: f32 = 0.0f32
+    pub projectile_gravity_scale: f32 = 0.0f32
+    pub homing_acceleration_magnitude: f32 = 0.0f32
 }
 
 /// @derived ShooterGame.pdb UProperty
@@ -617,6 +645,9 @@ pub struct Nl_UReflectionCaptureComponent {
 
     pub outer: u64 = 0u64
     pub class: u64 = 0u64
+    pub world: u64 = 0u64
+    pub dfao_option: u8 = 0u8
+    pub render_thread_safe_cached_dfao_option: u32 = 0u32
 }
 
 /// @derived ShooterGame.pdb URendererSettings
@@ -656,6 +687,7 @@ pub struct Nl_URiftTierDataAsset {
     pub rift_tier_info_rift_waves_count: i32 = 0i32
     pub rift_tier_info_rift_waves_data: u64 = 0u64
     pub rift_tier_info_charging_rift_waves_data: u64 = 0u64
+    pub rift_tier_info_crate_template_class: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb URotatingMovementComponent
@@ -1048,6 +1080,9 @@ pub struct Nl_UScriptStruct {
     pub children: u64 = 0u64
 
     pub properties_size: i32 = 0i32
+    pub min_alignment: i32 = 0i32
+    pub b_prepare_cpp_struct_ops_completed: bool = false
+    pub destructor_link: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb UScriptStruct::TCppStructOps<FARKDinoData>
@@ -1531,6 +1566,9 @@ pub struct Nl_UShooterDamageType {
     pub b_use_bp_adjust_damage: bool = false
     pub override_damage_harvest_entries_count: i32 = 0i32
     pub invalid_harvest_override_damage_type_class: u64 = 0u64
+    pub killed_force_feedback: u64 = 0u64
+    pub b_ignore_dino_flyers: bool = false
+    pub b_destroy_on_kill: bool = false
 }
 
 /// @derived ShooterGame.pdb UShooterGameInstance
@@ -1578,6 +1616,8 @@ pub struct Nl_UShooterGameInstance {
     pub terrain_is_generating: bool = false
 
     pub local_players_count: i32 = 0i32
+    pub day_cycle_manager_object_serial_number: i32 = 0i32
+    pub day_cycle_manager_object_index: i32 = 0i32
 }
 
 /// @derived ShooterGame.pdb UShooterGameUserSettings
@@ -1764,6 +1804,7 @@ pub struct Nl_UShooterGameViewportClient {
     pub f_0xfffffffd: u8 = 0u8
     pub f_0xfffffffe: u8 = 0u8
     pub f_0xffffffff: u8 = 0u8
+    pub loading_screen_widget_object: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb USizeBox
@@ -1843,6 +1884,9 @@ pub struct Nl_USkeletalMesh {
     pub rot_offset_pitch: f32 = 0.0f32
     pub rot_offset_yaw: f32 = 0.0f32
     pub rot_offset_roll: f32 = 0.0f32
+    pub ground_bones_chains_count: i32 = 0i32
+    pub class: u64 = 0u64
+    pub ref_skeleton_name_to_index_map_pairs_elements_data_data: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb USkeletalMeshComponent
@@ -2403,6 +2447,52 @@ pub struct Nl_USkeletalMeshComponent {
     pub morph_target_curves_pairs_elements_data_data: u64 = 0u64
     pub required_bones_room: i32 = 0i32
     pub required_bones_data: u64 = 0u64
+    pub ignore_staggered_updates_this_tick: bool = false
+    pub b_use_automatic_animation_staggering: bool = false
+    pub num_non_zero_lo_ds: i32 = 0i32
+    pub staggered_uid: i32 = 0i32
+    pub override_ticking_visiblity_mesh: u64 = 0u64
+    pub b_always_update_mesh_for_shadow_rendering: bool = false
+    pub shadowed_recently_rendered_bounds_scale_multiplier: f32 = 0.0f32
+    pub b_display_debug_update_rate_optimizations: bool = false
+    pub anim_update_rate_params_b_skip_update: bool = false
+    pub forced_blueprint_blend_duration: f32 = 0.0f32
+    pub anim_update_rate_params_update_rate: i32 = 0i32
+    pub b_pose_ticked: bool = false
+    pub skipped_tick_delta_time: f32 = 0.0f32
+    pub b_using_frozen_ik: bool = false
+    pub true_based_pawns_room: i32 = 0i32
+    pub ik_legs_count: i32 = 0i32
+    pub relative_scale3_d_x: f32 = 0.0f32
+    pub relative_scale3_d_y: f32 = 0.0f32
+    pub relative_scale3_d_z: f32 = 0.0f32
+    pub scoped_movement_stack_room: i32 = 0i32
+    pub scoped_movement_stack_data: u64 = 0u64
+    pub b_cloth_morph_target: bool = false
+    pub b_reset_after_teleport: bool = false
+    pub b_suppress_anim_notifies: bool = false
+    pub current_bone_modifiers_room: i32 = 0i32
+    pub bone_modifiers_leg_length_percentage: f32 = 0.0f32
+    pub attachment_changed_incrementer: i32 = 0i32
+    pub b_owner_no_see: bool = false
+    pub custom_tag: u64 = 0u64
+    pub object_layer: i32 = 0i32
+    pub b_render_in_main_pass: bool = false
+    pub b_is_in_foreground: bool = false
+    pub hidden_game_deprecated: bool = false
+    pub draw_in_game_deprecated: bool = false
+    pub b_receives_decals: bool = false
+    pub b_only_owner_see: bool = false
+    pub b_treat_as_background_for_occlusion: bool = false
+    pub b_use_as_occluder: bool = false
+    pub b_selectable: bool = false
+    pub b_force_mip_streaming: bool = false
+    pub b_has_per_instance_hit_proxies: bool = false
+    pub cast_shadow: bool = false
+    pub b_affect_dynamic_indirect_lighting: bool = false
+    pub b_affect_distance_field_lighting: bool = false
+    pub b_cast_dynamic_shadow: bool = false
+    pub b_cast_static_shadow: bool = false
 }
 
 /// @derived ShooterGame.pdb USkeletalMeshSocket *
@@ -2486,6 +2576,7 @@ pub struct Nl_USkeleton {
     pub smart_names_name_mappings_pairs_elements_allocation_flags_num_bits: i32 = 0i32
     pub smart_names_name_mappings_pairs_elements_allocation_flags_max_bits: i32 = 0i32
     pub smart_names_name_mappings_pairs_elements_num_free_indices: i32 = 0i32
+    pub object_flags: u32 = 0u32
 }
 
 /// @derived ShooterGame.pdb USkinnedMeshComponent
@@ -2972,6 +3063,7 @@ pub struct Nl_USoundBase {
     pub sound_class_object: u64 = 0u64
     pub sound_class_deprecated: u64 = 0u64
     pub f_0x4bf9980: u64 = 0u64
+    pub name: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb USoundClass
@@ -3003,6 +3095,13 @@ pub struct Nl_USoundClass {
     pub f_0x4ba56b8: u64 = 0u64
     pub internal_index: i32 = 0i32
     pub f_0x4ba5b50: u64 = 0u64
+    pub properties_volume: f32 = 0.0f32
+    pub properties_pitch: f32 = 0.0f32
+    pub properties_b_is_music: bool = false
+    pub properties_b_reverb: bool = false
+    pub properties_b_center_channel_only: bool = false
+    pub properties_b_apply_ambient_volumes: bool = false
+    pub properties_output_target: u8 = 0u8
 }
 
 /// @derived ShooterGame.pdb USoundCue
@@ -3035,6 +3134,8 @@ pub struct Nl_USoundCue {
     pub f_0x7: u8 = 0u8
     pub object_flags: u32 = 0u32
     pub internal_index: i32 = 0i32
+    pub subtitles_count: i32 = 0i32
+    pub subtitles_data: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb USoundGroups
@@ -3379,6 +3480,20 @@ pub struct Nl_USoundNodeModulator {
 pub struct Nl_USoundNodeModulatorContinuous {
     pub volume_modulation_params_parameter_name: u64 = 0u64
     pub pitch_modulation_params_parameter_name: u64 = 0u64
+    pub volume_modulation_deprecated_distribution: u64 = 0u64
+    pub pitch_modulation_deprecated_distribution: u64 = 0u64
+    pub pitch_modulation_params_default: f32 = 0.0f32
+    pub pitch_modulation_params_min_input: f32 = 0.0f32
+    pub pitch_modulation_params_max_input: f32 = 0.0f32
+    pub pitch_modulation_params_min_output: f32 = 0.0f32
+    pub pitch_modulation_params_max_output: f32 = 0.0f32
+    pub pitch_modulation_params_param_mode: u8 = 0u8
+    pub volume_modulation_params_default: f32 = 0.0f32
+    pub volume_modulation_params_min_input: f32 = 0.0f32
+    pub volume_modulation_params_max_input: f32 = 0.0f32
+    pub volume_modulation_params_min_output: f32 = 0.0f32
+    pub volume_modulation_params_max_output: f32 = 0.0f32
+    pub volume_modulation_params_param_mode: u8 = 0u8
 }
 
 /// @derived ShooterGame.pdb USoundNodeOscillator
@@ -3572,6 +3687,8 @@ pub struct Nl_USoundWave {
 
     pub spoken_text_count: i32 = 0i32
     pub subtitle_color_index: u8 = 0u8
+    pub audio_decompressor: u64 = 0u64
+    pub pitch: f32 = 0.0f32
 }
 
 /// @derived ShooterGame.pdb USpacer
@@ -3670,6 +3787,25 @@ pub struct Nl_USphereComponent {
     pub b_has_active_proxy_mesh_children: bool = false
     pub outer: u64 = 0u64
     pub b_cast_inset_shadow: bool = false
+    pub b_include_bounds_radius_in_draw_distances: bool = false
+    pub b_exclude_from_level_bounds: bool = false
+    pub b_prevent_character_basing: bool = false
+    pub b_allow_based_characters: bool = false
+    pub b_no_encroach_check_deprecated: bool = false
+    pub b_disable_all_rigid_body_deprecated: bool = false
+    pub b_force_dynamic_physics: bool = false
+    pub b_prevent_damage: bool = false
+    pub b_always_create_physics_state: bool = false
+    pub b_generate_overlap_events: bool = false
+    pub b_force_overlap_events: bool = false
+    pub b_multi_body_overlap: bool = false
+    pub b_check_async_scene_on_move: bool = false
+    pub b_trace_complex_on_move: bool = false
+    pub b_return_material_on_move: bool = false
+    pub b_use_view_owner_depth_priority_group: bool = false
+    pub b_allow_cull_distance_volume: bool = false
+    pub b_has_motion_blur_velocity_meshes: bool = false
+    pub b_render_custom_depth: bool = false
 }
 
 /// @derived ShooterGame.pdb USpinBox
@@ -3749,6 +3885,41 @@ pub struct Nl_USpotLightComponent {
     pub b_only_cast_shadowmaps_when_cached: bool = false
     pub b_shadowmap_caches_dynamic_geometry: bool = false
     pub b_use_shadowmaps_with_ray_traced_dfs: bool = false
+    pub b_requires_custom_location: bool = false
+    pub b_absolute_location: bool = false
+    pub b_allow_actor_update_callback: bool = false
+    pub b_absolute_translation_deprecated: bool = false
+    pub b_absolute_rotation: bool = false
+    pub b_absolute_scale: bool = false
+    pub b_visible: bool = false
+    pub b_hidden_in_game: bool = false
+    pub b_attached_sounds_force_high_priority: bool = false
+    pub b_should_update_physics_volume: bool = false
+    pub b_update_child_overlaps: bool = false
+    pub b_bounds_change_triggers_streaming_data_rebuild: bool = false
+    pub b_use_attach_parent_bound: bool = false
+    pub b_world_to_component_updated: bool = false
+    pub b_client_sync_always_update_physics_collision: bool = false
+    pub b_ignore_parent_transform_update: bool = false
+    pub b_registered: bool = false
+    pub b_render_state_dirty: bool = false
+    pub b_render_transform_dirty: bool = false
+    pub b_render_dynamic_data_dirty: bool = false
+    pub b_auto_register: bool = false
+    pub b_tick_in_editor: bool = false
+    pub b_never_needs_render_update: bool = false
+    pub b_allow_concurrent_tick: bool = false
+    pub b_is_active: bool = false
+    pub b_created_by_construction_script: bool = false
+    pub b_auto_activate: bool = false
+    pub b_wants_initialize_component: bool = false
+    pub b_has_been_created: bool = false
+    pub b_has_been_initialized: bool = false
+    pub b_always_replicate_property_conditional: bool = false
+    pub b_use_bp_on_component_tick: bool = false
+    pub b_use_bp_on_component_destroyed: bool = false
+    pub b_use_bp_on_component_created: bool = false
+    pub b_only_initial_replication: bool = false
 }
 
 /// @derived ShooterGame.pdb USpringArmComponent
@@ -3828,6 +3999,8 @@ pub struct Nl_UStaticMesh {
 
     pub linked_streamers: u64 = 0u64
     pub name: u64 = 0u64
+    pub object_flags: u32 = 0u32
+    pub internal_index: i32 = 0i32
 }
 
 /// @derived ShooterGame.pdb UStaticMeshComponent
@@ -4082,6 +4255,37 @@ pub struct Nl_UStaticMeshComponent {
     pub body_instance_owner_component_object_serial_number: i32 = 0i32
     pub body_instance_owner_component_object_index: i32 = 0i32
     pub body_instance_collision_enabled: u8 = 0u8
+    pub body_instance_b_welded: bool = false
+    pub b_absolute_scale: bool = false
+    pub b_visible: bool = false
+    pub b_hidden_in_game: bool = false
+    pub b_attached_sounds_force_high_priority: bool = false
+    pub b_should_update_physics_volume: bool = false
+    pub b_update_child_overlaps: bool = false
+    pub b_bounds_change_triggers_streaming_data_rebuild: bool = false
+    pub b_client_sync_always_update_physics_collision: bool = false
+    pub b_ignore_parent_transform_update: bool = false
+    pub scoped_movement_stack_data: u64 = 0u64
+    pub custom_tag: u64 = 0u64
+    pub object_layer: i32 = 0i32
+    pub cached_max_draw_distance: f32 = 0.0f32
+    pub b_owner_no_see: bool = false
+    pub b_render_in_main_pass: bool = false
+    pub b_is_in_foreground: bool = false
+    pub hidden_game_deprecated: bool = false
+    pub draw_in_game_deprecated: bool = false
+    pub b_receives_decals: bool = false
+    pub b_only_owner_see: bool = false
+    pub b_treat_as_background_for_occlusion: bool = false
+    pub b_use_as_occluder: bool = false
+    pub b_selectable: bool = false
+    pub b_force_mip_streaming: bool = false
+    pub b_has_per_instance_hit_proxies: bool = false
+    pub cast_shadow: bool = false
+    pub b_affect_dynamic_indirect_lighting: bool = false
+    pub b_affect_distance_field_lighting: bool = false
+    pub b_cast_dynamic_shadow: bool = false
+    pub b_cast_static_shadow: bool = false
 }
 
 /// @derived ShooterGame.pdb UStaticMeshSocket *
@@ -4495,6 +4699,37 @@ pub struct Nl_UTamingListEntryWidget {
     pub food_bar: u64 = 0u64
     pub health_bar: u64 = 0u64
     pub opacity_border: u64 = 0u64
+    pub player_context_local_player_object_serial_number: i32 = 0i32
+    pub player_context_local_player_object_index: i32 = 0i32
+    pub id1: i32 = 0i32
+    pub id2: i32 = 0i32
+    pub name_label_color_female_r: f32 = 0.0f32
+    pub name_label_color_male_r: f32 = 0.0f32
+    pub name_label_color_default_r: f32 = 0.0f32
+    pub name_label_color_female_g: f32 = 0.0f32
+    pub name_label_color_male_g: f32 = 0.0f32
+    pub name_label_color_default_g: f32 = 0.0f32
+    pub name_label_color_female_b: f32 = 0.0f32
+    pub name_label_color_male_b: f32 = 0.0f32
+    pub name_label_color_default_b: f32 = 0.0f32
+    pub name_label_color_female_a: f32 = 0.0f32
+    pub name_label_color_male_a: f32 = 0.0f32
+    pub name_label_color_default_a: f32 = 0.0f32
+    pub background_color_completed_r: f32 = 0.0f32
+    pub separator_color_r: f32 = 0.0f32
+    pub background_color_completed_g: f32 = 0.0f32
+    pub separator_color_g: f32 = 0.0f32
+    pub background_color_completed_b: f32 = 0.0f32
+    pub separator_color_b: f32 = 0.0f32
+    pub background_color_completed_a: f32 = 0.0f32
+    pub separator_color_a: f32 = 0.0f32
+    pub b_is_tamed: bool = false
+    pub last_sync_time: f64 = 0.0f64
+    pub gender_icon_female: u64 = 0u64
+    pub gender_icon_male: u64 = 0u64
+    pub components_count: i32 = 0i32
+    pub widget_tree: u64 = 0u64
+    pub b_initialized: bool = false
 }
 
 /// @derived ShooterGame.pdb UTerrainComponent
@@ -4541,6 +4776,8 @@ pub struct Nl_UTerrainComponent {
     pub npc_zone_volumes_data: u64 = 0u64
     pub npc_zone_spawn_volumes_count: i32 = 0i32
     pub npc_zone_volumes_count: i32 = 0i32
+    pub foliage_actor: u64 = 0u64
+    pub replicated_terrain_info_foliage_actor: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb UTerrainGenerator
@@ -4555,6 +4792,7 @@ pub struct Nl_UTerrainGenerator {
     pub f_0x6: u8 = 0u8
     pub f_0x7: u8 = 0u8
     pub f_0x4b9de30: u64 = 0u64
+    pub version: i32 = 0i32
 }
 
 /// @derived ShooterGame.pdb UTextBlock
@@ -4682,6 +4920,38 @@ pub struct Nl_UTextRenderComponent {
     pub b_has_active_proxy_mesh_children: bool = false
     pub outer: u64 = 0u64
     pub b_cast_inset_shadow: bool = false
+    pub relative_location_x: f32 = 0.0f32
+    pub object_flags: u32 = 0u32
+    pub attach_parent: u64 = 0u64
+    pub b_absolute_location: bool = false
+    pub component_to_world_translation_y: f32 = 0.0f32
+    pub component_to_world_translation_x: f32 = 0.0f32
+    pub component_to_world_translation_z: f32 = 0.0f32
+    pub b_absolute_rotation: bool = false
+    pub component_to_world_rotation_x: f32 = 0.0f32
+    pub component_to_world_rotation_y: f32 = 0.0f32
+    pub component_to_world_rotation_z: f32 = 0.0f32
+    pub component_to_world_rotation_w: f32 = 0.0f32
+    pub relative_location_y: f32 = 0.0f32
+    pub relative_location_z: f32 = 0.0f32
+    pub relative_rotation_pitch: f32 = 0.0f32
+    pub relative_rotation_yaw: f32 = 0.0f32
+    pub relative_rotation_roll: f32 = 0.0f32
+    pub scoped_movement_stack_count: i32 = 0i32
+    pub b_world_to_component_updated: bool = false
+    pub b_allow_actor_update_callback: bool = false
+    pub attach_socket_name: u64 = 0u64
+    pub b_absolute_translation_deprecated: bool = false
+    pub b_absolute_scale: bool = false
+    pub b_visible: bool = false
+    pub b_hidden_in_game: bool = false
+    pub b_attached_sounds_force_high_priority: bool = false
+    pub b_should_update_physics_volume: bool = false
+    pub b_update_child_overlaps: bool = false
+    pub b_bounds_change_triggers_streaming_data_rebuild: bool = false
+    pub b_use_attach_parent_bound: bool = false
+    pub b_client_sync_always_update_physics_collision: bool = false
+    pub b_ignore_parent_transform_update: bool = false
 }
 
 /// @derived ShooterGame.pdb UTexture
@@ -6963,6 +7233,7 @@ pub struct Nl_UUI_LeaderboardWidget {
     pub header_container: u64 = 0u64
     pub close_button: u64 = 0u64
     pub row_container: u64 = 0u64
+    pub b_ui_visible: bool = false
 }
 
 /// @derived ShooterGame.pdb UUI_ListCharacterData
@@ -10914,6 +11185,16 @@ pub struct Nl_UVictoryCore {
     pub f_0xfffffffd: u8 = 0u8
     pub f_0xfffffffe: u8 = 0u8
     pub f_0xffffffff: u8 = 0u8
+    pub b_valid_crafting_resource: bool = false
+    pub b_use_item_durability: bool = false
+    pub b_use_bp_get_item_durability_percentage: bool = false
+    pub item_durability: f32 = 0.0f32
+    pub max_durabiltiy_override: f32 = 0.0f32
+    pub min_durability_for_crafting_resource: f32 = 0.0f32
+    pub owner_inventory_object_serial_number: i32 = 0i32
+    pub owner_inventory_object_index: i32 = 0i32
+    pub b_prevent_crafting_resource_at_full_durability: bool = false
+    pub b_use_bp_is_valid_for_crafting: bool = false
 }
 
 /// @derived ShooterGame.pdb UVoiceChannel
@@ -10930,6 +11211,9 @@ pub struct Nl_UVoiceChannel {
 pub struct Nl_UWheeledVehicleMovementComponent {
     pub p_vehicle: u64 = 0u64
     pub internal_index: i32 = 0i32
+    pub raw_throttle_input: f32 = 0.0f32
+    pub p_vehicle_drive: u64 = 0u64
+    pub wheel_setups_count: i32 = 0i32
 }
 
 /// @derived ShooterGame.pdb UWheeledVehicleMovementComponent4W

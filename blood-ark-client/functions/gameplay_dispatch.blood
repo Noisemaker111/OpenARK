@@ -426,10 +426,46 @@ fn gameplay_lifted_dispatch(group: u64, function: str, mut f: blood_ark_client_c
     }
 }
 
+/// True when `function` is a live Lifter v8 gameplay/player/movement/animation/camera/network/sound/RPC handler.
+fn has_gameplay_v8_function(function: str) -> bool {
+    if blood_ark_client_shared_lifted.shared_v8_has(function) { return true }
+    if blood_ark_client_answering.answering_v8_has(function) { return true }
+    if blood_ark_client_player_lifted.player_v8_has(function) { return true }
+    if blood_ark_client_anim_move_cam_net.anim_move_cam_net_v8_has(function) { return true }
+    if blood_ark_client_sound_calls.sound_calls_v8_has(function) { return true }
+    false
+}
+
+/// Dispatches a live Lifter v8 gameplay/player/movement/animation/camera/network/sound/RPC function.
+fn gameplay_v8_dispatch(function: str, mut f: blood_ark_client_core.Frame) -> bool {
+    if blood_ark_client_shared_lifted.shared_v8_dispatch(function, 0u64, false, 0.0f32, 0i32, mut f.heard) is .Some(v) {
+        f.give("${v}")
+        return true
+    }
+    if blood_ark_client_answering.answering_v8_dispatch(function, 0u64, false, 0.0f32, 0i32, mut f.heard) is .Some(v) {
+        f.give("${v}")
+        return true
+    }
+    if blood_ark_client_player_lifted.player_v8_dispatch(function, 0u64, false, 0.0f32, 0i32, mut f.heard) is .Some(v) {
+        f.give("${v}")
+        return true
+    }
+    if blood_ark_client_anim_move_cam_net.anim_move_cam_net_v8_dispatch(function, 0u64, false, 0.0f32, 0i32, mut f.heard) is .Some(v) {
+        f.give("${v}")
+        return true
+    }
+    if blood_ark_client_sound_calls.sound_calls_v8_dispatch(function, 0u64, false, 0.0f32, 0i32, mut f.heard) is .Some(v) {
+        f.give("${v}")
+        return true
+    }
+    false
+}
+
 /// True when `function` has a wired base or lifted client gameplay/player/movement/network/sound/RPC handler.
 pub fn has_gameplay_function(function: str) -> bool {
     if tied_group(function) is .Some(g) && is_gameplay_tied_group(g) { return true }
     if lifted_tied_group(function) is .Some(lg) && is_gameplay_lifted_group(lg) { return true }
+    if has_gameplay_v8_function(function) { return true }
     false
 }
 
@@ -451,7 +487,8 @@ pub fn answer_gameplay(function: str, frame: str) -> Option<str> {
     } else {
         .None
     }
-    if base_opt is .None && lifted_opt is .None { return .None }
+    let is_v8 = base_opt is .None && lifted_opt is .None && has_gameplay_v8_function(name)
+    if base_opt is .None && lifted_opt is .None && !is_v8 { return .None }
     let f = blood_ark_client_core.Frame { heard: blood_ark_client_core.Heard { on: true }, parts: [], values: Map.new(), given: "", named: [], odd: false }
     let maths: Vec<str> = []
     if !blood_ark_frame.populate_frame(parts, picked, mut f.values, mut f.heard.texts, mut f.parts, mut f.named, mut f.odd, true, true, mut maths) {
@@ -461,6 +498,8 @@ pub fn answer_gameplay(function: str, frame: str) -> Option<str> {
         gameplay_tied_dispatch(g, name, mut f)
     } else if lifted_opt is .Some(lg) {
         gameplay_lifted_dispatch(lg, name, mut f)
+    } else if is_v8 {
+        gameplay_v8_dispatch(name, mut f)
     } else {
         false
     }

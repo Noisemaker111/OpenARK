@@ -1,0 +1,48 @@
+/// Live typed dispatch table for Lifter v8 `blood_ark_client_sound_calls` functions.
+namespace blood_ark_client_sound_calls
+
+priv fn sound_calls_v8_dispatch_0(sym: str, scalar_arg: u64, flag_arg: bool, f_arg: f32, i_arg: i32, mut heard: blood_ark_client_core.Heard) -> Option<u64> {
+    match sym {
+        "AShooterCharacter::OnRep_CurrentWeapon" => { let a0: blood_ark_client_core.Nl_AShooterCharacter = blood_ark_client_core.Nl_AShooterCharacter {}; a_shooter_character_on_rep_current_weapon(a0, mut heard); .Some(1u64) },
+        "APlayerState::OnRep_UniqueId" => { let a0: blood_ark_client_core.Nl_APlayerState = blood_ark_client_core.Nl_APlayerState {}; let a1: blood_ark_client_core.Nl_UWorld = blood_ark_client_core.Nl_UWorld {}; a_player_state_on_rep_unique_id(a0, a1, mut heard); .Some(1u64) },
+        "APrimalWheeledVehicleCharacter::GetEngineRotationSpeed" => { let a0: blood_ark_client_core.Nl_APrimalWheeledVehicleCharacter = blood_ark_client_core.Nl_APrimalWheeledVehicleCharacter {}; let a1: blood_ark_client_core.Nl_UWheeledVehicleMovementComponent = blood_ark_client_core.Nl_UWheeledVehicleMovementComponent {}; let a2: blood_ark_client_core.Nl_Physx_PxVehicleDrive = blood_ark_client_core.Nl_Physx_PxVehicleDrive {}; .Some(std.f32.to_bits(a_primal_wheeled_vehicle_character_get_engine_rotation_speed(a0, a1, a2, mut heard)).to_u64()) },
+        "FAsyncTask<FAsyncAudioDecompressWorker>::Start" => { let a0: blood_ark_client_core.Nl_FAsyncTask_FAsyncAudioDecompressWorker = blood_ark_client_core.Nl_FAsyncTask_FAsyncAudioDecompressWorker {}; f_async_task_f_async_audio_decompress_worker_start(mut a0, scalar_arg, scalar_arg, mut heard); .Some(1u64) },
+        "FAudioDevice::ClearSoundMixModifiers" => { let a0: blood_ark_client_core.Nl_FAudioDevice = blood_ark_client_core.Nl_FAudioDevice {}; f_audio_device_clear_sound_mix_modifiers(a0, heard); .Some(1u64) },
+        "APrimalShip::OnRep_LightState" => { let a0: blood_ark_client_core.Nl_APrimalShip = blood_ark_client_core.Nl_APrimalShip {}; let a1: blood_ark_client_core.Nl_USpotLightComponent = blood_ark_client_core.Nl_USpotLightComponent {}; let a2: blood_ark_client_core.Nl_USpotLightComponent = blood_ark_client_core.Nl_USpotLightComponent {}; let a3: blood_ark_client_core.Nl_USpotLightComponent = blood_ark_client_core.Nl_USpotLightComponent {}; let a4: blood_ark_client_core.Nl_USpotLightComponent = blood_ark_client_core.Nl_USpotLightComponent {}; a_primal_ship_on_rep_light_state(a0, mut a1, mut a2, mut a3, mut a4, mut heard); .Some(1u64) },
+        "APrimalShip::OnRep_ShieldState" => { let a0: blood_ark_client_core.Nl_APrimalShip = blood_ark_client_core.Nl_APrimalShip {}; let a1: blood_ark_client_core.Nl_USkeletalMeshComponent = blood_ark_client_core.Nl_USkeletalMeshComponent {}; let a2: blood_ark_client_core.Nl_USkeletalMeshComponent = blood_ark_client_core.Nl_USkeletalMeshComponent {}; a_primal_ship_on_rep_shield_state(a0, mut a1, mut a2, mut heard); .Some(1u64) },
+        "APrimalStructure::OnRep_StructureColors" => { let a0: blood_ark_client_core.Nl_APrimalStructure = blood_ark_client_core.Nl_APrimalStructure {}; let a1: blood_ark_client_core.Nl_UWorld = blood_ark_client_core.Nl_UWorld {}; let a2: blood_ark_client_core.Nl_UStaticMeshComponent = blood_ark_client_core.Nl_UStaticMeshComponent {}; a_primal_structure_on_rep_structure_colors(mut a0, a1, a2, mut heard); .Some(1u64) },
+        "APrimalStructureItemContainer_CropPlot_VisualItems::OnRep_HasItems" => { let a0: blood_ark_client_core.Nl_APrimalStructureItemContainer_CropPlot_VisualItems = blood_ark_client_core.Nl_APrimalStructureItemContainer_CropPlot_VisualItems {}; let a1: blood_ark_client_core.Nl_UWorld = blood_ark_client_core.Nl_UWorld {}; a_primal_structure_item_container_crop_plot_visual_items_on_rep_has_items(mut a0, a1, mut heard); .Some(1u64) },
+        "APrimalStructureItemContainer_VisualItems::OnRep_HasItems" => { let a0: blood_ark_client_core.Nl_APrimalStructureItemContainer_VisualItems = blood_ark_client_core.Nl_APrimalStructureItemContainer_VisualItems {}; let a1: blood_ark_client_core.Nl_UWorld = blood_ark_client_core.Nl_UWorld {}; a_primal_structure_item_container_visual_items_on_rep_has_items(mut a0, a1, mut heard); .Some(1u64) },
+        "APrimalStructureSign::OnRep_SignText" => { let a0: blood_ark_client_core.Nl_APrimalStructureSign = blood_ark_client_core.Nl_APrimalStructureSign {}; let a1: blood_ark_client_core.Nl_Wchar_t = blood_ark_client_core.Nl_Wchar_t {}; let a2: blood_ark_client_core.Nl_Wchar_t = blood_ark_client_core.Nl_Wchar_t {}; let a3: blood_ark_client_core.Nl_FString = blood_ark_client_core.Nl_FString {}; let a4: blood_ark_client_core.Nl_UTextRenderComponent = blood_ark_client_core.Nl_UTextRenderComponent {}; let a5: blood_ark_client_core.Nl_UWorld = blood_ark_client_core.Nl_UWorld {}; let a7: blood_ark_client_core.ArkProgram = blood_ark_client_core.ArkProgram {}; a_primal_structure_sign_on_rep_sign_text(a0, a1, a2, a3, a4, a5, scalar_arg, a7, mut heard); .Some(1u64) },
+        _ => .None,
+    }
+}
+
+/// True when `sym` is a live Lifter v8 function in `blood_ark_client_sound_calls`.
+pub fn sound_calls_v8_has(sym: str) -> bool {
+    if sound_calls_v8_has_0(sym) { return true }
+    false
+}
+
+priv fn sound_calls_v8_has_0(sym: str) -> bool {
+    match sym {
+        "AShooterCharacter::OnRep_CurrentWeapon" => true,
+        "APlayerState::OnRep_UniqueId" => true,
+        "APrimalWheeledVehicleCharacter::GetEngineRotationSpeed" => true,
+        "FAsyncTask<FAsyncAudioDecompressWorker>::Start" => true,
+        "FAudioDevice::ClearSoundMixModifiers" => true,
+        "APrimalShip::OnRep_LightState" => true,
+        "APrimalShip::OnRep_ShieldState" => true,
+        "APrimalStructure::OnRep_StructureColors" => true,
+        "APrimalStructureItemContainer_CropPlot_VisualItems::OnRep_HasItems" => true,
+        "APrimalStructureItemContainer_VisualItems::OnRep_HasItems" => true,
+        "APrimalStructureSign::OnRep_SignText" => true,
+        _ => false,
+    }
+}
+
+/// Dispatches a live Lifter v8 function in `blood_ark_client_sound_calls` by UE symbol name.
+pub fn sound_calls_v8_dispatch(sym: str, scalar_arg: u64, flag_arg: bool, f_arg: f32, i_arg: i32, mut heard: blood_ark_client_core.Heard) -> Option<u64> {
+    if sound_calls_v8_dispatch_0(sym, scalar_arg, flag_arg, f_arg, i_arg, mut heard) is .Some(v) { return .Some(v) }
+    .None
+}

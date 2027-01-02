@@ -1,0 +1,678 @@
+// Made by `stock-answers/native-lifter` (v8) from ARK's client ShooterGame.exe (part 0).
+// Do not edit: regenerate from native-lifter.
+namespace blood_ark_client_sound_calls
+
+/// @derived pure-blood AShooterCharacter::OnRep_CurrentWeapon
+pub fn a_shooter_character_on_rep_current_weapon(this: blood_ark_client_core.Nl_AShooterCharacter, mut heard: blood_ark_client_core.Heard) {
+    if heard.on { heard.call(">AShooterCharacter::SetCurrentWeapon(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(this.current_weapon)})") }
+}
+
+
+/// @derived pure-blood APlayerState::OnRep_UniqueId
+pub fn a_player_state_on_rep_unique_id(this: blood_ark_client_core.Nl_APlayerState, world: blood_ark_client_core.Nl_UWorld, mut heard: blood_ark_client_core.Heard) {
+    let (b1, b2) = ((world.net_mode == 3u8), (world.net_mode == 0u8))
+    let b3 = ((b1 || b2) && (this.unique_id_unique_net_id_object == 0u64))
+    if heard.on { heard.call(">APlayerState::RegisterPlayerWithSession(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${if false { "T" } else { "F" }})") }
+    if heard.on { heard.call(">APlayerState::UnregisterPlayerWithSession(${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
+    if heard.on { heard.call(">AActor::GetNetMode(${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
+    if heard.on && ((b3 && ((world.net_mode != 3u8) && b2))) {
+        heard.call(">AActor::GetNetMode(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
+    }
+    if heard.on && (!b3) {
+        heard.call(">AActor::GetNetMode(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
+    }
+    if heard.on { heard.call(">AActor::GetNetMode(${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
+    if heard.on { heard.call(">AActor::GetWorld(${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
+}
+
+
+/// @derived pure-blood APrimalWheeledVehicleCharacter::GetEngineRotationSpeed
+pub fn a_primal_wheeled_vehicle_character_get_engine_rotation_speed(this: blood_ark_client_core.Nl_APrimalWheeledVehicleCharacter, n1_0: blood_ark_client_core.Nl_UWheeledVehicleMovementComponent, n13_1: blood_ark_client_core.Nl_Physx_PxVehicleDrive, mut heard: blood_ark_client_core.Heard) -> f32 {
+    let round0_6: u64 = 0u64
+    let (b1, b2, b3, b4) = (((this.vehicle_movement_object == 0u64) || (this.vehicle_movement_object == 3u64)), (n1_0.p_vehicle_drive == 0u64), (n1_0.p_vehicle == 0u64), (n1_0.wheel_setups_count == 0i32))
+    let (b5, b6) = ((b2 && (n1_0.p_vehicle != 0u64)), !b1)
+    let v7 = (if ((b2 && b3) || (b5 && b4)) { 0u32 } else { (if (b5 && (n1_0.wheel_setups_count != 0i32)) { std.f32.to_bits(((if ((n1_0.wheel_setups_count.to_u32() & 0x80000000u32) != 0u32) { std.f32.from_bits(0x0u32) } else { std.f32.from_bits(round0_6.to_u32()) }) / n1_0.wheel_setups_count.to_f32())) } else { std.f32.to_bits((n13_1.m_drive_dyn_data_m_enginespeed.to_f64() * std.f64.from_bits(0x4023193dd97f62b7u64)).to_f32()) }) })
+    let v8 = std.f32.to_bits(std.f32.from_bits(std.f32.to_bits(std.f32.from_bits(v7)) & 0x7fffffffu32))
+    if heard.on && (b6) {
+        heard.call(">UWheeledVehicleMovementComponent::GetEngineRotationSpeed(${heard.thing(this.vehicle_movement_object)})")
+    }
+    if heard.on && (b6) {
+        heard.call(">MSVCR120%21fabsf(${heard.f32(std.f32.from_bits(v7))})")
+    }
+    (if b1 { std.f32.from_bits(0x0u32) } else { std.f32.from_bits(v8) })
+}
+
+
+/// @derived pure-blood FAsyncTask<FAsyncAudioDecompressWorker>::Start
+pub fn f_async_task_f_async_audio_decompress_worker_start(mut this: blood_ark_client_core.Nl_FAsyncTask_FAsyncAudioDecompressWorker, arg1: u64, arg2: u64, mut heard: blood_ark_client_core.Heard) {
+    if heard.on { heard.call(">FAsyncTask<FAsyncAudioDecompressWorker%3e::CheckIdle(${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
+    if heard.on { heard.call(">FGenericPlatformProcess::ReturnSynchEventToPool(${heard.thing(this.done_event)})") }
+    if heard.on { heard.call(">FAsyncAudioDecompressWorker::DoWork(${heard.thing(blood_ark_client_core.ark_place(1, 8))})") }
+    this.done_event = 0u64
+    this.queued_pool = (if (arg1.to_u8() == 0u8) { arg2 } else { 0u64 })
+}
+
+
+/// @derived pure-blood FAudioDevice::ClearSoundMixModifiers
+pub fn f_audio_device_clear_sound_mix_modifiers(this: blood_ark_client_core.Nl_FAudioDevice, heard: blood_ark_client_core.Heard) {
+}
+
+
+/// @derived pure-blood APrimalShip::OnRep_LightState
+pub fn a_primal_ship_on_rep_light_state(this: blood_ark_client_core.Nl_APrimalShip, mut n1_0: blood_ark_client_core.Nl_USpotLightComponent, mut n1_37: blood_ark_client_core.Nl_USpotLightComponent, mut n1_73: blood_ark_client_core.Nl_USpotLightComponent, mut n1_109: blood_ark_client_core.Nl_USpotLightComponent, mut heard: blood_ark_client_core.Heard) {
+    let (b1, b2, v3, v4, b5, v6, v7, v8, b9, b10, v11, v12, b13, v14, v15, v16, b17, b18, v19, v20, b21, v22, v23, v24, b25, v26, v27, b28, v29, v30, v31, b32) = ((this.ship_head_light_01_object == 0u64), (this.ship_head_light_01_object == 3u64), ((if n1_0.b_registered { 1u8 } else { 0u8 }) | ((if n1_0.b_render_state_dirty { 1u8 } else { 0u8 }) << 1u8) | ((if n1_0.b_render_transform_dirty { 1u8 } else { 0u8 }) << 2u8) | ((if n1_0.b_render_dynamic_data_dirty { 1u8 } else { 0u8 }) << 3u8) | ((if n1_0.b_auto_register { 1u8 } else { 0u8 }) << 4u8) | ((if n1_0.b_tick_in_editor { 1u8 } else { 0u8 }) << 5u8) | ((if n1_0.b_never_needs_render_update { 1u8 } else { 0u8 }) << 6u8) | ((if n1_0.b_allow_concurrent_tick { 1u8 } else { 0u8 }) << 7u8)), ((if n1_0.b_created_by_construction_script { 1u8 } else { 0u8 }) | ((if n1_0.b_auto_activate { 1u8 } else { 0u8 }) << 1u8) | ((if n1_0.b_is_active { 1u8 } else { 0u8 }) << 2u8) | ((if n1_0.b_wants_initialize_component { 1u8 } else { 0u8 }) << 3u8) | ((if n1_0.b_has_been_created { 1u8 } else { 0u8 }) << 4u8) | ((if n1_0.b_has_been_initialized { 1u8 } else { 0u8 }) << 5u8) | ((if n1_0.b_always_replicate_property_conditional { 1u8 } else { 0u8 }) << 6u8) | ((if n1_0.b_use_bp_on_component_tick { 1u8 } else { 0u8 }) << 7u8)), !n1_0.b_is_active, ((if n1_0.b_use_bp_on_component_destroyed { 1u8 } else { 0u8 }) | ((if n1_0.b_use_bp_on_component_created { 1u8 } else { 0u8 }) << 1u8) | ((if n1_0.b_only_initial_replication { 1u8 } else { 0u8 }) << 2u8)), ((if n1_0.b_requires_custom_location { 1u8 } else { 0u8 }) | ((if n1_0.b_absolute_location { 1u8 } else { 0u8 }) << 1u8) | ((if n1_0.b_allow_actor_update_callback { 1u8 } else { 0u8 }) << 2u8) | ((if n1_0.b_absolute_translation_deprecated { 1u8 } else { 0u8 }) << 3u8) | ((if n1_0.b_absolute_rotation { 1u8 } else { 0u8 }) << 4u8) | ((if n1_0.b_absolute_scale { 1u8 } else { 0u8 }) << 5u8) | ((if n1_0.b_visible { 1u8 } else { 0u8 }) << 6u8) | ((if n1_0.b_hidden_in_game { 1u8 } else { 0u8 }) << 7u8)), ((if n1_0.b_attached_sounds_force_high_priority { 1u8 } else { 0u8 }) | ((if n1_0.b_should_update_physics_volume { 1u8 } else { 0u8 }) << 1u8) | ((if n1_0.b_update_child_overlaps { 1u8 } else { 0u8 }) << 2u8) | ((if n1_0.b_bounds_change_triggers_streaming_data_rebuild { 1u8 } else { 0u8 }) << 3u8) | ((if n1_0.b_use_attach_parent_bound { 1u8 } else { 0u8 }) << 4u8) | ((if n1_0.b_world_to_component_updated { 1u8 } else { 0u8 }) << 5u8) | ((if n1_0.b_client_sync_always_update_physics_collision { 1u8 } else { 0u8 }) << 6u8) | ((if n1_0.b_ignore_parent_transform_update { 1u8 } else { 0u8 }) << 7u8)), (this.ship_head_light_02_object == 0u64), (this.ship_head_light_02_object == 3u64), ((if n1_37.b_registered { 1u8 } else { 0u8 }) | ((if n1_37.b_render_state_dirty { 1u8 } else { 0u8 }) << 1u8) | ((if n1_37.b_render_transform_dirty { 1u8 } else { 0u8 }) << 2u8) | ((if n1_37.b_render_dynamic_data_dirty { 1u8 } else { 0u8 }) << 3u8) | ((if n1_37.b_auto_register { 1u8 } else { 0u8 }) << 4u8) | ((if n1_37.b_tick_in_editor { 1u8 } else { 0u8 }) << 5u8) | ((if n1_37.b_never_needs_render_update { 1u8 } else { 0u8 }) << 6u8) | ((if n1_37.b_allow_concurrent_tick { 1u8 } else { 0u8 }) << 7u8)), ((if n1_37.b_created_by_construction_script { 1u8 } else { 0u8 }) | ((if n1_37.b_auto_activate { 1u8 } else { 0u8 }) << 1u8) | ((if n1_37.b_is_active { 1u8 } else { 0u8 }) << 2u8) | ((if n1_37.b_wants_initialize_component { 1u8 } else { 0u8 }) << 3u8) | ((if n1_37.b_has_been_created { 1u8 } else { 0u8 }) << 4u8) | ((if n1_37.b_has_been_initialized { 1u8 } else { 0u8 }) << 5u8) | ((if n1_37.b_always_replicate_property_conditional { 1u8 } else { 0u8 }) << 6u8) | ((if n1_37.b_use_bp_on_component_tick { 1u8 } else { 0u8 }) << 7u8)), !n1_37.b_is_active, ((if n1_37.b_use_bp_on_component_destroyed { 1u8 } else { 0u8 }) | ((if n1_37.b_use_bp_on_component_created { 1u8 } else { 0u8 }) << 1u8) | ((if n1_37.b_only_initial_replication { 1u8 } else { 0u8 }) << 2u8)), ((if n1_37.b_requires_custom_location { 1u8 } else { 0u8 }) | ((if n1_37.b_absolute_location { 1u8 } else { 0u8 }) << 1u8) | ((if n1_37.b_allow_actor_update_callback { 1u8 } else { 0u8 }) << 2u8) | ((if n1_37.b_absolute_translation_deprecated { 1u8 } else { 0u8 }) << 3u8) | ((if n1_37.b_absolute_rotation { 1u8 } else { 0u8 }) << 4u8) | ((if n1_37.b_absolute_scale { 1u8 } else { 0u8 }) << 5u8) | ((if n1_37.b_visible { 1u8 } else { 0u8 }) << 6u8) | ((if n1_37.b_hidden_in_game { 1u8 } else { 0u8 }) << 7u8)), ((if n1_37.b_attached_sounds_force_high_priority { 1u8 } else { 0u8 }) | ((if n1_37.b_should_update_physics_volume { 1u8 } else { 0u8 }) << 1u8) | ((if n1_37.b_update_child_overlaps { 1u8 } else { 0u8 }) << 2u8) | ((if n1_37.b_bounds_change_triggers_streaming_data_rebuild { 1u8 } else { 0u8 }) << 3u8) | ((if n1_37.b_use_attach_parent_bound { 1u8 } else { 0u8 }) << 4u8) | ((if n1_37.b_world_to_component_updated { 1u8 } else { 0u8 }) << 5u8) | ((if n1_37.b_client_sync_always_update_physics_collision { 1u8 } else { 0u8 }) << 6u8) | ((if n1_37.b_ignore_parent_transform_update { 1u8 } else { 0u8 }) << 7u8)), (this.ship_head_light_03_object == 0u64), (this.ship_head_light_03_object == 3u64), ((if n1_73.b_registered { 1u8 } else { 0u8 }) | ((if n1_73.b_render_state_dirty { 1u8 } else { 0u8 }) << 1u8) | ((if n1_73.b_render_transform_dirty { 1u8 } else { 0u8 }) << 2u8) | ((if n1_73.b_render_dynamic_data_dirty { 1u8 } else { 0u8 }) << 3u8) | ((if n1_73.b_auto_register { 1u8 } else { 0u8 }) << 4u8) | ((if n1_73.b_tick_in_editor { 1u8 } else { 0u8 }) << 5u8) | ((if n1_73.b_never_needs_render_update { 1u8 } else { 0u8 }) << 6u8) | ((if n1_73.b_allow_concurrent_tick { 1u8 } else { 0u8 }) << 7u8)), ((if n1_73.b_created_by_construction_script { 1u8 } else { 0u8 }) | ((if n1_73.b_auto_activate { 1u8 } else { 0u8 }) << 1u8) | ((if n1_73.b_is_active { 1u8 } else { 0u8 }) << 2u8) | ((if n1_73.b_wants_initialize_component { 1u8 } else { 0u8 }) << 3u8) | ((if n1_73.b_has_been_created { 1u8 } else { 0u8 }) << 4u8) | ((if n1_73.b_has_been_initialized { 1u8 } else { 0u8 }) << 5u8) | ((if n1_73.b_always_replicate_property_conditional { 1u8 } else { 0u8 }) << 6u8) | ((if n1_73.b_use_bp_on_component_tick { 1u8 } else { 0u8 }) << 7u8)), !n1_73.b_is_active, ((if n1_73.b_use_bp_on_component_destroyed { 1u8 } else { 0u8 }) | ((if n1_73.b_use_bp_on_component_created { 1u8 } else { 0u8 }) << 1u8) | ((if n1_73.b_only_initial_replication { 1u8 } else { 0u8 }) << 2u8)), ((if n1_73.b_requires_custom_location { 1u8 } else { 0u8 }) | ((if n1_73.b_absolute_location { 1u8 } else { 0u8 }) << 1u8) | ((if n1_73.b_allow_actor_update_callback { 1u8 } else { 0u8 }) << 2u8) | ((if n1_73.b_absolute_translation_deprecated { 1u8 } else { 0u8 }) << 3u8) | ((if n1_73.b_absolute_rotation { 1u8 } else { 0u8 }) << 4u8) | ((if n1_73.b_absolute_scale { 1u8 } else { 0u8 }) << 5u8) | ((if n1_73.b_visible { 1u8 } else { 0u8 }) << 6u8) | ((if n1_73.b_hidden_in_game { 1u8 } else { 0u8 }) << 7u8)), ((if n1_73.b_attached_sounds_force_high_priority { 1u8 } else { 0u8 }) | ((if n1_73.b_should_update_physics_volume { 1u8 } else { 0u8 }) << 1u8) | ((if n1_73.b_update_child_overlaps { 1u8 } else { 0u8 }) << 2u8) | ((if n1_73.b_bounds_change_triggers_streaming_data_rebuild { 1u8 } else { 0u8 }) << 3u8) | ((if n1_73.b_use_attach_parent_bound { 1u8 } else { 0u8 }) << 4u8) | ((if n1_73.b_world_to_component_updated { 1u8 } else { 0u8 }) << 5u8) | ((if n1_73.b_client_sync_always_update_physics_collision { 1u8 } else { 0u8 }) << 6u8) | ((if n1_73.b_ignore_parent_transform_update { 1u8 } else { 0u8 }) << 7u8)), (this.ship_head_light_04_object == 0u64), ((if n1_109.b_registered { 1u8 } else { 0u8 }) | ((if n1_109.b_render_state_dirty { 1u8 } else { 0u8 }) << 1u8) | ((if n1_109.b_render_transform_dirty { 1u8 } else { 0u8 }) << 2u8) | ((if n1_109.b_render_dynamic_data_dirty { 1u8 } else { 0u8 }) << 3u8) | ((if n1_109.b_auto_register { 1u8 } else { 0u8 }) << 4u8) | ((if n1_109.b_tick_in_editor { 1u8 } else { 0u8 }) << 5u8) | ((if n1_109.b_never_needs_render_update { 1u8 } else { 0u8 }) << 6u8) | ((if n1_109.b_allow_concurrent_tick { 1u8 } else { 0u8 }) << 7u8)), ((if n1_109.b_created_by_construction_script { 1u8 } else { 0u8 }) | ((if n1_109.b_auto_activate { 1u8 } else { 0u8 }) << 1u8) | ((if n1_109.b_is_active { 1u8 } else { 0u8 }) << 2u8) | ((if n1_109.b_wants_initialize_component { 1u8 } else { 0u8 }) << 3u8) | ((if n1_109.b_has_been_created { 1u8 } else { 0u8 }) << 4u8) | ((if n1_109.b_has_been_initialized { 1u8 } else { 0u8 }) << 5u8) | ((if n1_109.b_always_replicate_property_conditional { 1u8 } else { 0u8 }) << 6u8) | ((if n1_109.b_use_bp_on_component_tick { 1u8 } else { 0u8 }) << 7u8)), !n1_109.b_is_active, ((if n1_109.b_use_bp_on_component_destroyed { 1u8 } else { 0u8 }) | ((if n1_109.b_use_bp_on_component_created { 1u8 } else { 0u8 }) << 1u8) | ((if n1_109.b_only_initial_replication { 1u8 } else { 0u8 }) << 2u8)), ((if n1_109.b_requires_custom_location { 1u8 } else { 0u8 }) | ((if n1_109.b_absolute_location { 1u8 } else { 0u8 }) << 1u8) | ((if n1_109.b_allow_actor_update_callback { 1u8 } else { 0u8 }) << 2u8) | ((if n1_109.b_absolute_translation_deprecated { 1u8 } else { 0u8 }) << 3u8) | ((if n1_109.b_absolute_rotation { 1u8 } else { 0u8 }) << 4u8) | ((if n1_109.b_absolute_scale { 1u8 } else { 0u8 }) << 5u8) | ((if n1_109.b_visible { 1u8 } else { 0u8 }) << 6u8) | ((if n1_109.b_hidden_in_game { 1u8 } else { 0u8 }) << 7u8)), ((if n1_109.b_attached_sounds_force_high_priority { 1u8 } else { 0u8 }) | ((if n1_109.b_should_update_physics_volume { 1u8 } else { 0u8 }) << 1u8) | ((if n1_109.b_update_child_overlaps { 1u8 } else { 0u8 }) << 2u8) | ((if n1_109.b_bounds_change_triggers_streaming_data_rebuild { 1u8 } else { 0u8 }) << 3u8) | ((if n1_109.b_use_attach_parent_bound { 1u8 } else { 0u8 }) << 4u8) | ((if n1_109.b_world_to_component_updated { 1u8 } else { 0u8 }) << 5u8) | ((if n1_109.b_client_sync_always_update_physics_collision { 1u8 } else { 0u8 }) << 6u8) | ((if n1_109.b_ignore_parent_transform_update { 1u8 } else { 0u8 }) << 7u8)), !this.b_cur_light_state)
+    let (b33, b34, b35, b36, b37, b38, b39, b40, b41, b42, b43, b44, b45, b46, b47, b48, b49, b50, b51, b52, b53, b54, b55, b56, b57, b58, b59, b60, b61, b62, b63, b64, b65, b66, b67, b68, b69, b70, b71, b72) = ((b1 || b2), ((v3 & 0x1u8) != 0u8), ((v3 & 0x2u8) != 0u8), ((v3 & 0x4u8) != 0u8), ((v3 & 0x8u8) != 0u8), ((v3 & 0x10u8) != 0u8), ((v3 & 0x20u8) != 0u8), ((v3 & 0x40u8) != 0u8), ((v3 & 0x80u8) != 0u8), ((v4 & 0x1u8) != 0u8), ((v4 & 0x2u8) != 0u8), ((v4 & 0x4u8) != 0u8), ((v4 & 0x8u8) != 0u8), ((v4 & 0x10u8) != 0u8), ((v4 & 0x20u8) != 0u8), ((v4 & 0x40u8) != 0u8), ((v4 & 0x80u8) != 0u8), ((v6 & 0x1u8) != 0u8), ((v6 & 0x2u8) != 0u8), ((v6 & 0x4u8) != 0u8), ((v11 & 0x1u8) != 0u8), ((v11 & 0x2u8) != 0u8), ((v11 & 0x4u8) != 0u8), ((v11 & 0x8u8) != 0u8), ((v11 & 0x10u8) != 0u8), ((v11 & 0x20u8) != 0u8), ((v11 & 0x40u8) != 0u8), ((v11 & 0x80u8) != 0u8), ((v12 & 0x1u8) != 0u8), ((v12 & 0x2u8) != 0u8), ((v12 & 0x4u8) != 0u8), ((v12 & 0x8u8) != 0u8), ((v12 & 0x10u8) != 0u8), ((v12 & 0x20u8) != 0u8), ((v12 & 0x40u8) != 0u8), ((v12 & 0x80u8) != 0u8), ((v14 & 0x1u8) != 0u8), ((v14 & 0x2u8) != 0u8), ((v14 & 0x4u8) != 0u8), ((v19 & 0x1u8) != 0u8))
+    let (b73, b74, b75, b76, b77, b78, b79, b80, b81, b82, b83, b84, b85, b86, b87, b88, b89, b90, b91, b92, b93, b94, b95, b96, b97, b98, b99, b100, b101, b102, b103, b104, b105, b106, b107, b108, b109) = (((v19 & 0x2u8) != 0u8), ((v19 & 0x4u8) != 0u8), ((v19 & 0x8u8) != 0u8), ((v19 & 0x10u8) != 0u8), ((v19 & 0x20u8) != 0u8), ((v19 & 0x40u8) != 0u8), ((v19 & 0x80u8) != 0u8), ((v20 & 0x1u8) != 0u8), ((v20 & 0x2u8) != 0u8), ((v20 & 0x4u8) != 0u8), ((v20 & 0x8u8) != 0u8), ((v20 & 0x10u8) != 0u8), ((v20 & 0x20u8) != 0u8), ((v20 & 0x40u8) != 0u8), ((v20 & 0x80u8) != 0u8), ((v22 & 0x1u8) != 0u8), ((v22 & 0x2u8) != 0u8), ((v22 & 0x4u8) != 0u8), ((v26 & 0x1u8) != 0u8), ((v26 & 0x2u8) != 0u8), ((v26 & 0x4u8) != 0u8), ((v26 & 0x8u8) != 0u8), ((v26 & 0x10u8) != 0u8), ((v26 & 0x20u8) != 0u8), ((v26 & 0x40u8) != 0u8), ((v26 & 0x80u8) != 0u8), ((v27 & 0x1u8) != 0u8), ((v27 & 0x2u8) != 0u8), ((v27 & 0x4u8) != 0u8), ((v27 & 0x8u8) != 0u8), ((v27 & 0x10u8) != 0u8), ((v27 & 0x20u8) != 0u8), ((v27 & 0x40u8) != 0u8), ((v27 & 0x80u8) != 0u8), ((v29 & 0x1u8) != 0u8), ((v29 & 0x2u8) != 0u8), ((v29 & 0x4u8) != 0u8))
+    let (b110, b111) = ((((this.ship_head_light_01_object != 0u64) && (this.ship_head_light_01_object != 3u64)) || b33), !b33)
+    let (b112, b113, b114) = ((b110 && (this.ship_head_light_02_object != 0u64)), (b111 && b32), (b111 && this.b_cur_light_state))
+    let (b115, b116) = ((b112 && b10), (b112 && (this.ship_head_light_02_object != 3u64)))
+    let b117 = ((b110 && b9) || b115)
+    let (b118, b119, b120, b121, b122, b123, b124, b125, b126, b127, b128, b129, b130, b131, b132, b133, b134, b135, b136, b137, b138, b139, b140, b141, b142, b143, b144, b145, b146, b147, b148, b149, b150, b151, b152, b153, b154) = ((if b117 { b53 } else { (if this.b_cur_light_state { (if n1_37.b_is_active { b53 } else { n1_37.b_registered }) } else { (if n1_37.b_is_active { n1_37.b_registered } else { b53 }) }) }), (if b117 { b54 } else { (if this.b_cur_light_state { (if n1_37.b_is_active { b54 } else { n1_37.b_render_state_dirty }) } else { (if n1_37.b_is_active { n1_37.b_render_state_dirty } else { b54 }) }) }), (if b117 { b55 } else { (if this.b_cur_light_state { (if n1_37.b_is_active { b55 } else { n1_37.b_render_transform_dirty }) } else { (if n1_37.b_is_active { n1_37.b_render_transform_dirty } else { b55 }) }) }), (if b117 { b56 } else { (if this.b_cur_light_state { (if n1_37.b_is_active { b56 } else { n1_37.b_render_dynamic_data_dirty }) } else { (if n1_37.b_is_active { n1_37.b_render_dynamic_data_dirty } else { b56 }) }) }), (if b117 { b57 } else { (if this.b_cur_light_state { (if n1_37.b_is_active { b57 } else { n1_37.b_auto_register }) } else { (if n1_37.b_is_active { n1_37.b_auto_register } else { b57 }) }) }), (if b117 { b58 } else { (if this.b_cur_light_state { (if n1_37.b_is_active { b58 } else { n1_37.b_tick_in_editor }) } else { (if n1_37.b_is_active { n1_37.b_tick_in_editor } else { b58 }) }) }), (if b117 { b59 } else { (if this.b_cur_light_state { (if n1_37.b_is_active { b59 } else { n1_37.b_never_needs_render_update }) } else { (if n1_37.b_is_active { n1_37.b_never_needs_render_update } else { b59 }) }) }), (if b117 { b60 } else { (if this.b_cur_light_state { (if n1_37.b_is_active { b60 } else { n1_37.b_allow_concurrent_tick }) } else { (if n1_37.b_is_active { n1_37.b_allow_concurrent_tick } else { b60 }) }) }), (if b117 { b61 } else { (if this.b_cur_light_state { (if n1_37.b_is_active { b61 } else { n1_37.b_created_by_construction_script }) } else { (if n1_37.b_is_active { n1_37.b_created_by_construction_script } else { b61 }) }) }), (if b117 { b62 } else { (if this.b_cur_light_state { (if n1_37.b_is_active { b62 } else { n1_37.b_auto_activate }) } else { (if n1_37.b_is_active { n1_37.b_auto_activate } else { b62 }) }) }), (if b117 { b63 } else { (if this.b_cur_light_state { (b13 || b63) } else { (b13 && b63) }) }), (if b117 { b64 } else { (if this.b_cur_light_state { (if n1_37.b_is_active { b64 } else { n1_37.b_wants_initialize_component }) } else { (if n1_37.b_is_active { n1_37.b_wants_initialize_component } else { b64 }) }) }), (if b117 { b65 } else { (if this.b_cur_light_state { (if n1_37.b_is_active { b65 } else { n1_37.b_has_been_created }) } else { (if n1_37.b_is_active { n1_37.b_has_been_created } else { b65 }) }) }), (if b117 { b66 } else { (if this.b_cur_light_state { (if n1_37.b_is_active { b66 } else { n1_37.b_has_been_initialized }) } else { (if n1_37.b_is_active { n1_37.b_has_been_initialized } else { b66 }) }) }), (if b117 { b67 } else { (if this.b_cur_light_state { (if n1_37.b_is_active { b67 } else { n1_37.b_always_replicate_property_conditional }) } else { (if n1_37.b_is_active { n1_37.b_always_replicate_property_conditional } else { b67 }) }) }), (if b117 { b68 } else { (if this.b_cur_light_state { (if n1_37.b_is_active { b68 } else { n1_37.b_use_bp_on_component_tick }) } else { (if n1_37.b_is_active { n1_37.b_use_bp_on_component_tick } else { b68 }) }) }), (if b117 { b69 } else { (if this.b_cur_light_state { (if n1_37.b_is_active { b69 } else { n1_37.b_use_bp_on_component_destroyed }) } else { (if n1_37.b_is_active { n1_37.b_use_bp_on_component_destroyed } else { b69 }) }) }), (if b117 { b70 } else { (if this.b_cur_light_state { (if n1_37.b_is_active { b70 } else { n1_37.b_use_bp_on_component_created }) } else { (if n1_37.b_is_active { n1_37.b_use_bp_on_component_created } else { b70 }) }) }), (if b117 { b71 } else { (if this.b_cur_light_state { (if n1_37.b_is_active { b71 } else { n1_37.b_only_initial_replication }) } else { (if n1_37.b_is_active { n1_37.b_only_initial_replication } else { b71 }) }) }), (if b117 { ((v15 & 0x1u8) != 0u8) } else { n1_37.b_requires_custom_location }), (if b117 { ((v15 & 0x2u8) != 0u8) } else { n1_37.b_absolute_location }), (if b117 { ((v15 & 0x4u8) != 0u8) } else { n1_37.b_allow_actor_update_callback }), (if b117 { ((v15 & 0x8u8) != 0u8) } else { n1_37.b_absolute_translation_deprecated }), (if b117 { ((v15 & 0x10u8) != 0u8) } else { n1_37.b_absolute_rotation }), (if b117 { ((v15 & 0x20u8) != 0u8) } else { n1_37.b_absolute_scale }), (if b117 { ((v15 & 0x40u8) != 0u8) } else { this.b_cur_light_state }), (if b117 { ((v15 & 0x80u8) != 0u8) } else { n1_37.b_hidden_in_game }), (if b117 { ((v16 & 0x1u8) != 0u8) } else { n1_37.b_attached_sounds_force_high_priority }), (if b117 { ((v16 & 0x2u8) != 0u8) } else { n1_37.b_should_update_physics_volume }), (if b117 { ((v16 & 0x4u8) != 0u8) } else { n1_37.b_update_child_overlaps }), (if b117 { ((v16 & 0x8u8) != 0u8) } else { n1_37.b_bounds_change_triggers_streaming_data_rebuild }), (if b117 { ((v16 & 0x10u8) != 0u8) } else { n1_37.b_use_attach_parent_bound }), (if b117 { ((v16 & 0x20u8) != 0u8) } else { n1_37.b_world_to_component_updated }), (if b117 { ((v16 & 0x40u8) != 0u8) } else { n1_37.b_client_sync_always_update_physics_collision }), (if b117 { ((v16 & 0x80u8) != 0u8) } else { n1_37.b_ignore_parent_transform_update }), (b116 || b117), !b117)
+    let (b155, b156, b157, b158, b159, b160) = ((b153 && b17), (b153 && (this.ship_head_light_03_object != 0u64)), (b154 && b32), (b154 && (b32 && n1_37.b_is_active)), (b154 && this.b_cur_light_state), (b154 && (this.b_cur_light_state && b13)))
+    let (b161, b162) = ((b156 && b18), (b156 && (this.ship_head_light_03_object != 3u64)))
+    let b163 = (b155 || b161)
+    let (b164, b165, b166, b167, b168, b169, b170, b171, b172, b173, b174, b175, b176, b177, b178, b179, b180, b181, b182, b183, b184, b185, b186, b187, b188, b189, b190, b191, b192, b193, b194, b195, b196, b197, b198, b199, b200) = ((if b163 { b72 } else { (if this.b_cur_light_state { (if n1_73.b_is_active { b72 } else { n1_73.b_registered }) } else { (if n1_73.b_is_active { n1_73.b_registered } else { b72 }) }) }), (if b163 { b73 } else { (if this.b_cur_light_state { (if n1_73.b_is_active { b73 } else { n1_73.b_render_state_dirty }) } else { (if n1_73.b_is_active { n1_73.b_render_state_dirty } else { b73 }) }) }), (if b163 { b74 } else { (if this.b_cur_light_state { (if n1_73.b_is_active { b74 } else { n1_73.b_render_transform_dirty }) } else { (if n1_73.b_is_active { n1_73.b_render_transform_dirty } else { b74 }) }) }), (if b163 { b75 } else { (if this.b_cur_light_state { (if n1_73.b_is_active { b75 } else { n1_73.b_render_dynamic_data_dirty }) } else { (if n1_73.b_is_active { n1_73.b_render_dynamic_data_dirty } else { b75 }) }) }), (if b163 { b76 } else { (if this.b_cur_light_state { (if n1_73.b_is_active { b76 } else { n1_73.b_auto_register }) } else { (if n1_73.b_is_active { n1_73.b_auto_register } else { b76 }) }) }), (if b163 { b77 } else { (if this.b_cur_light_state { (if n1_73.b_is_active { b77 } else { n1_73.b_tick_in_editor }) } else { (if n1_73.b_is_active { n1_73.b_tick_in_editor } else { b77 }) }) }), (if b163 { b78 } else { (if this.b_cur_light_state { (if n1_73.b_is_active { b78 } else { n1_73.b_never_needs_render_update }) } else { (if n1_73.b_is_active { n1_73.b_never_needs_render_update } else { b78 }) }) }), (if b163 { b79 } else { (if this.b_cur_light_state { (if n1_73.b_is_active { b79 } else { n1_73.b_allow_concurrent_tick }) } else { (if n1_73.b_is_active { n1_73.b_allow_concurrent_tick } else { b79 }) }) }), (if b163 { b80 } else { (if this.b_cur_light_state { (if n1_73.b_is_active { b80 } else { n1_73.b_created_by_construction_script }) } else { (if n1_73.b_is_active { n1_73.b_created_by_construction_script } else { b80 }) }) }), (if b163 { b81 } else { (if this.b_cur_light_state { (if n1_73.b_is_active { b81 } else { n1_73.b_auto_activate }) } else { (if n1_73.b_is_active { n1_73.b_auto_activate } else { b81 }) }) }), (if b163 { b82 } else { (if this.b_cur_light_state { (b21 || b82) } else { (b21 && b82) }) }), (if b163 { b83 } else { (if this.b_cur_light_state { (if n1_73.b_is_active { b83 } else { n1_73.b_wants_initialize_component }) } else { (if n1_73.b_is_active { n1_73.b_wants_initialize_component } else { b83 }) }) }), (if b163 { b84 } else { (if this.b_cur_light_state { (if n1_73.b_is_active { b84 } else { n1_73.b_has_been_created }) } else { (if n1_73.b_is_active { n1_73.b_has_been_created } else { b84 }) }) }), (if b163 { b85 } else { (if this.b_cur_light_state { (if n1_73.b_is_active { b85 } else { n1_73.b_has_been_initialized }) } else { (if n1_73.b_is_active { n1_73.b_has_been_initialized } else { b85 }) }) }), (if b163 { b86 } else { (if this.b_cur_light_state { (if n1_73.b_is_active { b86 } else { n1_73.b_always_replicate_property_conditional }) } else { (if n1_73.b_is_active { n1_73.b_always_replicate_property_conditional } else { b86 }) }) }), (if b163 { b87 } else { (if this.b_cur_light_state { (if n1_73.b_is_active { b87 } else { n1_73.b_use_bp_on_component_tick }) } else { (if n1_73.b_is_active { n1_73.b_use_bp_on_component_tick } else { b87 }) }) }), (if b163 { b88 } else { (if this.b_cur_light_state { (if n1_73.b_is_active { b88 } else { n1_73.b_use_bp_on_component_destroyed }) } else { (if n1_73.b_is_active { n1_73.b_use_bp_on_component_destroyed } else { b88 }) }) }), (if b163 { b89 } else { (if this.b_cur_light_state { (if n1_73.b_is_active { b89 } else { n1_73.b_use_bp_on_component_created }) } else { (if n1_73.b_is_active { n1_73.b_use_bp_on_component_created } else { b89 }) }) }), (if b163 { b90 } else { (if this.b_cur_light_state { (if n1_73.b_is_active { b90 } else { n1_73.b_only_initial_replication }) } else { (if n1_73.b_is_active { n1_73.b_only_initial_replication } else { b90 }) }) }), (if b163 { ((v23 & 0x1u8) != 0u8) } else { n1_73.b_requires_custom_location }), (if b163 { ((v23 & 0x2u8) != 0u8) } else { n1_73.b_absolute_location }), (if b163 { ((v23 & 0x4u8) != 0u8) } else { n1_73.b_allow_actor_update_callback }), (if b163 { ((v23 & 0x8u8) != 0u8) } else { n1_73.b_absolute_translation_deprecated }), (if b163 { ((v23 & 0x10u8) != 0u8) } else { n1_73.b_absolute_rotation }), (if b163 { ((v23 & 0x20u8) != 0u8) } else { n1_73.b_absolute_scale }), (if b163 { ((v23 & 0x40u8) != 0u8) } else { this.b_cur_light_state }), (if b163 { ((v23 & 0x80u8) != 0u8) } else { n1_73.b_hidden_in_game }), (if b163 { ((v24 & 0x1u8) != 0u8) } else { n1_73.b_attached_sounds_force_high_priority }), (if b163 { ((v24 & 0x2u8) != 0u8) } else { n1_73.b_should_update_physics_volume }), (if b163 { ((v24 & 0x4u8) != 0u8) } else { n1_73.b_update_child_overlaps }), (if b163 { ((v24 & 0x8u8) != 0u8) } else { n1_73.b_bounds_change_triggers_streaming_data_rebuild }), (if b163 { ((v24 & 0x10u8) != 0u8) } else { n1_73.b_use_attach_parent_bound }), (if b163 { ((v24 & 0x20u8) != 0u8) } else { n1_73.b_world_to_component_updated }), (if b163 { ((v24 & 0x40u8) != 0u8) } else { n1_73.b_client_sync_always_update_physics_collision }), (if b163 { ((v24 & 0x80u8) != 0u8) } else { n1_73.b_ignore_parent_transform_update }), (b162 || b163), !b163)
+    let (b201, b202, b203, b204, b205, b206) = ((b199 && b25), (b199 && (this.ship_head_light_04_object != 0u64)), (b200 && b32), (b200 && (b32 && n1_73.b_is_active)), (b200 && this.b_cur_light_state), (b200 && (this.b_cur_light_state && b21)))
+    let b207 = (b202 && (this.ship_head_light_04_object == 3u64))
+    let b208 = (b201 || b207)
+    let (b209, b210, b211, b212, b213, b214, b215, b216, b217, b218, b219, b220, b221, b222, b223, b224, b225, b226, b227, b228, b229, b230, b231, b232, b233, b234, b235, b236, b237, b238, b239, b240, b241, b242, b243, b244) = ((if b208 { b91 } else { (if this.b_cur_light_state { (if n1_109.b_is_active { b91 } else { n1_109.b_registered }) } else { (if n1_109.b_is_active { n1_109.b_registered } else { b91 }) }) }), (if b208 { b92 } else { (if this.b_cur_light_state { (if n1_109.b_is_active { b92 } else { n1_109.b_render_state_dirty }) } else { (if n1_109.b_is_active { n1_109.b_render_state_dirty } else { b92 }) }) }), (if b208 { b93 } else { (if this.b_cur_light_state { (if n1_109.b_is_active { b93 } else { n1_109.b_render_transform_dirty }) } else { (if n1_109.b_is_active { n1_109.b_render_transform_dirty } else { b93 }) }) }), (if b208 { b94 } else { (if this.b_cur_light_state { (if n1_109.b_is_active { b94 } else { n1_109.b_render_dynamic_data_dirty }) } else { (if n1_109.b_is_active { n1_109.b_render_dynamic_data_dirty } else { b94 }) }) }), (if b208 { b95 } else { (if this.b_cur_light_state { (if n1_109.b_is_active { b95 } else { n1_109.b_auto_register }) } else { (if n1_109.b_is_active { n1_109.b_auto_register } else { b95 }) }) }), (if b208 { b96 } else { (if this.b_cur_light_state { (if n1_109.b_is_active { b96 } else { n1_109.b_tick_in_editor }) } else { (if n1_109.b_is_active { n1_109.b_tick_in_editor } else { b96 }) }) }), (if b208 { b97 } else { (if this.b_cur_light_state { (if n1_109.b_is_active { b97 } else { n1_109.b_never_needs_render_update }) } else { (if n1_109.b_is_active { n1_109.b_never_needs_render_update } else { b97 }) }) }), (if b208 { b98 } else { (if this.b_cur_light_state { (if n1_109.b_is_active { b98 } else { n1_109.b_allow_concurrent_tick }) } else { (if n1_109.b_is_active { n1_109.b_allow_concurrent_tick } else { b98 }) }) }), (if b208 { b99 } else { (if this.b_cur_light_state { (if n1_109.b_is_active { b99 } else { n1_109.b_created_by_construction_script }) } else { (if n1_109.b_is_active { n1_109.b_created_by_construction_script } else { b99 }) }) }), (if b208 { b100 } else { (if this.b_cur_light_state { (if n1_109.b_is_active { b100 } else { n1_109.b_auto_activate }) } else { (if n1_109.b_is_active { n1_109.b_auto_activate } else { b100 }) }) }), (if b208 { b101 } else { (if this.b_cur_light_state { (b28 || b101) } else { (b28 && b101) }) }), (if b208 { b102 } else { (if this.b_cur_light_state { (if n1_109.b_is_active { b102 } else { n1_109.b_wants_initialize_component }) } else { (if n1_109.b_is_active { n1_109.b_wants_initialize_component } else { b102 }) }) }), (if b208 { b103 } else { (if this.b_cur_light_state { (if n1_109.b_is_active { b103 } else { n1_109.b_has_been_created }) } else { (if n1_109.b_is_active { n1_109.b_has_been_created } else { b103 }) }) }), (if b208 { b104 } else { (if this.b_cur_light_state { (if n1_109.b_is_active { b104 } else { n1_109.b_has_been_initialized }) } else { (if n1_109.b_is_active { n1_109.b_has_been_initialized } else { b104 }) }) }), (if b208 { b105 } else { (if this.b_cur_light_state { (if n1_109.b_is_active { b105 } else { n1_109.b_always_replicate_property_conditional }) } else { (if n1_109.b_is_active { n1_109.b_always_replicate_property_conditional } else { b105 }) }) }), (if b208 { b106 } else { (if this.b_cur_light_state { (if n1_109.b_is_active { b106 } else { n1_109.b_use_bp_on_component_tick }) } else { (if n1_109.b_is_active { n1_109.b_use_bp_on_component_tick } else { b106 }) }) }), (if b208 { b107 } else { (if this.b_cur_light_state { (if n1_109.b_is_active { b107 } else { n1_109.b_use_bp_on_component_destroyed }) } else { (if n1_109.b_is_active { n1_109.b_use_bp_on_component_destroyed } else { b107 }) }) }), (if b208 { b108 } else { (if this.b_cur_light_state { (if n1_109.b_is_active { b108 } else { n1_109.b_use_bp_on_component_created }) } else { (if n1_109.b_is_active { n1_109.b_use_bp_on_component_created } else { b108 }) }) }), (if b208 { b109 } else { (if this.b_cur_light_state { (if n1_109.b_is_active { b109 } else { n1_109.b_only_initial_replication }) } else { (if n1_109.b_is_active { n1_109.b_only_initial_replication } else { b109 }) }) }), (if b208 { ((v30 & 0x1u8) != 0u8) } else { n1_109.b_requires_custom_location }), (if b208 { ((v30 & 0x2u8) != 0u8) } else { n1_109.b_absolute_location }), (if b208 { ((v30 & 0x4u8) != 0u8) } else { n1_109.b_allow_actor_update_callback }), (if b208 { ((v30 & 0x8u8) != 0u8) } else { n1_109.b_absolute_translation_deprecated }), (if b208 { ((v30 & 0x10u8) != 0u8) } else { n1_109.b_absolute_rotation }), (if b208 { ((v30 & 0x20u8) != 0u8) } else { n1_109.b_absolute_scale }), (if b208 { ((v30 & 0x40u8) != 0u8) } else { this.b_cur_light_state }), (if b208 { ((v30 & 0x80u8) != 0u8) } else { n1_109.b_hidden_in_game }), (if b208 { ((v31 & 0x1u8) != 0u8) } else { n1_109.b_attached_sounds_force_high_priority }), (if b208 { ((v31 & 0x2u8) != 0u8) } else { n1_109.b_should_update_physics_volume }), (if b208 { ((v31 & 0x4u8) != 0u8) } else { n1_109.b_update_child_overlaps }), (if b208 { ((v31 & 0x8u8) != 0u8) } else { n1_109.b_bounds_change_triggers_streaming_data_rebuild }), (if b208 { ((v31 & 0x10u8) != 0u8) } else { n1_109.b_use_attach_parent_bound }), (if b208 { ((v31 & 0x20u8) != 0u8) } else { n1_109.b_world_to_component_updated }), (if b208 { ((v31 & 0x40u8) != 0u8) } else { n1_109.b_client_sync_always_update_physics_collision }), (if b208 { ((v31 & 0x80u8) != 0u8) } else { n1_109.b_ignore_parent_transform_update }), !b208)
+    let (b245, b246, b247, b248) = ((b244 && b32), (b244 && (b32 && n1_109.b_is_active)), (b244 && this.b_cur_light_state), (b244 && (this.b_cur_light_state && b28)))
+    if heard.on && (b111) {
+        heard.call(">USceneComponent::SetVisibility(${heard.thing(this.ship_head_light_01_object)},${if this.b_cur_light_state { "T" } else { "F" }},${if true { "T" } else { "F" }})")
+    }
+    if heard.on && (b111) {
+        heard.call(">UActorComponent::SetActive(${heard.thing(this.ship_head_light_01_object)},${if this.b_cur_light_state { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b113) {
+        heard.call(">UActorComponent::Deactivate(${heard.thing(this.ship_head_light_01_object)})")
+    }
+    if heard.on && (b113) {
+        heard.call(">UActorComponent::ShouldActivate(${heard.thing(this.ship_head_light_01_object)})")
+    }
+    if heard.on && ((b111 && (b32 && n1_0.b_is_active))) {
+        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(this.ship_head_light_01_object)},${0u64})")
+    }
+    if heard.on && (b114) {
+        heard.call(">UActorComponent::Activate(${heard.thing(this.ship_head_light_01_object)},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b114) {
+        heard.call(">UActorComponent::ShouldActivate(${heard.thing(this.ship_head_light_01_object)})")
+    }
+    if heard.on && ((b111 && (this.b_cur_light_state && b5))) {
+        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(this.ship_head_light_01_object)},${1u64})")
+    }
+    if heard.on && (b154) {
+        heard.call(">USceneComponent::SetVisibility(${heard.thing(this.ship_head_light_02_object)},${if this.b_cur_light_state { "T" } else { "F" }},${if true { "T" } else { "F" }})")
+    }
+    if heard.on && (b154) {
+        heard.call(">UActorComponent::SetActive(${heard.thing(this.ship_head_light_02_object)},${if this.b_cur_light_state { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b157) {
+        heard.call(">UActorComponent::Deactivate(${heard.thing(this.ship_head_light_02_object)})")
+    }
+    if heard.on && (b157) {
+        heard.call(">UActorComponent::ShouldActivate(${heard.thing(this.ship_head_light_02_object)})")
+    }
+    if heard.on && (b158) {
+        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(this.ship_head_light_02_object)},${0u64})")
+    }
+    if heard.on && (b159) {
+        heard.call(">UActorComponent::Activate(${heard.thing(this.ship_head_light_02_object)},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b159) {
+        heard.call(">UActorComponent::ShouldActivate(${heard.thing(this.ship_head_light_02_object)})")
+    }
+    if heard.on && (b160) {
+        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(this.ship_head_light_02_object)},${1u64})")
+    }
+    if heard.on && (b200) {
+        heard.call(">USceneComponent::SetVisibility(${heard.thing(this.ship_head_light_03_object)},${if this.b_cur_light_state { "T" } else { "F" }},${if true { "T" } else { "F" }})")
+    }
+    if heard.on && (b200) {
+        heard.call(">UActorComponent::SetActive(${heard.thing(this.ship_head_light_03_object)},${if this.b_cur_light_state { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b203) {
+        heard.call(">UActorComponent::Deactivate(${heard.thing(this.ship_head_light_03_object)})")
+    }
+    if heard.on && (b203) {
+        heard.call(">UActorComponent::ShouldActivate(${heard.thing(this.ship_head_light_03_object)})")
+    }
+    if heard.on && (b204) {
+        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(this.ship_head_light_03_object)},${0u64})")
+    }
+    if heard.on && (b205) {
+        heard.call(">UActorComponent::Activate(${heard.thing(this.ship_head_light_03_object)},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b205) {
+        heard.call(">UActorComponent::ShouldActivate(${heard.thing(this.ship_head_light_03_object)})")
+    }
+    if heard.on && (b206) {
+        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(this.ship_head_light_03_object)},${1u64})")
+    }
+    if heard.on && (b244) {
+        heard.call(">USceneComponent::SetVisibility(${heard.thing(this.ship_head_light_04_object)},${if this.b_cur_light_state { "T" } else { "F" }},${if true { "T" } else { "F" }})")
+    }
+    if heard.on && (b244) {
+        heard.call(">UActorComponent::SetActive(${heard.thing(this.ship_head_light_04_object)},${if this.b_cur_light_state { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b245) {
+        heard.call(">UActorComponent::Deactivate(${heard.thing(this.ship_head_light_04_object)})")
+    }
+    if heard.on && (b245) {
+        heard.call(">UActorComponent::ShouldActivate(${heard.thing(this.ship_head_light_04_object)})")
+    }
+    if heard.on && (b246) {
+        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(this.ship_head_light_04_object)},${0u64})")
+    }
+    if heard.on && (b247) {
+        heard.call(">UActorComponent::Activate(${heard.thing(this.ship_head_light_04_object)},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b247) {
+        heard.call(">UActorComponent::ShouldActivate(${heard.thing(this.ship_head_light_04_object)})")
+    }
+    if heard.on && (b248) {
+        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(this.ship_head_light_04_object)},${1u64})")
+    }
+    n1_0.b_registered = (if b33 { b34 } else { (if this.b_cur_light_state { (if n1_0.b_is_active { b34 } else { n1_0.b_registered }) } else { (if n1_0.b_is_active { n1_0.b_registered } else { b34 }) }) })
+    n1_0.b_render_state_dirty = (if b33 { b35 } else { (if this.b_cur_light_state { (if n1_0.b_is_active { b35 } else { n1_0.b_render_state_dirty }) } else { (if n1_0.b_is_active { n1_0.b_render_state_dirty } else { b35 }) }) })
+    n1_0.b_render_transform_dirty = (if b33 { b36 } else { (if this.b_cur_light_state { (if n1_0.b_is_active { b36 } else { n1_0.b_render_transform_dirty }) } else { (if n1_0.b_is_active { n1_0.b_render_transform_dirty } else { b36 }) }) })
+    n1_0.b_render_dynamic_data_dirty = (if b33 { b37 } else { (if this.b_cur_light_state { (if n1_0.b_is_active { b37 } else { n1_0.b_render_dynamic_data_dirty }) } else { (if n1_0.b_is_active { n1_0.b_render_dynamic_data_dirty } else { b37 }) }) })
+    n1_0.b_auto_register = (if b33 { b38 } else { (if this.b_cur_light_state { (if n1_0.b_is_active { b38 } else { n1_0.b_auto_register }) } else { (if n1_0.b_is_active { n1_0.b_auto_register } else { b38 }) }) })
+    n1_0.b_tick_in_editor = (if b33 { b39 } else { (if this.b_cur_light_state { (if n1_0.b_is_active { b39 } else { n1_0.b_tick_in_editor }) } else { (if n1_0.b_is_active { n1_0.b_tick_in_editor } else { b39 }) }) })
+    n1_0.b_never_needs_render_update = (if b33 { b40 } else { (if this.b_cur_light_state { (if n1_0.b_is_active { b40 } else { n1_0.b_never_needs_render_update }) } else { (if n1_0.b_is_active { n1_0.b_never_needs_render_update } else { b40 }) }) })
+    n1_0.b_allow_concurrent_tick = (if b33 { b41 } else { (if this.b_cur_light_state { (if n1_0.b_is_active { b41 } else { n1_0.b_allow_concurrent_tick }) } else { (if n1_0.b_is_active { n1_0.b_allow_concurrent_tick } else { b41 }) }) })
+    n1_0.b_created_by_construction_script = (if b33 { b42 } else { (if this.b_cur_light_state { (if n1_0.b_is_active { b42 } else { n1_0.b_created_by_construction_script }) } else { (if n1_0.b_is_active { n1_0.b_created_by_construction_script } else { b42 }) }) })
+    n1_0.b_auto_activate = (if b33 { b43 } else { (if this.b_cur_light_state { (if n1_0.b_is_active { b43 } else { n1_0.b_auto_activate }) } else { (if n1_0.b_is_active { n1_0.b_auto_activate } else { b43 }) }) })
+    n1_0.b_is_active = (if b33 { b44 } else { (if this.b_cur_light_state { (b5 || b44) } else { (b5 && b44) }) })
+    n1_0.b_wants_initialize_component = (if b33 { b45 } else { (if this.b_cur_light_state { (if n1_0.b_is_active { b45 } else { n1_0.b_wants_initialize_component }) } else { (if n1_0.b_is_active { n1_0.b_wants_initialize_component } else { b45 }) }) })
+    n1_0.b_has_been_created = (if b33 { b46 } else { (if this.b_cur_light_state { (if n1_0.b_is_active { b46 } else { n1_0.b_has_been_created }) } else { (if n1_0.b_is_active { n1_0.b_has_been_created } else { b46 }) }) })
+    n1_0.b_has_been_initialized = (if b33 { b47 } else { (if this.b_cur_light_state { (if n1_0.b_is_active { b47 } else { n1_0.b_has_been_initialized }) } else { (if n1_0.b_is_active { n1_0.b_has_been_initialized } else { b47 }) }) })
+    n1_0.b_always_replicate_property_conditional = (if b33 { b48 } else { (if this.b_cur_light_state { (if n1_0.b_is_active { b48 } else { n1_0.b_always_replicate_property_conditional }) } else { (if n1_0.b_is_active { n1_0.b_always_replicate_property_conditional } else { b48 }) }) })
+    n1_0.b_use_bp_on_component_tick = (if b33 { b49 } else { (if this.b_cur_light_state { (if n1_0.b_is_active { b49 } else { n1_0.b_use_bp_on_component_tick }) } else { (if n1_0.b_is_active { n1_0.b_use_bp_on_component_tick } else { b49 }) }) })
+    n1_0.b_use_bp_on_component_destroyed = (if b33 { b50 } else { (if this.b_cur_light_state { (if n1_0.b_is_active { b50 } else { n1_0.b_use_bp_on_component_destroyed }) } else { (if n1_0.b_is_active { n1_0.b_use_bp_on_component_destroyed } else { b50 }) }) })
+    n1_0.b_use_bp_on_component_created = (if b33 { b51 } else { (if this.b_cur_light_state { (if n1_0.b_is_active { b51 } else { n1_0.b_use_bp_on_component_created }) } else { (if n1_0.b_is_active { n1_0.b_use_bp_on_component_created } else { b51 }) }) })
+    n1_0.b_only_initial_replication = (if b33 { b52 } else { (if this.b_cur_light_state { (if n1_0.b_is_active { b52 } else { n1_0.b_only_initial_replication }) } else { (if n1_0.b_is_active { n1_0.b_only_initial_replication } else { b52 }) }) })
+    n1_0.b_requires_custom_location = (if b33 { ((v7 & 0x1u8) != 0u8) } else { n1_0.b_requires_custom_location })
+    n1_0.b_absolute_location = (if b33 { ((v7 & 0x2u8) != 0u8) } else { n1_0.b_absolute_location })
+    n1_0.b_allow_actor_update_callback = (if b33 { ((v7 & 0x4u8) != 0u8) } else { n1_0.b_allow_actor_update_callback })
+    n1_0.b_absolute_translation_deprecated = (if b33 { ((v7 & 0x8u8) != 0u8) } else { n1_0.b_absolute_translation_deprecated })
+    n1_0.b_absolute_rotation = (if b33 { ((v7 & 0x10u8) != 0u8) } else { n1_0.b_absolute_rotation })
+    n1_0.b_absolute_scale = (if b33 { ((v7 & 0x20u8) != 0u8) } else { n1_0.b_absolute_scale })
+    n1_0.b_visible = (if b33 { ((v7 & 0x40u8) != 0u8) } else { this.b_cur_light_state })
+    n1_0.b_hidden_in_game = (if b33 { ((v7 & 0x80u8) != 0u8) } else { n1_0.b_hidden_in_game })
+    n1_0.b_attached_sounds_force_high_priority = (if b33 { ((v8 & 0x1u8) != 0u8) } else { n1_0.b_attached_sounds_force_high_priority })
+    n1_0.b_should_update_physics_volume = (if b33 { ((v8 & 0x2u8) != 0u8) } else { n1_0.b_should_update_physics_volume })
+    n1_0.b_update_child_overlaps = (if b33 { ((v8 & 0x4u8) != 0u8) } else { n1_0.b_update_child_overlaps })
+    n1_0.b_bounds_change_triggers_streaming_data_rebuild = (if b33 { ((v8 & 0x8u8) != 0u8) } else { n1_0.b_bounds_change_triggers_streaming_data_rebuild })
+    n1_0.b_use_attach_parent_bound = (if b33 { ((v8 & 0x10u8) != 0u8) } else { n1_0.b_use_attach_parent_bound })
+    n1_0.b_world_to_component_updated = (if b33 { ((v8 & 0x20u8) != 0u8) } else { n1_0.b_world_to_component_updated })
+    n1_0.b_client_sync_always_update_physics_collision = (if b33 { ((v8 & 0x40u8) != 0u8) } else { n1_0.b_client_sync_always_update_physics_collision })
+    n1_0.b_ignore_parent_transform_update = (if b33 { ((v8 & 0x80u8) != 0u8) } else { n1_0.b_ignore_parent_transform_update })
+    n1_37.b_registered = b118
+    n1_37.b_render_state_dirty = b119
+    n1_37.b_render_transform_dirty = b120
+    n1_37.b_render_dynamic_data_dirty = b121
+    n1_37.b_auto_register = b122
+    n1_37.b_tick_in_editor = b123
+    n1_37.b_never_needs_render_update = b124
+    n1_37.b_allow_concurrent_tick = b125
+    n1_37.b_created_by_construction_script = b126
+    n1_37.b_auto_activate = b127
+    n1_37.b_is_active = b128
+    n1_37.b_wants_initialize_component = b129
+    n1_37.b_has_been_created = b130
+    n1_37.b_has_been_initialized = b131
+    n1_37.b_always_replicate_property_conditional = b132
+    n1_37.b_use_bp_on_component_tick = b133
+    n1_37.b_use_bp_on_component_destroyed = b134
+    n1_37.b_use_bp_on_component_created = b135
+    n1_37.b_only_initial_replication = b136
+    n1_37.b_requires_custom_location = b137
+    n1_37.b_absolute_location = b138
+    n1_37.b_allow_actor_update_callback = b139
+    n1_37.b_absolute_translation_deprecated = b140
+    n1_37.b_absolute_rotation = b141
+    n1_37.b_absolute_scale = b142
+    n1_37.b_visible = b143
+    n1_37.b_hidden_in_game = b144
+    n1_37.b_attached_sounds_force_high_priority = b145
+    n1_37.b_should_update_physics_volume = b146
+    n1_37.b_update_child_overlaps = b147
+    n1_37.b_bounds_change_triggers_streaming_data_rebuild = b148
+    n1_37.b_use_attach_parent_bound = b149
+    n1_37.b_world_to_component_updated = b150
+    n1_37.b_client_sync_always_update_physics_collision = b151
+    n1_37.b_ignore_parent_transform_update = b152
+    n1_73.b_registered = b164
+    n1_73.b_render_state_dirty = b165
+    n1_73.b_render_transform_dirty = b166
+    n1_73.b_render_dynamic_data_dirty = b167
+    n1_73.b_auto_register = b168
+    n1_73.b_tick_in_editor = b169
+    n1_73.b_never_needs_render_update = b170
+    n1_73.b_allow_concurrent_tick = b171
+    n1_73.b_created_by_construction_script = b172
+    n1_73.b_auto_activate = b173
+    n1_73.b_is_active = b174
+    n1_73.b_wants_initialize_component = b175
+    n1_73.b_has_been_created = b176
+    n1_73.b_has_been_initialized = b177
+    n1_73.b_always_replicate_property_conditional = b178
+    n1_73.b_use_bp_on_component_tick = b179
+    n1_73.b_use_bp_on_component_destroyed = b180
+    n1_73.b_use_bp_on_component_created = b181
+    n1_73.b_only_initial_replication = b182
+    n1_73.b_requires_custom_location = b183
+    n1_73.b_absolute_location = b184
+    n1_73.b_allow_actor_update_callback = b185
+    n1_73.b_absolute_translation_deprecated = b186
+    n1_73.b_absolute_rotation = b187
+    n1_73.b_absolute_scale = b188
+    n1_73.b_visible = b189
+    n1_73.b_hidden_in_game = b190
+    n1_73.b_attached_sounds_force_high_priority = b191
+    n1_73.b_should_update_physics_volume = b192
+    n1_73.b_update_child_overlaps = b193
+    n1_73.b_bounds_change_triggers_streaming_data_rebuild = b194
+    n1_73.b_use_attach_parent_bound = b195
+    n1_73.b_world_to_component_updated = b196
+    n1_73.b_client_sync_always_update_physics_collision = b197
+    n1_73.b_ignore_parent_transform_update = b198
+    n1_109.b_registered = b209
+    n1_109.b_render_state_dirty = b210
+    n1_109.b_render_transform_dirty = b211
+    n1_109.b_render_dynamic_data_dirty = b212
+    n1_109.b_auto_register = b213
+    n1_109.b_tick_in_editor = b214
+    n1_109.b_never_needs_render_update = b215
+    n1_109.b_allow_concurrent_tick = b216
+    n1_109.b_created_by_construction_script = b217
+    n1_109.b_auto_activate = b218
+    n1_109.b_is_active = b219
+    n1_109.b_wants_initialize_component = b220
+    n1_109.b_has_been_created = b221
+    n1_109.b_has_been_initialized = b222
+    n1_109.b_always_replicate_property_conditional = b223
+    n1_109.b_use_bp_on_component_tick = b224
+    n1_109.b_use_bp_on_component_destroyed = b225
+    n1_109.b_use_bp_on_component_created = b226
+    n1_109.b_only_initial_replication = b227
+    n1_109.b_requires_custom_location = b228
+    n1_109.b_absolute_location = b229
+    n1_109.b_allow_actor_update_callback = b230
+    n1_109.b_absolute_translation_deprecated = b231
+    n1_109.b_absolute_rotation = b232
+    n1_109.b_absolute_scale = b233
+    n1_109.b_visible = b234
+    n1_109.b_hidden_in_game = b235
+    n1_109.b_attached_sounds_force_high_priority = b236
+    n1_109.b_should_update_physics_volume = b237
+    n1_109.b_update_child_overlaps = b238
+    n1_109.b_bounds_change_triggers_streaming_data_rebuild = b239
+    n1_109.b_use_attach_parent_bound = b240
+    n1_109.b_world_to_component_updated = b241
+    n1_109.b_client_sync_always_update_physics_collision = b242
+    n1_109.b_ignore_parent_transform_update = b243
+}
+
+
+/// @derived pure-blood APrimalShip::OnRep_ShieldState
+pub fn a_primal_ship_on_rep_shield_state(this: blood_ark_client_core.Nl_APrimalShip, mut n1_0: blood_ark_client_core.Nl_USkeletalMeshComponent, mut n1_37: blood_ark_client_core.Nl_USkeletalMeshComponent, mut heard: blood_ark_client_core.Heard) {
+    let (b1, b2, v3, v4, b5, v6, v7, v8, b9, v10, v11, b12, v13, v14, v15, b16, v17) = ((this.ship_shield_fins_sk_object == 0u64), (this.ship_shield_fins_sk_object == 3u64), ((if n1_0.b_registered { 1u8 } else { 0u8 }) | ((if n1_0.b_render_state_dirty { 1u8 } else { 0u8 }) << 1u8) | ((if n1_0.b_render_transform_dirty { 1u8 } else { 0u8 }) << 2u8) | ((if n1_0.b_render_dynamic_data_dirty { 1u8 } else { 0u8 }) << 3u8) | ((if n1_0.b_auto_register { 1u8 } else { 0u8 }) << 4u8) | ((if n1_0.b_tick_in_editor { 1u8 } else { 0u8 }) << 5u8) | ((if n1_0.b_never_needs_render_update { 1u8 } else { 0u8 }) << 6u8) | ((if n1_0.b_allow_concurrent_tick { 1u8 } else { 0u8 }) << 7u8)), ((if n1_0.b_created_by_construction_script { 1u8 } else { 0u8 }) | ((if n1_0.b_auto_activate { 1u8 } else { 0u8 }) << 1u8) | ((if n1_0.b_is_active { 1u8 } else { 0u8 }) << 2u8) | ((if n1_0.b_wants_initialize_component { 1u8 } else { 0u8 }) << 3u8) | ((if n1_0.b_has_been_created { 1u8 } else { 0u8 }) << 4u8) | ((if n1_0.b_has_been_initialized { 1u8 } else { 0u8 }) << 5u8) | ((if n1_0.b_always_replicate_property_conditional { 1u8 } else { 0u8 }) << 6u8) | ((if n1_0.b_use_bp_on_component_tick { 1u8 } else { 0u8 }) << 7u8)), !n1_0.b_is_active, ((if n1_0.b_use_bp_on_component_destroyed { 1u8 } else { 0u8 }) | ((if n1_0.b_use_bp_on_component_created { 1u8 } else { 0u8 }) << 1u8) | ((if n1_0.b_only_initial_replication { 1u8 } else { 0u8 }) << 2u8)), ((if n1_0.b_requires_custom_location { 1u8 } else { 0u8 }) | ((if n1_0.b_absolute_location { 1u8 } else { 0u8 }) << 1u8) | ((if n1_0.b_allow_actor_update_callback { 1u8 } else { 0u8 }) << 2u8) | ((if n1_0.b_absolute_translation_deprecated { 1u8 } else { 0u8 }) << 3u8) | ((if n1_0.b_absolute_rotation { 1u8 } else { 0u8 }) << 4u8) | ((if n1_0.b_absolute_scale { 1u8 } else { 0u8 }) << 5u8) | ((if n1_0.b_visible { 1u8 } else { 0u8 }) << 6u8) | ((if n1_0.b_hidden_in_game { 1u8 } else { 0u8 }) << 7u8)), ((if n1_0.b_attached_sounds_force_high_priority { 1u8 } else { 0u8 }) | ((if n1_0.b_should_update_physics_volume { 1u8 } else { 0u8 }) << 1u8) | ((if n1_0.b_update_child_overlaps { 1u8 } else { 0u8 }) << 2u8) | ((if n1_0.b_bounds_change_triggers_streaming_data_rebuild { 1u8 } else { 0u8 }) << 3u8) | ((if n1_0.b_use_attach_parent_bound { 1u8 } else { 0u8 }) << 4u8) | ((if n1_0.b_world_to_component_updated { 1u8 } else { 0u8 }) << 5u8) | ((if n1_0.b_client_sync_always_update_physics_collision { 1u8 } else { 0u8 }) << 6u8) | ((if n1_0.b_ignore_parent_transform_update { 1u8 } else { 0u8 }) << 7u8)), (this.ship_shield_hull_sk_object == 0u64), ((if n1_37.b_registered { 1u8 } else { 0u8 }) | ((if n1_37.b_render_state_dirty { 1u8 } else { 0u8 }) << 1u8) | ((if n1_37.b_render_transform_dirty { 1u8 } else { 0u8 }) << 2u8) | ((if n1_37.b_render_dynamic_data_dirty { 1u8 } else { 0u8 }) << 3u8) | ((if n1_37.b_auto_register { 1u8 } else { 0u8 }) << 4u8) | ((if n1_37.b_tick_in_editor { 1u8 } else { 0u8 }) << 5u8) | ((if n1_37.b_never_needs_render_update { 1u8 } else { 0u8 }) << 6u8) | ((if n1_37.b_allow_concurrent_tick { 1u8 } else { 0u8 }) << 7u8)), ((if n1_37.b_created_by_construction_script { 1u8 } else { 0u8 }) | ((if n1_37.b_auto_activate { 1u8 } else { 0u8 }) << 1u8) | ((if n1_37.b_is_active { 1u8 } else { 0u8 }) << 2u8) | ((if n1_37.b_wants_initialize_component { 1u8 } else { 0u8 }) << 3u8) | ((if n1_37.b_has_been_created { 1u8 } else { 0u8 }) << 4u8) | ((if n1_37.b_has_been_initialized { 1u8 } else { 0u8 }) << 5u8) | ((if n1_37.b_always_replicate_property_conditional { 1u8 } else { 0u8 }) << 6u8) | ((if n1_37.b_use_bp_on_component_tick { 1u8 } else { 0u8 }) << 7u8)), !n1_37.b_is_active, ((if n1_37.b_use_bp_on_component_destroyed { 1u8 } else { 0u8 }) | ((if n1_37.b_use_bp_on_component_created { 1u8 } else { 0u8 }) << 1u8) | ((if n1_37.b_only_initial_replication { 1u8 } else { 0u8 }) << 2u8)), ((if n1_37.b_requires_custom_location { 1u8 } else { 0u8 }) | ((if n1_37.b_absolute_location { 1u8 } else { 0u8 }) << 1u8) | ((if n1_37.b_allow_actor_update_callback { 1u8 } else { 0u8 }) << 2u8) | ((if n1_37.b_absolute_translation_deprecated { 1u8 } else { 0u8 }) << 3u8) | ((if n1_37.b_absolute_rotation { 1u8 } else { 0u8 }) << 4u8) | ((if n1_37.b_absolute_scale { 1u8 } else { 0u8 }) << 5u8) | ((if n1_37.b_visible { 1u8 } else { 0u8 }) << 6u8) | ((if n1_37.b_hidden_in_game { 1u8 } else { 0u8 }) << 7u8)), ((if n1_37.b_attached_sounds_force_high_priority { 1u8 } else { 0u8 }) | ((if n1_37.b_should_update_physics_volume { 1u8 } else { 0u8 }) << 1u8) | ((if n1_37.b_update_child_overlaps { 1u8 } else { 0u8 }) << 2u8) | ((if n1_37.b_bounds_change_triggers_streaming_data_rebuild { 1u8 } else { 0u8 }) << 3u8) | ((if n1_37.b_use_attach_parent_bound { 1u8 } else { 0u8 }) << 4u8) | ((if n1_37.b_world_to_component_updated { 1u8 } else { 0u8 }) << 5u8) | ((if n1_37.b_client_sync_always_update_physics_collision { 1u8 } else { 0u8 }) << 6u8) | ((if n1_37.b_ignore_parent_transform_update { 1u8 } else { 0u8 }) << 7u8)), !this.b_cur_shield_state, (if this.b_cur_shield_state { 2u8 } else { 0u8 }).to_u64())
+    let (b18, b19, b20, b21, b22, b23, b24, b25, b26, b27, b28, b29, b30, b31, b32, b33, b34, b35, b36, b37, b38, b39, b40, b41, b42, b43, b44, b45, b46, b47, b48, b49, b50, b51, b52, b53, b54, b55, b56) = ((b1 || b2), ((v3 & 0x1u8) != 0u8), ((v3 & 0x2u8) != 0u8), ((v3 & 0x4u8) != 0u8), ((v3 & 0x8u8) != 0u8), ((v3 & 0x10u8) != 0u8), ((v3 & 0x20u8) != 0u8), ((v3 & 0x40u8) != 0u8), ((v3 & 0x80u8) != 0u8), ((v4 & 0x1u8) != 0u8), ((v4 & 0x2u8) != 0u8), ((v4 & 0x4u8) != 0u8), ((v4 & 0x8u8) != 0u8), ((v4 & 0x10u8) != 0u8), ((v4 & 0x20u8) != 0u8), ((v4 & 0x40u8) != 0u8), ((v4 & 0x80u8) != 0u8), ((v6 & 0x1u8) != 0u8), ((v6 & 0x2u8) != 0u8), ((v6 & 0x4u8) != 0u8), ((v10 & 0x1u8) != 0u8), ((v10 & 0x2u8) != 0u8), ((v10 & 0x4u8) != 0u8), ((v10 & 0x8u8) != 0u8), ((v10 & 0x10u8) != 0u8), ((v10 & 0x20u8) != 0u8), ((v10 & 0x40u8) != 0u8), ((v10 & 0x80u8) != 0u8), ((v11 & 0x1u8) != 0u8), ((v11 & 0x2u8) != 0u8), ((v11 & 0x4u8) != 0u8), ((v11 & 0x8u8) != 0u8), ((v11 & 0x10u8) != 0u8), ((v11 & 0x20u8) != 0u8), ((v11 & 0x40u8) != 0u8), ((v11 & 0x80u8) != 0u8), ((v13 & 0x1u8) != 0u8), ((v13 & 0x2u8) != 0u8), ((v13 & 0x4u8) != 0u8))
+    let (b57, b58) = ((((this.ship_shield_fins_sk_object != 0u64) && (this.ship_shield_fins_sk_object != 3u64)) || b18), !b18)
+    let (b59, b60, b61) = (((b57 && (this.ship_shield_hull_sk_object != 0u64)) && (this.ship_shield_hull_sk_object == 3u64)), (b58 && b16), (b58 && this.b_cur_shield_state))
+    let b62 = ((b57 && b9) || b59)
+    let (b63, b64, b65, b66, b67, b68, b69, b70, b71, b72, b73, b74, b75, b76, b77, b78, b79, b80, b81, b82, b83, b84, b85, b86, b87, b88, b89, b90, b91, b92, b93, b94, b95, b96, b97, b98) = ((if b62 { b38 } else { (if this.b_cur_shield_state { (if n1_37.b_is_active { b38 } else { n1_37.b_registered }) } else { (if n1_37.b_is_active { n1_37.b_registered } else { b38 }) }) }), (if b62 { b39 } else { (if this.b_cur_shield_state { (if n1_37.b_is_active { b39 } else { n1_37.b_render_state_dirty }) } else { (if n1_37.b_is_active { n1_37.b_render_state_dirty } else { b39 }) }) }), (if b62 { b40 } else { (if this.b_cur_shield_state { (if n1_37.b_is_active { b40 } else { n1_37.b_render_transform_dirty }) } else { (if n1_37.b_is_active { n1_37.b_render_transform_dirty } else { b40 }) }) }), (if b62 { b41 } else { (if this.b_cur_shield_state { (if n1_37.b_is_active { b41 } else { n1_37.b_render_dynamic_data_dirty }) } else { (if n1_37.b_is_active { n1_37.b_render_dynamic_data_dirty } else { b41 }) }) }), (if b62 { b42 } else { (if this.b_cur_shield_state { (if n1_37.b_is_active { b42 } else { n1_37.b_auto_register }) } else { (if n1_37.b_is_active { n1_37.b_auto_register } else { b42 }) }) }), (if b62 { b43 } else { (if this.b_cur_shield_state { (if n1_37.b_is_active { b43 } else { n1_37.b_tick_in_editor }) } else { (if n1_37.b_is_active { n1_37.b_tick_in_editor } else { b43 }) }) }), (if b62 { b44 } else { (if this.b_cur_shield_state { (if n1_37.b_is_active { b44 } else { n1_37.b_never_needs_render_update }) } else { (if n1_37.b_is_active { n1_37.b_never_needs_render_update } else { b44 }) }) }), (if b62 { b45 } else { (if this.b_cur_shield_state { (if n1_37.b_is_active { b45 } else { n1_37.b_allow_concurrent_tick }) } else { (if n1_37.b_is_active { n1_37.b_allow_concurrent_tick } else { b45 }) }) }), (if b62 { b46 } else { (if this.b_cur_shield_state { (if n1_37.b_is_active { b46 } else { n1_37.b_created_by_construction_script }) } else { (if n1_37.b_is_active { n1_37.b_created_by_construction_script } else { b46 }) }) }), (if b62 { b47 } else { (if this.b_cur_shield_state { (if n1_37.b_is_active { b47 } else { n1_37.b_auto_activate }) } else { (if n1_37.b_is_active { n1_37.b_auto_activate } else { b47 }) }) }), (if b62 { b48 } else { (if this.b_cur_shield_state { (b12 || b48) } else { (b12 && b48) }) }), (if b62 { b49 } else { (if this.b_cur_shield_state { (if n1_37.b_is_active { b49 } else { n1_37.b_wants_initialize_component }) } else { (if n1_37.b_is_active { n1_37.b_wants_initialize_component } else { b49 }) }) }), (if b62 { b50 } else { (if this.b_cur_shield_state { (if n1_37.b_is_active { b50 } else { n1_37.b_has_been_created }) } else { (if n1_37.b_is_active { n1_37.b_has_been_created } else { b50 }) }) }), (if b62 { b51 } else { (if this.b_cur_shield_state { (if n1_37.b_is_active { b51 } else { n1_37.b_has_been_initialized }) } else { (if n1_37.b_is_active { n1_37.b_has_been_initialized } else { b51 }) }) }), (if b62 { b52 } else { (if this.b_cur_shield_state { (if n1_37.b_is_active { b52 } else { n1_37.b_always_replicate_property_conditional }) } else { (if n1_37.b_is_active { n1_37.b_always_replicate_property_conditional } else { b52 }) }) }), (if b62 { b53 } else { (if this.b_cur_shield_state { (if n1_37.b_is_active { b53 } else { n1_37.b_use_bp_on_component_tick }) } else { (if n1_37.b_is_active { n1_37.b_use_bp_on_component_tick } else { b53 }) }) }), (if b62 { b54 } else { (if this.b_cur_shield_state { (if n1_37.b_is_active { b54 } else { n1_37.b_use_bp_on_component_destroyed }) } else { (if n1_37.b_is_active { n1_37.b_use_bp_on_component_destroyed } else { b54 }) }) }), (if b62 { b55 } else { (if this.b_cur_shield_state { (if n1_37.b_is_active { b55 } else { n1_37.b_use_bp_on_component_created }) } else { (if n1_37.b_is_active { n1_37.b_use_bp_on_component_created } else { b55 }) }) }), (if b62 { b56 } else { (if this.b_cur_shield_state { (if n1_37.b_is_active { b56 } else { n1_37.b_only_initial_replication }) } else { (if n1_37.b_is_active { n1_37.b_only_initial_replication } else { b56 }) }) }), (if b62 { ((v14 & 0x1u8) != 0u8) } else { n1_37.b_requires_custom_location }), (if b62 { ((v14 & 0x2u8) != 0u8) } else { n1_37.b_absolute_location }), (if b62 { ((v14 & 0x4u8) != 0u8) } else { n1_37.b_allow_actor_update_callback }), (if b62 { ((v14 & 0x8u8) != 0u8) } else { n1_37.b_absolute_translation_deprecated }), (if b62 { ((v14 & 0x10u8) != 0u8) } else { n1_37.b_absolute_rotation }), (if b62 { ((v14 & 0x20u8) != 0u8) } else { n1_37.b_absolute_scale }), (if b62 { ((v14 & 0x40u8) != 0u8) } else { this.b_cur_shield_state }), (if b62 { ((v14 & 0x80u8) != 0u8) } else { n1_37.b_hidden_in_game }), (if b62 { ((v15 & 0x1u8) != 0u8) } else { n1_37.b_attached_sounds_force_high_priority }), (if b62 { ((v15 & 0x2u8) != 0u8) } else { n1_37.b_should_update_physics_volume }), (if b62 { ((v15 & 0x4u8) != 0u8) } else { n1_37.b_update_child_overlaps }), (if b62 { ((v15 & 0x8u8) != 0u8) } else { n1_37.b_bounds_change_triggers_streaming_data_rebuild }), (if b62 { ((v15 & 0x10u8) != 0u8) } else { n1_37.b_use_attach_parent_bound }), (if b62 { ((v15 & 0x20u8) != 0u8) } else { n1_37.b_world_to_component_updated }), (if b62 { ((v15 & 0x40u8) != 0u8) } else { n1_37.b_client_sync_always_update_physics_collision }), (if b62 { ((v15 & 0x80u8) != 0u8) } else { n1_37.b_ignore_parent_transform_update }), !b62)
+    let (b99, b100, b101, b102) = ((b98 && b16), (b98 && (b16 && n1_37.b_is_active)), (b98 && this.b_cur_shield_state), (b98 && (this.b_cur_shield_state && b12)))
+    if heard.on && (b58) {
+        heard.call(">USceneComponent::SetVisibility(${heard.thing(this.ship_shield_fins_sk_object)},${if this.b_cur_shield_state { "T" } else { "F" }},${if true { "T" } else { "F" }})")
+    }
+    if heard.on && (b58) {
+        heard.call(">UActorComponent::SetActive(${heard.thing(this.ship_shield_fins_sk_object)},${if this.b_cur_shield_state { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b60) {
+        heard.call(">UActorComponent::Deactivate(${heard.thing(this.ship_shield_fins_sk_object)})")
+    }
+    if heard.on && (b60) {
+        heard.call(">UActorComponent::ShouldActivate(${heard.thing(this.ship_shield_fins_sk_object)})")
+    }
+    if heard.on && ((b58 && (b16 && n1_0.b_is_active))) {
+        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(this.ship_shield_fins_sk_object)},${0u64})")
+    }
+    if heard.on && (b61) {
+        heard.call(">UActorComponent::Activate(${heard.thing(this.ship_shield_fins_sk_object)},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b61) {
+        heard.call(">UActorComponent::ShouldActivate(${heard.thing(this.ship_shield_fins_sk_object)})")
+    }
+    if heard.on && ((b58 && (this.b_cur_shield_state && b5))) {
+        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(this.ship_shield_fins_sk_object)},${1u64})")
+    }
+    if heard.on && (b58) {
+        heard.call(">USkeletalMeshComponent::SetCollisionEnabled(${heard.thing(this.ship_shield_fins_sk_object)},${(v17).to_i32()})")
+    }
+    if heard.on && (b58) {
+        heard.call(">UPrimitiveComponent::SetCollisionEnabled(${heard.thing(this.ship_shield_fins_sk_object)},${v17})")
+    }
+    if heard.on && (b98) {
+        heard.call(">USceneComponent::SetVisibility(${heard.thing(this.ship_shield_hull_sk_object)},${if this.b_cur_shield_state { "T" } else { "F" }},${if true { "T" } else { "F" }})")
+    }
+    if heard.on && (b98) {
+        heard.call(">UActorComponent::SetActive(${heard.thing(this.ship_shield_hull_sk_object)},${if this.b_cur_shield_state { "T" } else { "F" }},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b99) {
+        heard.call(">UActorComponent::Deactivate(${heard.thing(this.ship_shield_hull_sk_object)})")
+    }
+    if heard.on && (b99) {
+        heard.call(">UActorComponent::ShouldActivate(${heard.thing(this.ship_shield_hull_sk_object)})")
+    }
+    if heard.on && (b100) {
+        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(this.ship_shield_hull_sk_object)},${0u64})")
+    }
+    if heard.on && (b101) {
+        heard.call(">UActorComponent::Activate(${heard.thing(this.ship_shield_hull_sk_object)},${if false { "T" } else { "F" }})")
+    }
+    if heard.on && (b101) {
+        heard.call(">UActorComponent::ShouldActivate(${heard.thing(this.ship_shield_hull_sk_object)})")
+    }
+    if heard.on && (b102) {
+        heard.call(">UActorComponent::SetComponentTickEnabled(${heard.thing(this.ship_shield_hull_sk_object)},${1u64})")
+    }
+    if heard.on && (b98) {
+        heard.call(">USkeletalMeshComponent::SetCollisionEnabled(${heard.thing(this.ship_shield_hull_sk_object)},${(v17).to_i32()})")
+    }
+    if heard.on && (b98) {
+        heard.call(">UPrimitiveComponent::SetCollisionEnabled(${heard.thing(this.ship_shield_hull_sk_object)},${v17})")
+    }
+    n1_0.b_registered = (if b18 { b19 } else { (if this.b_cur_shield_state { (if n1_0.b_is_active { b19 } else { n1_0.b_registered }) } else { (if n1_0.b_is_active { n1_0.b_registered } else { b19 }) }) })
+    n1_0.b_render_state_dirty = (if b18 { b20 } else { (if this.b_cur_shield_state { (if n1_0.b_is_active { b20 } else { n1_0.b_render_state_dirty }) } else { (if n1_0.b_is_active { n1_0.b_render_state_dirty } else { b20 }) }) })
+    n1_0.b_render_transform_dirty = (if b18 { b21 } else { (if this.b_cur_shield_state { (if n1_0.b_is_active { b21 } else { n1_0.b_render_transform_dirty }) } else { (if n1_0.b_is_active { n1_0.b_render_transform_dirty } else { b21 }) }) })
+    n1_0.b_render_dynamic_data_dirty = (if b18 { b22 } else { (if this.b_cur_shield_state { (if n1_0.b_is_active { b22 } else { n1_0.b_render_dynamic_data_dirty }) } else { (if n1_0.b_is_active { n1_0.b_render_dynamic_data_dirty } else { b22 }) }) })
+    n1_0.b_auto_register = (if b18 { b23 } else { (if this.b_cur_shield_state { (if n1_0.b_is_active { b23 } else { n1_0.b_auto_register }) } else { (if n1_0.b_is_active { n1_0.b_auto_register } else { b23 }) }) })
+    n1_0.b_tick_in_editor = (if b18 { b24 } else { (if this.b_cur_shield_state { (if n1_0.b_is_active { b24 } else { n1_0.b_tick_in_editor }) } else { (if n1_0.b_is_active { n1_0.b_tick_in_editor } else { b24 }) }) })
+    n1_0.b_never_needs_render_update = (if b18 { b25 } else { (if this.b_cur_shield_state { (if n1_0.b_is_active { b25 } else { n1_0.b_never_needs_render_update }) } else { (if n1_0.b_is_active { n1_0.b_never_needs_render_update } else { b25 }) }) })
+    n1_0.b_allow_concurrent_tick = (if b18 { b26 } else { (if this.b_cur_shield_state { (if n1_0.b_is_active { b26 } else { n1_0.b_allow_concurrent_tick }) } else { (if n1_0.b_is_active { n1_0.b_allow_concurrent_tick } else { b26 }) }) })
+    n1_0.b_created_by_construction_script = (if b18 { b27 } else { (if this.b_cur_shield_state { (if n1_0.b_is_active { b27 } else { n1_0.b_created_by_construction_script }) } else { (if n1_0.b_is_active { n1_0.b_created_by_construction_script } else { b27 }) }) })
+    n1_0.b_auto_activate = (if b18 { b28 } else { (if this.b_cur_shield_state { (if n1_0.b_is_active { b28 } else { n1_0.b_auto_activate }) } else { (if n1_0.b_is_active { n1_0.b_auto_activate } else { b28 }) }) })
+    n1_0.b_is_active = (if b18 { b29 } else { (if this.b_cur_shield_state { (b5 || b29) } else { (b5 && b29) }) })
+    n1_0.b_wants_initialize_component = (if b18 { b30 } else { (if this.b_cur_shield_state { (if n1_0.b_is_active { b30 } else { n1_0.b_wants_initialize_component }) } else { (if n1_0.b_is_active { n1_0.b_wants_initialize_component } else { b30 }) }) })
+    n1_0.b_has_been_created = (if b18 { b31 } else { (if this.b_cur_shield_state { (if n1_0.b_is_active { b31 } else { n1_0.b_has_been_created }) } else { (if n1_0.b_is_active { n1_0.b_has_been_created } else { b31 }) }) })
+    n1_0.b_has_been_initialized = (if b18 { b32 } else { (if this.b_cur_shield_state { (if n1_0.b_is_active { b32 } else { n1_0.b_has_been_initialized }) } else { (if n1_0.b_is_active { n1_0.b_has_been_initialized } else { b32 }) }) })
+    n1_0.b_always_replicate_property_conditional = (if b18 { b33 } else { (if this.b_cur_shield_state { (if n1_0.b_is_active { b33 } else { n1_0.b_always_replicate_property_conditional }) } else { (if n1_0.b_is_active { n1_0.b_always_replicate_property_conditional } else { b33 }) }) })
+    n1_0.b_use_bp_on_component_tick = (if b18 { b34 } else { (if this.b_cur_shield_state { (if n1_0.b_is_active { b34 } else { n1_0.b_use_bp_on_component_tick }) } else { (if n1_0.b_is_active { n1_0.b_use_bp_on_component_tick } else { b34 }) }) })
+    n1_0.b_use_bp_on_component_destroyed = (if b18 { b35 } else { (if this.b_cur_shield_state { (if n1_0.b_is_active { b35 } else { n1_0.b_use_bp_on_component_destroyed }) } else { (if n1_0.b_is_active { n1_0.b_use_bp_on_component_destroyed } else { b35 }) }) })
+    n1_0.b_use_bp_on_component_created = (if b18 { b36 } else { (if this.b_cur_shield_state { (if n1_0.b_is_active { b36 } else { n1_0.b_use_bp_on_component_created }) } else { (if n1_0.b_is_active { n1_0.b_use_bp_on_component_created } else { b36 }) }) })
+    n1_0.b_only_initial_replication = (if b18 { b37 } else { (if this.b_cur_shield_state { (if n1_0.b_is_active { b37 } else { n1_0.b_only_initial_replication }) } else { (if n1_0.b_is_active { n1_0.b_only_initial_replication } else { b37 }) }) })
+    n1_0.b_requires_custom_location = (if b18 { ((v7 & 0x1u8) != 0u8) } else { n1_0.b_requires_custom_location })
+    n1_0.b_absolute_location = (if b18 { ((v7 & 0x2u8) != 0u8) } else { n1_0.b_absolute_location })
+    n1_0.b_allow_actor_update_callback = (if b18 { ((v7 & 0x4u8) != 0u8) } else { n1_0.b_allow_actor_update_callback })
+    n1_0.b_absolute_translation_deprecated = (if b18 { ((v7 & 0x8u8) != 0u8) } else { n1_0.b_absolute_translation_deprecated })
+    n1_0.b_absolute_rotation = (if b18 { ((v7 & 0x10u8) != 0u8) } else { n1_0.b_absolute_rotation })
+    n1_0.b_absolute_scale = (if b18 { ((v7 & 0x20u8) != 0u8) } else { n1_0.b_absolute_scale })
+    n1_0.b_visible = (if b18 { ((v7 & 0x40u8) != 0u8) } else { this.b_cur_shield_state })
+    n1_0.b_hidden_in_game = (if b18 { ((v7 & 0x80u8) != 0u8) } else { n1_0.b_hidden_in_game })
+    n1_0.b_attached_sounds_force_high_priority = (if b18 { ((v8 & 0x1u8) != 0u8) } else { n1_0.b_attached_sounds_force_high_priority })
+    n1_0.b_should_update_physics_volume = (if b18 { ((v8 & 0x2u8) != 0u8) } else { n1_0.b_should_update_physics_volume })
+    n1_0.b_update_child_overlaps = (if b18 { ((v8 & 0x4u8) != 0u8) } else { n1_0.b_update_child_overlaps })
+    n1_0.b_bounds_change_triggers_streaming_data_rebuild = (if b18 { ((v8 & 0x8u8) != 0u8) } else { n1_0.b_bounds_change_triggers_streaming_data_rebuild })
+    n1_0.b_use_attach_parent_bound = (if b18 { ((v8 & 0x10u8) != 0u8) } else { n1_0.b_use_attach_parent_bound })
+    n1_0.b_world_to_component_updated = (if b18 { ((v8 & 0x20u8) != 0u8) } else { n1_0.b_world_to_component_updated })
+    n1_0.b_client_sync_always_update_physics_collision = (if b18 { ((v8 & 0x40u8) != 0u8) } else { n1_0.b_client_sync_always_update_physics_collision })
+    n1_0.b_ignore_parent_transform_update = (if b18 { ((v8 & 0x80u8) != 0u8) } else { n1_0.b_ignore_parent_transform_update })
+    n1_37.b_registered = b63
+    n1_37.b_render_state_dirty = b64
+    n1_37.b_render_transform_dirty = b65
+    n1_37.b_render_dynamic_data_dirty = b66
+    n1_37.b_auto_register = b67
+    n1_37.b_tick_in_editor = b68
+    n1_37.b_never_needs_render_update = b69
+    n1_37.b_allow_concurrent_tick = b70
+    n1_37.b_created_by_construction_script = b71
+    n1_37.b_auto_activate = b72
+    n1_37.b_is_active = b73
+    n1_37.b_wants_initialize_component = b74
+    n1_37.b_has_been_created = b75
+    n1_37.b_has_been_initialized = b76
+    n1_37.b_always_replicate_property_conditional = b77
+    n1_37.b_use_bp_on_component_tick = b78
+    n1_37.b_use_bp_on_component_destroyed = b79
+    n1_37.b_use_bp_on_component_created = b80
+    n1_37.b_only_initial_replication = b81
+    n1_37.b_requires_custom_location = b82
+    n1_37.b_absolute_location = b83
+    n1_37.b_allow_actor_update_callback = b84
+    n1_37.b_absolute_translation_deprecated = b85
+    n1_37.b_absolute_rotation = b86
+    n1_37.b_absolute_scale = b87
+    n1_37.b_visible = b88
+    n1_37.b_hidden_in_game = b89
+    n1_37.b_attached_sounds_force_high_priority = b90
+    n1_37.b_should_update_physics_volume = b91
+    n1_37.b_update_child_overlaps = b92
+    n1_37.b_bounds_change_triggers_streaming_data_rebuild = b93
+    n1_37.b_use_attach_parent_bound = b94
+    n1_37.b_world_to_component_updated = b95
+    n1_37.b_client_sync_always_update_physics_collision = b96
+    n1_37.b_ignore_parent_transform_update = b97
+}
+
+
+/// @derived pure-blood APrimalStructure::OnRep_StructureColors
+pub fn a_primal_structure_on_rep_structure_colors(mut this: blood_ark_client_core.Nl_APrimalStructure, world: blood_ark_client_core.Nl_UWorld, n1_0: blood_ark_client_core.Nl_UStaticMeshComponent, mut heard: blood_ark_client_core.Heard) {
+    let (b1, v2, b3, b4, b5, v6, v7, b8) = ((!this.b_using_structure_colors || !this.b_allow_structure_colors), ((if this.b_disable_structure_on_electric_storm { 1u8 } else { 0u8 }) | ((if this.b_no_collision { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_created_dynamic_materials { 1u8 } else { 0u8 }) << 2u8) | ((if this.b_is_preview_structure { 1u8 } else { 0u8 }) << 3u8) | ((if this.b_structure_use_alt_collision_channel { 1u8 } else { 0u8 }) << 4u8) | ((if this.b_demolish_just_destroy { 1u8 } else { 0u8 }) << 5u8) | ((if this.b_high_priority_demolish { 1u8 } else { 0u8 }) << 6u8) | ((if this.b_disable_snap_structure { 1u8 } else { 0u8 }) << 7u8)), (this.b_using_structure_colors && this.b_allow_structure_colors), !this.b_created_dynamic_materials, (this.cosmetic_variant_static_mesh == 0u64), 0x8000000du64, blood_ark_client_core.ark_place(3, 0), (n1_0.b_hidden_in_game || !n1_0.b_visible))
+    let (b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19) = (((v2 & 0x1u8) != 0u8), (b3 && (world.net_mode != 1u8)), ((v2 & 0x2u8) != 0u8), ((v2 & 0x4u8) != 0u8), ((v2 & 0x8u8) != 0u8), ((v2 & 0x10u8) != 0u8), ((v2 & 0x20u8) != 0u8), ((v2 & 0x40u8) != 0u8), ((v2 & 0x80u8) != 0u8), (this.cosmetic_variant_static_mesh != 0u64), (b3 && this.b_use_bp_refreshed_structure_colors))
+    let (b20, b21) = ((b10 && this.b_initialized_materials), (b18 && (!n1_0.b_hidden_in_game && n1_0.b_visible)))
+    let (b22, b23, b24, b25, b26, b27, b28, b29, b30, b31, b32, b33) = ((if b1 { b9 } else { (if b20 { (if this.b_created_dynamic_materials { b9 } else { this.b_disable_structure_on_electric_storm }) } else { b9 }) }), (if b1 { b11 } else { (if b20 { (if this.b_created_dynamic_materials { b11 } else { this.b_no_collision }) } else { b11 }) }), (if b1 { b12 } else { (if b20 { (b4 || b12) } else { b12 }) }), (if b1 { b13 } else { (if b20 { (if this.b_created_dynamic_materials { b13 } else { this.b_is_preview_structure }) } else { b13 }) }), (if b1 { b14 } else { (if b20 { (if this.b_created_dynamic_materials { b14 } else { this.b_structure_use_alt_collision_channel }) } else { b14 }) }), (if b1 { b15 } else { (if b20 { (if this.b_created_dynamic_materials { b15 } else { this.b_demolish_just_destroy }) } else { b15 }) }), (if b1 { b16 } else { (if b20 { (if this.b_created_dynamic_materials { b16 } else { this.b_high_priority_demolish }) } else { b16 }) }), (if b1 { b17 } else { (if b20 { (if this.b_created_dynamic_materials { b17 } else { this.b_disable_snap_structure }) } else { b17 }) }), (b21 && b3), (b21 && b19), (b21 && b10), (b3 && (b20 && b4)))
+    if heard.on && (b21) {
+        heard.call(">USceneComponent::IsVisible(${heard.thing(this.cosmetic_variant_static_mesh)})")
+    }
+    if heard.on && (b21) {
+        heard.call(">APrimalStructure::RefreshStructureColors(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(this.cosmetic_variant_static_mesh)})")
+    }
+    if heard.on && (b30) {
+        heard.call(">folded%5bTAutoPtr<FArchive%3e::TAutoPtr<FArchive%3e/+131%5d()")
+    }
+    if heard.on && (b31) {
+        heard.call(">APrimalStructure::BPRefreshedStructureColors(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b31) {
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.name(v6)})")
+    }
+    if heard.on && (b31) {
+        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(v7)},${heard.thing(0u64)})")
+    }
+    if heard.on && (b30) {
+        heard.call(">AActor::GetNetMode(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b32) {
+        heard.call(">APrimalStructure::CreateDynamicMaterials(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(this.cosmetic_variant_static_mesh)})")
+    }
+    if heard.on && (b32) {
+        heard.call(">AActor::GetNetMode(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b32) {
+        heard.call(">folded%5bTAutoPtr<FArchive%3e::TAutoPtr<FArchive%3e/+131%5d()")
+    }
+    if heard.on && (b32) {
+        heard.call("><lambda_62e9f038ba7d383f000ce19cfb99c23c%3e::operator%28%29(${heard.thing(blood_ark_client_core.ark_place(4, -240))})")
+    }
+    if heard.on && (b32) {
+        heard.call("><lambda_ef730549065b69508c63ad4895cc8c46%3e::operator%28%29(${heard.thing(blood_ark_client_core.ark_place(4, -112))})")
+    }
+    if heard.on && (b32) {
+        heard.call(">UStaticMeshComponent::GetNumMaterials(${heard.thing(this.cosmetic_variant_static_mesh)})")
+    }
+    if heard.on && (((b5 || b8) && (b18 && b8))) {
+        heard.call(">USceneComponent::IsVisible(${heard.thing(this.cosmetic_variant_static_mesh)})")
+    }
+    if heard.on { heard.call(">APrimalStructure::RefreshStructureColors(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(0u64)})") }
+    if heard.on && (b3) {
+        heard.call(">folded%5bTAutoPtr<FArchive%3e::TAutoPtr<FArchive%3e/+131%5d()")
+    }
+    if heard.on && (b19) {
+        heard.call(">APrimalStructure::BPRefreshedStructureColors(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b19) {
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.name(v6)})")
+    }
+    if heard.on && (b19) {
+        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(v7)},${heard.thing(0u64)})")
+    }
+    if heard.on && (b3) {
+        heard.call(">AActor::GetNetMode(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b33) {
+        heard.call(">APrimalStructure::CreateDynamicMaterials(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(0u64)})")
+    }
+    if heard.on && (b33) {
+        heard.call(">AActor::GetNetMode(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b33) {
+        heard.call(">folded%5bTAutoPtr<FArchive%3e::TAutoPtr<FArchive%3e/+131%5d()")
+    }
+    this.b_disable_structure_on_electric_storm = b22
+    this.b_no_collision = b23
+    this.b_created_dynamic_materials = b24
+    this.b_is_preview_structure = b25
+    this.b_structure_use_alt_collision_channel = b26
+    this.b_demolish_just_destroy = b27
+    this.b_high_priority_demolish = b28
+    this.b_disable_snap_structure = b29
+}
+
+
+/// @derived pure-blood APrimalStructureItemContainer_CropPlot_VisualItems::OnRep_HasItems
+pub fn a_primal_structure_item_container_crop_plot_visual_items_on_rep_has_items(mut this: blood_ark_client_core.Nl_APrimalStructureItemContainer_CropPlot_VisualItems, world: blood_ark_client_core.Nl_UWorld, mut heard: blood_ark_client_core.Heard) {
+    let (b1, b2, v3) = ((world.net_mode == 1u8), (this.b_has_items != this.b_previous_has_items), ((if this.b_has_items { 1u8 } else { 0u8 }) | ((if this.b_do_item_visuals { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_previous_has_items { 1u8 } else { 0u8 }) << 2u8)))
+    let (b4, b5, b6, b7) = ((this.b_do_item_visuals && (world.net_mode != 1u8)), ((v3 & 0x1u8) != 0u8), ((v3 & 0x2u8) != 0u8), ((v3 & 0x4u8) != 0u8))
+    let (b8, b9) = (((this.b_do_item_visuals && b1) || (b4 && !b2)), (b4 && b2))
+    let (b10, b11, b12, b13) = ((if b8 { b5 } else { (if b9 { this.b_has_items } else { b5 }) }), (if b8 { b6 } else { (if b9 { this.b_do_item_visuals } else { b6 }) }), (if b8 { b7 } else { (if b9 { this.b_has_items } else { b7 }) }), !b8)
+    let b14 = (b13 && b9)
+    if heard.on { heard.call(">APrimalStructureItemContainer_CropPlot_VisualItems::UpdateVisuals(${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
+    if heard.on && (b8) {
+        heard.call(">AActor::GetNetMode(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b14) {
+        heard.call(">AActor::GetNetMode(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b14) {
+        heard.call(">UStaticMeshComponent::SetStaticMesh(${heard.thing(this.my_extra_static_mesh_object)},${(if this.b_has_items { this.extra_static_mesh_has_items } else { this.extra_static_mesh_no_items })})")
+    }
+    if heard.on && (b14) {
+        heard.call(">APrimalStructure::SetupDynamicMeshMaterials(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(this.my_extra_static_mesh_object)})")
+    }
+    if heard.on && (b14) {
+        heard.call(">APrimalStructureItemContainer_CropPlot_VisualItems::BPUpdateItemVisuals(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b14) {
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.name(0x80000067u64)})")
+    }
+    if heard.on && (b14) {
+        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(3, 0))},${heard.thing(0u64)})")
+    }
+    this.b_has_items = b10
+    this.b_do_item_visuals = b11
+    this.b_previous_has_items = b12
+}
+
+
+/// @derived pure-blood APrimalStructureItemContainer_VisualItems::OnRep_HasItems
+pub fn a_primal_structure_item_container_visual_items_on_rep_has_items(mut this: blood_ark_client_core.Nl_APrimalStructureItemContainer_VisualItems, world: blood_ark_client_core.Nl_UWorld, mut heard: blood_ark_client_core.Heard) {
+    let (b1, b2, v3, b4, b5) = ((world.net_mode == 1u8), (this.b_has_items != this.b_previous_has_items), ((if this.b_has_items { 1u8 } else { 0u8 }) | ((if this.b_do_item_visuals { 1u8 } else { 0u8 }) << 1u8) | ((if this.b_previous_has_items { 1u8 } else { 0u8 }) << 2u8)), (this.my_extra_static_mesh_object == 0u64), (this.my_extra_static_mesh_object == 3u64))
+    let (b6, b7, b8, b9) = ((this.b_do_item_visuals && (world.net_mode != 1u8)), ((v3 & 0x1u8) != 0u8), ((v3 & 0x2u8) != 0u8), ((v3 & 0x4u8) != 0u8))
+    let (b10, b11) = (((this.b_do_item_visuals && b1) || (b6 && !b2)), (b6 && b2))
+    let (b12, b13) = ((b11 && (this.my_extra_static_mesh_object != 0u64)), !b10)
+    let (b14, b15) = ((b12 && (this.my_extra_static_mesh_object != 3u64)), (b12 && b5))
+    let b16 = ((b11 && b4) || b15)
+    let b17 = (b14 || b16)
+    let (b18, b19, b20, b21, b22) = ((if b17 { this.b_has_items } else { b7 }), (if b17 { this.b_do_item_visuals } else { b8 }), (if b17 { this.b_has_items } else { b9 }), (b13 && b17), (b17 && !(b4 || b5)))
+    let (b23, b24, b25, b26) = ((if b10 { b7 } else { b18 }), (if b10 { b8 } else { b19 }), (if b10 { b9 } else { b20 }), (b13 && b22))
+    if heard.on { heard.call(">APrimalStructureItemContainer_VisualItems::UpdateVisuals(${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
+    if heard.on && (b10) {
+        heard.call(">AActor::GetNetMode(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b21) {
+        heard.call(">AActor::GetNetMode(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b26) {
+        heard.call(">UStaticMeshComponent::SetStaticMesh(${heard.thing(this.my_extra_static_mesh_object)},${(if this.b_has_items { this.extra_static_mesh_has_items } else { this.extra_static_mesh_no_items })})")
+    }
+    if heard.on && (b21) {
+        heard.call(">APrimalStructure::SetupDynamicMeshMaterials(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(this.my_extra_static_mesh_object)})")
+    }
+    if heard.on && (b21) {
+        heard.call(">APrimalStructureItemContainer_VisualItems::BPUpdateItemVisuals(${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b21) {
+        heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.name(0x80000067u64)})")
+    }
+    if heard.on && (b21) {
+        heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(3, 0))},${heard.thing(0u64)})")
+    }
+    this.b_has_items = b23
+    this.b_do_item_visuals = b24
+    this.b_previous_has_items = b25
+}
+
+
+/// @derived pure-blood APrimalStructureSign::OnRep_SignText
+pub fn a_primal_structure_sign_on_rep_sign_text(this: blood_ark_client_core.Nl_APrimalStructureSign, n1_3: blood_ark_client_core.Nl_Wchar_t, n2_1: blood_ark_client_core.Nl_Wchar_t, arg1_obj: blood_ark_client_core.Nl_FString, n1_7: blood_ark_client_core.Nl_UTextRenderComponent, world: blood_ark_client_core.Nl_UWorld, world_ptr: u64, program: blood_ark_client_core.ArkProgram, mut heard: blood_ark_client_core.Heard) {
+    let (b1, v2, b3, v4, b5, v6, v7, b8, b9) = ((this.sign_text_count == 0i32), n1_3.value.to_u64(), (arg1_obj.count == 0i32), n2_1.value.to_u64(), (world.net_mode != 1u8), this.text_render_object.wrapping_add(1664u64), this.sign_text_count.to_i64().to_u64(), (n1_7.b_render_state_dirty || !n1_7.b_registered), ((!n1_7.b_render_state_dirty && n1_7.b_registered) && n1_7.b_render_state_created))
+    let (b10, v11, v12, b13, b14) = ((b1 || (n1_3.value == 0u16)), (if b3 { 0u16 } else { n2_1.value }), (if b1 { 0u16 } else { n1_3.value }), (b3 || (n2_1.value == 0u16)), (b5 && ((b8 || !n1_7.b_render_state_created) && ((b8 || n1_7.b_render_state_created) && (n1_7.b_render_state_dirty || n1_7.b_registered)))))
+    let (b15, v16, b17, b18, v19, v20, b21, v22) = (!b10, v11.to_u64(), (v12 == n2_1.value), !b13, v12.to_u64(), v12.to_u32().wrapping_sub(n2_1.value.to_u32()), (n1_3.value == v11), n1_3.value.to_u32().wrapping_sub(v11.to_u32()))
+    let (b23, b24, b25, b26, b27, b28) = (((v12 != n2_1.value) || b13), (b10 && (b17 && b18)), (v20.to_u8() == 0u8), ((v20 >> 8u32).to_u8() == 0u8), ((v20 >> 16u32).to_u8() == 0u8), ((v20 >> 24u32).to_u8() == 0u8))
+    let (b29, b30, b31, b32, b33) = ((b23 && b18), (b13 || b25), (b13 || b26), (b13 || b27), (b13 || b28))
+    let (b34, b35) = ((b10 && b29), (b30 && b31))
+    let b36 = (b35 && b32)
+    let b37 = (b36 && b33)
+    if heard.on && (b15) {
+        heard.call(">TChar<wchar_t%3e::ToLower(${v2})")
+    }
+    if heard.on && (b15) {
+        heard.call(">MSVCR120%21towlower(${v2})")
+    }
+    if heard.on && (b15) {
+        heard.call(">TChar<wchar_t%3e::ToLower(${v16})")
+    }
+    if heard.on && (b15) {
+        heard.call(">MSVCR120%21towlower(${v16})")
+    }
+    if heard.on && (b34) {
+        heard.call(">TChar<wchar_t%3e::ToLower(${v19})")
+    }
+    if heard.on && (b34) {
+        heard.call(">MSVCR120%21towlower(${v19})")
+    }
+    if heard.on && (b34) {
+        heard.call(">TChar<wchar_t%3e::ToLower(${v4})")
+    }
+    if heard.on && (b34) {
+        heard.call(">MSVCR120%21towlower(${v4})")
+    }
+    if heard.on && (b24) {
+        heard.call(">TChar<wchar_t%3e::ToLower(${v19})")
+    }
+    if heard.on && (b24) {
+        heard.call(">MSVCR120%21towlower(${v19})")
+    }
+    if heard.on && (b24) {
+        heard.call(">TChar<wchar_t%3e::ToLower(${v4})")
+    }
+    if heard.on && (b24) {
+        heard.call(">MSVCR120%21towlower(${v4})")
+    }
+    if heard.on { heard.call(">APrimalStructureSign::UpdatedSignText(${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
+    if heard.on { heard.call(">AActor::GetWorld(${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
+    if heard.on { heard.call(">UWorld::GetNetMode(${heard.thing(world_ptr)})") }
+    if heard.on { heard.call(">FString::Find(${heard.thing(blood_ark_client_core.ark_place(1, 2840))},${0x144068048u64})") }
+    if heard.on { heard.call(">UTextRenderComponent::SetText(${heard.thing(this.text_render_object)},${heard.thing(blood_ark_client_core.ark_place(1, 2840))})") }
+    if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(v6)},${(blood_ark_client_core.ark_place(1, 2840).to_u32()).to_i32()},${(this.sign_text_count.to_u32()).to_i32()},${2u64})") }
+    if heard.on { heard.call(">MSVCR120%21memcpy(${heard.thing((if b1 { 0u64 } else { blood_ark_client_core.ark_place(6, 0) }))},${heard.thing(this.sign_text_data)},${v7.wrapping_add(v7)})") }
+    if heard.on { heard.call(">UActorComponent::GetWorld(${heard.thing(this.text_render_object)})") }
+    if heard.on { heard.call(">UActorComponent::MarkForNeededEndOfFrameRecreate(${heard.thing(this.text_render_object)})") }
+    if heard.on { heard.call(">UActorComponent::GetWorld(${heard.thing(this.text_render_object)})") }
+    if heard.on { heard.call(">UActorComponent::GetWorld(${heard.thing(this.text_render_object)})") }
+    if heard.on { heard.call(">FUObjectArray::AllocateSerialNumber(${heard.thing((if world.b_post_tick_component_update { 0x14446c6e0u64 } else { this.text_render_object }))},${(n1_7.internal_index.to_u32().to_u64()).to_i32()})") }
+    if heard.on { heard.call(">TSet<TWeakObjectPtr<UActorComponent%2cFWeakObjectPtr%2cFIndexToObject%3e%2cDefaultKeyFuncs<TWeakObjectPtr<UActorComponent%2cFWeakObjectPtr%2cFIndexToObject%3e%2c0%3e%2cFDefaultSetAllocator%3e::Emplace<const TWeakObjectPtr<UActorComponent%2cFWeakObjectPtr%2cFIndexToObject%3e &%3e(${heard.thing(world_ptr.wrapping_add(1296u64))},${heard.thing(blood_ark_client_core.ark_place(4, -960))})") }
+}

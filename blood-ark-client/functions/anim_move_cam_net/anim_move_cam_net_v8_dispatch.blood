@@ -1,0 +1,86 @@
+/// Live typed dispatch table for Lifter v8 `blood_ark_client_anim_move_cam_net` functions.
+namespace blood_ark_client_anim_move_cam_net
+
+priv fn anim_move_cam_net_v8_dispatch_0(sym: str, scalar_arg: u64, flag_arg: bool, f_arg: f32, i_arg: i32, mut heard: blood_ark_client_core.Heard) -> Option<u64> {
+    match sym {
+        "APlayerCameraManager::ProcessViewRotation" => { let a0: blood_ark_client_core.Nl_APlayerCameraManager = blood_ark_client_core.Nl_APlayerCameraManager {}; let a2: blood_ark_client_core.Nl_UEngine = blood_ark_client_core.Nl_UEngine {}; let a4: blood_ark_client_core.Nl_FRotator = blood_ark_client_core.Nl_FRotator {}; let a5: blood_ark_client_core.Nl_FRotator = blood_ark_client_core.Nl_FRotator {}; let a6: blood_ark_client_core.Nl_UCameraModifier = blood_ark_client_core.Nl_UCameraModifier {}; let a7: blood_ark_client_core.Nl_UCameraModifier = blood_ark_client_core.Nl_UCameraModifier {}; a_player_camera_manager_process_view_rotation(a0, scalar_arg, a2, scalar_arg, mut a4, mut a5, a6, a7, mut heard); .Some(1u64) },
+        "UWorld::QueryTraceData" => { let a0: blood_ark_client_core.Nl_UWorld = blood_ark_client_core.Nl_UWorld {}; let a2: blood_ark_client_core.Nl_FTraceHandle = blood_ark_client_core.Nl_FTraceHandle {}; .Some(if u_world_query_trace_data(a0, scalar_arg, a2, [], [], [], mut heard) { 1u64 } else { 0u64 }) },
+        "FAnimNode_GroundBones::EvaluateBoneTransforms" => { let a0: blood_ark_client_core.Nl_FAnimNode_GroundBones = blood_ark_client_core.Nl_FAnimNode_GroundBones {}; let a2: blood_ark_client_core.Nl_USkeletalMeshComponent = blood_ark_client_core.Nl_USkeletalMeshComponent {}; let a3: blood_ark_client_core.Nl_USkeletalMesh = blood_ark_client_core.Nl_USkeletalMesh {}; let a4: blood_ark_client_core.Nl_UWorld = blood_ark_client_core.Nl_UWorld {}; f_anim_node_ground_bones_evaluate_bone_transforms(a0, scalar_arg, a2, a3, a4, mut heard); .Some(1u64) },
+        "FAnimNode_HandIKRetargeting::EvaluateBoneTransforms" => { let a0: blood_ark_client_core.Nl_FAnimNode_HandIKRetargeting = blood_ark_client_core.Nl_FAnimNode_HandIKRetargeting {}; f_anim_node_hand_ik_retargeting_evaluate_bone_transforms(a0, scalar_arg, [], [], mut heard); .Some(1u64) },
+        "FAnimNode_RotationMultiplier::ExtractAngle" => { let a0: blood_ark_client_core.Nl_FAnimNode_RotationMultiplier = blood_ark_client_core.Nl_FAnimNode_RotationMultiplier {}; let a5: blood_ark_client_core.Nl_FA2CSPose = blood_ark_client_core.Nl_FA2CSPose {}; .Some(f_anim_node_rotation_multiplier_extract_angle(a0, scalar_arg, scalar_arg, scalar_arg, scalar_arg, a5, [], [], [], [], mut heard)) },
+        "FAnimNode_RotationMultiplier::MultiplyQuatBasedOnSourceIndex" => { let a0: blood_ark_client_core.Nl_FAnimNode_RotationMultiplier = blood_ark_client_core.Nl_FAnimNode_RotationMultiplier {}; let a5: blood_ark_client_core.Nl_FQuat = blood_ark_client_core.Nl_FQuat {}; let a7: blood_ark_client_core.Nl_FA2CSPose = blood_ark_client_core.Nl_FA2CSPose {}; f_anim_node_rotation_multiplier_multiply_quat_based_on_source_index(a0, scalar_arg, scalar_arg, scalar_arg, scalar_arg, a5, scalar_arg, a7, [], [], [], [], mut heard); .Some(1u64) },
+        "FAnimNode_StateMachine::GetStateInfo" => { let a0: blood_ark_client_core.Nl_FAnimNode_StateMachine = blood_ark_client_core.Nl_FAnimNode_StateMachine {}; let a1: blood_ark_client_core.Nl_FBakedAnimationStateMachine = blood_ark_client_core.Nl_FBakedAnimationStateMachine {}; .Some(f_anim_node_state_machine_get_state_info(a0, a1, heard)) },
+        "FAnimationRuntime::BlendPosesTogether" => { f_animation_runtime_blend_poses_together(scalar_arg, scalar_arg, scalar_arg, mut heard); .Some(1u64) },
+        "FAnimationRuntime::BlendPosesTogetherPerBone" => { f_animation_runtime_blend_poses_together_per_bone(scalar_arg, scalar_arg, scalar_arg, mut heard); .Some(1u64) },
+        "FAnimationRuntime::NormalizeRotations" => { f_animation_runtime_normalize_rotations(scalar_arg, heard); .Some(1u64) },
+        "FBaseTraceDatum::Set" => { let a0: blood_ark_client_core.Nl_FBaseTraceDatum = blood_ark_client_core.Nl_FBaseTraceDatum {}; let a2: blood_ark_client_core.Nl_FCollisionShape = blood_ark_client_core.Nl_FCollisionShape {}; let a3: blood_ark_client_core.Nl_FCollisionQueryParams = blood_ark_client_core.Nl_FCollisionQueryParams {}; let a4: blood_ark_client_core.Nl_FCollisionResponseParams = blood_ark_client_core.Nl_FCollisionResponseParams {}; let a6: blood_ark_client_core.Nl_UWorld = blood_ark_client_core.Nl_UWorld {}; let a8: blood_ark_client_core.ArkProgram = blood_ark_client_core.ArkProgram {}; f_base_trace_datum_set(mut a0, scalar_arg, a2, a3, a4, scalar_arg, a6, [], a8, mut heard); .Some(1u64) },
+        "FBoneContainer::Contains" => { let a0: blood_ark_client_core.Nl_FBoneContainer = blood_ark_client_core.Nl_FBoneContainer {}; .Some(if f_bone_container_contains(a0, scalar_arg, [], [], heard) { 1u64 } else { 0u64 }) },
+        "FBoneReference::Initialize" => { let a0: blood_ark_client_core.Nl_FBoneReference = blood_ark_client_core.Nl_FBoneReference {}; let a1: blood_ark_client_core.Nl_FReferenceSkeleton = blood_ark_client_core.Nl_FReferenceSkeleton {}; let a2: blood_ark_client_core.Nl_FBoneContainer = blood_ark_client_core.Nl_FBoneContainer {}; let a6: blood_ark_client_core.ArkProgram = blood_ark_client_core.ArkProgram {}; .Some(if f_bone_reference_initialize(mut a0, a1, a2, [], [], [], a6, mut heard) { 1u64 } else { 0u64 }) },
+        "FNetControlMessage<10>::Discard" => { let a0: blood_ark_client_core.Nl_FNetControlMessage_10 = blood_ark_client_core.Nl_FNetControlMessage_10 {}; f_net_control_message_10_discard(a0, mut heard); .Some(1u64) },
+        "FSHA1::HMACBuffer" => { let a0: blood_ark_client_core.Nl_FSHA1 = blood_ark_client_core.Nl_FSHA1 {}; fsha1_hmac_buffer(a0, scalar_arg, scalar_arg, scalar_arg, mut heard); .Some(1u64) },
+        "FViewport::CalculateViewExtents" => { let a0: blood_ark_client_core.Nl_FViewport = blood_ark_client_core.Nl_FViewport {}; let a3: blood_ark_client_core.Nl_FIntRect = blood_ark_client_core.Nl_FIntRect {}; .Some(f_viewport_calculate_view_extents(mut a0, scalar_arg, scalar_arg, a3, mut heard)) },
+        "UAnimInstance::AddCurveValue" => { let a0: blood_ark_client_core.Nl_UAnimInstance = blood_ark_client_core.Nl_UAnimInstance {}; u_anim_instance_add_curve_value(a0, scalar_arg, mut heard); .Some(1u64) },
+        "UAnimNotifyState_Trail::NotifyBegin" => { let a0: blood_ark_client_core.Nl_UAnimNotifyState_Trail = blood_ark_client_core.Nl_UAnimNotifyState_Trail {}; let a4: blood_ark_client_core.Nl_USkeletalMeshComponent = blood_ark_client_core.Nl_USkeletalMeshComponent {}; u_anim_notify_state_trail_notify_begin(a0, scalar_arg, scalar_arg, scalar_arg, a4, mut heard); .Some(1u64) },
+        "UAnimSequence::BeginDestroy" => { let a0: blood_ark_client_core.Nl_UAnimSequence = blood_ark_client_core.Nl_UAnimSequence {}; u_anim_sequence_begin_destroy(mut a0, mut heard); .Some(1u64) },
+        "UAnimSequence::UpgradeMorphTargetCurves" => { let a0: blood_ark_client_core.Nl_UAnimSequence = blood_ark_client_core.Nl_UAnimSequence {}; u_anim_sequence_upgrade_morph_target_curves(a0, mut heard); .Some(1u64) },
+        "UCharacterMovementComponent::ForcePositionUpdate" => { let a0: blood_ark_client_core.Nl_UCharacterMovementComponent = blood_ark_client_core.Nl_UCharacterMovementComponent {}; u_character_movement_component_force_position_update(a0, mut heard); .Some(1u64) },
+        "UCharacterMovementComponent::SendClientAdjustment" => { let a0: blood_ark_client_core.Nl_UCharacterMovementComponent = blood_ark_client_core.Nl_UCharacterMovementComponent {}; u_character_movement_component_send_client_adjustment(a0, mut heard); .Some(1u64) },
+        "UCharacterMovementComponent::SetBase" => { let a0: blood_ark_client_core.Nl_UCharacterMovementComponent = blood_ark_client_core.Nl_UCharacterMovementComponent {}; u_character_movement_component_set_base(a0, scalar_arg, mut heard); .Some(1u64) },
+        "UGroundClutterComponent::UpdateGroundClutterComponents" => { u_ground_clutter_component_update_ground_clutter_components(scalar_arg, heard); .Some(1u64) },
+        "ULocalPlayer::GetSessionConnectionToken" => { let a0: blood_ark_client_core.Nl_ULocalPlayer = blood_ark_client_core.Nl_ULocalPlayer {}; let a2: blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState = blood_ark_client_core.Nl_SharedPointerInternals_FReferenceControllerState {}; .Some(u_local_player_get_session_connection_token(a0, scalar_arg, a2, mut heard)) },
+        "UNetConnection::PurgeAcks" => { let a0: blood_ark_client_core.Nl_UNetConnection = blood_ark_client_core.Nl_UNetConnection {}; u_net_connection_purge_acks(mut a0, mut heard); .Some(1u64) },
+        "UNetConnection::ShouldReplicateVoicePacketFrom" => { let a0: blood_ark_client_core.Nl_UNetConnection = blood_ark_client_core.Nl_UNetConnection {}; .Some(if u_net_connection_should_replicate_voice_packet_from(a0, heard) { 1u64 } else { 0u64 }) },
+        "UNetDriver::InternalProcessRemoteFunction" => { let a0: blood_ark_client_core.Nl_UNetDriver = blood_ark_client_core.Nl_UNetDriver {}; let a4: blood_ark_client_core.Nl_UFunction = blood_ark_client_core.Nl_UFunction {}; let a5: blood_ark_client_core.Nl_UNetConnection = blood_ark_client_core.Nl_UNetConnection {}; let a6: blood_ark_client_core.Nl_AActor = blood_ark_client_core.Nl_AActor {}; let a7: blood_ark_client_core.Nl_UObject = blood_ark_client_core.Nl_UObject {}; u_net_driver_internal_process_remote_function(a0, scalar_arg, scalar_arg, scalar_arg, a4, a5, a6, a7, scalar_arg, scalar_arg, mut heard); .Some(1u64) },
+        "UScriptStruct::TCppStructOps<FStateMachineDebugData>::Copy" => { let a0: blood_ark_client_core.Nl_UScriptStruct_TCppStructOps_FStateMachineDebugData = blood_ark_client_core.Nl_UScriptStruct_TCppStructOps_FStateMachineDebugData {}; .Some(if u_script_struct_t_cpp_struct_ops_f_state_machine_debug_data_copy(a0, heard) { 1u64 } else { 0u64 }) },
+        "USkeletalMeshComponent::TickAnimation" => { let a0: blood_ark_client_core.Nl_USkeletalMeshComponent = blood_ark_client_core.Nl_USkeletalMeshComponent {}; let a2: blood_ark_client_core.Nl_Unsigned_int = blood_ark_client_core.Nl_Unsigned_int {}; let a3: blood_ark_client_core.Nl_UAnimInstance = blood_ark_client_core.Nl_UAnimInstance {}; let a4: blood_ark_client_core.Nl_Unsigned_int = blood_ark_client_core.Nl_Unsigned_int {}; u_skeletal_mesh_component_tick_animation(a0, scalar_arg, a2, a3, a4, mut heard); .Some(1u64) },
+        _ => .None,
+    }
+}
+
+/// True when `sym` is a live Lifter v8 function in `blood_ark_client_anim_move_cam_net`.
+pub fn anim_move_cam_net_v8_has(sym: str) -> bool {
+    if anim_move_cam_net_v8_has_0(sym) { return true }
+    false
+}
+
+priv fn anim_move_cam_net_v8_has_0(sym: str) -> bool {
+    match sym {
+        "APlayerCameraManager::ProcessViewRotation" => true,
+        "UWorld::QueryTraceData" => true,
+        "FAnimNode_GroundBones::EvaluateBoneTransforms" => true,
+        "FAnimNode_HandIKRetargeting::EvaluateBoneTransforms" => true,
+        "FAnimNode_RotationMultiplier::ExtractAngle" => true,
+        "FAnimNode_RotationMultiplier::MultiplyQuatBasedOnSourceIndex" => true,
+        "FAnimNode_StateMachine::GetStateInfo" => true,
+        "FAnimationRuntime::BlendPosesTogether" => true,
+        "FAnimationRuntime::BlendPosesTogetherPerBone" => true,
+        "FAnimationRuntime::NormalizeRotations" => true,
+        "FBaseTraceDatum::Set" => true,
+        "FBoneContainer::Contains" => true,
+        "FBoneReference::Initialize" => true,
+        "FNetControlMessage<10>::Discard" => true,
+        "FSHA1::HMACBuffer" => true,
+        "FViewport::CalculateViewExtents" => true,
+        "UAnimInstance::AddCurveValue" => true,
+        "UAnimNotifyState_Trail::NotifyBegin" => true,
+        "UAnimSequence::BeginDestroy" => true,
+        "UAnimSequence::UpgradeMorphTargetCurves" => true,
+        "UCharacterMovementComponent::ForcePositionUpdate" => true,
+        "UCharacterMovementComponent::SendClientAdjustment" => true,
+        "UCharacterMovementComponent::SetBase" => true,
+        "UGroundClutterComponent::UpdateGroundClutterComponents" => true,
+        "ULocalPlayer::GetSessionConnectionToken" => true,
+        "UNetConnection::PurgeAcks" => true,
+        "UNetConnection::ShouldReplicateVoicePacketFrom" => true,
+        "UNetDriver::InternalProcessRemoteFunction" => true,
+        "UScriptStruct::TCppStructOps<FStateMachineDebugData>::Copy" => true,
+        "USkeletalMeshComponent::TickAnimation" => true,
+        _ => false,
+    }
+}
+
+/// Dispatches a live Lifter v8 function in `blood_ark_client_anim_move_cam_net` by UE symbol name.
+pub fn anim_move_cam_net_v8_dispatch(sym: str, scalar_arg: u64, flag_arg: bool, f_arg: f32, i_arg: i32, mut heard: blood_ark_client_core.Heard) -> Option<u64> {
+    if anim_move_cam_net_v8_dispatch_0(sym, scalar_arg, flag_arg, f_arg, i_arg, mut heard) is .Some(v) { return .Some(v) }
+    .None
+}

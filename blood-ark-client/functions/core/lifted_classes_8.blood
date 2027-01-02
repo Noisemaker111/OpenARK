@@ -10,6 +10,18 @@ pub struct Nl_ADebugCameraController {
     pub selected_actor: u64 = 0u64
     pub speed_scale: f32 = 0.0f32
     pub selected_component: u64 = 0u64
+    pub object_flags: u32 = 0u32
+    pub internal_index: i32 = 0i32
+    pub player_state: u64 = 0u64
+    pub cheat_manager: u64 = 0u64
+    pub b_cinematic_mode: bool = false
+    pub b_is_using_streaming_volumes: bool = false
+    pub b_cheat_player: bool = false
+    pub b_is_admin: bool = false
+    pub cheat_class_class: u64 = 0u64
+    pub my_hud: u64 = 0u64
+    pub state_name: u64 = 0u64
+    pub b_player_is_waiting: bool = false
 }
 
 /// @derived ShooterGame.pdb ADroppedItemMission
@@ -36,11 +48,23 @@ pub struct Nl_AInstancedFoliageActor {
     pub foliage_meshes_pairs_elements_data_room: i32 = 0i32
     pub foliage_meshes_pairs_elements_allocation_flags_num_bits: i32 = 0i32
     pub foliage_meshes_pairs_elements_allocation_flags_max_bits: i32 = 0i32
+    pub object_flags: u32 = 0u32
+    pub foliage_meshes_pairs_elements_data_data: u64 = 0u64
+    pub b_prevent_regular_force_net_update: bool = false
+    pub net_dormancy: u8 = 0u8
+    pub last_frame_force_net_update: i32 = 0i32
+    pub b_net_use_client_relevancy: bool = false
+    pub b_use_network_spatialization: bool = false
+    pub b_only_relevant_to_owner: bool = false
+    pub net_update_time: f64 = 0.0f64
+    pub net_update_frequency: f32 = 0.0f32
+    pub b_net_multicasting: bool = false
 }
 
 /// @derived ShooterGame.pdb ALevelScriptActor
 pub struct Nl_ALevelScriptActor {
     pub b_force_absolute_max_distance: bool = false
+    pub class: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb ALight
@@ -1713,6 +1737,14 @@ pub struct Nl_FDownsampleSceneDepthPS {
 /// @derived ShooterGame.pdb FEngineShowFlags
 pub struct Nl_FEngineShowFlags {
     pub bounds: bool = false
+    pub bloom: bool = false
+    pub tonemapper: bool = false
+    pub anti_aliasing: bool = false
+    pub temporal_aa: bool = false
+    pub ambient_cubemap: bool = false
+    pub eye_adaptation: bool = false
+    pub visualize_hdr: bool = false
+    pub lens_flares: bool = false
 }
 
 /// @derived ShooterGame.pdb FExpressionInput
@@ -4843,6 +4875,10 @@ pub struct Nl_FRenderQueryPool {
 
 /// @derived ShooterGame.pdb FRenderResource
 pub struct Nl_FRenderResource {
+    pub b_initialized: bool = false
+    pub resource_link_element: u64 = 0u64
+    pub resource_link_next_link: u64 = 0u64
+    pub resource_link_prev_link: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb FRenderingCompositeOutput
@@ -6003,6 +6039,8 @@ pub struct Nl_SHA1_WORKSPACE_BLOCK {
 /// @derived ShooterGame.pdb SListPanel
 pub struct Nl_SListPanel {
     pub b_is_refresh_pending: bool = false
+    pub weak_this_object: u64 = 0u64
+    pub weak_this_weak_reference_count_reference_controller: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb SListView_TSharedPtr_FString_0
@@ -6784,6 +6822,10 @@ pub struct Nl_UEQSRenderingComponent {
 /// @derived ShooterGame.pdb UFloatingPawnMovement
 pub struct Nl_UFloatingPawnMovement {
     pub max_speed: f32 = 0.0f32
+    pub primary_component_tick_prerequisites_data: u64 = 0u64
+    pub primary_component_tick_prerequisites_count: i32 = 0i32
+    pub primary_component_tick_prerequisites_room: i32 = 0i32
+    pub pawn_owner: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb UIntProperty
@@ -7052,6 +7094,7 @@ pub struct Nl_URadialSelectorHUD {
     pub segment_selected_dynamic_mi: u64 = 0u64
     pub num_divisions: i32 = 0i32
     pub segment_unselected_dynamic_mi: u64 = 0u64
+    pub last_force_activated_selection_time: f64 = 0.0f64
 }
 
 /// @derived ShooterGame.pdb URadialSelectorHUD_Inventory
