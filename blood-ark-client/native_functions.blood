@@ -1,0 +1,144 @@
+/// General typed `GUObjectArray` + `FUObjectItem` adapter feeding live client actor/HUD/widget
+/// handles directly into generated `blood_ark_functions` methods without frame strings.
+namespace blood_ark_client
+
+const CLIENT_OBJ_CHUNK0_BASE: u64 = 0x10000u64
+
+/// Minimal live `GUObjectArray` + `FUObjectItem` table for calling stateful
+/// `blood_ark_functions` methods directly from client runtime state.
+pub struct ClientLiveObjectTable {
+    pub program: blood_ark_functions.ArkProgram
+    pub items: Map<u64, blood_ark_functions.FUObjectItem>
+    pub next_index: i32
+}
+
+pub fn ClientLiveObjectTable.new() -> ClientLiveObjectTable {
+    ClientLiveObjectTable {
+        program: blood_ark_functions.ArkProgram {
+            gu_object_array_obj_objects_objects: [CLIENT_OBJ_CHUNK0_BASE],
+            gu_object_array_obj_objects_num_elements: 1i32,
+        },
+        items: Map.new(),
+        next_index: 1i32,
+    }
+}
+
+/// Registers an object pointer in chunk 0 of `GUObjectArray`, returning `(ObjectIndex, ObjectSerialNumber)`.
+pub fn ClientLiveObjectTable.register(mut t: ClientLiveObjectTable, object: u64, serial: i32) -> (i32, i32) {
+    let idx = t.next_index
+    let slot = CLIENT_OBJ_CHUNK0_BASE.wrapping_add(idx.to_u64() << 4u64)
+    t.items.insert(slot, blood_ark_functions.FUObjectItem { object, serial_number: serial })
+    t.next_index = idx + 1i32
+    t.program.gu_object_array_obj_objects_num_elements = t.next_index
+    (idx, serial)
+}
+
+/// Resolves the target actor of a multi-use radial selector via lifted `ShooterGame.exe`
+/// `AShooterHUD::GetMultiUseRadialSelectorTargetActor`.
+/// @derived ShooterGame.exe AShooterHUD::GetMultiUseRadialSelectorTargetActor
+pub fn client_hud_radial_target_actor(selector_ptr: u64, target_actor: u64, pending_kill: bool) -> u64 {
+    let objs = ClientLiveObjectTable.new()
+    let actors: Map<u64, blood_ark_functions.AActor> = Map.new()
+    let (idx, sn) = if target_actor != 0u64 {
+        actors.insert(target_actor, blood_ark_functions.AActor { object_flags: if pending_kill { 0x100u32 } else { 0u32 } })
+        objs.register(target_actor, 1i32)
+    } else {
+        (-1i32, 0i32)
+    }
+    let hud = blood_ark_functions.AShooterHUD { multi_use_radial_selector: selector_ptr }
+    let sel = blood_ark_functions.URadialSelectorHUD_MultiUse {
+        target_actor_object_index: idx,
+        target_actor_object_serial_number: sn,
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    hud.get_multi_use_radial_selector_target_actor(actors, objs.items, objs.program, sel, mut heard)
+}
+
+/// Resolves the player character pointer via lifted `ShooterGame.exe`
+/// `AShooterPlayerController::GetPlayerCharacter`.
+/// @derived ShooterGame.exe AShooterPlayerController::GetPlayerCharacter
+pub fn client_pc_player_character(char_ptr: u64, is_dead: bool) -> u64 {
+    let objs = ClientLiveObjectTable.new()
+    let chars: Map<u64, blood_ark_functions.AShooterCharacter> = Map.new()
+    let (idx, sn) = if char_ptr != 0u64 {
+        chars.insert(char_ptr, blood_ark_functions.AShooterCharacter { object_flags: 0u32, b_is_dead: is_dead })
+        objs.register(char_ptr, 1i32)
+    } else {
+        (-1i32, 0i32)
+    }
+    let pc = blood_ark_functions.AShooterPlayerController {
+        last_controlled_player_character_object_index: idx,
+        last_controlled_player_character_object_serial_number: sn,
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    pc.get_player_character(chars, objs.items, objs.program, mut heard)
+}
+
+/// Resolves the player's inventory component pointer via lifted `ShooterGame.exe`
+/// `AShooterPlayerController::GetPlayerInventoryComponent`.
+/// @derived ShooterGame.exe AShooterPlayerController::GetPlayerInventoryComponent
+pub fn client_pc_player_inventory_component(char_ptr: u64, inv_ptr: u64, is_dead: bool) -> u64 {
+    let objs = ClientLiveObjectTable.new()
+    let chars: Map<u64, blood_ark_functions.AShooterCharacter> = Map.new()
+    let (idx, sn) = if char_ptr != 0u64 {
+        chars.insert(char_ptr, blood_ark_functions.AShooterCharacter {
+            object_flags: 0u32,
+            b_is_dead: is_dead,
+            my_inventory_component: inv_ptr,
+        })
+        objs.register(char_ptr, 1i32)
+    } else {
+        (-1i32, 0i32)
+    }
+    let pc = blood_ark_functions.AShooterPlayerController {
+        last_controlled_player_character_object_index: idx,
+        last_controlled_player_character_object_serial_number: sn,
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    pc.get_player_inventory_component(chars, objs.items, objs.program, mut heard)
+}
+
+/// Checks whether the local player is riding a dino via lifted `ShooterGame.exe`
+/// `AShooterPlayerController::IsRidingDino`.
+/// @derived ShooterGame.exe AShooterPlayerController::IsRidingDino
+pub fn client_pc_is_riding_dino(char_ptr: u64, is_dead: bool, is_riding: bool) -> bool {
+    let objs = ClientLiveObjectTable.new()
+    let chars: Map<u64, blood_ark_functions.AShooterCharacter> = Map.new()
+    let (idx, sn) = if char_ptr != 0u64 {
+        chars.insert(char_ptr, blood_ark_functions.AShooterCharacter {
+            object_flags: 0u32,
+            b_is_dead: is_dead,
+            b_is_riding: is_riding,
+        })
+        objs.register(char_ptr, 1i32)
+    } else {
+        (-1i32, 0i32)
+    }
+    let pc = blood_ark_functions.AShooterPlayerController {
+        last_controlled_player_character_object_index: idx,
+        last_controlled_player_character_object_serial_number: sn,
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    pc.is_riding_dino(chars, objs.items, objs.program, mut heard)
+}
+
+/// Checks whether a character is carried as a passenger via lifted `ShooterGame.exe`
+/// `APrimalCharacter::CharacterIsCarriedAsPassenger`.
+/// @derived ShooterGame.exe APrimalCharacter::CharacterIsCarriedAsPassenger
+pub fn client_char_is_carried_as_passenger(is_carried: bool, dino_ptr: u64, pending_kill: bool) -> bool {
+    let objs = ClientLiveObjectTable.new()
+    let dinos: Map<u64, blood_ark_functions.APrimalDinoCharacter> = Map.new()
+    let (idx, sn) = if dino_ptr != 0u64 {
+        dinos.insert(dino_ptr, blood_ark_functions.APrimalDinoCharacter { object_flags: if pending_kill { 0x100u32 } else { 0u32 } })
+        objs.register(dino_ptr, 1i32)
+    } else {
+        (-1i32, 0i32)
+    }
+    let ch = blood_ark_functions.APrimalCharacter {
+        b_is_carried_as_passenger: is_carried,
+        carrying_dino_object_index: idx,
+        carrying_dino_object_serial_number: sn,
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    ch.character_is_carried_as_passenger(dinos, objs.items, objs.program, mut heard)
+}

@@ -613,6 +613,12 @@ pub fn HudRadialState.is_player_action(r: HudRadialState) -> bool { r.raw.is_usi
 @budget(max_heap_allocs: 0)
 pub fn HudRadialState.is_custom(r: HudRadialState) -> bool { r.raw.is_using_custom_wheel_radial_selector() }
 
+/// Resolves the live target actor of the multi-use radial selector via `ClientLiveObjectTable`.
+/// @derived ShooterGame.exe AShooterHUD::GetMultiUseRadialSelectorTargetActor
+pub fn HudRadialState.multi_use_target_actor(r: HudRadialState, target_actor: u64, pending_kill: bool) -> u64 {
+    client_hud_radial_target_actor(r.raw.multi_use_radial_selector, target_actor, pending_kill)
+}
+
 @budget(max_heap_allocs: 0)
 pub fn HudRadialState.open_whistle(mut r: HudRadialState) { r.raw.current_radial_selector = r.raw.whistle_radial_selector }
 @budget(max_heap_allocs: 0)

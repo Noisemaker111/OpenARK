@@ -1,0 +1,23 @@
+namespace blood_ark_client
+
+test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak pointers" {
+    assert client_hud_radial_target_actor(0x1000u64, 0x2000u64, false) == 0x2000u64
+    assert client_hud_radial_target_actor(0x1000u64, 0x2000u64, true) == 0u64
+    assert client_hud_radial_target_actor(0u64, 0x2000u64, false) == 0u64
+
+    assert client_pc_player_character(0x3000u64, false) == 0x3000u64
+    assert client_pc_player_character(0x3000u64, true) == 0u64
+    assert client_pc_player_character(0u64, false) == 0u64
+
+    assert client_pc_player_inventory_component(0x3000u64, 0x4000u64, false) == 0x4000u64
+    assert client_pc_player_inventory_component(0x3000u64, 0x4000u64, true) == 0u64
+
+    assert client_pc_is_riding_dino(0x3000u64, false, true)
+    assert !client_pc_is_riding_dino(0x3000u64, false, false)
+    assert !client_pc_is_riding_dino(0x3000u64, true, true)
+
+    assert client_char_is_carried_as_passenger(true, 0x5000u64, false)
+    assert !client_char_is_carried_as_passenger(true, 0x5000u64, true)
+    assert !client_char_is_carried_as_passenger(false, 0x5000u64, false)
+    assert !client_char_is_carried_as_passenger(true, 0u64, false)
+}
