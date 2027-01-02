@@ -2073,6 +2073,38 @@ pub fn PrimalItemRules.set_stat_value(mut it: PrimalItemRules, idx: i32, val: i3
 pub fn PrimalItemRules.clear_icon(mut it: PrimalItemRules) { it.raw.clear_item_icon() }
 @budget(max_heap_allocs: 0)
 pub fn PrimalItemRules.mark_engram_blueprint(mut it: PrimalItemRules) { it.raw.set_engram_blueprint() }
+pub fn PrimalItemRules.is_broken(it: PrimalItemRules) -> bool {
+    let heard = blood_ark_functions.Heard { on: false }
+    it.raw.is_broken(mut heard)
+}
+pub fn PrimalItemRules.uses_durability(it: PrimalItemRules) -> bool {
+    let heard = blood_ark_functions.Heard { on: false }
+    it.raw.uses_durability(mut heard)
+}
+pub fn PrimalItemRules.actual_equipment_type(it: PrimalItemRules, check_skin: bool) -> u8 {
+    let heard = blood_ark_functions.Heard { on: false }
+    it.raw.get_actual_equipment_type(check_skin, mut heard)
+}
+pub fn PrimalItemRules.durability_percentage(it: PrimalItemRules) -> f32 {
+    let heard = blood_ark_functions.Heard { on: false }
+    it.raw.bp_get_item_durability_percentage(mut heard)
+}
+pub fn PrimalItemRules.is_valid_for_crafting(it: PrimalItemRules) -> bool {
+    let heard = blood_ark_functions.Heard { on: false }
+    it.raw.bp_is_valid_for_crafting(mut heard)
+}
+pub fn PrimalItemRules.max_ammo(it: PrimalItemRules) -> i32 {
+    let heard = blood_ark_functions.Heard { on: false }
+    it.raw.bp_get_max_ammo(mut heard)
+}
+@budget(max_heap_allocs: 0)
+pub fn PrimalItemRules.crafting_resource_requirement(it: PrimalItemRules, idx: i32) -> i32 { it.raw.get_crafting_resource_requirement(idx) }
+
+/// Lifted `ShooterGame.exe` `AShooterPlayerController::GetShooterHUD`.
+@budget(max_heap_allocs: 0)
+pub fn controller_shooter_hud_ptr(hud_ptr: u64) -> u64 {
+    blood_ark_functions.AShooterPlayerController { my_hud: hud_ptr }.get_shooter_hud()
+}
 
 /// Force-craft press/release flags backed directly by lifted `ShooterGame.exe`
 /// `AShooterPlayerController::ForceCraftPressed` / `ForceCraftReleased`.
