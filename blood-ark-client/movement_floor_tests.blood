@@ -1,0 +1,50 @@
+/// Offline regression tests verifying lifted `UCharacterMovementComponent::IsWalkable`
+/// and movement helpers against all 17 scenes from
+/// `/insta_volume/openark-feature-proof/goal-review-jan1/client-movement-reference/floor_suite.json`.
+namespace blood_ark_client
+
+test "lifted IsWalkable matches all 17 ShooterGame floor_suite.json scenes" {
+    let walk_z = 0.7099999785423279f32
+    // (scene_name, bBlockingHit, bStartPenetrating, ImpactNormal.z, expected bWalkableFloor)
+    let scenes: [(str, bool, bool, f32, bool)] = [
+        ("level_plane_z0", true, false, 1.0f32, true),
+        ("slope_walkable_rise0.5", true, false, 0.8944271802902222f32, true),
+        ("slope_walkable_rise0.98", true, false, 0.7142128348350525f32, true),
+        ("slope_steep_rise1.2", true, false, 0.6401844024658203f32, false),
+        ("step30_lower_clear_x-60", true, false, 1.0f32, true),
+        ("step30_edge_overlap_x-20", true, false, 0.8067861795425415f32, true),
+        ("step30_top_clear_x60_z118", true, false, 1.0f32, true),
+        ("step60_lower_clear_x-60", true, false, 1.0f32, true),
+        ("step60_edge_overlap_x-20", true, true, 0.7466706037521362f32, false),
+        ("step60_top_clear_x60_z148", true, false, 1.0f32, true),
+        ("ledge_upper_clear_x-60", true, false, 1.0f32, true),
+        ("ledge_edge_supported_x-20", true, false, 1.0f32, true),
+        ("ledge_beyond_clear_x40_z88", true, false, 1.0f32, true),
+        ("ledge_beyond_clear_x60_z88", true, false, 1.0f32, true),
+        ("ledge_lower_clear_x60_z58", true, false, 1.0f32, true),
+        ("ledge_lower_near_wall_x20_z58", true, false, 0.8067861795425415f32, true),
+        ("no_floor_air", false, false, 0.0f32, false),
+    ]
+    assert scenes.len() == 17u64
+    for s in scenes {
+        let got = movement_is_walkable_hit(s.1, s.2, s.3, walk_z)
+        assert got == s.4
+    }
+}
+
+test "lifted HandleSlopeBoosting, AdjustUpperHemisphereImpact, and Launch execute cleanly" {
+    let slide = math.Vec3.new(10.0f32, 0.0f32, 8.0f32)
+    let delta = math.Vec3.new(10.0f32, 0.0f32, 2.0f32)
+    let boosted = movement_handle_slope_boosting(slide, delta, 0.5f32, math.Vec3.new(0.0f32, 0.0f32, 1.0f32), 1.0f32)
+    assert std.f32.abs(boosted.x - 10.0f32) < 0.01f32
+    assert std.f32.abs(boosted.z - 1.0f32) < 0.01f32
+
+    let upper = movement_adjust_upper_hemisphere_impact(math.Vec3.new(4.0f32, 5.0f32, 10.0f32), 0.5f32, 1.0f32)
+    assert std.f32.abs(upper.x - 4.0f32) < 1.0e-4f32
+    assert std.f32.abs(upper.y - 5.0f32) < 1.0e-4f32
+    assert std.f32.abs(upper.z - 5.0f32) < 1.0e-4f32
+
+    let (lv, no_lower) = movement_launch_pending(math.Vec3.new(1.0f32, 2.0f32, 3.0f32), true)
+    assert no_lower
+    assert lv.x == 1.0f32 && lv.y == 2.0f32 && lv.z == 3.0f32
+}

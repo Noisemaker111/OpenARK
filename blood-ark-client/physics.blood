@@ -439,7 +439,7 @@ pub fn SurvivorController.step(
             let probe_x = s.x + s.vx * dt
             let probe_z = s.z + s.vz * dt
             let (nx, ny, nz) = terrain.sample_normal_m(probe_x, probe_z)
-            if !movement_is_on_walkable_floor(true, ny >= s.max_walkable_ny) {
+            if !movement_is_walkable_hit(true, false, ny, s.max_walkable_ny) {
                 let cur_y = terrain.sample_y_m(s.x, s.z)
                 let next_y = terrain.sample_y_m(probe_x, probe_z)
                 if next_y > cur_y + 0.02f32 {
@@ -453,8 +453,15 @@ pub fn SurvivorController.step(
                             let vel = blood_ark_functions.FVector { x: s.vx, y: 0.0f32, z: s.vz }
                             let nrm = blood_ark_functions.FVector { x: hnx, y: 0.0f32, z: hnz }
                             let proj = blood_ark_functions.FVector.vector_plane_project(vel, nrm)
-                            s.vx = proj.x
-                            s.vz = proj.z
+                            let clamped = movement_handle_slope_boosting(
+                                math.Vec3.new(proj.x, proj.z, 0.0f32),
+                                math.Vec3.new(s.vx * dt, s.vz * dt, 0.0f32),
+                                1.0f32,
+                                math.Vec3.new(hnx, hnz, ny),
+                                ny,
+                            )
+                            s.vx = clamped.x
+                            s.vz = clamped.y
                         }
                     }
                 }
@@ -1369,6 +1376,128 @@ pub fn segment_hits_capsule(
     let d2 = std.f32.min(dx * dx + dy * dy + dz * dz, cx * cx + cy * cy + cz * cz)
     let d = std.f32.sqrt(d2)
     (d <= radius, p_ray, d)
+}
+
+/// Evaluates floor walkability directly via lifted `ShooterGame.exe`
+/// `UCharacterMovementComponent::IsWalkable` (`blood_ark_functions`).
+/// @derived ShooterGame.exe UCharacterMovementComponent::IsWalkable
+pub fn movement_is_walkable_hit(
+    b_blocking_hit: bool,
+    b_start_penetrating: bool,
+    impact_normal_z: f32,
+    walkable_floor_z: f32,
+) -> bool {
+    let cmc = blood_ark_functions.Nl_UCharacterMovementComponent { walkable_floor_z }
+    let hit = blood_ark_functions.Nl_FHitResult {
+        b_blocking_hit,
+        b_start_penetrating,
+        impact_normal_z,
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.u_character_movement_component_is_walkable(cmc, 0u64, hit, mut heard)
+}
+
+/// Computes slope-boost clamping via lifted `ShooterGame.exe`
+/// `UCharacterMovementComponent::HandleSlopeBoosting` (`blood_ark_functions`).
+/// @derived ShooterGame.exe UCharacterMovementComponent::HandleSlopeBoosting
+@budget(max_heap_allocs: 0)
+pub fn movement_handle_slope_boosting(
+    slide_result: math.Vec3,
+    delta: math.Vec3,
+    time: f32,
+    normal: math.Vec3,
+    impact_normal_z: f32,
+) -> math.Vec3 {
+    let cmc = blood_ark_functions.UCharacterMovementComponent {}
+    let hit = blood_ark_functions.FHitResult { impact_normal_z }
+    let r = cmc.handle_slope_boosting(
+        blood_ark_functions.FVector { x: slide_result.x, y: slide_result.y, z: slide_result.z },
+        blood_ark_functions.FVector { x: delta.x, y: delta.y, z: delta.z },
+        time,
+        blood_ark_functions.FVector { x: normal.x, y: normal.y, z: normal.z },
+        hit,
+    )
+    math.Vec3.new(r.x, r.y, r.z)
+}
+
+/// Scales vertical delta on upper-hemisphere capsule impacts via lifted `ShooterGame.exe`
+/// `UCharacterMovementComponent::AdjustUpperHemisphereImpact` (`blood_ark_functions`).
+/// @derived ShooterGame.exe UCharacterMovementComponent::AdjustUpperHemisphereImpact
+@budget(max_heap_allocs: 0)
+pub fn movement_adjust_upper_hemisphere_impact(
+    delta: math.Vec3,
+    normal_z: f32,
+    upper_impact_normal_scale: f32,
+) -> math.Vec3 {
+    let cmc = blood_ark_functions.UCharacterMovementComponent { upper_impact_normal_scale }
+    let hit = blood_ark_functions.FHitResult { normal_z }
+    let r = cmc.adjust_upper_hemisphere_impact(
+        blood_ark_functions.FVector { x: delta.x, y: delta.y, z: delta.z },
+        hit,
+    )
+    math.Vec3.new(r.x, r.y, r.z)
+}
+
+/// Queues a pending launch velocity via lifted `ShooterGame.exe`
+/// `UCharacterMovementComponent::Launch` (`blood_ark_functions`).
+/// @derived ShooterGame.exe UCharacterMovementComponent::Launch
+@budget(max_heap_allocs: 0)
+pub fn movement_launch_pending(vel: math.Vec3, no_lower_velocity: bool) -> (math.Vec3, bool) {
+    let cmc = blood_ark_functions.UCharacterMovementComponent {}
+    cmc.launch(blood_ark_functions.FVector { x: vel.x, y: vel.y, z: vel.z }, no_lower_velocity)
+    (
+        math.Vec3.new(cmc.pending_launch_velocity_x, cmc.pending_launch_velocity_y, cmc.pending_launch_velocity_z),
+        cmc.b_pending_launch_no_lower_velocity,
+    )
+}
+
+/// Builds an outgoing `UCharacterMovementComponent::ServerMoveWithRotation` RPC bunch
+/// from the live `SurvivorController` state (using UE4 centimeter coordinates).
+pub fn SurvivorController.build_server_move_with_rotation_rpc(
+    s: SurvivorController,
+    move_comp_guid: u32,
+    timestamp: f32,
+    accel_x: f32,
+    accel_y: f32,
+    accel_z: f32,
+    move_flags: u8,
+    view_packed: u32,
+    base_guid: u32,
+    move_mode: u8,
+) -> ClientBitWriter {
+    let deg = 57.2957795f32
+    build_server_move_with_rotation_rpc_bunch(
+        move_comp_guid,
+        timestamp,
+        accel_x,
+        accel_y,
+        accel_z,
+        s.x * 100.0f32,
+        s.z * 100.0f32,
+        s.y * 100.0f32,
+        move_flags,
+        0u8,
+        view_packed,
+        base_guid,
+        "None",
+        move_mode,
+        s.pitch_rad * deg,
+        s.yaw_rad * deg,
+        0.0f32,
+    )
+}
+
+/// Builds an outgoing `UCharacterMovementComponent::ServerJumpOutOfWater` RPC bunch
+/// from the live `SurvivorController` state.
+pub fn SurvivorController.build_jump_out_of_water_rpc(
+    _s: SurvivorController,
+    move_comp_guid: u32,
+    wall_nx: f32,
+    wall_ny: f32,
+    wall_nz: f32,
+    jump_flag: u8,
+) -> ClientBitWriter {
+    build_server_jump_out_of_water_rpc_bunch(move_comp_guid, wall_nx, wall_ny, wall_nz, jump_flag)
 }
 
 /// Reads movement base and verifies client timestamp via lifted `ShooterGame.exe` `UCharacterMovementComponent`.

@@ -1,0 +1,209 @@
+/// Wire-exact outgoing Client -> Server `UCharacterMovementComponent` RPC builders
+/// targeting the movement subobject `move_comp_guid` on `CLIENT_CH_SHOOTER_CHARACTER`.
+/// Complements `build_server_move_rpc_bunch` in `net_rpcs.blood`.
+/// @derived ShooterGame.pdb UCharacterMovementComponent::ServerMoveWithRotation
+namespace blood_ark_client
+
+/// Encodes wire-exact Client -> Server `UCharacterMovementComponent::ServerMoveWithRotation`.
+pub fn build_server_move_with_rotation_rpc_bunch(
+    move_comp_guid: u32,
+    timestamp: f32,
+    accel_x: f32,
+    accel_y: f32,
+    accel_z: f32,
+    loc_x: f32,
+    loc_y: f32,
+    loc_z: f32,
+    move_flags: u8,
+    client_roll: u8,
+    view_packed: u32,
+    base_guid: u32,
+    base_bone: str,
+    move_mode: u8,
+    rot_pitch: f32,
+    rot_yaw: f32,
+    rot_roll: f32,
+) -> ClientBitWriter {
+    wire_send_part(move_comp_guid, "UCharacterMovementComponent", "ServerMoveWithRotation", [
+        wire_float(timestamp),
+        wire_vector(accel_x, accel_y, accel_z),
+        wire_vector(loc_x, loc_y, loc_z),
+        wire_whole(move_flags.to_i32()),
+        wire_whole(client_roll.to_i32()),
+        wire_object(view_packed),
+        wire_object(base_guid),
+        wire_name(base_bone),
+        wire_whole(move_mode.to_i32()),
+        wire_vector(rot_pitch, rot_yaw, rot_roll),
+    ])
+}
+
+/// Encodes wire-exact Client -> Server `UCharacterMovementComponent::ServerMoveOnlyRotation`.
+pub fn build_server_move_only_rotation_rpc_bunch(
+    move_comp_guid: u32,
+    timestamp: f32,
+    client_roll: u8,
+    view_packed: u32,
+) -> ClientBitWriter {
+    wire_send_part(move_comp_guid, "UCharacterMovementComponent", "ServerMoveOnlyRotation", [
+        wire_float(timestamp),
+        wire_whole(client_roll.to_i32()),
+        wire_object(view_packed),
+    ])
+}
+
+/// Encodes wire-exact Client -> Server `UCharacterMovementComponent::ServerMoveOld`.
+pub fn build_server_move_old_rpc_bunch(
+    move_comp_guid: u32,
+    old_timestamp: f32,
+    old_accel_x: f32,
+    old_accel_y: f32,
+    old_accel_z: f32,
+    old_move_flags: u8,
+) -> ClientBitWriter {
+    wire_send_part(move_comp_guid, "UCharacterMovementComponent", "ServerMoveOld", [
+        wire_float(old_timestamp),
+        wire_vector(old_accel_x, old_accel_y, old_accel_z),
+        wire_whole(old_move_flags.to_i32()),
+    ])
+}
+
+/// Encodes wire-exact Client -> Server `UCharacterMovementComponent::ServerMoveOldWithRotation`.
+pub fn build_server_move_old_with_rotation_rpc_bunch(
+    move_comp_guid: u32,
+    old_timestamp: f32,
+    old_accel_x: f32,
+    old_accel_y: f32,
+    old_accel_z: f32,
+    old_move_flags: u8,
+    old_rot_pitch: f32,
+    old_rot_yaw: f32,
+    old_rot_roll: f32,
+) -> ClientBitWriter {
+    wire_send_part(move_comp_guid, "UCharacterMovementComponent", "ServerMoveOldWithRotation", [
+        wire_float(old_timestamp),
+        wire_vector(old_accel_x, old_accel_y, old_accel_z),
+        wire_whole(old_move_flags.to_i32()),
+        wire_vector(old_rot_pitch, old_rot_yaw, old_rot_roll),
+    ])
+}
+
+/// Encodes wire-exact Client -> Server `UCharacterMovementComponent::ServerMoveDual`.
+pub fn build_server_move_dual_rpc_bunch(
+    move_comp_guid: u32,
+    timestamp0: f32,
+    accel0_x: f32,
+    accel0_y: f32,
+    accel0_z: f32,
+    pending_flags: u8,
+    view0_packed: u32,
+    timestamp: f32,
+    accel_x: f32,
+    accel_y: f32,
+    accel_z: f32,
+    loc_x: f32,
+    loc_y: f32,
+    loc_z: f32,
+    new_flags: u8,
+    client_roll: u8,
+    view_packed: u32,
+    base_guid: u32,
+    base_bone: str,
+    move_mode: u8,
+) -> ClientBitWriter {
+    wire_send_part(move_comp_guid, "UCharacterMovementComponent", "ServerMoveDual", [
+        wire_float(timestamp0),
+        wire_vector(accel0_x, accel0_y, accel0_z),
+        wire_whole(pending_flags.to_i32()),
+        wire_object(view0_packed),
+        wire_float(timestamp),
+        wire_vector(accel_x, accel_y, accel_z),
+        wire_vector(loc_x, loc_y, loc_z),
+        wire_whole(new_flags.to_i32()),
+        wire_whole(client_roll.to_i32()),
+        wire_object(view_packed),
+        wire_object(base_guid),
+        wire_name(base_bone),
+        wire_whole(move_mode.to_i32()),
+    ])
+}
+
+/// Encodes wire-exact Client -> Server `UCharacterMovementComponent::ServerMoveDualWithRotation`.
+pub fn build_server_move_dual_with_rotation_rpc_bunch(
+    move_comp_guid: u32,
+    timestamp0: f32,
+    accel0_x: f32,
+    accel0_y: f32,
+    accel0_z: f32,
+    pending_flags: u8,
+    view0_packed: u32,
+    timestamp: f32,
+    accel_x: f32,
+    accel_y: f32,
+    accel_z: f32,
+    loc_x: f32,
+    loc_y: f32,
+    loc_z: f32,
+    new_flags: u8,
+    client_roll: u8,
+    view_packed: u32,
+    base_guid: u32,
+    base_bone: str,
+    move_mode: u8,
+    rot0_pitch: f32,
+    rot0_yaw: f32,
+    rot0_roll: f32,
+    rot_pitch: f32,
+    rot_yaw: f32,
+    rot_roll: f32,
+) -> ClientBitWriter {
+    wire_send_part(move_comp_guid, "UCharacterMovementComponent", "ServerMoveDualWithRotation", [
+        wire_float(timestamp0),
+        wire_vector(accel0_x, accel0_y, accel0_z),
+        wire_whole(pending_flags.to_i32()),
+        wire_object(view0_packed),
+        wire_float(timestamp),
+        wire_vector(accel_x, accel_y, accel_z),
+        wire_vector(loc_x, loc_y, loc_z),
+        wire_whole(new_flags.to_i32()),
+        wire_whole(client_roll.to_i32()),
+        wire_object(view_packed),
+        wire_object(base_guid),
+        wire_name(base_bone),
+        wire_whole(move_mode.to_i32()),
+        wire_vector(rot0_pitch, rot0_yaw, rot0_roll),
+        wire_vector(rot_pitch, rot_yaw, rot_roll),
+    ])
+}
+
+/// Encodes wire-exact Client -> Server `UCharacterMovementComponent::ServerMoveDualOnlyRotation`.
+pub fn build_server_move_dual_only_rotation_rpc_bunch(
+    move_comp_guid: u32,
+    timestamp0: f32,
+    view0_packed: u32,
+    timestamp: f32,
+    client_roll: u8,
+    view_packed: u32,
+) -> ClientBitWriter {
+    wire_send_part(move_comp_guid, "UCharacterMovementComponent", "ServerMoveDualOnlyRotation", [
+        wire_float(timestamp0),
+        wire_object(view0_packed),
+        wire_float(timestamp),
+        wire_whole(client_roll.to_i32()),
+        wire_object(view_packed),
+    ])
+}
+
+/// Encodes wire-exact Client -> Server `UCharacterMovementComponent::ServerJumpOutOfWater`.
+pub fn build_server_jump_out_of_water_rpc_bunch(
+    move_comp_guid: u32,
+    wall_nx: f32,
+    wall_ny: f32,
+    wall_nz: f32,
+    jump_flag: u8,
+) -> ClientBitWriter {
+    wire_send_part(move_comp_guid, "UCharacterMovementComponent", "ServerJumpOutOfWater", [
+        wire_vector(wall_nx, wall_ny, wall_nz),
+        wire_whole(jump_flag.to_i32()),
+    ])
+}

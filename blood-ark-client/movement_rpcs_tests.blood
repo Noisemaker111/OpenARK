@@ -1,0 +1,98 @@
+/// Offline wire round-trip tests for all outgoing `UCharacterMovementComponent` RPC builders.
+namespace blood_ark_client
+
+fn roundtrip_cmc_rpc(w: ClientBitWriter, expected_part: u32, expected_name: str) -> WireHeard fails { ClientNetError } {
+    let buf = w.buf.view_of()
+    let r = ClientBitReader.new(w.num_bits)
+    let has_props = r.read_bit(buf)?
+    let is_actor = r.read_bit(buf)?
+    let part = r.read_u32(buf)?
+    assert !has_props
+    assert !is_actor
+    assert part == expected_part
+    let rpc_bits = r.read_int_packed(buf)?.to_u64()
+    let raw = r.read_bits(buf, rpc_bits)?
+    let pr = ClientBitReader.new(rpc_bits)
+    let .Some(h) = wire_hear("UCharacterMovementComponent", mut pr, raw.view_of(), mut WireItems.none())? else {
+        assert false
+        fail ClientNetError { detail: "missing UCharacterMovementComponent RPC" }
+    }
+    assert h.call.name == expected_name
+    assert pr.bits_left() == 0u64
+    assert r.bits_left() == 0u64
+    h
+}
+
+test "all outgoing UCharacterMovementComponent ServerMove RPCs round-trip cleanly" {
+    let comp = 77u32
+    let h1 = roundtrip_cmc_rpc(
+        build_server_move_with_rotation_rpc_bunch(
+            comp, 12.5f32, 1.0f32, 0.0f32, 0.0f32, 100.0f32, 200.0f32, 300.0f32,
+            3u8, 4u8, 0x00100020u32, 9u32, "None", 1u8, 10.0f32, 90.0f32, 0.0f32,
+        ),
+        comp, "ServerMoveWithRotation",
+    )?
+    assert std.f32.abs(h1.word("TimeStamp").f32() - 12.5f32) < 1.0e-4f32
+    assert h1.word("CompressedMoveFlags").n == 3u64
+    assert h1.word("ClientRoll").n == 4u64
+    assert h1.word("ClientMovementMode").n == 1u64
+
+    let h2 = roundtrip_cmc_rpc(
+        build_server_move_only_rotation_rpc_bunch(comp, 13.0f32, 2u8, 0x00300040u32),
+        comp, "ServerMoveOnlyRotation",
+    )?
+    assert std.f32.abs(h2.word("TimeStamp").f32() - 13.0f32) < 1.0e-4f32
+    assert h2.word("ClientRoll").n == 2u64
+
+    let h3 = roundtrip_cmc_rpc(
+        build_server_move_old_rpc_bunch(comp, 11.5f32, 0.0f32, 1.0f32, 0.0f32, 1u8),
+        comp, "ServerMoveOld",
+    )?
+    assert std.f32.abs(h3.word("OldTimeStamp").f32() - 11.5f32) < 1.0e-4f32
+    assert h3.word("OldMoveFlags").n == 1u64
+
+    let h4 = roundtrip_cmc_rpc(
+        build_server_move_old_with_rotation_rpc_bunch(comp, 11.0f32, 0.0f32, 1.0f32, 0.0f32, 2u8, 5.0f32, 45.0f32, 0.0f32),
+        comp, "ServerMoveOldWithRotation",
+    )?
+    assert std.f32.abs(h4.word("OldTimeStamp").f32() - 11.0f32) < 1.0e-4f32
+    assert h4.word("OldMoveFlags").n == 2u64
+
+    let h5 = roundtrip_cmc_rpc(
+        build_server_move_dual_rpc_bunch(
+            comp, 10.0f32, 1.0f32, 0.0f32, 0.0f32, 1u8, 0x1111u32,
+            10.5f32, 0.0f32, 1.0f32, 0.0f32, 10.0f32, 20.0f32, 30.0f32,
+            2u8, 0u8, 0x2222u32, 0u32, "None", 1u8,
+        ),
+        comp, "ServerMoveDual",
+    )?
+    assert std.f32.abs(h5.word("TimeStamp0").f32() - 10.0f32) < 1.0e-4f32
+    assert std.f32.abs(h5.word("TimeStamp").f32() - 10.5f32) < 1.0e-4f32
+    assert h5.word("PendingFlags").n == 1u64
+    assert h5.word("NewFlags").n == 2u64
+
+    let h6 = roundtrip_cmc_rpc(
+        build_server_move_dual_with_rotation_rpc_bunch(
+            comp, 10.0f32, 1.0f32, 0.0f32, 0.0f32, 1u8, 0x1111u32,
+            10.5f32, 0.0f32, 1.0f32, 0.0f32, 10.0f32, 20.0f32, 30.0f32,
+            2u8, 0u8, 0x2222u32, 0u32, "None", 1u8,
+            0.0f32, 15.0f32, 0.0f32, 0.0f32, 30.0f32, 0.0f32,
+        ),
+        comp, "ServerMoveDualWithRotation",
+    )?
+    assert std.f32.abs(h6.word("TimeStamp").f32() - 10.5f32) < 1.0e-4f32
+    assert h6.word("ClientMovementMode").n == 1u64
+
+    let h7 = roundtrip_cmc_rpc(
+        build_server_move_dual_only_rotation_rpc_bunch(comp, 10.0f32, 0x1111u32, 10.5f32, 3u8, 0x2222u32),
+        comp, "ServerMoveDualOnlyRotation",
+    )?
+    assert std.f32.abs(h7.word("TimeStamp0").f32() - 10.0f32) < 1.0e-4f32
+    assert h7.word("ClientRoll").n == 3u64
+
+    let h8 = roundtrip_cmc_rpc(
+        build_server_jump_out_of_water_rpc_bunch(comp, 0.0f32, 0.0f32, 1.0f32, 1u8),
+        comp, "ServerJumpOutOfWater",
+    )?
+    assert h8.word("JumpFlag").n == 1u64
+}
