@@ -123,13 +123,49 @@ fn torn_into(roots: ArkMapRoots, mut book: ClassBook, s: ClassSettings, share: f
     out
 }
 
-/// Cooked range and vertical limits read when a survivor requests structure placement.
-/// @derived ShooterGameServer.pdb APrimalStructure::PlacementMaxRange, PlacementMaxZDelta, PlacementMaxZAbovePlayerHeight
-@derive(Copy, Eq, Show)
+/// Reads a `Vector` or `Rotator` setting saved as either a 3-element cooked list or a named row.
+priv fn setting_vec3(s: ClassSettings, key: str, fallback: Vec3) -> Vec3 {
+    let .Some(val) = s.values.get_view(key) else { return fallback }
+    match val {
+        .List { items } => {
+            if items.len() < 3u64 { return fallback }
+            let x = match items[0] { .Number { v } => v, .Whole { v } => v.to_f32(), _ => fallback.x }
+            let y = match items[1] { .Number { v } => v, .Whole { v } => v.to_f32(), _ => fallback.y }
+            let z = match items[2] { .Number { v } => v, .Whole { v } => v.to_f32(), _ => fallback.z }
+            Vec3.new(x, y, z)
+        }
+        .Row { fields } => {
+            let x = fallback.x
+            let y = fallback.y
+            let z = fallback.z
+            for i in 0..fields.len() {
+                let k = ascii_lower_str(fields[i].0)
+                let num = match fields[i].1 { .Number { v: n } => n, .Whole { v: n } => n.to_f32(), _ => continue }
+                if k == "x" || k == "pitch" { x = num }
+                else if k == "y" || k == "yaw" { y = num }
+                else if k == "z" || k == "roll" { z = num }
+            }
+            Vec3.new(x, y, z)
+        }
+        _ => fallback,
+    }
+}
+
+/// Cooked range, trace, snap-class, and encroachment settings read when placing a structure.
+/// @derived ShooterGameServer.pdb APrimalStructure::PlacementMaxRange, PlacementMaxZDelta, PlacementMaxZAbovePlayerHeight, PlacementEncroachmentCheckOffset, PlacementEncroachmentBoxExtent, PlacementTraceScale, PlacementHitLocOffset, PlacementFloorCheckZExtent, PlacementTraceRotOffset, SnapStructureClass, SnapAlternatePlacementTraceScale
+@derive(Eq, Show)
 pub struct PlacementLimits {
     pub max_range: f32
     pub max_z_delta: f32
     pub max_z_above_player: f32
+    pub encroachment_offset: Vec3
+    pub encroachment_extent: Vec3
+    pub trace_scale: Vec3
+    pub alt_trace_scale: Vec3
+    pub trace_rot_offset: Vec3
+    pub hit_loc_offset: Vec3
+    pub floor_check_z_extent: f32
+    pub snap_structure_class: str
 }
 
 pub fn placement_limits(s: ClassSettings) -> PlacementLimits {
@@ -137,7 +173,28 @@ pub fn placement_limits(s: ClassSettings) -> PlacementLimits {
         max_range: s.number_or("PlacementMaxRange", 1000.0f32),
         max_z_delta: s.number_or("PlacementMaxZDelta", 600.0f32),
         max_z_above_player: s.number_or("PlacementMaxZAbovePlayerHeight", 0.0f32),
+        encroachment_offset: setting_vec3(s, "PlacementEncroachmentCheckOffset", Vec3.new(0.0f32, 0.0f32, 25.0f32)),
+        encroachment_extent: setting_vec3(s, "PlacementEncroachmentBoxExtent", Vec3.new(30.0f32, 30.0f32, 30.0f32)),
+        trace_scale: setting_vec3(s, "PlacementTraceScale", Vec3.new(1.0f32, 1.0f32, 1.0f32)),
+        alt_trace_scale: setting_vec3(s, "SnapAlternatePlacementTraceScale", Vec3.new(1.0f32, 1.0f32, 1.0f32)),
+        trace_rot_offset: setting_vec3(s, "PlacementTraceRotOffset", Vec3.zero()),
+        hit_loc_offset: setting_vec3(s, "PlacementHitLocOffset", Vec3.zero()),
+        floor_check_z_extent: s.number_or("PlacementFloorCheckZExtent", 40.0f32),
+        snap_structure_class: package_of_class_path(s.text("SnapStructureClass")),
     }
+}
+
+/// World-space encroachment box center and half-extent for `s` placed at `origin` with heading `yaw`.
+/// @derived ShooterGameServer.pdb APrimalStructure::IsAllowedToBuild PlacementEncroachmentCheckOffset, PlacementEncroachmentBoxExtent, PlacementTraceScale
+pub fn placement_encroachment_box(s: ClassSettings, origin: Vec3, yaw: f32) -> (Vec3, Vec3) {
+    let lim = placement_limits(s)
+    let sx = if lim.trace_scale.x > 0.0f32 { lim.trace_scale.x } else { 1.0f32 }
+    let sy = if lim.trace_scale.y > 0.0f32 { lim.trace_scale.y } else { 1.0f32 }
+    let sz = if lim.trace_scale.z > 0.0f32 { lim.trace_scale.z } else { 1.0f32 }
+    let (ox, oy) = rotate_xy_yaw(lim.encroachment_offset.x * sx, lim.encroachment_offset.y * sy, yaw)
+    let center = Vec3.new(origin.x + ox, origin.y + oy, origin.z + lim.encroachment_offset.z * sz)
+    let extent = Vec3.new(lim.encroachment_extent.x * sx, lim.encroachment_extent.y * sy, lim.encroachment_extent.z * sz)
+    (center, extent)
 }
 
 /// Whether `target` lies within the structure class's cooked placement range from `builder`.

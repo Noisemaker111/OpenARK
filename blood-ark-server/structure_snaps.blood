@@ -39,6 +39,13 @@ pub struct SnapFacts {
     pub replaced_by: str
     /// The class this piece may not be put right beside: a ceiling and a foundation.
     pub kept_from: str
+    /// `SnapStructureClass` override package when this piece snaps as another class.
+    pub snap_class: str = ""
+    /// `PlacementHitLocOffset`, `PlacementFloorCheckZExtent`, `PlacementTraceRotOffset`, and `SnapAlternatePlacementTraceScale`.
+    pub hit_loc_offset: Vec3 = Vec3.zero()
+    pub floor_check_z_extent: f32 = 40.0f32
+    pub trace_rot_offset: Vec3 = Vec3.zero()
+    pub alt_trace_scale: Vec3 = Vec3.new(1.0f32, 1.0f32, 1.0f32)
     pub rules: Vec<SnapRule>
 }
 
@@ -144,7 +151,7 @@ priv fn admits(of: SnapFacts, point: u64, from: bool, other: SnapFacts) -> bool 
     let listed = false
     for i in 0..of.rules.len() {
         if of.rules[i].point != point || of.rules[i].from != from { continue }
-        let is_it = false
+        let is_it = !other.snap_class.is_empty() && other.snap_class == of.rules[i].class_package
         for c in 0..other.lineage.len() {
             if other.lineage[c] == of.rules[i].class_package { is_it = true }
         }
@@ -278,6 +285,19 @@ pub fn load_snap_facts(roots: ArkMapRoots, blueprint_path: str, lift: f32) -> Op
         .Some((_, rot)) => match cooked_vec3(rot) { .Some(r) => r.y, .None => 0.0f32 }
         .None => 0.0f32
     }
+    let trace_rot_offset = match chain_value(chain, "PlacementTraceRotOffset", 0i32) {
+        .Some((_, rot)) => cooked_vec3(rot) ?? Vec3.zero()
+        .None => Vec3.zero()
+    }
+    let hit_loc_offset = match chain_value(chain, "PlacementHitLocOffset", 0i32) {
+        .Some((_, off)) => cooked_vec3(off) ?? Vec3.zero()
+        .None => Vec3.zero()
+    }
+    let alt_trace_scale = match chain_value(chain, "SnapAlternatePlacementTraceScale", 0i32) {
+        .Some((_, sc)) => cooked_vec3(sc) ?? Vec3.new(1.0f32, 1.0f32, 1.0f32)
+        .None => Vec3.new(1.0f32, 1.0f32, 1.0f32)
+    }
+    let snap_class = read_cooked_class_reference(roots, blueprint_path, "SnapStructureClass")
     .Some(SnapFacts {
         flags: chain_bits(chain, "StructureSnapTypeFlags"),
         points,
@@ -291,6 +311,11 @@ pub fn load_snap_facts(roots: ArkMapRoots, blueprint_path: str, lift: f32) -> Op
         lineage,
         replaced_by: read_cooked_class_reference(roots, blueprint_path, "AllowReplacementByStructureClassType"),
         kept_from: read_cooked_class_reference(roots, blueprint_path, "PreventReplacementOfStructureClassType"),
+        snap_class,
+        hit_loc_offset,
+        floor_check_z_extent: chain_f32(chain, "PlacementFloorCheckZExtent", 0i32, 40.0f32),
+        trace_rot_offset,
+        alt_trace_scale,
         rules,
     })
 }
@@ -488,6 +513,7 @@ pub fn StructureWorld.place_snapped(
     let ground = col.ground_z_at(want.x, want.y, want.z + 400.0f32, want.z)
     let base = if std.f32.abs(want.z - ground) <= GROUND_REACH_CM { want.z } else { ground }
     let floor = sw.surface_z_at(want.x, want.y, want.z)
-    let at = Vec3.new(want.x, want.y, (floor ?? (base + sw.rise_of(req.kind))) + facts.lift)
+    let rise = if facts.hit_loc_offset.z != 0.0f32 { facts.hit_loc_offset.z } else { sw.rise_of(req.kind) }
+    let at = Vec3.new(want.x, want.y, (floor ?? (base + rise)) + facts.lift)
     sw.commit_placement(req, owner_name, tribe_name, mut guid_cache, at, wrap_yaw_deg(req.build_yaw), floor is .Some(_), 0u32)
 }

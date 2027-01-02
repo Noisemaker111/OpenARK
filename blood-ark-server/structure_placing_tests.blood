@@ -73,6 +73,17 @@ test "placement_in_range honors cooked PlacementMaxRange, PlacementMaxZDelta, an
     assert !placement_in_range(base, builder, Vec3.new(100.0f32, 200.0f32, 300.0f32 + 601.0f32))
     assert !placement_in_range(base, builder, Vec3.new(100.0f32, 200.0f32, 300.0f32 - 601.0f32))
     assert !placement_in_range(base, builder, Vec3.new(std.f32.NAN, 200.0f32, 300.0f32))
+    // Default encroachment, trace, hit-loc, floor-check, and snap-class settings match APrimalStructure.
+    let lim = placement_limits(base)
+    assert lim.floor_check_z_extent == 40.0f32
+    assert lim.trace_scale == Vec3.new(1.0f32, 1.0f32, 1.0f32)
+    assert lim.alt_trace_scale == Vec3.new(1.0f32, 1.0f32, 1.0f32)
+    assert lim.trace_rot_offset == Vec3.zero()
+    assert lim.hit_loc_offset == Vec3.zero()
+    assert lim.snap_structure_class.is_empty()
+    let (center, extent) = placement_encroachment_box(base, Vec3.new(10.0f32, 20.0f32, 30.0f32), 0.0f32)
+    assert center == Vec3.new(10.0f32, 20.0f32, 55.0f32)
+    assert extent == Vec3.new(30.0f32, 30.0f32, 30.0f32)
 }
 
 test "ServerRequestPlaceStructure refuses dead, unconscious, and out-of-range placement without consuming item" {
