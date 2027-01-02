@@ -641,6 +641,7 @@ fn ArkNativeHost.tick_client_buff(mut host: ArkNativeHost, buff: ObjectId) {
         if host.held_flag(buff, "bDeactivated") && !host.held_flag(buff, "bContinueTickingClientAfterDeactivate") { return }
     }
     let elapsed = host.world_time - host.held_time(buff, "LastBuffTickTimeClient")
+    // @runs APrimalBuff::BuffTickClient
     let _ = host.raise(buff, "BuffTickClient", [.Float(elapsed.to_f32())])
     if host.is_valid_object(buff) { host.plan_client_tick(buff) }
 }

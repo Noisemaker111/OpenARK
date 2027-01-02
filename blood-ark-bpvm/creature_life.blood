@@ -40,6 +40,7 @@ fn ArkNativeHost.enable_character_tick(mut host: ArkNativeHost, who: ObjectId, o
 
 /// The character sets the next deadline before entering the script, so a script can replace it.
 /// @derived ShooterGame.pdb APrimalCharacter::Tick NextBPTimerNonDedicated
+/// @runs APrimalCharacter::BPTimerNonDedicated
 fn ArkNativeHost.tick_character_script(mut host: ArkNativeHost, who: ObjectId) {
     if !host.held_flag(who, "bUseBPTimerNonDedicated") || host.world_time <= host.held_time(who, "NextBPTimerNonDedicated") { return }
     host.plan_character_tick(who)
