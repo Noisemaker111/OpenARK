@@ -84,6 +84,12 @@ pub fn a_primal_buff_aoe_buff_can_affect(this: blood_ark_server_core.APrimalBuff
     (b1 || b8)
 }
 
+/// @derived pure-blood APrimalBuff::HideBuffFromHUD_Implementation
+pub fn a_primal_buff_hide_buff_from_hud_implementation(this: blood_ark_server_core.APrimalBuff, heard: blood_ark_server_core.Heard) -> bool {
+    let _ = heard
+    this.b_hide_buff_from_hud
+}
+
 /// @derived pure-blood APrimalBuff::GetBuffType_Implementation
 pub fn a_primal_buff_get_buff_type_implementation(this: blood_ark_server_core.APrimalBuff, mut heard: blood_ark_server_core.Heard) -> i32 {
     if heard.on && (this.b_override_buff_type) {

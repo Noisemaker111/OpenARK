@@ -17,6 +17,11 @@ pub fn lifted_comdat_setting_tied_1(function: str, mut f: blood_ark_server_core.
             let given = a_primal_buff_get_buff_type_implementation(this, mut f.heard)
             f.give("${given}")
         }
+        "APrimalBuff::HideBuffFromHUD_Implementation" => {
+            let this = blood_ark_server_core.APrimalBuff { b_hide_buff_from_hud: f.bool(["this.bHideBuffFromHUD"]) }
+            let given = a_primal_buff_hide_buff_from_hud_implementation(this, f.heard)
+            f.give(if given { "T" } else { "F" })
+        }
         "APrimalBuff::IsValidUnStasisCaster" => {
             let this = blood_ark_server_core.APrimalBuff { b_use_bp_is_valid_unstasis_actor: f.bool(["this.bUseBPIsValidUnstasisActor"]) }
             let given = a_primal_buff_is_valid_un_stasis_caster(this, mut f.heard)
@@ -340,6 +345,13 @@ pub fn lifted_comdat_setting_tied_1(function: str, mut f: blood_ark_server_core.
             f.put(["this.bRenderTransformDirty"], if this.b_render_transform_dirty { "T" } else { "F" })
             f.put(["this.bRenderDynamicDataDirty"], if this.b_render_dynamic_data_dirty { "T" } else { "F" })
             f.put(["this.bRenderStateCreated"], if this.b_render_state_created { "T" } else { "F" })
+            f.give("-")
+        }
+        "UPrimalCharacterStatusComponent::AddExperience" => {
+            let this = blood_ark_server_core.UPrimalCharacterStatusComponent { b_allow_level_ups: f.bool(["this.bAllowLevelUps"]), b_never_allow_xp: f.bool(["this.bNeverAllowXP"]) }
+            let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let world = blood_ark_server_core.UWorld { authority_game_mode: f.thing(["world.AuthorityGameMode"]) }
+            u_primal_character_status_component_add_experience(this, xmm1, world, mut f.heard)
             f.give("-")
         }
         "UPrimalCharacterStatusComponent::IsAtMaxExperience" => {

@@ -2,7 +2,7 @@
 /// Do not edit: change the reader and run it again.
 namespace blood_ark_server_functions
 
-const TIED_NAMES: [str; 2573] = [
+const TIED_NAMES: [str; 2575] = [
     "AAIAttackCoordinator::Tick",
     "AActor::ActorPlaySound",
     "AActor::ActorPlaySoundUnreliable",
@@ -360,6 +360,7 @@ const TIED_NAMES: [str; 2573] = [
     "APrimalBuff::GetGravityZScale@APrimalBuff_Grappled",
     "APrimalBuff::GetRemainingTime",
     "APrimalBuff::GetTimeLeft",
+    "APrimalBuff::HideBuffFromHUD_Implementation",
     "APrimalBuff::IsValidUnStasisCaster",
     "APrimalBuff::Multi_SyncBuffLifetime",
     "APrimalBuff::Multi_SyncBuffLifetime_Implementation",
@@ -2311,6 +2312,7 @@ const TIED_NAMES: [str; 2573] = [
     "UPrimalCableComponent::SpreadOutParticles",
     "UPrimalCableComponent::TickComponent",
     "UPrimalCableComponent::VerletIntegrate",
+    "UPrimalCharacterStatusComponent::AddExperience",
     "UPrimalCharacterStatusComponent::ApplyTamingStatModifiers",
     "UPrimalCharacterStatusComponent::ClientSyncMaxStatusValues",
     "UPrimalCharacterStatusComponent::ClientSyncMaxStatusValues_Implementation",
@@ -2578,7 +2580,7 @@ const TIED_NAMES: [str; 2573] = [
     "UWorldBuffEntryWidget::FadeOut",
 ]
 
-const TIED_GROUPS: [u64; 2573] = [
+const TIED_GROUPS: [u64; 2575] = [
     31u64,
     40u64,
     40u64,
@@ -2936,6 +2938,7 @@ const TIED_GROUPS: [u64; 2573] = [
     12u64,
     21u64,
     26u64,
+    68u64,
     68u64,
     7u64,
     1u64,
@@ -4887,6 +4890,7 @@ const TIED_GROUPS: [u64; 2573] = [
     14u64,
     37u64,
     23u64,
+    68u64,
     21u64,
     67u64,
     8u64,
@@ -5156,7 +5160,7 @@ const TIED_GROUPS: [u64; 2573] = [
 
 priv fn tied_group(function: str) -> Option<u64> {
     let lo = 0u64
-    let hi = 2573u64
+    let hi = 2575u64
     while lo < hi {
         let mid = lo + (hi - lo) / 2u64
         let cur = TIED_NAMES[mid]

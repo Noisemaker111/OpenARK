@@ -1300,3 +1300,24 @@ pub fn u_vector_field_component_send_render_transform_concurrent(mut this: blood
     this.bounds_box_extent_z = (if b41 { this.bounds_box_extent_z } else { std.f32.from_bits(v37) })
     this.bounds_sphere_radius = (if b41 { this.bounds_sphere_radius } else { (if b1 { std.f32.from_bits(v47) } else { n1_23.bounds_sphere_radius }) })
 }
+
+/// @derived pure-blood UPrimalCharacterStatusComponent::AddExperience
+pub fn u_primal_character_status_component_add_experience(this: blood_ark_server_core.UPrimalCharacterStatusComponent, xmm1: u64, world: blood_ark_server_core.UWorld, mut heard: blood_ark_server_core.Heard) {
+    let (b1, b2) = ((std.f32.is_nan(std.f32.from_bits(xmm1.to_u32())) || (std.f32.from_bits(xmm1.to_u32()) <= std.f32.from_bits(0x0u32))), (world.authority_game_mode == 0u64))
+    let (b3, b4) = (((this.b_allow_level_ups && !b1) && !this.b_never_allow_xp), (((!this.b_allow_level_ups || b1) || this.b_never_allow_xp) || b2))
+    let (b5, b6) = ((b3 && (world.authority_game_mode != 0u64)), (b3 && b2))
+    let b7 = (b4 && b6)
+    if heard.on && (b5) {
+        heard.call(">UActorComponent::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b5) {
+        heard.call(">UActorComponent::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b5) {
+        heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::GetInitialCapacity(${heard.thing(world.authority_game_mode)},${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on && (b7) {
+        heard.call(">UActorComponent::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})")
+    }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+}
