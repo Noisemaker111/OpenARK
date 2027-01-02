@@ -47,8 +47,13 @@ fn ArkNativeHost.list_answer(mut host: ArkNativeHost, id: ObjectId, lower: str, 
             }
             .None
         }
-        // @derived ShooterGameServer.pdb APrimalDinoAIController::RestartBrainComponent BrainComponent
-        "restartbraincomponent" => if host.held(id, "BrainComponent").as_object().is_none() { .None } else { return .None }
+        // @derived ShooterGameServer.pdb APrimalDinoAIController::RestartBrainComponent (0x5cbfc0) BrainComponent, UBehaviorTreeComponent::RestartLogic (0x225fa70) bIsRunning
+        "restartbraincomponent" => {
+            if host.held(id, "BrainComponent").as_object() is .Some(brain) {
+                host.keep(brain, "bIsRunning", .Bool(true))
+            }
+            .None
+        }
         // @derived ShooterGameServer.pdb AMissionType::FinalizeMissionPrep PlayersPendingAddToMission
         "finalizemissionprep" => {
             if !host.is_a(id, "MissionType") { return .None }

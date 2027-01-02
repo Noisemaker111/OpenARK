@@ -1385,7 +1385,17 @@ pub fn route_actor(
             }
             .None
         }
-        "slotascanvasslot" => .Some(.Object(arg_at(args, 0).as_object()))
+        // UWidgetLayoutLibrary::execSlotAsCanvasSlot (0x2395ca0): Cast<UCanvasPanelSlot>(Widget->Slot)
+        "slotascanvasslot" => {
+            let slot: Option<ObjectId> = match arg_at(args, 0).as_object() {
+                .Some(widget) => match host.held(widget, "Slot").as_object() {
+                    .Some(s) => if host.is_a(s, "CanvasPanelSlot") { .Some(s) } else { .None },
+                    .None => .None,
+                },
+                .None => .None,
+            }
+            .Some(.Object(slot))
+        }
         _ => return .None
     }
     .Some(move v)

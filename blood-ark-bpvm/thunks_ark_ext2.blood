@@ -571,7 +571,15 @@ priv fn call_ark_ext2_game_ai_ui(
             }
             .None
         }
-        "pausebraincomponent" | "resumebraincomponent" => .None
+        // UBehaviorTreeComponent::PauseLogic (0x225fac0) / ResumeLogic (0x225fae0) update BrainComponent.bIsPaused
+        "pausebraincomponent" | "resumebraincomponent" => {
+            if target is .Some(id) {
+                if host.held(id, "BrainComponent").as_object() is .Some(brain) {
+                    host.keep(brain, "bIsPaused", .Bool(lower_name == "pausebraincomponent"))
+                }
+            }
+            .None
+        }
         // @derived ShooterGameServer.pdb APrimalDinoAIController::GetAggroEntriesAttackerAtIndex (0x5cb260)
         "getaggroentriesattackeratindex" => {
             let k = arg_at(args, 0).as_i32()

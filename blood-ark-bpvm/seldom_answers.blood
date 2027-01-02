@@ -210,7 +210,12 @@ fn ArkNativeHost.seldom_answer(mut host: ArkNativeHost, id: ObjectId, lower: str
         // @derived ShooterGameServer.pdb APrimalDinoCharacter::ResetBrainComponent, APrimalDinoAIController::StopBrainComponent BrainComponent
         "resetbraincomponent" | "stopbraincomponent" => {
             let mind: Option<ObjectId> = if lower == "stopbraincomponent" { .Some(id) } else { host.held(id, "Controller").as_object() }
-            match mind { .Some(m) => if host.held(m, "BrainComponent").as_object().is_none() { .None } else { return .None }, .None => .None }
+            if mind is .Some(m) {
+                if host.held(m, "BrainComponent").as_object() is .Some(brain) {
+                    host.keep(brain, "bIsRunning", .Bool(lower == "resetbraincomponent"))
+                }
+            }
+            .None
         }
         // @derived ShooterGameServer.pdb APrimalStructureItemContainer_CropPlot::RemovePlantedCrop PlantedCrop, CurrentCropPhase, CropPhaseFertilizerCache, bIsSeeded
         "removeplantedcrop" => {

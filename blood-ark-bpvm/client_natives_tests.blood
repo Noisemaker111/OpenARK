@@ -165,3 +165,55 @@ test "client started-script missing natives" {
     let pm_a: Vec<Value> = [.Str("Credits"), .Bool(false)]
     assert (host.call_native(.None, .None, "PlayMovie", mut pm_a) catch { _ => .None }) == .Some(.Bool(false))
 }
+
+test "SlotAsCanvasSlot returns CanvasPanelSlot from Widget.Slot and BrainComponent lifecycle updates flags" {
+    let host = ArkNativeHost.new()
+    let widget = host.memory.spawn_object("TestWidget", "Widget")
+    let canvas_slot = host.memory.spawn_object("TestCanvasSlot", "CanvasPanelSlot")
+    let grid_slot = host.memory.spawn_object("TestGridSlot", "GridSlot")
+
+    // Missing Slot => null (never returns Widget itself).
+    let a_none: Vec<Value> = [.Object(.Some(widget))]
+    assert (host.call_native(.None, .Some("WidgetLayoutLibrary"), "SlotAsCanvasSlot", mut a_none) catch { _ => .None }) == .Some(.Object(.None))
+
+    // Non-CanvasPanelSlot => null.
+    host.keep(widget, "Slot", .Object(.Some(grid_slot)))
+    let a_grid: Vec<Value> = [.Object(.Some(widget))]
+    assert (host.call_native(.None, .Some("WidgetLayoutLibrary"), "SlotAsCanvasSlot", mut a_grid) catch { _ => .None }) == .Some(.Object(.None))
+
+    // CanvasPanelSlot => returns Slot.
+    host.keep(widget, "Slot", .Object(.Some(canvas_slot)))
+    let a_canvas: Vec<Value> = [.Object(.Some(widget))]
+    assert (host.call_native(.None, .Some("WidgetLayoutLibrary"), "SlotAsCanvasSlot", mut a_canvas) catch { _ => .None }) == .Some(.Object(.Some(canvas_slot)))
+
+    // BrainComponent lifecycle: Restart, Stop, Reset, Pause, Resume.
+    let dino = host.memory.spawn_object("TestDino", "PrimalDinoCharacter")
+    let ai = host.memory.spawn_object("TestAI", "PrimalDinoAIController")
+    let brain = host.memory.spawn_object("TestBT", "BehaviorTreeComponent")
+    host.keep(dino, "Controller", .Object(.Some(ai)))
+    host.keep(ai, "BrainComponent", .Object(.Some(brain)))
+
+    let empty1: Vec<Value> = []
+    let _ = host.call_native(.Some(ai), .Some("PrimalDinoAIController"), "RestartBrainComponent", mut empty1) catch { _ => .None }
+    assert host.held_flag(brain, "bIsRunning")
+
+    let stop_args: Vec<Value> = [.Str("TestStop")]
+    let _ = host.call_native(.Some(ai), .Some("PrimalDinoAIController"), "StopBrainComponent", mut stop_args) catch { _ => .None }
+    assert !host.held_flag(brain, "bIsRunning")
+
+    let empty2: Vec<Value> = []
+    let _ = host.call_native(.Some(dino), .Some("PrimalDinoCharacter"), "ResetBrainComponent", mut empty2) catch { _ => .None }
+    assert host.held_flag(brain, "bIsRunning")
+
+    let pause_args: Vec<Value> = [.Str("Pause")]
+    let _ = host.call_native(.Some(ai), .Some("PrimalDinoAIController"), "PauseBrainComponent", mut pause_args) catch { _ => .None }
+    assert host.held_flag(brain, "bIsPaused")
+    let q1: Vec<Value> = []
+    assert (host.call_native(.Some(ai), .Some("PrimalDinoAIController"), "IsLogicPaused", mut q1) catch { _ => .None }) == .Some(.Bool(true))
+
+    let resume_args: Vec<Value> = [.Str("Resume")]
+    let _ = host.call_native(.Some(ai), .Some("PrimalDinoAIController"), "ResumeBrainComponent", mut resume_args) catch { _ => .None }
+    assert !host.held_flag(brain, "bIsPaused")
+    let q2: Vec<Value> = []
+    assert (host.call_native(.Some(ai), .Some("PrimalDinoAIController"), "IsLogicPaused", mut q2) catch { _ => .None }) == .Some(.Bool(false))
+}
