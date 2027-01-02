@@ -999,6 +999,17 @@ pub fn emit_typed_fn(
         param_decls.push("${npn}: u64")
         npi += 1u64
     }
+    let has_program_leaf = false
+    let lks_p = w.leaf_names.keys_view()
+    let lpi = 0u64
+    while lpi < lks_p.len() {
+        let lv = w.leaf_names.lookup(lks_p[lpi]) ?? ""
+        if lv.starts_with("program.") { has_program_leaf = true; break }
+        lpi += 1u64
+    }
+    if has_program_leaf && !extra_types.contains("program") {
+        param_decls.push("program: ArkProgram")
+    }
     if has_calls {
         param_decls.push("mut heard: Heard")
     } else {

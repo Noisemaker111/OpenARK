@@ -506,10 +506,15 @@ fn is_ptr_holder(arena: ExprArena, nid: u32) -> bool {
         .Ptr { .. } | .Named { .. } | .Var { .. } | .Leaf { .. } | .Elem { .. } | .Registered { .. } => true
         .Ext { .. } => arena.width(nid) == 64u32
         .Cat { parts } => {
-            // A zero-extended small integer (top >= 32 bits are constant 0) is an index, not a 64-bit pointer.
+            // A zero-extended small integer (top >= 32 bits are constant 0, even if byte-split) is an index, not a 64-bit pointer.
             if !parts.is_empty() {
-                let top = parts[parts.len() - 1u64]
-                if arena.is_const_val(top, 0u64) && arena.width(top) >= 32u32 {
+                let zero_top = 0u32
+                let zti = parts.len()
+                while zti > 0u64 && arena.is_const_val(parts[zti - 1u64], 0u64) {
+                    zero_top += arena.width(parts[zti - 1u64])
+                    zti -= 1u64
+                }
+                if zero_top >= 32u32 {
                     return false
                 }
                 // A left-shifted index `x << k` (`Cat(Const(0, k), Ext(x, lo: 0, ...))`) is a scaled index, not a pointer.
@@ -880,18 +885,23 @@ pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
             rest_ks.push(tk)
         }
     }
-    // Disambiguate `h=2` (e.g. `base_ptr + loop_var_idx`) by preferring a strong pointer (`Ptr`/`Leaf`/`Elem`)
+    // Disambiguate `h=2` (e.g. `base_ptr + loop_var_idx` or `base_ptr + non_ptr_leaf`) by preferring
+    // a real pointer (`Ptr`, or `Leaf`/`Elem` with `is_ptr_kind == true`) over an integer/index/var.
     if holders.len() == 2u64 {
         let h0 = holders[0u64]
         let h1 = holders[1u64]
+        let p0 = match r.arena.nodes[h0.to_u64()].op { .Ptr { .. } => true, .Leaf { is_ptr_kind, .. } | .Elem { is_ptr_kind, .. } => is_ptr_kind, _ => false }
+        let p1 = match r.arena.nodes[h1.to_u64()].op { .Ptr { .. } => true, .Leaf { is_ptr_kind, .. } | .Elem { is_ptr_kind, .. } => is_ptr_kind, _ => false }
         let s0 = match r.arena.nodes[h0.to_u64()].op { .Ptr { .. } | .Leaf { .. } | .Elem { .. } => true, _ => false }
         let s1 = match r.arena.nodes[h1.to_u64()].op { .Ptr { .. } | .Leaf { .. } | .Elem { .. } => true, _ => false }
-        if s0 && !s1 {
+        let pick0 = (p0 && !p1) || (!p0 && !p1 && s0 && !s1)
+        let pick1 = (p1 && !p0) || (!p0 && !p1 && s1 && !s0)
+        if pick0 {
             holders = Vec.new<u32>()
             holders.push(h0)
             rest_terms.push(h1)
             rest_ks.push(1i64)
-        } else if s1 && !s0 {
+        } else if pick1 {
             holders = Vec.new<u32>()
             holders.push(h1)
             rest_terms.push(h0)
@@ -1176,7 +1186,12 @@ pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         .Registered { .. } => "reg"
         _ => "other"
     }
-    fail .NotPlain { reason: "reads computed pointer (${op_tag}, h=${holder_count}, r=${rest_terms.len()})" }
+    let h_detail = if holders.len() == 2u64 {
+        let k0 = match r.arena.nodes[holders[0u64].to_u64()].op { .Ptr { .. } => "ptr", .Leaf { is_ptr_kind, .. } => if is_ptr_kind { "leafP" } else { "leafV" }, .Elem { is_ptr_kind, .. } => if is_ptr_kind { "elemP" } else { "elemV" }, .Var { .. } => "var", .Named { .. } => "named", .Cat { .. } => "cat", .Ext { .. } => "ext", .Registered { .. } => "reg", _ => "oth" }
+        let k1 = match r.arena.nodes[holders[1u64].to_u64()].op { .Ptr { .. } => "ptr", .Leaf { is_ptr_kind, .. } => if is_ptr_kind { "leafP" } else { "leafV" }, .Elem { is_ptr_kind, .. } => if is_ptr_kind { "elemP" } else { "elemV" }, .Var { .. } => "var", .Named { .. } => "named", .Cat { .. } => "cat", .Ext { .. } => "ext", .Registered { .. } => "reg", _ => "oth" }
+        "[${k0}+${k1}]"
+    } else { "" }
+    fail .NotPlain { reason: "reads computed pointer (${op_tag}, h=${holder_count}${h_detail}, r=${rest_terms.len()})" }
 }
 
 /// Stores `val` at symbolic address `addr`.
@@ -2824,6 +2839,80 @@ fn SymReader.try_call_fn_ptr(mut r: SymReader, pe: PeImage, syms: SymbolTable, m
     false
 }
 
+/// In MSVC x64 ABI, functions returning a struct/class larger than 8 bytes (or with a non-trivial
+/// copy/dtor) receive a hidden `sret` pointer (`RCX` for static/free, `RDX` for member) and return it in `RAX`.
+fn is_msvc_sret_type(t: str) -> bool {
+    t == "FVector" || t == "FRotator" || t == "FTransform" || t == "FString"
+        || t == "FText" || t == "FQuat" || t == "FMatrix" || t == "FBox"
+        || t == "FLinearColor" || t == "FVector4" || t == "FIntVector"
+        || t == "FPlane" || t == "FBoxSphereBounds" || t == "FGuid"
+        || t.starts_with("TSharedRef") || t.starts_with("TSharedPtr")
+        || t.starts_with("TWeakPtr") || t.starts_with("TArray")
+        || t.starts_with("TMap") || t.starts_with("TSet")
+        || t.starts_with("TOptional")
+}
+
+fn boundary_sret_reg(syms: SymbolTable, cname: str) -> Option<u8> {
+    let .Some(entries) = syms.by_name.lookup(cname.clone()) else { return .None }
+    let resolved: Option<u8> = .None
+    let owner = owner_class(cname)
+    let ei = 0u64
+    while ei < entries.len() {
+        let m = entries[ei].mangled.clone()
+        ei += 1u64
+        if m.is_empty() || !m.starts_with("?") { continue }
+        let is_static = m.contains("@@SA?A")
+        let is_member = m.contains("@@QEAA?A") || m.contains("@@QEBA?A")
+            || m.contains("@@UEAA?A") || m.contains("@@UEBA?A")
+            || m.contains("@@IEAA?A") || m.contains("@@IEBA?A")
+            || m.contains("@@AEAA?A") || m.contains("@@AEBA?A")
+        if !is_static && !is_member { return .None }
+        let sret_hit = false
+        let sig = parse_msvc_sig(m.clone(), is_member)
+        if !sig.ret_is_ptr && is_msvc_sret_type(sig.ret_class.clone()) {
+            sret_hit = true
+        } else if !owner.is_empty() && is_msvc_sret_type(owner.clone()) && (m.contains("@@SA?AV1@") || m.contains("@@SA?AU1@") || m.contains("@@QEAA?AV1@") || m.contains("@@QEBA?AV1@") || m.contains("@@UEAA?AV1@") || m.contains("@@UEBA?AV1@")) {
+            sret_hit = true
+        } else if m.contains("@@SA?AV?$$TSharedRef@") || m.contains("@@SA?AV?$$TSharedPtr@")
+            || m.contains("@@QEAA?AV?$$TSharedRef@") || m.contains("@@QEBA?AV?$$TSharedRef@")
+            || m.contains("@@SA?AVFText@@") || m.contains("@@SA?AVFString@@")
+            || m.contains("@@QEAA?AVFVector@@") || m.contains("@@QEBA?AVFVector@@")
+            || m.contains("@@UEAA?AVFVector@@") || m.contains("@@UEBA?AVFVector@@")
+            || m.contains("@@QEAA?AVFRotator@@") || m.contains("@@QEBA?AVFRotator@@")
+            || m.contains("@@UEAA?AVFRotator@@") || m.contains("@@UEBA?AVFRotator@@")
+            || m.contains("@@QEAA?AVFTransform@@") || m.contains("@@QEBA?AVFTransform@@")
+            || m.contains("@@UEAA?AVFTransform@@") || m.contains("@@UEBA?AVFTransform@@")
+            || m.contains("@@QEAA?AVFString@@") || m.contains("@@QEBA?AVFString@@")
+            || m.contains("@@UEAA?AVFString@@") || m.contains("@@UEBA?AVFString@@") {
+            sret_hit = true
+        }
+        if !sret_hit { return .None }
+        let reg = if is_static { REG_RCX } else { REG_RDX }
+        match resolved {
+            .None => { resolved = .Some(reg) }
+            .Some(prev) => { if prev != reg { return .None } }
+        }
+    }
+    resolved
+}
+
+fn is_msvc_ctor_name(cname: str) -> bool {
+    if !cname.contains("::") { return false }
+    let parts = cname.split("::")
+    let n = parts.len()
+    if n < 2u64 { return false }
+    let last = parts[n - 1u64].clone()
+    let prev = parts[n - 2u64].clone()
+    !last.is_empty() && !last.starts_with("~") && last == prev
+}
+
+fn boundary_ret_reg(syms: SymbolTable, cname: str) -> Option<u8> {
+    if is_msvc_ctor_name(cname.clone()) || cname.ends_with("::operator=") {
+        return .Some(REG_RCX)
+    }
+    boundary_sret_reg(syms, cname)
+}
+
 fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut pl: Places, cname: str, mut s: SymState) -> bool fails { LiftError } {
     // 0. MSVC CRT stack-cookie / probe / critical-section / logging helpers (no-ops in pure symbolic execution)
     if cname.starts_with("__security_") || cname == "__report_gsfailure" || cname == "__chkstk" || cname == "_chkstk"
@@ -3352,8 +3441,11 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         args.push(s.get_reg(mut r.arena, REG_RCX))
         args.push(s.get_reg(mut r.arena, REG_RDX))
         s.calls.push(CallRecord.simple(">${cname}", args))
-        let z = r.arena.const_u64(0u64, 64u32)
-        s.set_reg(mut r.arena, REG_RAX, z)
+        let ret_v = match boundary_ret_reg(syms, cname) {
+            .Some(sr) => s.get_reg(mut r.arena, sr)
+            .None => r.arena.const_u64(0u64, 64u32)
+        }
+        s.set_reg(mut r.arena, REG_RAX, ret_v)
         return true
     }
     if cname.starts_with("FConfigCacheIni::")
@@ -3413,8 +3505,11 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         args.push(s.get_reg(mut r.arena, REG_RCX))
         args.push(s.get_reg(mut r.arena, REG_RDX))
         s.calls.push(CallRecord.simple(">${cname}", args))
-        let z = r.arena.const_u64(0u64, 64u32)
-        s.set_reg(mut r.arena, REG_RAX, z)
+        let ret_v = match boundary_ret_reg(syms, cname) {
+            .Some(sr) => s.get_reg(mut r.arena, sr)
+            .None => r.arena.const_u64(0u64, 64u32)
+        }
+        s.set_reg(mut r.arena, REG_RAX, ret_v)
         return true
     }
     if (cname == "FBodyInstance::GetCollisionEnabled" || cname == "UPrimitiveComponent::GetCollisionEnabled") && r.call_depth >= 4u32 {
@@ -3452,8 +3547,11 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
             let pred_v = r.arena.named(64u32, p_name)
             s.set_reg(mut r.arena, REG_RAX, pred_v)
         } else {
-            let z = r.arena.const_u64(0u64, 64u32)
-            s.set_reg(mut r.arena, REG_RAX, z)
+            let ret_v = match boundary_ret_reg(syms, cname) {
+                .Some(sr) => s.get_reg(mut r.arena, sr)
+                .None => r.arena.const_u64(0u64, 64u32)
+            }
+            s.set_reg(mut r.arena, REG_RAX, ret_v)
         }
         return true
     }
@@ -3601,6 +3699,8 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname == "UPrimitiveComponent::GetPhysicsLinearVelocity"
         || cname == "FTextToken::FTextToken"
         || cname == "FTimerManager::AllocateTimer"
+        || cname.starts_with("FTimerManager::Heap")
+        || cname.starts_with("SharedPointerInternals::DestroyObject<")
         || cname == "FArchive::UsingCustomVersion"
         || cname == "USceneComponent::GetRelativeTransform"
         || cname == "FMulticastDelegateBase<FWeakObjectPtr>::IsBound"
@@ -3777,8 +3877,11 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
             let pred_v = r.arena.named(64u32, p_name)
             s.set_reg(mut r.arena, REG_RAX, pred_v)
         } else {
-            let z = r.arena.const_u64(0u64, 64u32)
-            s.set_reg(mut r.arena, REG_RAX, z)
+            let ret_v = match boundary_ret_reg(syms, cname) {
+                .Some(sr) => s.get_reg(mut r.arena, sr)
+                .None => r.arena.const_u64(0u64, 64u32)
+            }
+            s.set_reg(mut r.arena, REG_RAX, ret_v)
         }
         return true
     }
@@ -3803,8 +3906,11 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
             let pred_v = r.arena.named(64u32, p_name)
             s.set_reg(mut r.arena, REG_RAX, pred_v)
         } else {
-            let z = r.arena.const_u64(0u64, 64u32)
-            s.set_reg(mut r.arena, REG_RAX, z)
+            let ret_v = match boundary_ret_reg(syms, cname) {
+                .Some(sr) => s.get_reg(mut r.arena, sr)
+                .None => r.arena.const_u64(0u64, 64u32)
+            }
+            s.set_reg(mut r.arena, REG_RAX, ret_v)
         }
         return true
     }
