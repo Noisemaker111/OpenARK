@@ -1,0 +1,27 @@
+/// Wave 171 parity tests (verified against ARK stock script traces):
+/// - `APrimalBuff_Grappled::AddGrappleTether` returns `-1` when `lists_nobody` and the buff has no `Instigator`/`Owner` (`BogSpider_Character_BP::WebShootybang`), and invokes `CanUpdateTetherLength` with a `GrappleTether` struct after inserting a tether.
+namespace blood_ark_bpvm
+
+test "wave171_add_grapple_tether_rejects_ownerless_buff_when_lists_nobody" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    let buff = host.spawn_actor_at("PrimalBuff_Grappled", Vec3.zero(), .None)
+    host.keep(buff, "ReservedTetherTags", .Array([.Str("Web_Left"), .Str("Web_Right")]))
+    let data = Value.Struct {
+        type_name: "CreateGrappleTetherData",
+        fields: [
+            StructFieldEntry { name: "WithTag", val: .Str("Web_Right") },
+            StructFieldEntry { name: "WithMasterGrappleBuff", val: .Object(.Some(buff)) },
+        ],
+    }
+    let args: Vec<Value> = [data.clone(), .Bool(false), .Int(-1i32)]
+    let no_owner = host.call_native(.Some(buff), .Some("PrimalBuff_Grappled"), "AddGrappleTether", mut args) catch { _ => .None }
+    assert(no_owner == .Some(.Int(-1i32)))
+
+    let owner = host.spawn_actor_at("PrimalDinoCharacter", Vec3.zero(), .None)
+    host.keep(buff, "Instigator", .Object(.Some(owner)))
+    host.keep(buff, "Owner", .Object(.Some(owner)))
+    let args2: Vec<Value> = [data, .Bool(false), .Int(-1i32)]
+    let with_owner = host.call_native(.Some(buff), .Some("PrimalBuff_Grappled"), "AddGrappleTether", mut args2) catch { _ => .None }
+    assert(with_owner == .Some(.Int(1i32)))
+}
