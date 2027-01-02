@@ -578,6 +578,7 @@ test "damage type victim buff, primitive step-up, and remaining 9 gameplay class
     let none_buff = native_damage_type_victim_buff("") ?? ""
     assert none_buff.contains("Class=@;")
     assert parse_native_class_ref(none_buff) == .Some("")
+    assert parse_native_class_ref("malformed output").is_none()
     assert parse_native_i32_prefix("250|rest") == .Some(250i32)
     assert parse_native_i32_prefix("-15") == .Some(-15i32)
     assert parse_native_i32_prefix("").is_none()
