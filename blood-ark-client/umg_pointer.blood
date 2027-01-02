@@ -276,7 +276,17 @@ pub fn UmgPointer.move_to(mut m: UmgPointer, mut doc: UmgDocument, painted: Slat
             doc.nodes[id].is_pressed = cb.b_is_pressed
         }
     }
-    for k in 0u64..m.over.len() { doc.nodes[m.over[k]].is_hovered = true }
+    for k in 0u64..m.over.len() {
+        let oid = m.over[k]
+        if umg_inner_is_button(doc.nodes[oid].class_name) {
+            let btn = blood_ark_functions.SButton { b_is_hovered: doc.nodes[oid].is_hovered }
+            let heard = blood_ark_functions.Heard {}
+            btn.on_mouse_enter(blood_ark_functions.FGeometry {}, blood_ark_functions.FPointerEvent {}, mut heard)
+            doc.nodes[oid].is_hovered = btn.b_is_hovered
+        } else {
+            doc.nodes[oid].is_hovered = true
+        }
+    }
     m.at_x = x
     m.at_y = y
     // A list's scroll bar is a widget of its own inside it: only the mouse over the bar itself holds its thumb.
@@ -359,15 +369,30 @@ priv fn UmgPointer.press_bar(mut m: UmgPointer, mut doc: UmgDocument, painted: S
 priv fn UmgPointer.slider_to(mut m: UmgPointer, mut doc: UmgDocument, painted: SlatePaint, id: u64, x: f32, y: f32) {
     if doc.nodes[id].live.slider_locked { return }
     let .Some(g) = painted.places[id] else { return }
-    let (lx, ly) = g.to_local(x, y)
+    if g.m00 * g.m11 - g.m01 * g.m10 == 0.0f32 { return }
     let vertical = doc.nodes[id].live.slider_vertical
     let indent = doc.nodes[id].live.slider_indent_handle
     let handle = doc.nodes[id].fill_brush.image_w
     let span = (if vertical { g.h } else { g.w }) - (if indent { handle } else { 0.0f32 })
     if span <= 0.0f32 { return }
-    let offset = if vertical { g.h - ly } else { lx }
-    let half = if indent { handle * 0.5f32 } else { 0.0f32 }
-    doc.set_slider(id, std.f32.clamp((offset - half) / span, 0.0f32, 1.0f32))
+    let sl = blood_ark_functions.SSlider {
+        orientation: if vertical { 1u32 } else { 0u32 },
+        indent_handle_value: indent,
+    }
+    let geo = blood_ark_functions.FGeometry {
+        accumulated_render_transform_m_m_0: g.m00,
+        accumulated_render_transform_m_m_1: g.m01,
+        accumulated_render_transform_m_m_2: g.m10,
+        accumulated_render_transform_m_m_3: g.m11,
+        accumulated_render_transform_trans_x: g.tx,
+        accumulated_render_transform_trans_y: g.ty,
+        size_x: g.w,
+        size_y: g.h,
+    }
+    let style = blood_ark_functions.FSliderStyle { normal_thumb_image_image_size_x: handle }
+    let heard = blood_ark_functions.Heard {}
+    let val = sl.position_to_value(geo, blood_ark_functions.FVector2D { x, y }, style, mut heard)
+    doc.set_slider(id, val)
 }
 
 /// The second click of two is a press as well, but whoever is typed in stays so.

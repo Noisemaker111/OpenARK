@@ -192,4 +192,27 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
     let brd = blood_ark_functions.Nl_UBorder {}
     blood_ark_functions.u_border_set_horizontal_alignment(mut brd, 2u64, heard)
     assert brd.horizontal_alignment == 2u8
+
+    let enter_btn = blood_ark_functions.SButton { b_is_hovered: false }
+    enter_btn.on_mouse_enter(blood_ark_functions.FGeometry {}, blood_ark_functions.FPointerEvent {}, mut heard)
+    assert enter_btn.b_is_hovered
+    let pslider = blood_ark_functions.SSlider { orientation: 0u32, indent_handle_value: false }
+    let pgeo = blood_ark_functions.FGeometry {
+        accumulated_render_transform_m_m_0: 1.0f32, accumulated_render_transform_m_m_3: 1.0f32,
+        size_x: 100.0f32, size_y: 20.0f32,
+    }
+    let pv = pslider.position_to_value(pgeo, blood_ark_functions.FVector2D { x: 25.0f32, y: 10.0f32 }, blood_ark_functions.FSliderStyle {}, mut heard)
+    assert std.f32.abs(pv - 0.25f32) < 0.001f32
+
+    let sbox_d = blood_ark_functions.SBox {
+        width_override_value_size: -1.0f32, height_override_value_size: -1.0f32,
+        min_desired_width_value_size: 40.0f32, min_desired_height_value_size: -1.0f32,
+        max_desired_width_value_size: 100.0f32, max_desired_height_value_size: 60.0f32,
+    }
+    let ch_d = blood_ark_functions.SWidget { desired_size_x: 20.0f32, desired_size_y: 80.0f32 }
+    let dsz = sbox_d.compute_desired_size(ch_d, mut heard)
+    assert dsz.x == 40.0f32 && dsz.y == 60.0f32
+    let ch_col = blood_ark_functions.SWidget { visibility_value_value: 2u32, desired_size_x: 20.0f32, desired_size_y: 80.0f32 }
+    let csz = sbox_d.compute_desired_size(ch_col, mut heard)
+    assert csz.x == 0.0f32 && csz.y == 0.0f32
 }
