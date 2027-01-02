@@ -3546,9 +3546,80 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, wptr)
         return true
     }
+    if cname == "UUI_Inventory::GetLocalInventoryComp" {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let args = Vec.new<u32>()
+        args.push(rcx)
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let id_num = r.arena.nodes.len()
+        let inv_sym = r.arena.intern_sym("local_inv_${id_num}")
+        if !r.base_kinds.contains(inv_sym) { r.base_kinds.insert(inv_sym, "UPrimalInventoryComponent") }
+        let inv_ptr = r.arena.ptr_sym(inv_sym, 0i64)
+        let has_inv = r.arena.named(64u32, "pred_has_local_inv_${id_num}")
+        let has_b = r.arena.ext(has_inv, 0u32, 1u32)
+        let z64 = r.arena.const_u64(0u64, 64u32)
+        let res = r.arena.ite(has_b, inv_ptr, z64)
+        s.set_reg(mut r.arena, REG_RAX, res)
+        return true
+    }
+    if cname == "FWeakObjectPtr::operator=" {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let rdx = s.get_reg(mut r.arena, REG_RDX)
+        let args = Vec.new<u32>()
+        args.push(rcx)
+        args.push(rdx)
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        s.set_reg(mut r.arena, REG_RAX, rcx)
+        return true
+    }
+    if cname == "FName::Compare" {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let rdx = s.get_reg(mut r.arena, REG_RDX)
+        let args = Vec.new<u32>()
+        args.push(rcx)
+        args.push(rdx)
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let cmp_v = r.arena.named(64u32, "pred_fname_cmp_${r.arena.nodes.len()}")
+        s.set_reg(mut r.arena, REG_RAX, cmp_v)
+        return true
+    }
     if cname == "JsonHelpers::ToJsonObject"
         || cname.starts_with("FJsonObject::")
         || cname == "UPrimalGameData::GetPerMapItemOverrideForItem"
+        || cname == "UActorComponent::SetComponentTickEnabled"
+        || cname == "UAudioComponent::GetAttenuationSettingsToApply"
+        || cname == "GetGlobalBoundShaderState_Internal"
+        || cname == "FRenderingCompositeOutput::RequestSurface"
+        || cname == "DrawCircle"
+        || cname == "FText::FromString"
+        || cname == "FText::Rebuild"
+        || cname == "FText::FText"
+        || cname == "UPrimalRichTextBlock::SetText"
+        || cname == "USceneComponent::GetSocketRotation"
+        || cname == "USceneComponent::GetSocketLocation"
+        || cname == "FAudioDevice::AddNewActiveSound"
+        || cname == "USkeletalMeshComponent::UpdateBounds"
+        || cname == "FSlateApplication::OnMouseDoubleClick"
+        || cname == "UPanelWidget::AddChild"
+        || cname == "UWidget::ForceLayoutPrepass"
+        || cname == "AShooterPlayerState::ServerRequestSetTribeGovernment"
+        || (cname.starts_with("TSizedHeapAllocator<") && cname.contains("::~ForElementType<"))
+        || (cname == "AActor::BeginPlay" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "UUI_TribeManager::UpdateTribeMembers" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || cname == "FDebugRenderSceneProxy::~FDebugRenderSceneProxy"
+        || cname == "UUI_Hub::RemoveFromViewport"
+        || cname == "USkinnedMeshComponent::GetSocketTransform"
+        || cname == "UImage::SetBrushFromTexture"
+        || cname == "UScrollBox::ScrollBy"
+        || cname == "UPrimalInventoryComponent::GetIndirectTorpidityIncreaseMultiplierScale"
+        || cname == "UStatWidget::Refresh"
+        || cname == "UCustomButtonWidget::SetToggledState"
+        || cname == "UPrimalUI::SetHighlightedWidget"
+        || (cname == "UPrimalItem::GetItemName" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "APrimalTargetableActor::PlayDying" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "APrimalStructure::GetPlacingGroundLocation" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "APrimalStructure::GetSnapToLocation" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
+        || (cname == "UUI_HostSession::UpdateSettings" && (r.call_depth >= 1u32 || r.active_calls.len() >= 1u64))
         || cname == "AShooterGameMode::IsTribeWar"
         || cname == "LegacyShaderPlatformToShaderFormat"
         || cname == "APrimalCharacter::IsSubmerged"
