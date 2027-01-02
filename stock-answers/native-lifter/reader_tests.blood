@@ -566,3 +566,67 @@ test "receiver_class and resolve_interface_slot_name derive class and slot from 
     syms.slot_methods.insert("IMyService#48", "Execute")
     assert(resolve_interface_slot_name(syms, mut pl, "IMyService", 0x30i64) == "IMyService::Execute")
 }
+
+test "native-lifter v4 handles FFrame::Step, CRT/Win32 imports, and Cat leaf receiver_class" {
+    let r = SymReader.new()
+    let pe = PeImage.empty()
+    let syms = SymbolTable.empty()
+    let pl = Places.empty()
+    let s = SymState.new()
+    let f_sym = r.arena.intern_sym("frame_ptr")
+    r.base_kinds.insert(f_sym, "FFrame")
+    let f_ptr = r.arena.ptr_sym(f_sym, 0i64)
+    s.set_reg(mut r.arena, REG_RCX, f_ptr)
+    assert(r.try_intrinsic(pe, syms, mut pl, "FFrame::Step", mut s) catch { _ => false })
+    assert(r.try_intrinsic(pe, syms, mut pl, "FFrame::StepExplicitProperty", mut s) catch { _ => false })
+    assert(r.try_intrinsic(pe, syms, mut pl, "free", mut s) catch { _ => false })
+    assert(r.try_intrinsic(pe, syms, mut pl, "VirtualFree", mut s) catch { _ => false })
+    assert(r.arena.is_const_val(s.get_reg(mut r.arena, REG_RAX), 1u64))
+    assert(r.try_intrinsic(pe, syms, mut pl, "wglGetCurrentContext", mut s) catch { _ => false })
+    assert(r.try_intrinsic(pe, syms, mut pl, "GetProcessHeap", mut s) catch { _ => false })
+    assert(s.calls.len() == 6u64)
+
+    // Cat wrapping a Leaf pointer resolves receiver_class
+    let lf = LeafDef { at: 0u32, width: 64u32, kind: "obj", to: "class SWidget*", paths: [".Widget"] }
+    let lid = r.intern_leaf(f_sym, "UOwner", lf)
+    let b0 = r.arena.leaf(8u32, f_sym, lid, true)
+    let cat8 = r.arena.cat([b0, b0, b0, b0, b0, b0, b0, b0].to_vec())
+    assert(r.receiver_class(mut pl, cat8, 0u32) is .Some("SWidget"))
+
+    // Additional CRT/Win32 import boundaries
+    assert(r.try_intrinsic(pe, syms, mut pl, "BCryptOpenAlgorithmProvider", mut s) catch { _ => false })
+    assert(r.try_intrinsic(pe, syms, mut pl, "GetWindowRect", mut s) catch { _ => false })
+    assert(r.try_intrinsic(pe, syms, mut pl, "WaitForSingleObject", mut s) catch { _ => false })
+    assert(s.calls.len() == 9u64)
+}
+
+test "inlined GNatives dispatch records FFrame::Step boundary" {
+    let r = SymReader.new()
+    let pe = PeImage.empty()
+    pe.image_base = 0x140000000u64
+    pe.image_size = 0x5000000u64
+    let syms = SymbolTable.empty()
+    syms.by_rva.insert(0x4b858f0u64, SymEntry { name: "GNatives", rva: 0x4b858f0u64, size: 0x800u64, mangled: "" })
+    let pl = Places.empty()
+    let s = SymState.new()
+    let tbl_va = r.arena.const_u64(0x144b858f0u64, 64u32)
+    s.set_reg(mut r.arena, REG_RSI, tbl_va)
+    let op_idx = r.arena.const_u64(0x19u64, 64u32)
+    s.set_reg(mut r.arena, REG_RAX, op_idx)
+    let insn = X86Insn {
+        addr: 0x141aa1a7eu64
+        len: 3u8
+        mnem: "call"
+        rep: 0u8
+        lock: false
+        pfx_u32: 0u32
+        op_count: 1u8
+        op0: op_mem(64u8, REG_NONE, REG_RSI, REG_RAX, 8u8, 0i64)
+        op1: op_none()
+        op2: op_none()
+    }
+    r.handle_call(pe, syms, mut pl, insn, mut s, 0u32) catch { _ => assert(false) }
+    assert(s.calls.len() == 1u64)
+    assert(s.calls[0u64].name == ">FFrame::Step")
+    assert(r.arena.is_const_val(s.get_reg(mut r.arena, REG_RAX), 0u64))
+}

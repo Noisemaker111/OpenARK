@@ -725,12 +725,24 @@ pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
                         r.fetch_mem(pe, syms, mut pl, fa, nbytes, s)?
                     } else {
                         r.temp_facts.push(c)
+                        let vt_ok = true
                         let vt = r.fetch_mem(pe, syms, mut pl, ta, nbytes, s) catch {
+                            LiftError.NullRead { .. } => { vt_ok = false; 0u32 }
                             e => { let _ = r.temp_facts.pop() catch { _ => 0u32 }; fail e }
                         }
                         let _ = r.temp_facts.pop() catch { _ => 0u32 }
-                        let vf = r.fetch_mem(pe, syms, mut pl, fa, nbytes, s)?
-                        r.arena.ite(c, vt, vf)
+                        let nc = r.arena.no(c)
+                        r.temp_facts.push(nc)
+                        let vf_ok = true
+                        let vf = r.fetch_mem(pe, syms, mut pl, fa, nbytes, s) catch {
+                            LiftError.NullRead { .. } => { vf_ok = false; 0u32 }
+                            e => { let _ = r.temp_facts.pop() catch { _ => 0u32 }; fail e }
+                        }
+                        let _ = r.temp_facts.pop() catch { _ => 0u32 }
+                        if vt_ok && vf_ok { r.arena.ite(c, vt, vf) }
+                        else if vt_ok { vt }
+                        else if vf_ok { vf }
+                        else { fail .NullRead { addr: 0u64 } }
                     }
                 } catch {
                     e => {
@@ -2550,13 +2562,19 @@ fn SymReader.receiver_class(mut r: SymReader, mut pl: Places, node: u32, depth: 
         .Cat { parts } => {
             if parts.len() == 0u64 { return .None }
             let first = parts[0u64]
-            if r.arena.nodes[first.to_u64()].op.clone() is .Ext { src, .. } {
-                if r.receiver_class(mut pl, src, depth + 1u32) is .Some(sc) { return .Some(sc) }
-            }
-            if r.arena.nodes[first.to_u64()].op.clone() is .Ite { t, f, .. } {
-                let tc: Option<str> = if r.arena.is_const_val(t, 0u64) { .None } else { r.receiver_class(mut pl, t, depth + 1u32) }
-                if tc is .Some(_) { return tc }
-                return if r.arena.is_const_val(f, 0u64) { .None } else { r.receiver_class(mut pl, f, depth + 1u32) }
+            match r.arena.nodes[first.to_u64()].op.clone() {
+                .Ext { src, .. } => {
+                    if r.receiver_class(mut pl, src, depth + 1u32) is .Some(sc) { return .Some(sc) }
+                }
+                .Leaf { .. } | .Elem { .. } | .Ptr { .. } | .Named { .. } => {
+                    if r.receiver_class(mut pl, first, depth + 1u32) is .Some(sc) { return .Some(sc) }
+                }
+                .Ite { t, f, .. } => {
+                    let tc: Option<str> = if r.arena.is_const_val(t, 0u64) { .None } else { r.receiver_class(mut pl, t, depth + 1u32) }
+                    if tc is .Some(_) { return tc }
+                    return if r.arena.is_const_val(f, 0u64) { .None } else { r.receiver_class(mut pl, f, depth + 1u32) }
+                }
+                _ => {}
             }
             .None
         }
@@ -2656,6 +2674,30 @@ pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, m
                 if slot == 0x20i64 { r.handle_allocator("Realloc", "FMalloc::Realloc", mut s)?; return }
                 r.handle_allocator("Free", "FMalloc::Free", mut s)?
                 return
+            }
+        }
+        // Case A1: Inlined UE4 Kismet `GNatives[opcode]` / `GCasts[opcode]` dispatch (`call qword ptr [base + idx*8]`).
+        if insn.op0.kind == OP_MEM && insn.op0.base != REG_NONE && insn.op0.base != REG_RIP
+            && insn.op0.index != REG_NONE && insn.op0.scale == 8u8 && insn.op0.disp == 0i64
+            && pe.image_size > 0u64 {
+            let bv = s.get_reg(mut r.arena, insn.op0.base)
+            if r.arena.is_const_any(bv) {
+                let bva = r.arena.const_val(bv)
+                if bva >= pe.image_base && bva < pe.image_base + pe.image_size {
+                    if syms.lookup_rva(bva - pe.image_base) is .Some(tentry) {
+                        if tentry.name == "GNatives" || tentry.name == "GCasts" {
+                            let args = Vec.new<u32>()
+                            args.push(s.get_reg(mut r.arena, REG_RCX))
+                            args.push(s.get_reg(mut r.arena, REG_RDX))
+                            args.push(s.get_reg(mut r.arena, REG_R8))
+                            let disp_name = if tentry.name == "GNatives" { ">FFrame::Step" } else { ">UObject::StaticCast" }
+                            s.calls.push(CallRecord.simple(disp_name, args))
+                            let z = r.arena.const_u64(0u64, 64u32)
+                            s.set_reg(mut r.arena, REG_RAX, z)
+                            return
+                        }
+                    }
+                }
             }
         }
         // Case A2: Direct PE Import Table (IAT) call (`call qword ptr [rip + iat_slot]`)
@@ -2917,6 +2959,10 @@ pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, m
                         }
                         .Ext { .. } => "ext"
                         .Const { .. } => "const"
+                        .Leaf { .. } => "leaf"
+                        .Elem { .. } => "elem"
+                        .Ptr { .. } => "ptr"
+                        .Named { .. } => "named"
                         _ => "oth"
                     }
                     let p1 = if parts.len() > 1u64 {
@@ -2958,6 +3004,10 @@ pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, m
                         }
                         .Ext { .. } => "ext"
                         .Const { .. } => "const"
+                        .Leaf { .. } => "leaf"
+                        .Elem { .. } => "elem"
+                        .Ptr { .. } => "ptr"
+                        .Named { .. } => "named"
                         _ => "oth"
                     }
                     let p1 = if parts.len() > 1u64 {
@@ -3563,6 +3613,64 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         }
         let z = r.arena.const_u64(0u64, 64u32)
         s.set_reg(mut r.arena, REG_RAX, z)
+        return true
+    }
+    // 0d. UE4 Kismet bytecode interpreter dispatch (`exec*` UFunction thunks call into `GNatives[opcode]`).
+    if cname == "FFrame::Step" || cname == "FFrame::StepExplicitProperty"
+        || cname == "FFrame::StepCompiledIn" || cname == "FFrame::StepCompiledInRef" {
+        let args = Vec.new<u32>()
+        args.push(s.get_reg(mut r.arena, REG_RCX))
+        args.push(s.get_reg(mut r.arena, REG_RDX))
+        if cname != "FFrame::Step" {
+            args.push(s.get_reg(mut r.arena, REG_R8))
+        }
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let z = r.arena.const_u64(0u64, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, z)
+        return true
+    }
+    // 0e. CRT / Win32 / OpenGL import boundaries (recorded explicitly in `s.calls`).
+    if cname == "malloc" {
+        r.handle_allocator("Malloc", "MSVCR120!malloc", mut s)?
+        return true
+    }
+    if cname == "free" {
+        let args = Vec.new<u32>()
+        args.push(s.get_reg(mut r.arena, REG_RCX))
+        s.calls.push(CallRecord.simple(">MSVCR120!free", args))
+        let z = r.arena.const_u64(0u64, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, z)
+        return true
+    }
+    if cname == "VirtualFree" {
+        let args = Vec.new<u32>()
+        args.push(s.get_reg(mut r.arena, REG_RCX))
+        args.push(s.get_reg(mut r.arena, REG_RDX))
+        args.push(s.get_reg(mut r.arena, REG_R8))
+        s.calls.push(CallRecord.simple(">VirtualFree", args))
+        let o = r.arena.const_u64(1u64, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, o)
+        return true
+    }
+    if cname == "wglGetCurrentContext" || cname == "wglMakeCurrent"
+        || cname == "SHGetFolderPathW" || cname == "MapVirtualKeyW"
+        || cname == "strftime" || cname == "DeleteFileW"
+        || cname == "VerifyVersionInfoW" || cname == "GetConsoleWindow"
+        || cname == "InvalidateRect" || cname == "ImmCreateContext"
+        || cname == "IsZoomed" || cname == "GetFocus"
+        || cname == "CreateSemaphoreA" || cname == "InternetSetStatusCallbackW"
+        || cname == "SwitchToThread" || cname == "_wtof"
+        || cname == "ShellExecuteW" || cname == "OpenEventW"
+        || cname == "WideCharToMultiByte" || cname == "GetProcessHeap"
+        || cname == "SetErrorMode" || cname == "BCryptOpenAlgorithmProvider"
+        || cname == "GetWindowRect" || cname == "GetKeyboardLayout"
+        || cname == "GetWindowInfo" || cname == "IsIconic"
+        || cname == "InternetCloseHandle" || cname == "WaitForSingleObject" {
+        let args = Vec.new<u32>()
+        args.push(s.get_reg(mut r.arena, REG_RCX))
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let rv = r.arena.named(64u32, "pred_import_${cname}_${r.arena.nodes.len()}")
+        s.set_reg(mut r.arena, REG_RAX, rv)
         return true
     }
     if cname == "GetSystemTime" || cname == "GetLocalTime" {
