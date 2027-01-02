@@ -47,11 +47,18 @@ fn ArkServer.note_buff_walks(mut srv: ArkServer, roots: ArkMapRoots, package: st
 fn ArkServer.walks_sea_floor(srv: ArkServer, ai: u64, joined: bool) -> bool {
     if srv.environment.sea_walkers.is_empty() { return false }
     let buffs = srv.buffs_of(ai, joined)
+    let has_buff = false
     for b in 0..buffs.len() {
         let (package, _, _) = buffs[b]
-        if srv.environment.sea_walkers.contains(package) { return true }
+        if srv.environment.sea_walkers.contains(package) { has_buff = true; break }
     }
-    false
+    let ch = blood_ark_server_functions.APrimalCharacter {
+        role: 3u8,
+        b_can_underwater_walk: has_buff,
+        b_underwater_walking_enabled: false,
+    }
+    ch.set_underwater_walking_enabled(true)
+    ch.b_underwater_walking_enabled
 }
 
 /// Every buff survivor `ai` has, as the package of its class. `joined` is whether they spawned since the
