@@ -1356,6 +1356,19 @@ pub fn decode_actor_channel_bunch_full_into(
                 if own != 0u32 && own != player_status.inventory_comp_guid {
                     player_status.inventory_comp_guid = own
                 }
+            } else if is_actor && b.ch_index == CLIENT_CH_GAME_STATE {
+                let n_gs = decode_actor_rpc_block("AShooterGameState", actor_guid, mut pr, pbuf, mut rpc_events, mut structures) catch {
+                    ClientNetError { .. } => 0u64
+                }
+                sub_props += n_gs
+            } else if is_actor && (is_structure_ch || structures.contains(actor_guid)) {
+                let built = structures.lookup(actor_guid)
+                let st_cls = structure_class_of(if built is .Some(st) { st.kind } else { 0u16 })
+                let n_st = decode_actor_rpc_block(st_cls, actor_guid, mut pr, pbuf, mut rpc_events, mut structures) catch {
+                    ClientNetError { .. } => 0u64
+                }
+                if n_st > 0u64 { struct_updates += 1u64 }
+                sub_props += n_st
             } else if !is_actor && b.ch_index == CLIENT_CH_SHOOTER_CHARACTER {
                 let sub_name = guid_cache.path_of(target_guid)
                 // Only match a foreign "PrimalInventory1" name when no own inventory GUID is established yet.

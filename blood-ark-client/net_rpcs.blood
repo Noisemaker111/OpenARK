@@ -158,6 +158,102 @@ pub fn decode_movement_subobject_rpc_block(
     }
 }
 
+/// Decodes actor-level RPCs for `AShooterGameState`, `APrimalStructure`,
+/// `APrimalStructureItemContainer`, and `APrimalBuff`, updating live client state directly.
+pub fn decode_actor_rpc_block(
+    class_name: str,
+    actor_guid: u32,
+    mut pr: ClientBitReader,
+    pbuf: [u8],
+    mut events: LiveRpcEvents,
+    mut structures: Map<u32, ReplicatedStructureState>,
+) -> u64 fails { ClientNetError } {
+    if class_name.is_empty() || actor_guid == 0u32 { return 0u64 }
+    let .Some(h) = wire_hear(class_name, mut pr, pbuf, mut events.items_known)? else { return 0u64 }
+    match h.call.name {
+        "NetUpdateOfflinePvPLiveTeams" => {
+            let teams = Vec.new<i32>()
+            for v in h.word("NewPreventOfflinePvPLiveTeams").parts { teams.push(v.i32()) }
+            events.offline_pvp_live_teams = move teams
+            1u64
+        }
+        "NetUpdateOfflinePvPExpiringTeams" => {
+            let teams = Vec.new<i32>()
+            for v in h.word("NewPreventOfflinePvPExpiringTeams").parts { teams.push(v.i32()) }
+            events.offline_pvp_expiring_teams = move teams
+            1u64
+        }
+        "Multi_SpawnCosmeticActor" => {
+            events.cosmetic_actors_spawned += 1u64
+            events.last_cosmetic_actor_class = h.word("SpawnActorOfClass").n.to_u32()
+            1u64
+        }
+        "NetUpdateTeamAndOwnerName" => {
+            let team = h.word("NewTeam").i32()
+            let owner = h.word("NewOwnerName").text.clone()
+            if structures.lookup(actor_guid) is .Some(st) {
+                let updated = st.clone()
+                updated.tribe_id = team
+                updated.tribe_name = owner
+                structures.insert(actor_guid, updated)
+            }
+            events.structure_rpc_events += 1u64
+            1u64
+        }
+        "NetUpdateOriginalOwnerNameAndID" => {
+            let owner = h.word("NewOriginalOwnerName").text.clone()
+            if structures.lookup(actor_guid) is .Some(st) {
+                let updated = st.clone()
+                updated.owner_name = owner
+                structures.insert(actor_guid, updated)
+            }
+            events.structure_rpc_events += 1u64
+            1u64
+        }
+        "NetUpdateLocation" => {
+            let loc = h.word("NewLocation")
+            if structures.lookup(actor_guid) is .Some(st) {
+                let updated = st.clone()
+                updated.px = loc.parts[0].f32()
+                updated.py = loc.parts[1].f32()
+                updated.pz = loc.parts[2].f32()
+                structures.insert(actor_guid, updated)
+            }
+            events.structure_rpc_events += 1u64
+            1u64
+        }
+        "NetUpdateBoxName" => {
+            events.structure_box_names.insert(actor_guid, h.word("NewName").text.clone())
+            events.structure_rpc_events += 1u64
+            1u64
+        }
+        "NetSetContainerActive" => {
+            let active = h.word("bSetActive").n != 0u64
+            if structures.lookup(actor_guid) is .Some(st) {
+                let updated = st.clone()
+                updated.is_activated = active
+                structures.insert(actor_guid, updated)
+            }
+            events.structure_rpc_events += 1u64
+            1u64
+        }
+        "UpdateTribeGroupStructureRank" | "SetEnabledPrimarySnappedStructureParent"
+        | "NetSpawnCoreStructureDeathActor" | "NetSetIgnoreDestructionEffects"
+        | "NetResetClientReceivedStructuersPlacedOnFloors" | "NetDoSpawnEffects"
+        | "MultiSetPickupAllowedBeforeNetworkTime" | "MultiRefreshVariantSettings"
+        | "MultiAddStructuresPlacedOnFloor" | "ClientUpdateLinkedStructures"
+        | "ClearCustomColors" | "BPNetRefreshStructureColors" | "NetSetFuelEmitter" => {
+            events.structure_rpc_events += 1u64
+            1u64
+        }
+        "NetResetBuffStart" | "NetDeactivate" | "Multi_SyncBuffLifetime" | "ClientReceiveRelatedMissionData" => {
+            events.buff_rpc_events += 1u64
+            1u64
+        }
+        _ => 0u64
+    }
+}
+
 /// Decodes replicated `UPrimalInventoryComponent` subobject RPCs (`ClientUpdateFreeCraftingMode`).
 /// Updates only the targeted inventory GUID so separate stations remain isolated.
 /// @derived ShooterGame.pdb UPrimalInventoryComponent::ClientUpdateFreeCraftingMode_Implementation
@@ -1665,6 +1761,14 @@ pub struct LiveRpcEvents {
     pub last_data_set_count: u64
     pub ping_responses_received: u64
     pub last_ping_responder_guid: u32
+    /// `AShooterGameState`, `APrimalStructure`, `APrimalStructureItemContainer`, and `APrimalBuff` RPC state.
+    pub offline_pvp_live_teams: Vec<i32>
+    pub offline_pvp_expiring_teams: Vec<i32>
+    pub cosmetic_actors_spawned: u64
+    pub last_cosmetic_actor_class: u32
+    pub structure_rpc_events: u64
+    pub structure_box_names: Map<u32, str>
+    pub buff_rpc_events: u64
     /// Persistent object graph backing generated `UPrimalItem::get_crafting_percent`.
     pub craft_graph: CraftRuntimeGraph
 }
@@ -1902,6 +2006,13 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
         last_data_set_count: 0u64,
         ping_responses_received: 0u64,
         last_ping_responder_guid: 0u32,
+        offline_pvp_live_teams: Vec.new<i32>(),
+        offline_pvp_expiring_teams: Vec.new<i32>(),
+        cosmetic_actors_spawned: 0u64,
+        last_cosmetic_actor_class: 0u32,
+        structure_rpc_events: 0u64,
+        structure_box_names: Map.new(),
+        buff_rpc_events: 0u64,
         craft_graph: CraftRuntimeGraph.new(),
     }
 }

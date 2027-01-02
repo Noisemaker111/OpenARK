@@ -416,3 +416,48 @@ test "final 15 RPCs complete 100 percent of PC, Character, and InventoryComponen
     ], WireItems.none())?)? == 1u64
     assert ev.item_net_exec_count == 1u64 && ev.last_item_net_exec_cmd == "Ping"
 }
+
+test "AShooterGameState, APrimalStructure, APrimalStructureItemContainer, and APrimalBuff RPCs decode live" {
+    let ev = LiveRpcEvents.empty()
+    let guid_cache = ClientNetGuidCache.new()
+    let ch_actors = Map.new<u32, u32>()
+    ch_actors.insert(CLIENT_CH_GAME_STATE, 400u32)
+    ch_actors.insert(CLIENT_CH_FIRST_STRUCTURE, 200u32)
+    let status = ReplicatedPlayerStatus.default_empty()
+    let actors = Map.new<u32, ReplicatedActorState>()
+    let structures = Map.new<u32, ReplicatedStructureState>()
+    structures.insert(200u32, ReplicatedStructureState {
+        actor_guid: 200u32, inv_comp_guid: 9101u32, structure_id: 1u32, kind: 17u16, class_name: "",
+        px: 0.0f32, py: 0.0f32, pz: 0.0f32, yaw_deg: 0.0f32, health: 1000.0f32, max_health: 1000.0f32,
+        tribe_id: 0i32, bed_id: 0i32, is_door_open: false, is_activated: false, hidden: false,
+        owner_name: "", tribe_name: "",
+    })
+    let day_t: Option<f32> = .None
+    let dino_channels = Map.new<u32, u32>()
+
+    let gs_w = wire_send("AShooterGameState", "NetUpdateOfflinePvPLiveTeams", [wire_group([wire_whole(10i32), wire_whole(20i32)])])
+    let gs_b = ClientBunch { ch_index: CLIENT_CH_GAME_STATE, ch_type: NET_CH_ACTOR, open: false, close: false, has_guids: false, has_must_be_mapped_guids: false, num_bits: gs_w.num_bits, data: move gs_w.buf }
+    let _ = decode_actor_channel_bunch_full_into(gs_b, mut guid_cache, mut ch_actors, mut status, mut actors, mut structures, mut day_t, mut dino_channels, mut ev)?
+    assert ev.offline_pvp_live_teams.len() == 2u64 && ev.offline_pvp_live_teams[1] == 20i32
+
+    let act_w = wire_send("APrimalStructureItemContainer", "NetSetContainerActive", [wire_bit(true), wire_object(0u32), wire_number_for_test(0u64)])
+    let act_b = ClientBunch { ch_index: CLIENT_CH_FIRST_STRUCTURE, ch_type: NET_CH_ACTOR, open: false, close: false, has_guids: false, has_must_be_mapped_guids: false, num_bits: act_w.num_bits, data: move act_w.buf }
+    let _ = decode_actor_channel_bunch_full_into(act_b, mut guid_cache, mut ch_actors, mut status, mut actors, mut structures, mut day_t, mut dino_channels, mut ev)?
+    assert structures.lookup(200u32) is .Some(st) && st.is_activated
+
+    let nm_w = wire_send("APrimalStructureItemContainer", "NetUpdateBoxName", [wire_text("Metal Vault")])
+    let nm_b = ClientBunch { ch_index: CLIENT_CH_FIRST_STRUCTURE, ch_type: NET_CH_ACTOR, open: false, close: false, has_guids: false, has_must_be_mapped_guids: false, num_bits: nm_w.num_bits, data: move nm_w.buf }
+    let _ = decode_actor_channel_bunch_full_into(nm_b, mut guid_cache, mut ch_actors, mut status, mut actors, mut structures, mut day_t, mut dino_channels, mut ev)?
+    assert (ev.structure_box_names.lookup(200u32) ?? "") == "Metal Vault"
+
+    let .Some(bf_call) = wire_class("APrimalBuff").call("NetDeactivate") else { assert false; return }
+    let bf_params = ClientBitWriter.new()
+    bf_call.write(mut bf_params, [], WireItems.none())?
+    let bf_w = ClientBitWriter.new()
+    bf_w.write_int_wrapped(bf_call.field, wire_sizes("APrimalBuff", wire_class("APrimalBuff").fields))
+    bf_w.write_int_packed(bf_params.num_bits.to_u32())
+    bf_w.write_bits(bf_params.buf.view_of(), bf_params.num_bits)
+    let bf_r = ClientBitReader.new(bf_w.num_bits)
+    assert decode_actor_rpc_block("APrimalBuff", 500u32, mut bf_r, bf_w.buf.view_of(), mut ev, mut structures)? == 1u64
+    assert ev.buff_rpc_events == 1u64
+}
