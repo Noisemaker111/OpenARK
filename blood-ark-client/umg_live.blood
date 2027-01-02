@@ -191,6 +191,12 @@ pub fn UmgLiveScreen.supports_keyboard_focus(s: UmgLiveScreen, widget_ptr: u64) 
     client_widget_supports_keyboard_focus(widget_ptr, false, s.pointer.typed_in.is_some(), false)
 }
 
+/// Resolves `(local_player, player_controller, player_pawn)` owning this mounted screen via `ClientLiveObjectTable`.
+/// @derived ShooterGame.exe UUserWidget::GetOwningPlayer
+pub fn UmgLiveScreen.owning_handles(_s: UmgLiveScreen, local_player_ptr: u64, viewport_ptr: u64, world_ptr: u64, pc_ptr: u64, pawn_ptr: u64) -> (u64, u64, u64) {
+    client_widget_owning_handles(local_player_ptr, viewport_ptr, world_ptr, pc_ptr, pawn_ptr, false)
+}
+
 /// Drop capture and keyboard focus from the screen, returning the commit its focused box hears.
 pub fn UmgLiveScreen.release(mut m: UmgLiveScreen) -> Vec<UmgWidgetEvent> {
     let heard = m.pointer.focus_lost(mut m.doc)

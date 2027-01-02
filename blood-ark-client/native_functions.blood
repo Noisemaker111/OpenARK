@@ -466,3 +466,58 @@ pub fn client_inventory_equipped_armor_rating(slot: u8, stat_value: u16, initial
     let heard = blood_ark_functions.Heard { on: false }
     inv.get_equipped_armor_rating(slot.to_u32(), actors, buffs, chars, objs.items, levels, uobjs, mut invs, worlds, objs.program, eq, mut heard)
 }
+
+/// Resolves `(local_player, player_controller, player_pawn)` for a `UUserWidget` directly through
+/// `ClientLiveObjectTable` via lifted `UUserWidget::GetOwningLocalPlayer`, `GetOwningPlayer`, and `GetOwningPlayerPawn`.
+/// @derived ShooterGame.exe UUserWidget::GetOwningPlayer
+pub fn client_widget_owning_handles(local_player_ptr: u64, viewport_ptr: u64, world_ptr: u64, pc_ptr: u64, pawn_ptr: u64, pending_kill: bool) -> (u64, u64, u64) {
+    let objs = ClientLiveObjectTable.new()
+    let viewports: Map<u64, blood_ark_functions.UGameViewportClient> = Map.new()
+    let locals: Map<u64, blood_ark_functions.ULocalPlayer> = Map.new()
+    let pcs: Map<u64, blood_ark_functions.APlayerController> = Map.new()
+    if viewport_ptr != 0u64 {
+        viewports.insert(viewport_ptr, blood_ark_functions.UGameViewportClient { world: world_ptr })
+    }
+    if pc_ptr != 0u64 {
+        pcs.insert(pc_ptr, blood_ark_functions.APlayerController { pawn: pawn_ptr })
+    }
+    let (idx, sn) = if local_player_ptr != 0u64 {
+        locals.insert(local_player_ptr, blood_ark_functions.ULocalPlayer {
+            object_flags: if pending_kill { 0x100u32 } else { 0u32 },
+            viewport_client: viewport_ptr,
+            player_controller: pc_ptr,
+        })
+        objs.register(local_player_ptr, 1i32)
+    } else {
+        (-1i32, 0i32)
+    }
+    let w = blood_ark_functions.UUserWidget {
+        player_context_local_player_object_index: idx,
+        player_context_local_player_object_serial_number: sn,
+    }
+    let h1 = blood_ark_functions.Heard { on: false }
+    let h2 = blood_ark_functions.Heard { on: false }
+    let h3 = blood_ark_functions.Heard { on: false }
+    let lp = w.get_owning_local_player(objs.items, viewports, locals, objs.program, mut h1)
+    let pc = w.get_owning_player(objs.items, viewports, locals, objs.program, mut h2)
+    let pawn = w.get_owning_player_pawn(pcs, objs.items, viewports, locals, objs.program, mut h3)
+    (lp, pc, pawn)
+}
+
+/// Evaluates `UPrimalItem::GetSpoilingTime` directly through `ClientLiveObjectTable` when no container multiplier applies.
+/// @derived ShooterGame.exe UPrimalItem::GetSpoilingTime
+pub fn client_item_spoiling_time(base_spoiling_time: f32) -> f32 {
+    let objs = ClientLiveObjectTable.new()
+    let actors: Map<u64, blood_ark_functions.AActor> = Map.new()
+    let containers: Map<u64, blood_ark_functions.APrimalStructureItemContainer> = Map.new()
+    let classes: Map<u64, blood_ark_functions.UClass> = Map.new()
+    let uobjs: Map<u64, blood_ark_functions.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_functions.UPrimalInventoryComponent> = Map.new()
+    let item = blood_ark_functions.UPrimalItem {
+        owner_inventory_object_index: -1i32,
+        owner_inventory_object_serial_number: 0i32,
+        spoiling_time: base_spoiling_time,
+    }
+    let heard = blood_ark_functions.Heard { on: false }
+    item.get_spoiling_time(actors, containers, objs.items, classes, uobjs, mut invs, objs.program, mut heard)
+}

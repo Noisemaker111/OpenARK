@@ -71,4 +71,11 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
 
     assert client_inventory_equipped_armor_rating(0u8, 0u16, 40.0f32, 0.0f32, 1.0f32, 0.0f32) == 40.0f32
     assert client_inventory_equipped_armor_rating(1u8, 100u16, 100.0f32, 0.01f32, 1.0f32, 0.0f32) == 200.0f32
+
+    assert client_widget_owning_handles(0x1001u64, 0x1002u64, 0x1003u64, 0x1004u64, 0x1005u64, false) == (0x1001u64, 0x1004u64, 0x1005u64)
+    assert client_widget_owning_handles(0x1001u64, 0x1002u64, 0x1003u64, 0x1004u64, 0x1005u64, true) == (0u64, 0u64, 0u64)
+    assert client_widget_owning_handles(0x1001u64, 0x1002u64, 0u64, 0x1004u64, 0x1005u64, false) == (0u64, 0u64, 0u64)
+
+    assert client_item_spoiling_time(120.0f32) == 120.0f32
+    assert client_item_spoiling_time(0.0f32) == 0.0f32
 }
