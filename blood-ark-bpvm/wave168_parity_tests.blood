@@ -1,0 +1,19 @@
+/// Wave 168 parity tests (verified against ARK stock script traces):
+/// - `ArkNativeHost.get_property` returns `MOVE_NONE` (0) for unset `MovementMode` when `lists_nobody` is true, matching `engine_things.blood:way_of_moving` (`MilkGlider_Character_BP`, `RockDrake_Character_BP`).
+namespace blood_ark_bpvm
+
+test "wave168_unset_movement_mode_defaults_to_none_when_lists_nobody" {
+    let host = ArkNativeHost.new()
+    host.lists_nobody = true
+    let ddef = ClassDef.new("Wave168Dino_C", .Some("PrimalDinoCharacter"))
+    host.memory.register_class(move ddef)
+    let dino = host.spawn_actor_at("Wave168Dino_C", Vec3.zero(), .None)
+    host.movement.insert(dino.id, CharacterMovementState.at(Vec3.zero()))
+    let got = host.get_property(dino, "MovementMode") catch { _ => .None }
+    assert(got == .Byte(MOVE_NONE))
+
+    // Explicit MovementMode value still takes precedence.
+    host.keep(dino, "MovementMode", .Byte(MOVE_FALLING))
+    let explicit = host.get_property(dino, "MovementMode") catch { _ => .None }
+    assert(explicit == .Byte(MOVE_FALLING))
+}

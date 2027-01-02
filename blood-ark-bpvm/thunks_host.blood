@@ -990,6 +990,7 @@ pub fn ArkNativeHost.get_property(host: ArkNativeHost, obj: ObjectId, prop: str)
     if eq_ignore_ascii_case(prop, "MovementMode") {
         let cur = host.memory.get_property(obj, prop)?
         if !(cur is .None) { return cur }
+        if host.lists_nobody { return .Byte(MOVE_NONE) }
         let mid = if host.movement.contains(obj.id) { obj.id } else { match host.owners.lookup(obj.id) { .Some(o) => o.id, .None => obj.id } }
         if host.movement.get_view(mid) is .Some(m) { return .Byte(m.movement_mode) }
     }
