@@ -146,3 +146,35 @@ test "find_drop_ins resolves one-hop helper calls as already_wired" {
     assert(drops[1u64].status == "already_wired")
     assert(drops[1u64].match_kind == "derived_via_helper")
 }
+
+test "find_drop_ins propagates multi-hop helpers and classifies wire codecs" {
+    let gen_src = "/// @derived ShooterGameServer.exe AActor::GetNetStasisAndRangeMultiplier\n"
+    gen_src.push("pub fn AActor.get_net_stasis_and_range_multiplier(this: AActor, program: ArkProgram, mut heard: Heard) -> f32 { 0.0f32 }\n")
+    gen_src.push("/// @derived ShooterGameServer.exe APlayerController::ClientSetHUD_Implementation\n")
+    gen_src.push("pub fn APlayerController.client_set_hud_implementation(this: APlayerController) {\n")
+    gen_src.push("    let _ = this\n")
+    gen_src.push("}\n")
+    let fns = Vec.new<LiftedFn>()
+    parse_functions_source("gen.blood", gen_src, "server", mut fns)
+
+    let hw_src = "/// @derived ShooterGameServer.pdb AActor::GetNetStasisAndRangeMultiplier\n"
+    hw_src.push("priv fn bounds_in_box() -> bool {\n")
+    hw_src.push("    let a = blood_ark_server_functions.AActor {}\n")
+    hw_src.push("    a.get_net_stasis_and_range_multiplier(p, mut h) > 0.0f32\n")
+    hw_src.push("}\n")
+    hw_src.push("/// @derived ShooterGameServer.pdb AActor::GetNetStasisAndRangeMultiplier\n")
+    hw_src.push("pub fn in_view_box() -> bool { bounds_in_box() }\n")
+    hw_src.push("/// @derived ShooterGameServer.pdb APlayerController::ClientSetHUD_Implementation\n")
+    hw_src.push("pub fn encode_client_set_hud_args() -> i32 { 0i32 }\n")
+    let hw = Vec.new<HandwrittenFn>()
+    parse_handwritten_source("hw.blood", hw_src, "server", mut hw)
+
+    let drops = find_drop_ins("server", fns, hw)
+    assert(drops.len() == 3u64)
+    assert(drops[0u64].handwritten_fn == "bounds_in_box")
+    assert(drops[0u64].status == "already_wired")
+    assert(drops[1u64].handwritten_fn == "in_view_box")
+    assert(drops[1u64].status == "already_wired")
+    assert(drops[2u64].handwritten_fn == "encode_client_set_hud_args")
+    assert(drops[2u64].status == "wire_codec")
+}

@@ -370,12 +370,17 @@ pub fn parse_handwritten_source(path: str, source: str, side: str, mut out: Vec<
             i += 1u64
             continue
         }
-        if line.starts_with("pub fn ") {
+        let fn_prefix_len = if line.starts_with("pub fn ") { 7u64 }
+            else if line.starts_with("priv fn ") { 8u64 }
+            else if line.starts_with("fn ") { 3u64 }
+            else { 0u64 }
+        if fn_prefix_len > 0u64 {
             let open = line.find("(") catch { _ => { pending_derived = Vec.new<str>(); i += 1u64; continue } }
-            let fn_name = line[7u64..open].trim()
+            let fn_name = line[fn_prefix_len..open].trim()
             let fn_line = i + 1u64
-            let body_end = i + 1u64
-            if !line.ends_with("{}") && !line.ends_with("{ }") {
+            let body_end = i
+            if !line.ends_with("}") && !line.ends_with("{}") && !line.ends_with("{ }") {
+                body_end = i + 1u64
                 while body_end < lines.len() && lines[body_end] != "}" {
                     body_end += 1u64
                 }
@@ -426,8 +431,9 @@ pub fn find_drop_ins(side: str, fns: Vec<LiftedFn>, handwritten: Vec<Handwritten
         }
     }
 
-    // Build set of handwritten functions that directly call each lifted symbol (with or without @derived),
-    // then propagate 1 hop so callers of `native_*` adapters are recognized as already wired.
+    // Build map of handwritten functions that call each lifted symbol (directly or via adapter helpers),
+    // then propagate transitively (up to 4 hops) so `in_view_box -> bounds_in_box -> get_net_stasis...`
+    // and `craft_seconds -> time_to_make -> native_item_time_to_craft` are recognized as wired.
     let direct_callers = Map.new<str, Vec<str>>()
     for h in 0..handwritten.len() {
         let hw = handwritten[h]
@@ -443,14 +449,7 @@ pub fn find_drop_ins(side: str, fns: Vec<LiftedFn>, handwritten: Vec<Handwritten
                 let lf = fns[fi]
                 if lf.body_shape != "inspect" { continue }
                 if hw.body_text.contains("${pkg}.${lf.blood_ident}") {
-                    if direct_callers.remove(lf.symbol.clone()) is .Some(list) {
-                        list.push(short_hw.clone())
-                        direct_callers.insert(lf.symbol.clone(), move list)
-                    } else {
-                        let list = Vec.new<str>()
-                        list.push(short_hw.clone())
-                        direct_callers.insert(lf.symbol.clone(), move list)
-                    }
+                    push_unique_caller(mut direct_callers, lf.symbol.clone(), short_hw.clone())
                 }
             }
         }
@@ -461,23 +460,49 @@ pub fn find_drop_ins(side: str, fns: Vec<LiftedFn>, handwritten: Vec<Handwritten
                              hw.body_text.contains("${lf.blood_ident}(") ||
                              hw.body_text.contains(".${to_snake(lf.method_name)}(")
                 if direct {
-                    if direct_callers.remove(lf.symbol.clone()) is .Some(list) {
-                        list.push(short_hw.clone())
-                        direct_callers.insert(lf.symbol.clone(), move list)
-                    } else {
-                        let list = Vec.new<str>()
-                        list.push(short_hw.clone())
-                        direct_callers.insert(lf.symbol.clone(), move list)
+                    push_unique_caller(mut direct_callers, lf.symbol.clone(), short_hw.clone())
+                }
+            }
+        }
+    }
+
+    // Multi-hop fixed-point propagation across handwritten callers (max 4 hops).
+    let hop = 0u64
+    while hop < 4u64 {
+        let added = false
+        for h in 0..handwritten.len() {
+            let hw = handwritten[h]
+            let short_hw = if hw.name.contains(".") {
+                let dot = hw.name.find(".") catch { _ => 0u64 }
+                hw.name[dot + 1u64..hw.name.len()].clone()
+            } else {
+                hw.name.clone()
+            }
+            if short_hw.len() < 4u64 { continue }
+            for d in 0..hw.derived_symbols.len() {
+                let sym = hw.derived_symbols[d]
+                if direct_callers.lookup(sym) is .Some(helpers) {
+                    if !helpers.contains(short_hw.clone()) {
+                        for hi in 0..helpers.len() {
+                            if hw.body_text.contains("${helpers[hi]}(") {
+                                push_unique_caller(mut direct_callers, sym.clone(), short_hw.clone())
+                                added = true
+                                break
+                            }
+                        }
                     }
                 }
             }
         }
+        if !added { break }
+        hop += 1u64
     }
 
     let out = Vec.new<DropInEntry>()
     let seen = Set.new<str>()
     for h in 0..handwritten.len() {
         let hw = handwritten[h]
+        let is_codec = is_wire_codec_fn(hw.name)
         // 1. Match via @derived Class::Method annotations
         for d in 0..hw.derived_symbols.len() {
             let sym = hw.derived_symbols[d]
@@ -499,9 +524,13 @@ pub fn find_drop_ins(side: str, fns: Vec<LiftedFn>, handwritten: Vec<Handwritten
                 let key = "${hw.loc}|${lf.symbol}"
                 if !seen.contains(key) {
                     let _ = seen.insert(key)
+                    let status = if direct || via_helper { "already_wired".clone() }
+                        else if is_codec { "wire_codec".clone() }
+                        else if hw.name.ends_with(".step_native_timers") || hw.name.starts_with("add_") && hw.name.ends_with("_rpcs") { "dispatcher".clone() }
+                        else { "drop_in_candidate".clone() }
                     out.push(DropInEntry {
                         side: side.clone(),
-                        status: if direct || via_helper { "already_wired".clone() } else { "drop_in_candidate".clone() },
+                        status,
                         match_kind: if via_helper { "derived_via_helper".clone() } else { "derived_symbol".clone() },
                         handwritten_fn: hw.name.clone(),
                         handwritten_loc: hw.loc.clone(),
@@ -560,4 +589,27 @@ pub fn is_scannable_handwritten_file(name: str) -> bool {
     if !name.ends_with(".blood") { return false }
     if name.ends_with("_tests.blood") || name == "package.blood" || name == "stock_answers.blood" { return false }
     true
+}
+
+fn push_unique_caller(mut m: Map<str, Vec<str>>, sym: str, caller: str) {
+    if m.remove(sym.clone()) is .Some(list) {
+        if !list.contains(caller.clone()) {
+            list.push(caller.clone())
+        }
+        m.insert(sym.clone(), move list)
+    } else {
+        let list = Vec.new<str>()
+        list.push(caller.clone())
+        m.insert(sym.clone(), move list)
+    }
+}
+
+/// Returns true for pure RPC wire-layout codec helpers (`encode_*_args`, `parse_*_args`, `*.to_rpc_args`, etc.)
+/// whose `@derived` comment names the UE RPC whose wire layout they serialize rather than duplicating its body.
+pub fn is_wire_codec_fn(name: str) -> bool {
+    name.starts_with("encode_") ||
+    name.starts_with("parse_") ||
+    name.ends_with(".to_rpc_args") ||
+    name.ends_with(".to_prop_value") ||
+    name.ends_with(".instant")
 }
