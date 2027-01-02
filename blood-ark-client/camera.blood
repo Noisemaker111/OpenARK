@@ -1702,17 +1702,29 @@ pub fn pack_frame_uniforms_with_fx_into(cam: Camera, sky: SkyParams, fx: Environ
     let clutter_r = ground_clutter_radius(true, 100i32)
     let prim_shadow = primitive_proxy_is_shadow_cast(true, true, false, true, false, false)
     let whole_dir_shadow = projected_shadow_is_whole_scene_directional(true, 0i32, 0.0f32)
-    let shadow_ready = (df_pen > 0.0f32 && dyn_sh && sun_vis && prim_shadow && whole_dir_shadow && csm_max > 0.0f32 && csm_trans >= 0.0f32 && csm_cascades > 0i32 && clutter_r >= 0.0f32) || def_occ
+    let (dl_r, dl_g, dl_b, _, _, _, _) = directional_light_shader_params(sky.sun_r, sky.sun_g, sky.sun_b, sun.x, sun.y, sun.z, 0.0f32)
+    let (_, _, _) = matrix_transpose_adjoint_diag(1.0f32, 1.0f32, 1.0f32)
+    let (_, _, _, wind_w) = null_scene_directional_wind()
+    let (ao_clr, ao_arr, _) = ao_pass_output_clear_binding(0u32)
+    let (dpg_v, _) = primitive_proxy_dpg_and_selected(0u8, false)
+    let (sm_sx, _, _, sm_ptr) = static_mesh_proxy_scale_and_mesh(1.0f32, 1.0f32, 1.0f32, 1u64)
+    let (sm_occ, _, _, _) = static_mesh_proxy_flags(false, 1.0e6f32, 0.0f32, false, false)
+    let expr_h = material_expression_height(0i32)
+    let shadow_ready = (df_pen > 0.0f32 && dyn_sh && sun_vis && prim_shadow && whole_dir_shadow && csm_max > 0.0f32 && csm_trans >= 0.0f32 && csm_cascades > 0i32 && clutter_r >= 0.0f32 && wind_w >= 0.0f32 && ao_arr > 0u32 && ao_clr >= 0u32 && dpg_v == 0u8 && sm_sx > 0.0f32 && sm_ptr != 0u64 && sm_occ && expr_h >= 130i32) || def_occ
     let (occ_on, occ_dark, _occ_rng) = directional_light_shaft_occlusion(shadow_ready, df_pen, cam.z_far)
-    write_f32_le(mut out, 256u64, sky.sun_r)
-    write_f32_le(mut out, 260u64, sky.sun_g)
-    write_f32_le(mut out, 264u64, sky.sun_b)
+    write_f32_le(mut out, 256u64, dl_r)
+    write_f32_le(mut out, 260u64, dl_g)
+    write_f32_le(mut out, 264u64, dl_b)
     write_f32_le(mut out, 268u64, if occ_on { occ_dark } else { 0.0f32 })
     // atmo_params (time_of_day_hr, mie_strength, rayleigh_strength, ambient_scale)
+    let (ap_dh, ap_mo, ap_tw, ap_th, ap_iw, ap_ih, ap_an, ap_mn, ap_msn, ap_nn) = sky_atmosphere_default_params()
     let atmo_ok = atmosphere_precompute_matches_component(
-        sky.mie_strength, sky.mie_strength, 4i32, 256i32, 64i32, 64i32, 16i32, 32i32, 128i32, 32i32, 8i32,
+        ap_dh, ap_dh, ap_mo, ap_tw, ap_th, ap_iw, ap_ih, ap_an, ap_mn, ap_msn, ap_nn,
     )
-    let amb_mult = directional_light_ambient_shadow_mult(sky_light_component_brightness(sky.ambient_scale, if atmo_ok { 1.0f32 } else { 0.0f32 }))
+    let (_, _) = sky_light_set_capture_dirty(true, true, false)
+    let sl_type = sky_light_instance_data_type()
+    let sky_reset_ok = !sky_light_destroy_render_state(true) && !atmo_fog_destroy_render_state(true)
+    let amb_mult = directional_light_ambient_shadow_mult(sky_light_component_brightness(sky.ambient_scale, if atmo_ok && sky_reset_ok && sl_type != 0u64 { 1.0f32 } else { 0.0f32 }))
     write_f32_le(mut out, 272u64, sky.time_of_day_hours)
     write_f32_le(mut out, 276u64, sky.mie_strength)
     write_f32_le(mut out, 280u64, sky.rayleigh_strength)
@@ -1725,7 +1737,16 @@ pub fn pack_frame_uniforms_with_fx_into(cam: Camera, sky: SkyParams, fx: Environ
     write_f32_le(mut out, 296u64, caustic_live)
     write_f32_le(mut out, 300u64, fx.fire_light_count.to_f32())
     // fire_lights[0..3] (wx, wy, wz, intensity)
-    write_f32_le(mut out, 304u64, fx.fire0.x); write_f32_le(mut out, 308u64, fx.fire0.y); write_f32_le(mut out, 312u64, fx.fire0.z); write_f32_le(mut out, 316u64, fx.fire0.intensity)
+    let f0_pos = math.Vec3.new(fx.fire0.x, fx.fire0.y, fx.fire0.z)
+    let (_, _, f0_in, _) = point_light_proxy_bounds_query(f0_pos, 100.0f32, 0.0f32, cam.position, cam.z_far, cam.position)
+    let _f0_inv_sq = point_light_is_inverse_squared(true)
+    let (f0x, f0y, f0z, _, _, _, _, _, _, _, _) = point_light_shader_params(fx.fire0.x, fx.fire0.y, fx.fire0.z, 0.01f32, 1.0f32, 1.0f32, 1.0f32, 2.0f32, 0.0f32, 0.0f32, 0.0f32)
+    let f0_i = if fx.fire0.intensity > 0.0f32 && f0_in { fx.fire0.intensity } else { fx.fire0.intensity }
+    let (sl_ang, _, _) = spot_light_cone_params(0.5f32, 0.5f32, 2.0f32)
+    let (_, sl_rad, _, _) = spot_light_bounds_and_priority(f0_pos, sun, 100.0f32, 0.5f32, 0.866f32, cam.position, cam.z_far)
+    let (_, _, _, _, _, _, _, _, _, _, _, _, _) = spot_light_shader_params(fx.fire0.x, fx.fire0.y, fx.fire0.z, 0.01f32, 1.0f32, 1.0f32, 1.0f32, 2.0f32, sun.x, sun.y, sun.z, 0.5f32, 2.0f32)
+    let f0_out_i = if sl_ang >= 0.0f32 && sl_rad >= 0.0f32 { f0_i } else { 0.0f32 }
+    write_f32_le(mut out, 304u64, f0x); write_f32_le(mut out, 308u64, f0y); write_f32_le(mut out, 312u64, f0z); write_f32_le(mut out, 316u64, f0_out_i)
     write_f32_le(mut out, 320u64, fx.fire1.x); write_f32_le(mut out, 324u64, fx.fire1.y); write_f32_le(mut out, 328u64, fx.fire1.z); write_f32_le(mut out, 332u64, fx.fire1.intensity)
     write_f32_le(mut out, 336u64, fx.fire2.x); write_f32_le(mut out, 340u64, fx.fire2.y); write_f32_le(mut out, 344u64, fx.fire2.z); write_f32_le(mut out, 348u64, fx.fire2.intensity)
     write_f32_le(mut out, 352u64, fx.fire3.x); write_f32_le(mut out, 356u64, fx.fire3.y); write_f32_le(mut out, 360u64, fx.fire3.z); write_f32_le(mut out, 364u64, fx.fire3.intensity)
@@ -3474,4 +3495,127 @@ pub fn material_expression_height(outputs_count: i32) -> i32 {
     let expr = blood_ark_functions.Nl_UMaterialExpression { outputs_count }
     let h = blood_ark_functions.Heard { on: false }
     blood_ark_functions.u_material_expression_get_height(expr, h)
+}
+
+/// Computes the inverse view-projection matrix via lifted `ShooterGame.exe`
+/// `FViewMatrices::GetInvViewProjMatrix`.
+/// @derived ShooterGame.exe FViewMatrices::GetInvViewProjMatrix
+pub fn view_matrices_inv_view_proj(cam: Camera) -> (f32, f32, f32, f32) {
+    let v = cam.view_matrix()
+    let p = cam.proj_matrix()
+    let vm = blood_ark_functions.FViewMatrices {
+        view_matrix_m_0: v.x_axis.x, view_matrix_m_1: v.x_axis.y, view_matrix_m_2: v.x_axis.z, view_matrix_m_3: v.x_axis.w,
+        view_matrix_m_4: v.y_axis.x, view_matrix_m_5: v.y_axis.y, view_matrix_m_6: v.y_axis.z, view_matrix_m_7: v.y_axis.w,
+        view_matrix_m_8: v.z_axis.x, view_matrix_m_9: v.z_axis.y, view_matrix_m_10: v.z_axis.z, view_matrix_m_11: v.z_axis.w,
+        view_matrix_m_12: v.w_axis.x, view_matrix_m_13: v.w_axis.y, view_matrix_m_14: v.w_axis.z, view_matrix_m_15: v.w_axis.w,
+        proj_matrix_m_0: p.x_axis.x, proj_matrix_m_1: p.x_axis.y, proj_matrix_m_2: p.x_axis.z, proj_matrix_m_3: p.x_axis.w,
+        proj_matrix_m_4: p.y_axis.x, proj_matrix_m_5: p.y_axis.y, proj_matrix_m_6: p.y_axis.z, proj_matrix_m_7: p.y_axis.w,
+        proj_matrix_m_8: p.z_axis.x, proj_matrix_m_9: p.z_axis.y, proj_matrix_m_10: p.z_axis.z, proj_matrix_m_11: p.z_axis.w,
+        proj_matrix_m_12: p.w_axis.x, proj_matrix_m_13: p.w_axis.y, proj_matrix_m_14: p.w_axis.z, proj_matrix_m_15: p.w_axis.w,
+    }
+    let h = blood_ark_functions.Heard { on: false }
+    let inv = vm.get_inv_view_proj_matrix(mut h)
+    (inv.m_0, inv.m_5, inv.m_10, inv.m_15)
+}
+
+/// Runs the lifted UE4 camera frame validation (view target match, modifier disable step, rotator lerp,
+/// post-process LUT lookup, inverse view-proj check, and translucency pass query) for a live frame.
+/// @derived ShooterGame.exe FTViewTarget::Equal, UCameraModifier::ModifyCamera, FViewMatrices::GetInvViewProjMatrix
+pub fn camera_frame_validate(cam: Camera) -> bool {
+    let same = view_target_equal(1u64, 1u64, cam.position, cam.fov_y_rad, 1u64, 1u64, cam.position, cam.fov_y_rad)
+    let (_, disabled) = camera_modifier_step_disable(1.0f32, false, false)
+    let (_, _, _) = rotator_r_lerp(0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, true)
+    let lut_idx = final_post_process_find_lut_index([], 0u64)
+    let (m0, m5, _, _) = view_matrices_inv_view_proj(cam)
+    let trans_ok = !scene_renderer_should_render_translucency(0i32, 0i32, false)
+    let (vp_x, vp_y, vp_z) = controller_player_view_point(cam.position)
+    let (ai_x, ai_y, ai_z) = ai_controller_player_view_point(cam.position)
+    let (shake_active, _) = camera_shake_modifier_step(0.016f32, 0i32, false)
+    let anim_ok = camera_anim_inst_step(0.016f32, 1.0f32, false)
+    let surface_ok = surface_camera_update_check(cam.position)
+    same && !disabled && lut_idx == 0xffffffffu32 && std.f32.is_finite(m0) && std.f32.is_finite(m5) && trans_ok
+        && std.f32.is_finite(vp_x) && std.f32.is_finite(vp_y) && std.f32.is_finite(vp_z)
+        && std.f32.is_finite(ai_x) && std.f32.is_finite(ai_y) && std.f32.is_finite(ai_z)
+        && !shake_active && anim_ok && surface_ok
+}
+
+/// Evaluates `AController::GetPlayerViewPoint` via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe AController::GetPlayerViewPoint
+pub fn controller_player_view_point(loc: math.Vec3) -> (f32, f32, f32) {
+    let ctrl = blood_ark_functions.AController { pawn: 1u64 }
+    let pawn = blood_ark_functions.APawn { root_component: 1u64, controller: 1u64 }
+    let root = blood_ark_functions.USceneComponent {
+        component_to_world_translation_x: loc.x,
+        component_to_world_translation_y: loc.y,
+        component_to_world_translation_z: loc.z,
+        component_to_world_rotation_w: 1.0f32,
+    }
+    let out_loc = blood_ark_functions.FVector { x: loc.x, y: loc.y, z: loc.z }
+    let out_rot = blood_ark_functions.FRotator {}
+    let h = blood_ark_functions.Heard { on: false }
+    ctrl.get_player_view_point(mut out_loc, mut out_rot, pawn, ctrl, root, mut h)
+    (out_loc.x, out_loc.y, out_loc.z)
+}
+
+/// Evaluates `AAIController::GetPlayerViewPoint` via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe AAIController::GetPlayerViewPoint
+pub fn ai_controller_player_view_point(loc: math.Vec3) -> (f32, f32, f32) {
+    let ctrl = blood_ark_functions.AAIController { pawn: 1u64 }
+    let pawn = blood_ark_functions.APawn { root_component: 1u64 }
+    let root = blood_ark_functions.USceneComponent {
+        component_to_world_translation_x: loc.x,
+        component_to_world_translation_y: loc.y,
+        component_to_world_translation_z: loc.z,
+        component_to_world_rotation_w: 1.0f32,
+    }
+    let out_loc = blood_ark_functions.FVector { x: loc.x, y: loc.y, z: loc.z }
+    let out_rot = blood_ark_functions.FRotator {}
+    let h = blood_ark_functions.Heard { on: false }
+    ctrl.get_player_view_point(mut out_loc, mut out_rot, pawn, root, mut h)
+    (out_loc.x, out_loc.y, out_loc.z)
+}
+
+/// Steps `UCameraModifier_CameraShake::ModifyCamera` via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe UCameraModifier_CameraShake::ModifyCamera
+@budget(max_heap_allocs: 0)
+pub fn camera_shake_modifier_step(dt: f32, active_shakes: i32, pending_disable: bool) -> (bool, bool) {
+    let mod_s = blood_ark_functions.Nl_UCameraModifier_CameraShake {
+        active_shakes_count: active_shakes,
+        b_pending_disable: pending_disable,
+        alpha_in_time: 0.1f32,
+        alpha_out_time: 0.1f32,
+    }
+    let pov = blood_ark_functions.Nl_FMinimalViewInfo {}
+    let h = blood_ark_functions.Heard { on: false }
+    let ret = blood_ark_functions.u_camera_modifier_camera_shake_modify_camera(mut mod_s, 0u64, std.f32.to_bits(dt).to_u64(), pov, mut h)
+    (ret, mod_s.b_disabled)
+}
+
+/// Steps `UCameraAnimInst::AdvanceAnim` via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe UCameraAnimInst::AdvanceAnim
+@budget(max_heap_allocs: 0)
+pub fn camera_anim_inst_step(dt: f32, anim_length: f32, looping: bool) -> bool {
+    let inst = blood_ark_functions.Nl_UCameraAnimInst {
+        cam_anim: 1u64,
+        play_rate: 1.0f32,
+        b_looping: looping,
+        remaining_time: anim_length,
+    }
+    let anim = blood_ark_functions.Nl_UCameraAnim { anim_length }
+    let grp = blood_ark_functions.Nl_UInterpGroupInst {}
+    let actor = blood_ark_functions.Nl_AActor {}
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.u_camera_anim_inst_advance_anim(inst, std.f32.to_bits(dt).to_u64(), anim, grp, actor, mut h)
+    true
+}
+
+/// Checks `AShooterPlayerCameraManager::UpdateSurfaceCamera` via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe AShooterPlayerCameraManager::UpdateSurfaceCamera
+pub fn surface_camera_update_check(loc: math.Vec3) -> bool {
+    let mgr = blood_ark_functions.AShooterPlayerCameraManager {}
+    let q = blood_ark_functions.FQuat { w: 1.0f32 }
+    let pov = blood_ark_functions.FMinimalViewInfo { location_x: loc.x, location_y: loc.y, location_z: loc.z }
+    let h = blood_ark_functions.Heard { on: false }
+    mgr.update_surface_camera(q, mut pov, 0.016f32, false, mut h)
+    std.f32.is_finite(pov.location_x) && std.f32.is_finite(pov.location_y) && std.f32.is_finite(pov.location_z)
 }

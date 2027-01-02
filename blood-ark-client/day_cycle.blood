@@ -109,6 +109,74 @@ pub fn sky_light_component_brightness(intensity: f32, extra_intensity: f32) -> f
     blood_ark_functions.u_sky_light_component_compute_light_brightness(slc, world, actor, mut h)
 }
 
+/// Constructs default atmosphere precompute parameters via lifted `ShooterGame.exe`
+/// `UScriptStruct::TCppStructOps<FAtmospherePrecomputeParameters>::Construct`.
+/// Returns `(density_height, max_order, trans_w, trans_h, irr_w, irr_h, alt_n, mu_n, mu_s_n, nu_n)`.
+/// @derived ShooterGame.exe UScriptStruct::TCppStructOps<FAtmospherePrecomputeParameters>::Construct
+@budget(max_heap_allocs: 0)
+pub fn sky_atmosphere_default_params() -> (f32, i32, i32, i32, i32, i32, i32, i32, i32, i32) {
+    let ops = blood_ark_functions.UScriptStruct_TCppStructOps_FAtmospherePrecomputeParameters {}
+    let p = blood_ark_functions.FAtmospherePrecomputeParameters {}
+    ops.construct(1u64, mut p)
+    (
+        p.density_height,
+        p.max_scattering_order,
+        p.transmittance_tex_width,
+        p.transmittance_tex_height,
+        p.irradiance_tex_width,
+        p.irradiance_tex_height,
+        p.inscatter_altitude_sample_num,
+        p.inscatter_mu_num,
+        p.inscatter_mu_s_num,
+        p.inscatter_nu_num,
+    )
+}
+
+/// Marks a skylight component's capture dirty via lifted `ShooterGame.exe`
+/// `USkyLightComponent::SetCaptureIsDirty`.
+/// @derived ShooterGame.exe USkyLightComponent::SetCaptureIsDirty
+@budget(max_heap_allocs: 0)
+pub fn sky_light_set_capture_dirty(visible: bool, affects_world: bool, lock_capture: bool) -> (bool, bool) {
+    let slc = blood_ark_functions.Nl_USkyLightComponent {
+        b_visible: visible,
+        b_affects_world: affects_world,
+        b_lock_capture_data: lock_capture,
+    }
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.u_sky_light_component_set_capture_is_dirty(mut slc, mut h)
+    (slc.b_capture_dirty, slc.b_saved_construction_script_values_valid)
+}
+
+/// Clears a skylight component's render-state-created flag via lifted `ShooterGame.exe`
+/// `USkyLightComponent::DestroyRenderState_Concurrent`.
+/// @derived ShooterGame.exe USkyLightComponent::DestroyRenderState_Concurrent
+@budget(max_heap_allocs: 0)
+pub fn sky_light_destroy_render_state(created: bool) -> bool {
+    let slc = blood_ark_functions.Nl_USkyLightComponent { b_render_state_created: created }
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.u_sky_light_component_destroy_render_state_concurrent(mut slc, h)
+    slc.b_render_state_created
+}
+
+/// Clears an atmospheric fog component's render-state-created flag via lifted `ShooterGame.exe`
+/// `UAtmosphericFogComponent::DestroyRenderState_Concurrent`.
+/// @derived ShooterGame.exe UAtmosphericFogComponent::DestroyRenderState_Concurrent
+@budget(max_heap_allocs: 0)
+pub fn atmo_fog_destroy_render_state(created: bool) -> bool {
+    let af = blood_ark_functions.Nl_UAtmosphericFogComponent { b_render_state_created: created }
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.u_atmospheric_fog_component_destroy_render_state_concurrent(mut af, h)
+    af.b_render_state_created
+}
+
+/// Returns the skylight component instance data type ID via lifted `ShooterGame.exe`
+/// `USkyLightComponent::GetComponentInstanceDataType`.
+/// @derived ShooterGame.exe USkyLightComponent::GetComponentInstanceDataType
+@budget(max_heap_allocs: 0)
+pub fn sky_light_instance_data_type() -> u64 {
+    blood_ark_functions.USkyLightComponent {}.get_component_instance_data_type()
+}
+
 /// @derived ShooterGame.pdb FInterpCurve<float>::Eval
 @budget(max_heap_allocs: 0)
 pub fn eval_curve_f32(keys: [CurveKeyF32], t: f32) -> Option<f32> {

@@ -570,6 +570,10 @@ priv fn cmd_showcase(
     let t_dec1 = std.sys.Clock.now()
 
     let cam = Camera.look_at(eye, target, width, height, 0.68f32, 220.0f32)
+    if !camera_frame_validate(cam) {
+        write_line("error: camera frame validation failed")
+        return 6u8
+    }
     let sky = SkyParams.from_time_of_day(15.5f32, 1.0f32)
     sky.fog_density = 0.14f32
     sky.exposure = 1.05f32
