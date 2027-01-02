@@ -69,6 +69,97 @@ test "cpu_particle inject, accelerate, and gist" {
 test "cpu_particle f16 overflow clamps to max finite half" {
     assert(cpu_gpu_quant_f16(100000.0f32) == 65504.0f32)
     assert(cpu_gpu_quant_f16(-100000.0f32) == -65504.0f32)
+    // Subnormal binary16 truncates toward zero instead of flushing to zero
+    assert(cpu_gpu_quant_f16(1.5e-7f32) > 0.0f32)
+    assert(cpu_gpu_quant_f16(-1.5e-7f32) < 0.0f32)
+    assert(cpu_gpu_quant_f16(5.0e-8f32) == 0.0f32)
+}
+
+test "cpu_particle curve 256ths filtering matches D3D11 software rasterizer" {
+    let s = ParticleSamples {
+        scale: [1.0f32, 0.0f32, 0.0f32, 0.0f32],
+        bias: [0.0f32, 0.0f32, 0.0f32, 0.0f32],
+        // BGRA8: R=0 at texel 0, R=255 at texel 1
+        packed: [0x0000_0000u32, 0x00FF_0000u32],
+    }
+    let lo = cpu_gpu_sample_curve(s, 0.0f32)
+    let hi = cpu_gpu_sample_curve(s, 1.0f32)
+    let mid = cpu_gpu_sample_curve(s, 0.5f32)
+    assert(lo[0u64] == 0.0f32)
+    assert(hi[0u64] == 1.0f32)
+    // part=128 -> ((0*128 + 255*128 + 128) >> 8) = 128 -> 128/255
+    assert(mid[0u64] == 128.0f32 / 255.0f32)
+}
+
+test "cpu_particle vector field, drag, and orbit advance state" {
+    let m = CpuParticleMemory.new()
+    let none4: [f32; 4] = [0.0f32, 0.0f32, 0.0f32, 0.0f32]
+    let sheet = ParticleSheet {
+        color: ParticleSamples { scale: none4, bias: none4, packed: [] },
+        misc: ParticleSamples { scale: none4, bias: none4, packed: [] },
+        moves: ParticleSamples { scale: none4, bias: [1.0f32, 1.0f32, 1.0f32, 1.0f32], packed: [] },
+        image_size: [1.0f32, 1.0f32, 1.0f32, 1.0f32],
+        size_by_speed: none4,
+        acceleration: PARTICLE_ZERO,
+        orbit_base: particle_vec(4.0f32, 0.0f32, 0.0f32), orbit_range: PARTICLE_ZERO,
+        turns_base: particle_vec(0.0f32, 0.0f32, 1.0f32), turns_range: PARTICLE_ZERO,
+        phase_base: PARTICLE_ZERO, phase_range: PARTICLE_ZERO,
+        world_field_scale: 0.0f32, world_field_tightness: -1.0f32,
+        field_scale: 0.0f32, field_bias: 1.0f32,
+        drag_scale: 0.0f32, drag_bias: 2.0f32,
+        bounce_scale: 0.0f32, bounce_bias: 0.0f32,
+        collision_radius_scale: 0.0f32, collision_radius_bias: 0.0f32,
+        collision_time: 0.0f32, slides: 0.0f32, spin_scale: 0.0f32, blur: 0.0f32,
+        alignment: 0u8, lock: 0u8, pivot: [0.0f32, 0.0f32],
+    }
+    // 2x2x2 vector field filled with constant +X arrow (1.0f16 = 0x3C00)
+    let arrows = Vec.filled(64u64, 0u8)
+    for i in 0u64..8u64 {
+        arrows[i * 8u64] = 0x00u8
+        arrows[i * 8u64 + 1u64] = 0x3Cu8
+    }
+    let field = ParticleForces {
+        across: 2u32, deep: 2u32, high: 2u32,
+        low: particle_vec(-10.0f32, -10.0f32, -10.0f32),
+        span: particle_vec(20.0f32, 20.0f32, 20.0f32),
+        intensity: 10.0f32,
+        arrows: move arrows,
+    }
+    let seat = m.seat(sheet, .Some(move field))
+    let p0 = ParticleNew {
+        place: particle_vec(0.0f32, 0.0f32, 0.0f32),
+        age: 0.0f32,
+        velocity: particle_vec(0.0f32, 0.0f32, 0.0f32),
+        one_over_life: 1.0f32,
+        size: [1.0f32, 1.0f32],
+        rotation: 0.0f32, spin: 0.0f32,
+        drag: 1.0f32, field_pull: 1.0f32, bounce: 0.0f32, orbit: 1.0f32,
+        spot: [0.0f32, 0.0f32],
+        tile: 0u64,
+    }
+    let h1 = ParticleHanded {
+        born: [p0], wipe: [],
+        field_to_world: ParticleFrame.same(), field_intensity: 1.0f32, field_tightness: 0.5f32,
+        attractor: PARTICLE_ZERO, attractor_square: 0.0f32, pull: 0.0f32,
+        size: [1.0f32, 1.0f32], seconds: 0.0f32,
+        right: none4, up: none4, color: none4, sort: 0u8, local: false, tiled: [false, false, false],
+    }
+    m.hand(seat, h1, [0u32])
+    m.frame()
+    let h2 = ParticleHanded {
+        born: [], wipe: [],
+        field_to_world: ParticleFrame.same(), field_intensity: 1.0f32, field_tightness: 0.5f32,
+        attractor: PARTICLE_ZERO, attractor_square: 0.0f32, pull: 0.0f32,
+        size: [1.0f32, 1.0f32], seconds: 0.1f32,
+        right: none4, up: none4, color: none4, sort: 0u8, local: false, tiled: [false, false, false],
+    }
+    m.hand(seat, h2, [0u32])
+    m.frame()
+    let g2 = m.gist([0u32])
+    assert(g2[0u64] == 1.0f32)
+    // Particle moved +X from vector field tightness + force + orbit velocity
+    assert(g2[1u64] > 0.5f32)
+    assert(g2[4u64] > 4.0f32)
 }
 
 test "effect_on_cpu returns empty only when asset is absent and propagates real IoError" {

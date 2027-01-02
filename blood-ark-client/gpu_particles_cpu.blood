@@ -30,6 +30,16 @@ priv fn cpu_gpu_dead() -> CpuGpuParticle {
 
 priv fn cpu_gpu_quant_f16(v: f32) -> f32 {
     let c = std.f32.min(std.f32.max(v, -65504.0f32), 65504.0f32)
+    let bits = c.to_bits()
+    let sign = ((bits >> 16u32) & 0x8000u32).to_u16()
+    let exp = ((bits >> 23u32) & 0xFFu32).to_i32() - 127i32 + 15i32
+    if exp <= 0i32 {
+        // Subnormal binary16: truncate toward zero to multiple of 2^-24 (matches D3D11 RTZ halved())
+        let abs_c = std.f32.abs(c)
+        let steps = (abs_c * 16777216.0f32).to_u32()
+        let h = if steps > 1023u32 { 1023u16 } else { steps.to_u16() }
+        return decode_half_f16(sign | h)
+    }
     decode_half_f16(encode_half_f16(c))
 }
 
@@ -42,23 +52,45 @@ priv fn cpu_gpu_quant_u8(v: f32) -> f32 {
     std.num.min(std.num.max(b, 0i32), 255i32).to_f32() / 255.0f32
 }
 
+priv fn cpu_gpu_mad(a: f32, b: f32, c: f32) -> f32 {
+    (a.to_f64() * b.to_f64() + c.to_f64()).to_f32()
+}
+
+priv fn cpu_gpu_sat(x: f32) -> f32 {
+    std.f32.min(std.f32.max(x, 0.0f32), 1.0f32)
+}
+
+priv fn cpu_gpu_rint_i64(x: f32) -> i64 {
+    let f = cpu_gpu_f32_floor(x)
+    let lo = f.to_i64()
+    let frac = x - f
+    if frac > 0.5f32 || (frac == 0.5f32 && (lo & 1i64) != 0i64) { lo + 1i64 } else { lo }
+}
+
 priv fn cpu_gpu_sample_curve(s: ParticleSamples, t: f32) -> [f32; 4] {
     let n = s.packed.len()
     if n == 0u64 { return s.bias }
-    let u = std.f32.min(std.f32.max(t, 0.0f32), 1.0f32) * (n - 1u64).to_f32()
-    let i0 = u.to_u64()
-    let i1 = if i0 + 1u64 < n { i0 + 1u64 } else { n - 1u64 }
-    let frac = u - i0.to_f32()
+    // Match D3D11 software rasterizer 256ths texel/color filtering (`particle_card.py` curve())
+    let reach_x = 0.5f32 * 0.00390625f32
+    let reach_z = (n - 1u64).to_f32() * 0.00390625f32
+    let at_x = cpu_gpu_mad(reach_z, t, reach_x)
+    let clamped_x = if at_x != at_x { 0.0f32 } else { std.f32.min(std.f32.max(at_x, -1.0f32), 2.0f32) }
+    let x = cpu_gpu_rint_i64(clamped_x * 65536.0f32) - 128i64
+    let low = x >> 8i64
+    let part = (x & 255i64).to_u32()
+    let max_i = (n - 1u64).to_i64()
+    let i0 = std.num.min(std.num.max(low, 0i64), max_i).to_u64()
+    let i1 = std.num.min(std.num.max(low + 1i64, 0i64), max_i).to_u64()
     let w0 = s.packed[i0]
     let w1 = s.packed[i1]
     // ParticleTable.packed stores BGRA8: shifts = [16, 8, 0, 24]
     let shifts: [u32; 4] = [16u32, 8u32, 0u32, 24u32]
     let out = [0.0f32; 4]
     for k in 0u64..4u64 {
-        let a = ((w0 >> shifts[k]) & 255u32).to_f32()
-        let b = ((w1 >> shifts[k]) & 255u32).to_f32()
-        let norm = (a + (b - a) * frac) / 255.0f32
-        out[k] = norm * s.scale[k] + s.bias[k]
+        let a = (w0 >> shifts[k]) & 255u32
+        let b = (w1 >> shifts[k]) & 255u32
+        let norm = ((a * (256u32 - part) + b * part + 128u32) >> 8u32).to_f32() / 255.0f32
+        out[k] = cpu_gpu_mad(norm, s.scale[k], s.bias[k])
     }
     out
 }
@@ -69,7 +101,9 @@ priv fn cpu_gpu_f32_floor(x: f32) -> f32 {
     if x < fi { fi - 1.0f32 } else { fi }
 }
 
-priv fn cpu_gpu_lerp(a: f32, b: f32, t: f32) -> f32 { a + (b - a) * t }
+priv fn cpu_gpu_lerp(a: f32, b: f32, t: f32) -> f32 {
+    (a.to_f64() + t.to_f64() * (b - a).to_f64()).to_f32()
+}
 
 priv fn cpu_gpu_sample_volume(f: ParticleForces, u: f32, v: f32, w: f32) -> ParticleVec {
     let (nx, ny, nz) = (f.across.to_i32(), f.deep.to_i32(), f.high.to_i32())
@@ -121,17 +155,17 @@ priv fn cpu_gpu_sample_volume(f: ParticleForces, u: f32, v: f32, w: f32) -> Part
 
 priv fn cpu_gpu_transform_point(f: ParticleFrame, p: ParticleVec) -> ParticleVec {
     ParticleVec {
-        x: ((p.y * f.y.x + p.x * f.x.x) + p.z * f.z.x) + f.o.x,
-        y: ((p.y * f.y.y + p.x * f.x.y) + p.z * f.z.y) + f.o.y,
-        z: ((p.y * f.y.z + p.x * f.x.z) + p.z * f.z.z) + f.o.z,
+        x: cpu_gpu_mad(p.z, f.z.x, cpu_gpu_mad(p.x, f.x.x, p.y * f.y.x)) + f.o.x,
+        y: cpu_gpu_mad(p.z, f.z.y, cpu_gpu_mad(p.x, f.x.y, p.y * f.y.y)) + f.o.y,
+        z: cpu_gpu_mad(p.z, f.z.z, cpu_gpu_mad(p.x, f.x.z, p.y * f.y.z)) + f.o.z,
     }
 }
 
 priv fn cpu_gpu_transform_vec(f: ParticleFrame, v: ParticleVec) -> ParticleVec {
     ParticleVec {
-        x: (v.y * f.y.x + v.x * f.x.x) + v.z * f.z.x,
-        y: (v.y * f.y.y + v.x * f.x.y) + v.z * f.z.y,
-        z: (v.y * f.y.z + v.x * f.x.z) + v.z * f.z.z,
+        x: cpu_gpu_mad(v.z, f.z.x, cpu_gpu_mad(v.x, f.x.x, v.y * f.y.x)),
+        y: cpu_gpu_mad(v.z, f.z.y, cpu_gpu_mad(v.x, f.x.y, v.y * f.y.y)),
+        z: cpu_gpu_mad(v.z, f.z.z, cpu_gpu_mad(v.x, f.x.z, v.y * f.y.z)),
     }
 }
 
@@ -222,10 +256,10 @@ pub fn CpuParticleMemory.frame(mut m: CpuParticleMemory) {
             for q in 0u64..16u64 {
                 let p = m.particles[base + q]
                 if !(p.age < 1.0f32) { continue }
-                let new_age = p.age + dt * p.time_scale
+                let new_age = cpu_gpu_mad(dt, p.time_scale, p.age)
                 let moves = cpu_gpu_sample_curve(m.seats[si].sheet.moves, new_age)
-                let drag = moves[0u64] * (p.drag * m.seats[si].sheet.drag_scale + m.seats[si].sheet.drag_bias)
-                let vf_scale = moves[1u64] * (p.field_pull * m.seats[si].sheet.field_scale + m.seats[si].sheet.field_bias)
+                let drag = moves[0u64] * cpu_gpu_mad(p.drag, m.seats[si].sheet.drag_scale, m.seats[si].sheet.drag_bias)
+                let vf_scale = moves[1u64] * cpu_gpu_mad(p.field_pull, m.seats[si].sheet.field_scale, m.seats[si].sheet.field_bias)
                 let orbit_r = moves[3u64] * p.orbit
 
                 let pos = particle_vec(p.px, p.py, p.pz)
@@ -246,26 +280,48 @@ pub fn CpuParticleMemory.frame(mut m: CpuParticleMemory) {
                         let sx = f.across.to_f32()
                         let sy = f.deep.to_f32()
                         let sz = f.high.to_f32()
-                        let bx = std.f32.min(std.f32.max(u * sx, 0.0f32), 1.0f32) * std.f32.min(std.f32.max((1.0f32 - u) * sx, 0.0f32), 1.0f32)
-                        let by = std.f32.min(std.f32.max(v * sy, 0.0f32), 1.0f32) * std.f32.min(std.f32.max((1.0f32 - v) * sy, 0.0f32), 1.0f32)
-                        let bz = std.f32.min(std.f32.max(w * sz, 0.0f32), 1.0f32) * std.f32.min(std.f32.max((1.0f32 - w) * sz, 0.0f32), 1.0f32)
-                        let bounds_w = std.f32.min(bx, std.f32.min(by, bz))
-                        let cu = std.f32.min(std.f32.max(u, 0.0f32), 1.0f32)
-                        let cv = std.f32.min(std.f32.max(v, 0.0f32), 1.0f32)
-                        let cw = std.f32.min(std.f32.max(w, 0.0f32), 1.0f32)
+                        let bx = cpu_gpu_sat(u * sx) * cpu_gpu_sat((1.0f32 - u) * sx)
+                        let by = cpu_gpu_sat(v * sy) * cpu_gpu_sat((1.0f32 - v) * sy)
+                        let bz = cpu_gpu_sat(w * sz) * cpu_gpu_sat((1.0f32 - w) * sz)
+                        let bounds_w = std.f32.min(std.f32.min(bz, by), bx)
+                        let cu = cpu_gpu_sat(u)
+                        let cv = cpu_gpu_sat(v)
+                        let cw = cpu_gpu_sat(w)
                         let sample_local = cpu_gpu_sample_volume(f, cu, cv, cw)
                         let sample_world = cpu_gpu_transform_vec(m.seats[si].from_box, sample_local)
                         let t = m.seats[si].field_tightness
-                        vf_force = vf_force.plus(sample_world.times(bounds_w * intensity))
-                        vf_vel = vf_vel.plus(sample_world.times(intensity * bounds_w * t))
+                        vf_force = ParticleVec {
+                            x: cpu_gpu_mad(bounds_w * sample_world.x, intensity, vf_force.x),
+                            y: cpu_gpu_mad(bounds_w * sample_world.y, intensity, vf_force.y),
+                            z: cpu_gpu_mad(bounds_w * sample_world.z, intensity, vf_force.z),
+                        }
+                        vf_vel = ParticleVec {
+                            x: cpu_gpu_mad(bounds_w * (intensity * sample_world.x), t, vf_vel.x),
+                            y: cpu_gpu_mad(bounds_w * (intensity * sample_world.y), t, vf_vel.y),
+                            z: cpu_gpu_mad(bounds_w * (intensity * sample_world.z), t, vf_vel.z),
+                        }
                         let bt = bounds_w * t
-                        vf_tight_sum += bt
+                        vf_tight_sum = cpu_gpu_mad(bounds_w, t, vf_tight_sum)
                         vf_tight_max = std.f32.max(vf_tight_max, bt)
                     }
                 }
-                let vf_target = vf_vel.times(1.0f32 / (vf_tight_sum + 0.001f32))
-                let base_vel = vel.plus(vf_target.minus(vel).times(vf_tight_max))
-                let total_accel = vf_force.plus(m.seats[si].sheet.acceleration).minus(base_vel.times(drag))
+                let vf_denom = vf_tight_sum + 0.001f32
+                let vf_target = ParticleVec {
+                    x: vf_vel.x / vf_denom,
+                    y: vf_vel.y / vf_denom,
+                    z: vf_vel.z / vf_denom,
+                }
+                let base_vel = ParticleVec {
+                    x: cpu_gpu_mad(vf_tight_max, vf_target.x - vel.x, vel.x),
+                    y: cpu_gpu_mad(vf_tight_max, vf_target.y - vel.y, vel.y),
+                    z: cpu_gpu_mad(vf_tight_max, vf_target.z - vel.z, vel.z),
+                }
+                let accel0 = vf_force.plus(m.seats[si].sheet.acceleration)
+                let total_accel = ParticleVec {
+                    x: cpu_gpu_mad(-drag, base_vel.x, accel0.x),
+                    y: cpu_gpu_mad(-drag, base_vel.y, accel0.y),
+                    z: cpu_gpu_mad(-drag, base_vel.z, accel0.z),
+                }
 
                 // Point attractor (exact DXBC: adds (0, 0, 0.0001) to delta)
                 if m.seats[si].pull != 0.0f32 {
@@ -274,18 +330,51 @@ pub fn CpuParticleMemory.frame(mut m: CpuParticleMemory) {
                     let clamped_sq = std.f32.max(raw_dist_sq, m.seats[si].attractor_square)
                     let inv_dist = 1.0f32 / std.f32.sqrt(raw_dist_sq)
                     let strength = m.seats[si].pull / clamped_sq
-                    total_accel = total_accel.plus(delta.times(inv_dist * strength))
+                    total_accel = ParticleVec {
+                        x: cpu_gpu_mad(strength, inv_dist * delta.x, total_accel.x),
+                        y: cpu_gpu_mad(strength, inv_dist * delta.y, total_accel.y),
+                        z: cpu_gpu_mad(strength, inv_dist * delta.z, total_accel.z),
+                    }
                 }
 
-                // Verlet integration + Orbit derivative velocity * dt (exact DXBC lines 122-139)
+                // Verlet integration + Orbit derivative velocity * dt (exact DXBC lines 77-89)
                 let dv = total_accel.times(dt)
-                let mid_vel = base_vel.plus(dv.times(0.5f32))
-                let new_vel = base_vel.plus(dv)
+                let mid_vel = ParticleVec {
+                    x: cpu_gpu_mad(dv.x, 0.5f32, base_vel.x),
+                    y: cpu_gpu_mad(dv.y, 0.5f32, base_vel.y),
+                    z: cpu_gpu_mad(dv.z, 0.5f32, base_vel.z),
+                }
+                let pos0 = ParticleVec {
+                    x: cpu_gpu_mad(dt, mid_vel.x, pos.x),
+                    y: cpu_gpu_mad(dt, mid_vel.y, pos.y),
+                    z: cpu_gpu_mad(dt, mid_vel.z, pos.z),
+                }
+                let new_vel = ParticleVec {
+                    x: cpu_gpu_mad(total_accel.x, dt, base_vel.x),
+                    y: cpu_gpu_mad(total_accel.y, dt, base_vel.y),
+                    z: cpu_gpu_mad(total_accel.z, dt, base_vel.z),
+                }
                 let s = m.seats[si].sheet
-                let far = s.orbit_base.plus(s.orbit_range.times(orbit_r))
-                let turns = s.turns_base.plus(s.turns_range.times(orbit_r))
-                let phase = s.phase_base.plus(s.phase_range.times(orbit_r))
-                let ang = phase.plus(turns.times(new_age))
+                let far = ParticleVec {
+                    x: cpu_gpu_mad(s.orbit_range.x, orbit_r, s.orbit_base.x),
+                    y: cpu_gpu_mad(s.orbit_range.y, orbit_r, s.orbit_base.y),
+                    z: cpu_gpu_mad(s.orbit_range.z, orbit_r, s.orbit_base.z),
+                }
+                let turns = ParticleVec {
+                    x: cpu_gpu_mad(s.turns_range.x, orbit_r, s.turns_base.x),
+                    y: cpu_gpu_mad(s.turns_range.y, orbit_r, s.turns_base.y),
+                    z: cpu_gpu_mad(s.turns_range.z, orbit_r, s.turns_base.z),
+                }
+                let phase = ParticleVec {
+                    x: cpu_gpu_mad(s.phase_range.x, orbit_r, s.phase_base.x),
+                    y: cpu_gpu_mad(s.phase_range.y, orbit_r, s.phase_base.y),
+                    z: cpu_gpu_mad(s.phase_range.z, orbit_r, s.phase_base.z),
+                }
+                let ang = ParticleVec {
+                    x: cpu_gpu_mad(turns.x, new_age, phase.x),
+                    y: cpu_gpu_mad(turns.y, new_age, phase.y),
+                    z: cpu_gpu_mad(turns.z, new_age, phase.z),
+                }
                 let sx_a = std.f64.sin(ang.x.to_f64()).to_f32()
                 let sy_a = std.f64.sin(ang.y.to_f64()).to_f32()
                 let sz_a = std.f64.sin(ang.z.to_f64()).to_f32()
@@ -293,11 +382,15 @@ pub fn CpuParticleMemory.frame(mut m: CpuParticleMemory) {
                 let cy_a = std.f64.cos(ang.y.to_f64()).to_f32()
                 let cz_a = std.f64.cos(ang.z.to_f64()).to_f32()
                 let orbit_vel = ParticleVec {
-                    x: far.x * (turns.z * cz_a - turns.y * sy_a),
-                    y: far.y * (turns.x * cx_a - turns.z * sz_a),
-                    z: far.z * (turns.y * cy_a - turns.x * sx_a),
+                    x: far.x * cpu_gpu_mad(turns.z, cz_a, -(turns.y * sy_a)),
+                    y: far.y * cpu_gpu_mad(turns.x, cx_a, -(turns.z * sz_a)),
+                    z: far.z * cpu_gpu_mad(turns.y, cy_a, -(turns.x * sx_a)),
                 }
-                let new_pos = pos.plus(mid_vel.times(dt)).plus(orbit_vel.times(dt))
+                let new_pos = ParticleVec {
+                    x: cpu_gpu_mad(orbit_vel.x, dt, pos0.x),
+                    y: cpu_gpu_mad(orbit_vel.y, dt, pos0.y),
+                    z: cpu_gpu_mad(orbit_vel.z, dt, pos0.z),
+                }
 
                 m.particles[base + q] = CpuGpuParticle {
                     px: new_pos.x, py: new_pos.y, pz: new_pos.z, age: new_age,
