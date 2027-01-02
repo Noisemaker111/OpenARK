@@ -3183,6 +3183,21 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         s.set_reg(mut r.arena, REG_RAX, z)
         return true
     }
+    if (cname == "FBodyInstance::GetCollisionEnabled" || cname == "UPrimitiveComponent::GetCollisionEnabled") && r.call_depth >= 4u32 {
+        let rcx = s.get_reg(mut r.arena, REG_RCX)
+        let args = Vec.new<u32>()
+        args.push(rcx)
+        s.calls.push(CallRecord.simple(">${cname}", args))
+        let cls = if cname.starts_with("FBodyInstance::") { "FBodyInstance" } else { "UPrimitiveComponent" }
+        let off_bytes: u32 = if cname.starts_with("FBodyInstance::") { 0x60u32 } else { 0x3e0u32 }
+        let lf = LeafDef { at: off_bytes * 8u32, width: 8u32, kind: "byte", to: "", paths: [".CollisionEnabled"] }
+        let base_sym = match r.resolve_ptr(rcx) { .Some(p) => p.0, .None => r.arena.intern_sym("body_${r.arena.nodes.len()}") }
+        let lid = r.intern_leaf(base_sym, cls, lf)
+        let ce = r.arena.leaf(8u32, base_sym, lid, false)
+        let ce64 = r.arena.zext(ce, 64u32)
+        s.set_reg(mut r.arena, REG_RAX, ce64)
+        return true
+    }
     if cname == "UPrimalInventoryComponent::FindItem" {
         let rcx = s.get_reg(mut r.arena, REG_RCX)
         let rdx = s.get_reg(mut r.arena, REG_RDX)

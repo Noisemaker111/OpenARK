@@ -385,3 +385,23 @@ test "UPrimalInventoryComponent::FindItem returns typed UPrimalItem pointer and 
     let is_child = s.get_reg(mut r.arena, REG_RAX)
     assert(!r.arena.is_const_val(is_child, 0u64))
 }
+
+test "GetCollisionEnabled uses symbolic boundary only at deep call depth" {
+    let r = SymReader.new()
+    let pe = PeImage.empty()
+    let syms = SymbolTable.empty()
+    let pl = Places.empty()
+    let s = SymState.new()
+    let body_sym = r.arena.intern_sym("body")
+    let body_ptr = r.arena.ptr_sym(body_sym, 0i64)
+    s.set_reg(mut r.arena, REG_RCX, body_ptr)
+
+    // Shallow depth: not intercepted (full lift runs).
+    r.call_depth = 0u32
+    assert(!(r.try_intrinsic(pe, syms, mut pl, "FBodyInstance::GetCollisionEnabled", mut s) catch { _ => true }))
+
+    // Deep depth: intercepted cleanly with symbolic CollisionEnabled leaf.
+    r.call_depth = 4u32
+    assert(r.try_intrinsic(pe, syms, mut pl, "FBodyInstance::GetCollisionEnabled", mut s) catch { _ => false })
+    assert(s.calls.len() == 1u64 && s.calls[0u64].name == ">FBodyInstance::GetCollisionEnabled")
+}
