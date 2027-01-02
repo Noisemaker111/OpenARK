@@ -165,6 +165,12 @@ fn ClientScripts.deliver_actor_call(mut s: ClientScripts, files: DropContent, id
     }
     if h.call.name == "ServerToClientsPlayAttackAnimation" { s.attack_animation(id, h); return }
     let stop = h.call.name == "ClientStopAnimation"
+    if !stop && h.call.name != "ClientPlayAnimation" {
+        if s.host.memory.get_class_name(id) is .Some(class_name) {
+            let _ = try_dispatch_incoming_rpc_native(class_name, h.call.name, "member")
+        }
+        return
+    }
     if s.host.held(id, "Role").as_i32() == 3i32 || local && h.word(if stop { "bStopOnOwner" } else { "bPlayOnOwner" }).n == 0u64 { return }
     if s.host.is_a(id, "ShooterCharacter") {
         if s.host.held(id, "CurrentWeapon").as_object() is .Some(weapon) && s.host.is_valid_object(weapon) && s.host.is_a(weapon, "ShooterWeapon") {

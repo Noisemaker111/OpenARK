@@ -26,6 +26,39 @@ pub fn dispatch_client_rpc_native(class_name: str, method_name: str, frame: str)
     dispatch_client_native_frame("${class_name}::${method_name}", frame)
 }
 
+/// Attempts to dispatch a decoded incoming RPC (`class_name::method_name`) through the
+/// wired native client gameplay/answering/sound/shared handlers, checking `*_Implementation`
+/// before the bare thunk name. Returns `false` if unknown, non-gameplay, or malformed.
+/// @derived ShooterGame.exe UNetDriver::InternalProcessRemoteFunction, UObject::ProcessEvent
+pub fn try_dispatch_incoming_rpc_native(class_name: str, method_name: str, frame: str) -> bool {
+    if class_name.is_empty() || method_name.is_empty() { return false }
+    let impl_name = if method_name.ends_with("_Implementation") {
+        method_name.clone()
+    } else {
+        "${method_name}_Implementation"
+    }
+    if dispatch_client_rpc_native(class_name, impl_name, frame) is .Some(_) {
+        return true
+    }
+    dispatch_client_rpc_native(class_name, method_name, frame).is_some()
+}
+
+/// Routes a client Blueprint VM native event (`UObject::ProcessEvent`) through the wired
+/// client native gameplay/player/controller dispatcher when a handler exists.
+/// Accepts either reflected (`AActor`, `UPrimalItem`) or BPVM-short (`Actor`, `PrimalItem`)
+/// class names. Returns `.None` if no wired native handler matches or the frame is invalid.
+/// @derived ShooterGame.exe UObject::ProcessEvent
+pub fn dispatch_client_bpvm_native_event(class_name: str, event_name: str, frame: str) -> Option<str> {
+    if class_name.is_empty() || event_name.is_empty() { return .None }
+    if dispatch_client_native_frame("${class_name}::${event_name}", frame) is .Some(res) {
+        return .Some(res)
+    }
+    if dispatch_client_native_frame("A${class_name}::${event_name}", frame) is .Some(res) {
+        return .Some(res)
+    }
+    dispatch_client_native_frame("U${class_name}::${event_name}", frame)
+}
+
 /// Evaluates `UPrimalItem::GetItemQuantity` through the central client native dispatcher.
 /// @derived ShooterGame.exe UPrimalItem::GetItemQuantity
 pub fn eval_client_item_quantity(raw_quantity: i32) -> Option<u32> {

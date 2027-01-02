@@ -25,3 +25,39 @@ test "client native gameplay dispatcher evaluates UPrimalItem::GetItemQuantity" 
     assert dispatch_client_native_frame("UUnwiredTestClass::DoThing", "member") is .None
     assert dispatch_client_rpc_native("", "ActorHasTag", "member") is .None
 }
+
+test "client BPVM native hook dispatches reflected and short class names with safe fallback" {
+    let two = "|.Tags=[nRex;,nTamed_2;]"
+    assert (dispatch_client_bpvm_native_event("Actor", "ActorHasTag", "member|nTamed_2;$two") ?? "").starts_with("T")
+    assert (dispatch_client_bpvm_native_event("AActor", "ActorHasTag", "member|nTamed_1;$two") ?? "").starts_with("F")
+    assert (dispatch_client_bpvm_native_event("PrimalItem", "GetItemQuantity", "member|.ItemQuantity=42") ?? "").starts_with("42")
+    assert dispatch_client_bpvm_native_event("UnwiredBpClass", "DoThing", "member") is .None
+    assert dispatch_client_bpvm_native_event("FSlateRHIRenderer", "PrepareToTakeScreenshot", "member") is .None
+    assert dispatch_client_bpvm_native_event("", "ActorHasTag", "member") is .None
+    assert dispatch_client_bpvm_native_event("Actor", "", "member") is .None
+    assert dispatch_client_bpvm_native_event("Actor", "ActorHasTag", "member|.Tags=(broken") is .None
+}
+
+test "client incoming RPC native dispatcher handles direct, _Implementation, and unknown RPCs" {
+    assert try_dispatch_incoming_rpc_native("AActor", "MulticastDrawDebugBox", "member")
+    assert try_dispatch_incoming_rpc_native("AActor", "NetAttachRootComponentTo", "member")
+    assert try_dispatch_incoming_rpc_native("AActor", "NetAttachRootComponentTo_Implementation", "member")
+    assert !try_dispatch_incoming_rpc_native("AActor", "NoSuchClientRpc", "member")
+    assert !try_dispatch_incoming_rpc_native("", "MulticastDrawDebugBox", "member")
+    assert !try_dispatch_incoming_rpc_native("FSlateRHIRenderer", "PrepareToTakeScreenshot", "member")
+}
+
+test "decode_server_client_rpc_block_with_cache routes AActor RPCs through native dispatcher" {
+    let ev = LiveRpcEvents.empty()
+    let structures = Map.new<u32, ReplicatedStructureState>()
+    let snd = try inner_actor_rpc("AActor", "ActorPlaySound", [wire_object(0u32), wire_bit(false), wire_name("None"), wire_vector(0.0f32, 0.0f32, 0.0f32)])
+    let .Ok(snd_w) = snd else { assert false; return }
+    let sndr = ClientBitReader.new(snd_w.num_bits)
+    let got = try decode_actor_rpc_block("AActor", 900u32, mut sndr, snd_w.buf.view_of(), mut ev, mut structures)
+    assert got is .Ok(1u64)
+    assert ev.actor_base_rpc_events == 1u64
+    let empty_buf: [u8; 0] = []
+    let bad_r = ClientBitReader.new(0u64)
+    let bad = try decode_actor_rpc_block("AActor", 0u32, mut bad_r, empty_buf, mut ev, mut structures)
+    assert bad is .Ok(0u64)
+}

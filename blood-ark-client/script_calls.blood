@@ -79,7 +79,12 @@ fn ClientScripts.receive_script_call(mut s: ClientScripts, files: DropContent, c
         }
         args.push(move value)
     }
-    let _ = s.host.raise(target, h.call.name, move args)
+    let ran = s.host.raise(target, h.call.name, move args)
+    if ran is .None {
+        if s.host.memory.get_class_name(target) is .Some(class_name) {
+            let _ = dispatch_client_bpvm_native_event(class_name, h.call.name, "member")
+        }
+    }
 }
 
 /// @derived ShooterGame.pdb FName::ToString
