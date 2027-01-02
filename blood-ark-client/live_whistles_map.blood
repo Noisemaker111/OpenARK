@@ -50,32 +50,21 @@ pub fn build_char_whistle_rpc_bunch(call: str, target_dino_guid: u32) -> ClientB
 /// Sends a live reliable whistle RPC on `CLIENT_CH_SHOOTER_CHARACTER`.
 /// @derived ShooterGameServer.pdb AShooterCharacter::ServerCallFollow_Implementation
 pub fn LiveUdpSession.send_whistle_rpc(mut sess: LiveUdpSession, call: str, target_dino_guid: u32) -> bool needs { std.sys.Net } {
-    if sess.stage != 4u8 { return false }
-    let body = build_char_whistle_rpc_bunch(call, target_dino_guid)
-    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_SHOOTER_CHARACTER, body)
-    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
-        std.sys.IoError { .. } => 0u64
-    }
-    sent > 0u64
+    sess.send_framed_rpc(CLIENT_CH_SHOOTER_CHARACTER, build_char_whistle_rpc_bunch(call, target_dino_guid))
 }
 
 /// Encodes `AShooterPlayerState::ServerRequestCreateNewTribe(TribeName)` (RPC 83, max 106).
 /// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestCreateNewTribe_Implementation
 pub fn build_server_create_tribe_rpc_bunch(tribe_name: str) -> ClientBitWriter {
     // How the tribe is run is asked of its owner later: all of it starts at nothing.
-    wire_send("AShooterPlayerState", "ServerRequestCreateNewTribe", [wire_text(tribe_name), wire_type("{TribeGovernment}").nothing()])
+    build_ps_create_new_tribe_rpc_bunch(tribe_name, wire_type("{TribeGovernment}").nothing())
 }
 
 /// Sends `ServerRequestCreateNewTribe` on `CLIENT_CH_PLAYER_STATE`.
 /// @derived ShooterGameServer.pdb AShooterPlayerState::ServerRequestCreateNewTribe_Implementation
 pub fn LiveUdpSession.send_create_tribe_rpc(mut sess: LiveUdpSession, tribe_name: str) -> bool needs { std.sys.Net } {
-    if sess.stage != 4u8 || tribe_name.is_empty() { return false }
-    let body = build_server_create_tribe_rpc_bunch(tribe_name)
-    let pkt = sess.conn.frame_actor_rpc_packet(CLIENT_CH_PLAYER_STATE, body)
-    let sent = std.sys.Net.send_to(sess.fd, sess.game_addr, pkt.view_of()) catch {
-        std.sys.IoError { .. } => 0u64
-    }
-    sent > 0u64
+    if tribe_name.is_empty() { return false }
+    sess.send_framed_rpc(CLIENT_CH_PLAYER_STATE, build_server_create_tribe_rpc_bunch(tribe_name))
 }
 
 /// Maps a cursor position to one of the 5 whistle radial wheel slices (`0..4`).
