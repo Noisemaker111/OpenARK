@@ -2931,6 +2931,48 @@ pub struct AShooterPlayerController {
     pub mission_waypoint_waypoint_title_count: i32 = 0
     pub mission_waypoint_waypoint_title_room: i32 = 0
     pub mission_waypoint_waypoint_id: u64 = 0
+    pub player_camera_manager: u64 = 0u64
+    pub last_death_primal_character_object_serial_number: i32 = 0i32
+    pub last_death_primal_character_object_index: i32 = 0i32
+    pub root_component: u64 = 0u64
+    pub default_actor_location_x: f32 = 0.0f32
+    pub default_actor_location_y: f32 = 0.0f32
+    pub default_actor_location_z: f32 = 0.0f32
+    pub control_rotation_pitch: f32 = 0.0f32
+    pub control_rotation_yaw: f32 = 0.0f32
+    pub control_rotation_roll: f32 = 0.0f32
+    pub b_cheat_player: bool = false
+    pub b_show_extended_info_key: bool = false
+    pub input_component: u64 = 0u64
+    pub b_block_input: bool = false
+    pub spawn_location_x: f32 = 0.0f32
+    pub spawn_location_y: f32 = 0.0f32
+    pub spawn_location_z: f32 = 0.0f32
+    pub b_hidden: bool = false
+    pub b_net_temporary: bool = false
+    pub b_is_map_actor: bool = false
+    pub b_has_high_volume_rp_cs: bool = false
+    pub b_net_startup: bool = false
+    pub b_prevent_character_basing: bool = false
+    pub b_prevent_character_basing_allow_stepping_up: bool = false
+    pub b_only_relevant_to_owner: bool = false
+    pub b_always_relevant: bool = false
+    pub b_force_hidden_replication: bool = false
+    pub b_use_bp_changed_actor_team: bool = false
+    pub b_has_executed_actor_construction: bool = false
+    pub b_ignored_by_character_encroachment: bool = false
+    pub b_climbable: bool = false
+    pub b_attachment_replication_use_network_parent: bool = false
+    pub b_unstream_components_use_end_overlap: bool = false
+    pub b_use_bp_override_ui_location: bool = false
+    pub b_force_based_actors_out_of_fast_tick: bool = false
+    pub b_use_bp_get_show_debug_animation_components: bool = false
+    pub b_wants_server_throttled_tick: bool = false
+    pub b_added_server_throttled_tick: bool = false
+    pub b_ever_set_timer: bool = false
+    pub primal_stats_cache_start_stats_time: f64 = 0.0f64
+    pub b_initialized_mission_ui: bool = false
+    pub b_cached_only_show_online_tribe_members: bool = false
 }
 
 /// @derived ShooterGame.pdb AShooterPlayerState
@@ -3635,7 +3677,15 @@ pub struct ArkProgram {
     pub f_0x4bc28e0: u64 = 0u64
     pub f_0x4bc28f0: u64 = 0u64
     pub f_0x4be00e0: u64 = 0u64
-    pub f_0x4bf5110: u64 = 0u64}
+    pub f_0x4bf5110: u64 = 0u64
+    pub f_0x4be0150: u64 = 0u64
+    pub f_0x4bfa9c0: u64 = 0u64
+    pub f_0x4bfa9e8: u64 = 0u64
+    pub f_0x4bfaa70: u64 = 0u64
+    pub f_0x4bfaa78: u64 = 0u64
+    pub f_0x4bfaa88: u64 = 0u64
+    pub f_0x4bfaa98: u64 = 0u64
+    pub f_0x4bfbb78: u64 = 0u64}
 
 /// @derived ShooterGame.pdb EVisibility
 pub struct EVisibility {
@@ -15551,7 +15601,47 @@ pub struct FRCPassPostProcessUpscale {}
 pub struct FRHICommandList {}
 
 /// @derived ShooterGame.pdb FRHICommandListImmediate
-pub struct FRHICommandListImmediate {}
+pub struct FRHICommandListImmediate {
+    pub cached_depth_stencil_state: u64 = 0u64
+    pub cached_rasterizer_state: u64 = 0u64
+    pub mem_manager_end: u64 = 0u64
+    pub mem_manager_top: u64 = 0u64
+    pub mem_manager_top_chunk: u64 = 0u64
+    pub num_commands: u32 = 0u32
+    pub strict_graphics_pipeline_state_use: u32 = 0u32
+    pub command_link: u64 = 0u64
+    pub cached_num_simultanous_render_targets: u32 = 0u32
+    pub cached_render_targets_elements_0_padding_pad_0: u8 = 0u8
+    pub cached_render_targets_elements_0_padding_pad_1: u8 = 0u8
+    pub cached_render_targets_elements_0_padding_pad_2: u8 = 0u8
+    pub cached_render_targets_elements_0_padding_pad_3: u8 = 0u8
+    pub cached_render_targets_elements_0_padding_pad_4: u8 = 0u8
+    pub cached_render_targets_elements_0_padding_pad_5: u8 = 0u8
+    pub cached_render_targets_elements_0_padding_pad_6: u8 = 0u8
+    pub cached_render_targets_elements_0_padding_pad_7: u8 = 0u8
+    pub cached_render_targets_elements_0_padding_pad_8: u8 = 0u8
+    pub cached_render_targets_elements_0_padding_pad_9: u8 = 0u8
+    pub cached_render_targets_elements_0_padding_pad_10: u8 = 0u8
+    pub cached_render_targets_elements_0_padding_pad_11: u8 = 0u8
+    pub cached_render_targets_elements_0_padding_pad_12: u8 = 0u8
+    pub cached_render_targets_elements_0_padding_pad_13: u8 = 0u8
+    pub cached_render_targets_elements_0_padding_pad_14: u8 = 0u8
+    pub cached_render_targets_elements_0_padding_pad_15: u8 = 0u8
+    pub cached_render_targets_elements_0_padding_pad_16: u8 = 0u8
+    pub cached_render_targets_elements_0_padding_pad_17: u8 = 0u8
+    pub cached_render_targets_elements_0_padding_pad_18: u8 = 0u8
+    pub cached_render_targets_elements_0_padding_pad_19: u8 = 0u8
+    pub cached_render_targets_elements_0_padding_pad_20: u8 = 0u8
+    pub cached_render_targets_elements_0_padding_pad_21: u8 = 0u8
+    pub cached_render_targets_elements_0_padding_pad_22: u8 = 0u8
+    pub cached_render_targets_elements_0_padding_pad_23: u8 = 0u8
+    pub cached_depth_stencil_target_texture: u64 = 0u64
+    pub cached_depth_stencil_target_depth_load_action: u32 = 0u32
+    pub cached_depth_stencil_target_depth_store_action: u32 = 0u32
+    pub cached_depth_stencil_target_stencil_load_action: u32 = 0u32
+    pub cached_depth_stencil_target_stencil_store_action: u32 = 0u32
+    pub cached_depth_stencil_target_depth_stencil_access_value: u32 = 0u32
+}
 
 /// @derived ShooterGame.pdb FRHIDepthRenderTargetView
 pub struct FRHIDepthRenderTargetView {}
@@ -16137,7 +16227,14 @@ pub struct FRendererModule {
 }
 
 /// @derived ShooterGame.pdb FRenderingCompositePassContext
-pub struct FRenderingCompositePassContext {}
+pub struct FRenderingCompositePassContext {
+    pub rhi_cmd_list: u64 = 0u64
+    pub shader_map: u64 = 0u64
+    pub view_port_rect_min_x: i32 = 0i32
+    pub view_port_rect_min_y: i32 = 0i32
+    pub view_port_rect_max_x: i32 = 0i32
+    pub view_port_rect_max_y: i32 = 0i32
+}
 
 /// @derived ShooterGame.pdb FRenderingCompositionGraph
 pub struct FRenderingCompositionGraph {
@@ -17443,6 +17540,7 @@ pub struct FSceneViewFamily {
     pub engine_show_flags_screen_percentage: bool = false
     pub engine_show_flags_ambient_occlusion: bool = false
     pub scene: u64 = 0u64
+    pub engine_show_flags_screen_space_reflections: bool = false
 }
 
 /// @derived ShooterGame.pdb FSceneViewFamily::ConstructionValues
@@ -17713,6 +17811,7 @@ pub struct FSetupVPLCullndirectArgumentsCS {
 pub struct FShader {
     pub uniform_buffer_parameter_structs_room: i32 = 0
     pub uniform_buffer_parameters_room: i32 = 0
+    pub canary: u32 = 0u32
 }
 
 /// @derived ShooterGame.pdb FShaderComplexityApplyPS
@@ -17833,6 +17932,7 @@ pub struct FShaderParameterMap {
 pub struct FShaderUniformBufferParameter {
     pub base_index: u16 = 0
     pub b_is_bound: bool = false
+    pub set_parameters_id: u32 = 0u32
 }
 
 /// @derived ShooterGame.pdb FShadowDepthDrawingPolicyFactory
@@ -20074,6 +20174,8 @@ pub struct FViewInfo {
     pub b_disable_distance_based_fade_transitions: bool = false
     pub family: u64 = 0u64
     pub b_render_first_instance_only: bool = false
+    pub final_post_process_settings_screen_space_reflection_quality: f32 = 0.0f32
+    pub final_post_process_settings_screen_space_reflection_intensity: f32 = 0.0f32
 }
 
 /// @derived ShooterGame.pdb FViewMatrices
@@ -20984,6 +21086,7 @@ pub struct SWindow {
 pub struct SharedPointerInternals_FReferenceControllerState {
     pub shared_reference_count: i32 = 0
     pub weak_reference_count: i32 = 0
+    pub object: u64 = 0u64
 }
 
 /// @derived ShooterGame.pdb TArrayPrivateFriend
@@ -24093,6 +24196,33 @@ pub struct UInputComponent {
     pub axis_bindings: Vec<FInputAxisBinding> = []
     pub axis_bindings_: Vec<FInputAxisBinding> = []
     pub axis_bindings_count: i32 = 0
+    pub cached_owner: u64 = 0u64
+    pub b_registered: bool = false
+    pub b_render_state_dirty: bool = false
+    pub b_render_transform_dirty: bool = false
+    pub b_render_dynamic_data_dirty: bool = false
+    pub b_auto_register: bool = false
+    pub b_tick_in_editor: bool = false
+    pub b_never_needs_render_update: bool = false
+    pub b_allow_concurrent_tick: bool = false
+    pub b_created_by_construction_script: bool = false
+    pub b_auto_activate: bool = false
+    pub b_is_active: bool = false
+    pub b_wants_initialize_component: bool = false
+    pub b_has_been_created: bool = false
+    pub b_has_been_initialized: bool = false
+    pub b_always_replicate_property_conditional: bool = false
+    pub b_use_bp_on_component_tick: bool = false
+    pub b_use_bp_on_component_destroyed: bool = false
+    pub b_use_bp_on_component_created: bool = false
+    pub b_only_initial_replication: bool = false
+    pub object_flags: u32 = 0u32
+    pub internal_index: i32 = 0i32
+    pub axis_bindings_room: i32 = 0i32
+    pub axis_bindings_data: u64 = 0u64
+    pub class: u64 = 0u64
+    pub action_bindings_count: i32 = 0i32
+    pub b_block_input: bool = false
 }
 
 /// @derived ShooterGame.pdb UInstancedStaticMeshComponent
@@ -30152,3 +30282,94 @@ pub struct Vector {}
 pub struct Wchar_t {
     pub value: u16 = 0u16
 }
+
+pub struct AddActionBinding {}
+
+pub struct AllocateNewChunk {}
+
+pub struct BindAction {}
+
+pub struct BindInputDelegates {}
+
+pub struct BindUObject {}
+
+pub struct CheckShaderIsValid {}
+
+pub struct ConditionallyAddSharedReference {}
+
+pub struct DestroyObject {}
+
+pub struct FGetText {}
+
+pub struct FInputActionBinding {}
+
+pub struct FLink {}
+
+pub struct FPostProcessVS {
+    pub uniform_buffer_parameter_structs_count: i32 = 0i32
+    pub set_parameters_id: u32 = 0u32
+    pub resource_reference: u64 = 0u64
+}
+
+pub struct FRCPassPostProcessScreenSpaceReflections {
+    pub b_ibl_driven_ssr: bool = false
+}
+
+pub struct FRHICommandSetDepthStencilState {
+    pub state: u64 = 0u64
+    pub stencil_ref: u32 = 0u32
+}
+
+pub struct FRHICommandSetRasterizerState {
+    pub state: u64 = 0u64
+}
+
+pub struct FReferenceControllerOps {}
+
+pub struct FShaderResource {
+    pub b_initialized: bool = false
+    pub vertex_shader_reference: u64 = 0u64
+}
+
+pub struct FSharedReferencer {}
+
+pub struct GetData {}
+
+pub struct GetDynamicBindingObject {}
+
+pub struct GetRHI {}
+
+pub struct GetSceneColor {}
+
+pub struct GetShader {}
+
+pub struct GetUniformBufferParameter {}
+
+pub struct InitResourceFromPossiblyParallelRendering {}
+
+pub struct Pop {}
+
+pub struct RegisterComponent {}
+
+pub struct SWindowTitleBar {
+    pub owner_window_ptr_weak_reference_count_reference_controller: u64 = 0u64
+    pub owner_window_ptr_object: u64 = 0u64
+}
+
+pub struct SetDepthStencilState {}
+
+pub struct SetViewportAndCallRHI {}
+
+pub struct SetupInputComponent {}
+
+pub struct TInputUnifiedDelegate {}
+
+pub struct UDynamicBlueprintBinding {
+    pub value: u64 = 0u64
+}
+
+pub struct Unbind {}
+
+pub struct Unlink {}
+
+pub struct Validate {}
