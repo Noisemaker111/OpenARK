@@ -145,13 +145,24 @@ pub fn anim_time_after(at: f32, step: f32, long: f32, repeats: bool) -> f32 {
 /// @derived ShooterGame.pdb FAnimSegment::GetValidPlayRate
 @budget(max_heap_allocs: 0)
 pub fn AnimPiece.speed(p: AnimPiece, rate: f32) -> f32 {
-    let r = rate * p.rate
-    if std.f32.abs(r) < 0.00000001f32 { 1.0f32 } else { r }
+    let seg = blood_ark_functions.FAnimSegment { anim_reference: 1u64, anim_play_rate: p.rate }
+    let seq = blood_ark_functions.UAnimSequenceBase { rate_scale: rate }
+    seg.get_valid_play_rate(seq)
 }
 
 /// @derived ShooterGame.pdb FAnimSegment::GetLength
 @budget(max_heap_allocs: 0)
-pub fn AnimPiece.long(p: AnimPiece, rate: f32) -> f32 { (p.to - p.from) * p.times.to_f32() / p.speed(rate) }
+pub fn AnimPiece.long(p: AnimPiece, rate: f32) -> f32 {
+    let seg = blood_ark_functions.FAnimSegment {
+        anim_reference: 1u64,
+        anim_start_time: p.from,
+        anim_end_time: p.to,
+        anim_play_rate: p.rate,
+        looping_count: p.times.to_i32(),
+    }
+    let seq = blood_ark_functions.UAnimSequenceBase { rate_scale: rate }
+    seg.get_length(seq)
+}
 
 /// Which time of its own animation a piece shows at the time `at` of the montage.
 /// @derived ShooterGame.pdb FAnimSegment::ConvertTrackPosToAnimPos

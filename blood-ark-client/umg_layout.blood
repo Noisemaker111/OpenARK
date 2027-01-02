@@ -530,7 +530,22 @@ priv fn umg_emit_primal_item_slot_overlay(
 /// @derived SButton::GetCombinedPadding, UBorderSlot::BuildSlot (ShooterGame.pdb)
 pub fn umg_inner_padding(n: UmgWidgetNode) -> UmgMargin {
     if n.class_name == "Border" || n.class_name == "InventoryPanelContainerWidget" { return UmgMargin.zero() }
-    if n.is_interactive && n.is_pressed && !umg_is_edit(n.class_name) { return n.pressed_padding }
+    if n.is_interactive && !umg_is_edit(n.class_name) {
+        let btn = blood_ark_functions.SButton {
+            b_is_pressed: n.is_pressed,
+            border_padding_left: n.content_padding.left,
+            border_padding_top: n.content_padding.top,
+            border_padding_right: n.content_padding.right,
+            border_padding_bottom: n.content_padding.bottom,
+            pressed_border_padding_left: n.pressed_padding.left,
+            pressed_border_padding_top: n.pressed_padding.top,
+            pressed_border_padding_right: n.pressed_padding.right,
+            pressed_border_padding_bottom: n.pressed_padding.bottom,
+        }
+        let heard = blood_ark_functions.Heard {}
+        let m = btn.get_combined_padding(mut heard)
+        return UmgMargin { left: m.left, top: m.top, right: m.right, bottom: m.bottom }
+    }
     n.content_padding
 }
 
