@@ -35,7 +35,10 @@ priv fn cpu_gpu_quant_f16(v: f32) -> f32 {
 
 priv fn cpu_gpu_quant_u8(v: f32) -> f32 {
     let c = std.f32.min(std.f32.max(v, 0.0f32), 1.0f32)
-    let b = (c * 255.0f32 + 0.5f32).to_i32()
+    let x = c * 255.0f32
+    let lo = x.to_i32()
+    let frac = x - lo.to_f32()
+    let b = if frac > 0.5f32 || (frac == 0.5f32 && (lo & 1i32) != 0i32) { lo + 1i32 } else { lo }
     std.num.min(std.num.max(b, 0i32), 255i32).to_f32() / 255.0f32
 }
 
