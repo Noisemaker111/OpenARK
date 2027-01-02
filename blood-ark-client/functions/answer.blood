@@ -27,7 +27,7 @@ pub fn answer(function: str, frame: str) -> Option<str> {
     let group_opt = tied_group(name)
     let is_truesky = group_opt is .None && blood_ark_client_fx_sky.truesky_has_function(name)
     let lifted_opt: Option<u64> = if group_opt is .None && !is_truesky { lifted_tied_group(name) } else { .None }
-    if group_opt is .None && !is_truesky && lifted_opt is .None { return .None }
+    let is_gameplay_v8 = group_opt is .None && !is_truesky && lifted_opt is .None && has_gameplay_v8_function(name)
     let f = blood_ark_client_core.Frame { heard: blood_ark_client_core.Heard { on: true }, parts: [], values: Map.new(), given: "", named: [], odd: false }
     let maths: Vec<str> = []
     if !blood_ark_frame.populate_frame(parts, picked, mut f.values, mut f.heard.texts, mut f.parts, mut f.named, mut f.odd, true, true, mut maths) {
@@ -39,8 +39,25 @@ pub fn answer(function: str, frame: str) -> Option<str> {
         tied(group, name, mut f)
     } else if lifted_opt is .Some(lifted_group) {
         lifted_tied(lifted_group, name, mut f)
+    } else if is_gameplay_v8 {
+        gameplay_v8_dispatch(name, mut f)
+    } else if blood_ark_client_drawing.drawing_v8_dispatch(name, 0u64, false, 0.0f32, 0i32, mut f.heard) is .Some(v) {
+        f.give("${v}")
+        true
+    } else if blood_ark_client_screen.screen_v8_dispatch(name, 0u64, false, 0.0f32, 0i32, mut f.heard) is .Some(v) {
+        f.give("${v}")
+        true
+    } else if blood_ark_client_ui_widgets.ui_widget_v8_dispatch(name, 0u64, false, 0.0f32, 0i32, mut f.heard) is .Some(v) {
+        f.give("${v}")
+        true
+    } else if blood_ark_client_reading.reading_v8_dispatch(name, 0u64, false, 0.0f32, 0i32, mut f.heard) is .Some(v) {
+        f.give("${v}")
+        true
+    } else if blood_ark_client_fx_sky.fx_sky_v8_dispatch(name, 0u64, false, 0.0f32, 0i32, mut f.heard) is .Some(v) {
+        f.give("${v}")
+        true
     } else {
-        false
+        return .None
     }
     if f.odd || !ran || f.odd { return .None }
     if !blood_ark_frame.check_native_math(maths, f.heard.said) { return .None }
