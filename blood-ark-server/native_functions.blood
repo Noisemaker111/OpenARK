@@ -1338,29 +1338,29 @@ pub fn answer_server_native_frame(function: str, frame: str) -> Option<str> {
 
 /// Evaluates whether an elevator platform has reached its max weight via `APrimalStructureElevatorPlatform::HasReachedMaxWeight`.
 pub fn native_elevator_has_reached_max_weight(max_weight: f32, current_weight: f32) -> Option<bool> {
-    let e = blood_ark_server_functions.APrimalStructureElevatorPlatform {
+    let e = blood_ark_server_core.APrimalStructureElevatorPlatform {
         max_carry_weight: max_weight,
         current_lifted_weight: current_weight,
     }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    .Some(e.has_reached_max_weight(mut heard))
+    let heard = blood_ark_server_core.Heard { on: false }
+    .Some(blood_ark_server_settings_1.a_primal_structure_elevator_platform__has_reached_max_weight(e, mut heard))
 }
 
 /// Evaluates whether an elevator platform can be activated via `APrimalStructureElevatorPlatform::CanBeActivated`.
 pub fn native_elevator_can_be_activated(max_weight: f32, current_weight: f32) -> Option<bool> {
-    let e = blood_ark_server_functions.APrimalStructureElevatorPlatform {
+    let e = blood_ark_server_core.APrimalStructureElevatorPlatform {
         max_carry_weight: max_weight,
         current_lifted_weight: current_weight,
     }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    .Some(e.can_be_activated(mut heard))
+    let heard = blood_ark_server_core.Heard { on: false }
+    .Some(blood_ark_server_settings_0.a_primal_structure_elevator_platform__can_be_activated(e, mut heard))
 }
 
 /// Evaluates whether a native AI state may be entered via `UPrimalAIState::CanUseState`.
 pub fn native_ai_state_can_use(use_bp_can_use: bool) -> Option<bool> {
-    let s = blood_ark_server_functions.UPrimalAIState { b_bp_can_use_state: use_bp_can_use }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    .Some(s.can_use_state(mut heard))
+    let s = blood_ark_server_core.UPrimalAIState { b_bp_can_use_state: use_bp_can_use }
+    let heard = blood_ark_server_core.Heard { on: false }
+    .Some(blood_ark_server_settings_0.u_primal_ai_state__can_use_state(s, mut heard))
 }
 
 /// Evaluates a character's default max movement speed via `UShooterCharacterMovement::GetDefaultMaxSpeed`.
@@ -1381,42 +1381,42 @@ pub fn native_shooter_default_max_speed(
 
 /// Evaluates whether a velocity vector exceeds `max_speed` via `UMovementComponent::IsExceedingMaxSpeed`.
 pub fn native_movement_exceeds_max_speed(vx: f32, vy: f32, vz: f32, max_speed: f32) -> Option<bool> {
-    let m = blood_ark_server_functions.UMovementComponent { velocity_x: vx, velocity_y: vy, velocity_z: vz }
-    .Some(m.is_exceeding_max_speed(max_speed))
+    let m = blood_ark_server_core.UMovementComponent { velocity_x: vx, velocity_y: vy, velocity_z: vz }
+    .Some(blood_ark_server_settings_1.u_movement_component__is_exceeding_max_speed(m, max_speed))
 }
 
 /// Evaluates whether a component replicates via `UActorComponent::GetIsReplicated`.
 pub fn native_component_is_replicated(replicates: bool) -> Option<bool> {
-    let comp = blood_ark_server_functions.UActorComponent { b_replicates: replicates }
-    .Some(comp.get_is_replicated())
+    let comp = blood_ark_server_core.UActorComponent { b_replicates: replicates }
+    .Some(blood_ark_server_settings_0.u_actor_component__get_is_replicated(comp))
 }
 
 /// Evaluates zero-extent checks for box, capsule, and sphere collision shapes via their generated server methods.
 pub fn native_box_is_zero_extent(ex: f32, ey: f32, ez: f32) -> Option<bool> {
-    let b = blood_ark_server_functions.UBoxComponent { box_extent_x: ex, box_extent_y: ey, box_extent_z: ez }
-    .Some(b.is_zero_extent())
+    let b = blood_ark_server_core.UBoxComponent { box_extent_x: ex, box_extent_y: ey, box_extent_z: ez }
+    .Some(blood_ark_server_settings_1.u_box_component__is_zero_extent(b))
 }
 
 pub fn native_capsule_is_zero_extent(half_height: f32, radius: f32) -> Option<bool> {
-    let c = blood_ark_server_functions.UCapsuleComponent { capsule_half_height: half_height, capsule_radius: radius }
-    .Some(c.is_zero_extent())
+    let c = blood_ark_server_core.UCapsuleComponent { capsule_half_height: half_height, capsule_radius: radius }
+    .Some(blood_ark_server_settings_1.u_capsule_component__is_zero_extent(c))
 }
 
 pub fn native_sphere_is_zero_extent(radius: f32) -> Option<bool> {
-    let s = blood_ark_server_functions.USphereComponent { sphere_radius: radius }
-    .Some(s.is_zero_extent())
+    let s = blood_ark_server_core.USphereComponent { sphere_radius: radius }
+    .Some(blood_ark_server_settings_0.u_sphere_component__is_zero_extent(s))
 }
 
 /// Evaluates component visibility via `USceneComponent::IsVisible`.
 pub fn native_scene_is_visible(visible: bool, hidden_in_game: bool) -> Option<bool> {
-    let sc = blood_ark_server_functions.USceneComponent { b_visible: visible, b_hidden_in_game: hidden_in_game }
-    .Some(sc.is_visible())
+    let sc = blood_ark_server_core.USceneComponent { b_visible: visible, b_hidden_in_game: hidden_in_game }
+    .Some(blood_ark_server_settings_0.u_scene_component__is_visible(sc))
 }
 
 /// Evaluates editor visibility via `USceneComponent::IsVisibleInEditor`.
 pub fn native_scene_is_visible_in_editor(visible: bool) -> Option<bool> {
-    let sc = blood_ark_server_functions.USceneComponent { b_visible: visible }
-    .Some(sc.is_visible_in_editor())
+    let sc = blood_ark_server_core.USceneComponent { b_visible: visible }
+    .Some(blood_ark_server_settings_0.u_scene_component__is_visible_in_editor(sc))
 }
 
 /// Evaluates grenade cooked projectile lifetime via `APrimalWeaponGrenade::ApplyWeaponConfig`.
@@ -1427,19 +1427,19 @@ pub fn native_grenade_cooked_life(max_life: f32, cooking_time: f32, initial_life
 
 /// Evaluates `UPrimalAIStateDinoMeleeState::CanUseState` (whether a dino may enter melee AI state).
 pub fn native_dino_melee_state_can_use(use_bp_can_use: bool, can_attack_flying: bool, is_flying: bool) -> Option<bool> {
-    let s = blood_ark_server_functions.UPrimalAIStateDinoMeleeState {
+    let s = blood_ark_server_core.UPrimalAIStateDinoMeleeState {
         b_bp_can_use_state: use_bp_can_use,
         b_can_attack_while_flying: can_attack_flying,
     }
-    let pawn = blood_ark_server_functions.APrimalDinoCharacter { b_is_flying: is_flying }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    .Some(s.can_use_state(pawn, mut heard))
+    let pawn = blood_ark_server_core.APrimalDinoCharacter { b_is_flying: is_flying }
+    let heard = blood_ark_server_core.Heard { on: false }
+    .Some(blood_ark_server_settings_1.u_primal_ai_state_dino_melee_state__can_use_state(s, pawn, mut heard))
 }
 
 /// Evaluates whether a harvesting component should attach via `UPrimalHarvestingComponent::ShouldAddToActorComponents`.
 pub fn native_harvesting_should_attach(is_default: bool) -> Option<bool> {
-    let h = blood_ark_server_functions.UPrimalHarvestingComponent { b_is_default_harvesting_component: is_default }
-    .Some(h.should_add_to_actor_components())
+    let h = blood_ark_server_core.UPrimalHarvestingComponent { b_is_default_harvesting_component: is_default }
+    .Some(blood_ark_server_settings_0.u_primal_harvesting_component__should_add_to_actor_components(h))
 }
 
 /// Evaluates the victim buff class returned by `UShooterDamageType::OverrideBuffToGiveVictimCharacter_Implementation`.
@@ -1488,25 +1488,25 @@ pub fn parse_native_class_ref(raw: str) -> Option<str> {
 
 /// Evaluates `UPrimitiveComponent::CanCharacterStepUp` for `ECB_Yes` (1) vs `ECB_No` (0).
 pub fn native_primitive_can_step_up(can_step_up_on: u8) -> Option<bool> {
-    let comp = blood_ark_server_functions.UPrimitiveComponent {
+    let comp = blood_ark_server_core.UPrimitiveComponent {
         b_has_cached_owner: true,
         cached_owner: 1u64,
         can_character_step_up_on: can_step_up_on,
     }
-    let uobjs: Map<u64, blood_ark_server_functions.UObject> = Map.new()
-    let heard = blood_ark_server_functions.Heard { on: false }
-    .Some(comp.can_character_step_up(1u64, uobjs, mut heard))
+    let uobjs: Map<u64, blood_ark_server_core.UObject> = Map.new()
+    let heard = blood_ark_server_core.Heard { on: false }
+    .Some(blood_ark_server_settings_0.u_primitive_component__can_character_step_up(mut comp, 1u64, uobjs, mut heard))
 }
 
 /// Evaluates `UPrimalEngramEntry::GetEngramBitFlag` for a single engram group value.
 pub fn native_engram_bit_flag(group: i32) -> Option<i32> {
-    let e = blood_ark_server_functions.UPrimalEngramEntry { engram_group: group.to_u8(), additional_engram_groups_count: 0i32 }
-    .Some(e.get_engram_bit_flag())
+    let e = blood_ark_server_core.UPrimalEngramEntry { engram_group: group.to_u8(), additional_engram_groups_count: 0i32 }
+    .Some(blood_ark_server_settings_0.u_primal_engram_entry__get_engram_bit_flag(e))
 }
 
 /// Evaluates `APrimalDinoCharacter::GetUsesColorizationRegion` for color region `part` (0..6).
 pub fn native_dino_uses_colorization_region(use_color: bool, prevented: [u8; 6], part: i32) -> Option<bool> {
-    let d = blood_ark_server_functions.APrimalDinoCharacter {
+    let d = blood_ark_server_core.APrimalDinoCharacter {
         b_use_colorization: use_color,
         prevent_colorization_regions_0: prevented[0],
         prevent_colorization_regions_1: prevented[1],
@@ -1515,49 +1515,49 @@ pub fn native_dino_uses_colorization_region(use_color: bool, prevented: [u8; 6],
         prevent_colorization_regions_4: prevented[4],
         prevent_colorization_regions_5: prevented[5],
     }
-    .Some(d.get_uses_colorization_region(part))
+    .Some(blood_ark_server_settings_0.a_primal_dino_character__get_uses_colorization_region(d, part))
 }
 
 /// Evaluates `AShooterWeapon::GetConsumeDurabilityPerShot` for base per-shot durability cost.
 pub fn native_weapon_consume_durability_per_shot(per_shot: f32) -> Option<f32> {
-    let w = blood_ark_server_functions.AShooterWeapon {
+    let w = blood_ark_server_core.AShooterWeapon {
         weapon_config_item_durability_to_consume_per_shot: per_shot,
         b_allow_setting_colorize_regions: false,
     }
-    .Some(w.get_consume_durability_per_shot())
+    .Some(blood_ark_server_settings_1.a_shooter_weapon__get_consume_durability_per_shot(w))
 }
 
 /// Evaluates `UPrimalInventoryComponent::AllowAddingToArkTribute`.
 pub fn native_inventory_allow_ark_tribute(allow: bool) -> Option<bool> {
-    let inv = blood_ark_server_functions.UPrimalInventoryComponent { b_allow_adding_to_ark_tribute: allow }
-    .Some(inv.allow_adding_to_ark_tribute())
+    let inv = blood_ark_server_core.UPrimalInventoryComponent { b_allow_adding_to_ark_tribute: allow }
+    .Some(blood_ark_server_settings_0.u_primal_inventory_component__allow_adding_to_ark_tribute(inv))
 }
 
 /// Evaluates `UPrimalInventoryComponent::GetCurrentNumInventoryItems`.
 pub fn native_inventory_current_num_items(total: i32, default_count: i32) -> Option<i32> {
-    let inv = blood_ark_server_functions.UPrimalInventoryComponent {
+    let inv = blood_ark_server_core.UPrimalInventoryComponent {
         inventory_items_count: total,
         default_inventory_items_count: default_count,
     }
-    .Some(inv.get_current_num_inventory_items())
+    .Some(blood_ark_server_settings_0.u_primal_inventory_component__get_current_num_inventory_items(inv))
 }
 
 /// Evaluates `UPrimalInventoryComponent::IsCraftingAllowed` when no class whitelist restricts crafting.
 pub fn native_inventory_is_crafting_allowed(crafting_enabled: bool, free_crafting: bool) -> Option<bool> {
-    let inv = blood_ark_server_functions.UPrimalInventoryComponent {
+    let inv = blood_ark_server_core.UPrimalInventoryComponent {
         b_free_crafting_mode: free_crafting,
         b_crafting_enabled: crafting_enabled,
         b_use_bp_is_crafting_allowed: false,
         only_allow_crafting_item_classes_count: 0i32,
     }
-    let item = blood_ark_server_functions.UPrimalItem {}
-    let heard = blood_ark_server_functions.Heard { on: false }
-    .Some(inv.is_crafting_allowed(1u64, item, mut heard))
+    let item = blood_ark_server_core.UPrimalItem {}
+    let heard = blood_ark_server_core.Heard { on: false }
+    .Some(blood_ark_server_settings_1.u_primal_inventory_component__is_crafting_allowed(inv, 1u64, item, mut heard))
 }
 
 /// Evaluates `UPrimalItem::IsDyed` for whether an item shows dye colors.
 pub fn native_item_is_dyed(use_item_colors: bool, allow_custom: bool, force_skin_color: bool, has_colored_skin: bool, dyed: bool) -> Option<bool> {
-    let item = blood_ark_server_functions.UPrimalItem {
+    let item = blood_ark_server_core.UPrimalItem {
         b_use_item_colors: use_item_colors,
         b_allow_custom_colors: allow_custom,
         b_force_allow_skin_colorization: force_skin_color,
@@ -1565,52 +1565,52 @@ pub fn native_item_is_dyed(use_item_colors: bool, allow_custom: bool, force_skin
         my_item_skin: if has_colored_skin { 1u64 } else { 0u64 },
         my_map_override_item_skin: 0u64,
     }
-    let skin = blood_ark_server_functions.UPrimalItem { b_use_item_colors: has_colored_skin }
-    let no_skin = blood_ark_server_functions.UPrimalItem { b_use_item_colors: false }
-    .Some(item.is_dyed(skin, no_skin))
+    let skin = blood_ark_server_core.UPrimalItem { b_use_item_colors: has_colored_skin }
+    let no_skin = blood_ark_server_core.UPrimalItem { b_use_item_colors: false }
+    .Some(blood_ark_server_settings_0.u_primal_item__is_dyed(item, skin, no_skin))
 }
 
 /// Evaluates `APrimalCharacter::GetDragWeight` for a dragged character carried by a ground or flying actor.
 pub fn native_character_drag_weight(base_drag: f32, current_weight: f32, is_flyer: bool) -> Option<f32> {
-    let ch = blood_ark_server_functions.APrimalCharacter {
+    let ch = blood_ark_server_core.APrimalCharacter {
         drag_weight: base_drag,
         my_character_status_component: 1u64,
     }
-    let dragger = blood_ark_server_functions.APrimalCharacter { b_is_flyer_dino: is_flyer }
-    let status = blood_ark_server_functions.UPrimalCharacterStatusComponent {
+    let dragger = blood_ark_server_core.APrimalCharacter { b_is_flyer_dino: is_flyer }
+    let status = blood_ark_server_core.UPrimalCharacterStatusComponent {
         current_status_values_7: current_weight,
         additional_status_values_7: 0.0f32,
     }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    .Some(ch.get_drag_weight(1u64, dragger, status, mut heard))
+    let heard = blood_ark_server_core.Heard { on: false }
+    .Some(blood_ark_server_settings_1.a_primal_character__get_drag_weight(ch, 1u64, dragger, status, mut heard))
 }
 
 /// Evaluates `UPrimalInventoryComponent::GetCraftingSpeed` for an inventory with `item_speed` and owner crafting bonus.
 pub fn native_inventory_crafting_speed(item_speed: f32, owner_craft_bonus: f32) -> Option<f32> {
-    let inv = blood_ark_server_functions.UPrimalInventoryComponent {
+    let inv = blood_ark_server_core.UPrimalInventoryComponent {
         b_has_cached_owner: true,
         cached_owner: 1u64,
         crafting_item_speed: item_speed,
     }
-    let uobjs: Map<u64, blood_ark_server_functions.UObject> = Map.new()
-    let owner = blood_ark_server_functions.APrimalCharacter {
+    let uobjs: Map<u64, blood_ark_server_core.UObject> = Map.new()
+    let owner = blood_ark_server_core.APrimalCharacter {
         class: blood_ark_server_functions.ark_place(5u64, 15i64),
         my_character_status_component: 1u64,
     }
-    let status = blood_ark_server_functions.UPrimalCharacterStatusComponent {
+    let status = blood_ark_server_core.UPrimalCharacterStatusComponent {
         current_status_values_11: owner_craft_bonus,
         additional_status_values_11: 0.0f32,
     }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    .Some(inv.get_crafting_speed(uobjs, owner, status, mut heard))
+    let heard = blood_ark_server_core.Heard { on: false }
+    .Some(blood_ark_server_settings_0.u_primal_inventory_component__get_crafting_speed(mut inv, uobjs, owner, status, mut heard))
 }
 
 /// Evaluates `UPrimalItem::GetDurabilityPercentage` when no Blueprint override is active.
 pub fn native_item_durability_percentage(durability: f32, max_override: f32, stat_value: u16, initial: f32, mult: f32, scale: f32, max_val: f32) -> Option<f32> {
     let objs = LiveObjectTable.new()
-    let uobjs: Map<u64, blood_ark_server_functions.UObject> = Map.new()
-    let invs: Map<u64, blood_ark_server_functions.UPrimalInventoryComponent> = Map.new()
-    let item = blood_ark_server_functions.UPrimalItem {
+    let uobjs: Map<u64, blood_ark_server_core.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_server_core.UPrimalInventoryComponent> = Map.new()
+    let item = blood_ark_server_core.UPrimalItem {
         b_use_bp_get_item_durability_percentage: false,
         owner_inventory_object_index: -1i32,
         owner_inventory_object_serial_number: 0i32,
@@ -1626,17 +1626,17 @@ pub fn native_item_durability_percentage(durability: f32, max_override: f32, sta
         item_stat_infos_2_absolute_max_value: max_val,
         item_stat_values_2: stat_value,
     }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    .Some(item.get_durability_percentage(objs.items, uobjs, mut invs, objs.program, mut heard))
+    let heard = blood_ark_server_core.Heard { on: false }
+    .Some(blood_ark_server_settings_0.u_primal_item__get_durability_percentage(item, objs.items, uobjs, mut invs, objs.program, mut heard))
 }
 
 /// Evaluates `APrimalCharacter::GetKillXP` for a character at `level` with `base` XP and `per_level` multiplier.
 pub fn native_character_kill_xp(base: f32, per_level: f32, level: i32) -> Option<f32> {
-    let ch = blood_ark_server_functions.APrimalCharacter {
+    let ch = blood_ark_server_core.APrimalCharacter {
         kill_xp_base: base,
         my_character_status_component: 1u64,
     }
-    let status = blood_ark_server_functions.UPrimalCharacterStatusComponent {
+    let status = blood_ark_server_core.UPrimalCharacterStatusComponent {
         kill_xp_multiplier_per_character_level: per_level,
         base_character_level: level,
         extra_character_level: 0u16,
@@ -1646,14 +1646,14 @@ pub fn native_character_kill_xp(base: f32, per_level: f32, level: i32) -> Option
 
 /// Evaluates `AMissionType::GetRemainingTime` for a mission lasting `duration` seconds after `elapsed` seconds.
 pub fn native_mission_remaining_time(duration: f32, elapsed: f32) -> Option<f32> {
-    let m = blood_ark_server_functions.AMissionType {
+    let m = blood_ark_server_core.AMissionType {
         object_flags: 0u32,
         mission_max_duration_seconds: duration,
         mission_start_network_time: 0.0,
     }
-    let outer = blood_ark_server_functions.ULevel { object_flags: 0u32, owning_world: 1u64 }
-    let world = blood_ark_server_functions.UWorld { game_state: 1u64 }
-    let gs = blood_ark_server_functions.AShooterGameState {
+    let outer = blood_ark_server_core.ULevel { object_flags: 0u32, owning_world: 1u64 }
+    let world = blood_ark_server_core.UWorld { game_state: 1u64 }
+    let gs = blood_ark_server_core.AShooterGameState {
         class: blood_ark_server_functions.ark_place(5u64, 11i64),
         network_time: elapsed.to_f64(),
     }
@@ -1662,13 +1662,13 @@ pub fn native_mission_remaining_time(duration: f32, elapsed: f32) -> Option<f32>
 
 /// Evaluates `UPrimalCharacterStatusComponent::UpdateInventoryWeight` and returns the updated max inventory weight.
 pub fn native_status_update_inventory_weight(max_weight: f32, min_weight: f32, infinite: bool) -> Option<f32> {
-    let st = blood_ark_server_functions.UPrimalCharacterStatusComponent {
+    let st = blood_ark_server_core.UPrimalCharacterStatusComponent {
         max_status_values_7: max_weight,
         min_inventory_weight: min_weight,
         b_infinite_weight: infinite,
     }
-    let ch = blood_ark_server_functions.APrimalCharacter { my_inventory_component: 1u64 }
-    let inv = blood_ark_server_functions.UPrimalInventoryComponent {
+    let ch = blood_ark_server_core.APrimalCharacter { my_inventory_component: 1u64 }
+    let inv = blood_ark_server_core.UPrimalInventoryComponent {
         b_max_inventory_weight_use_character_status: true,
         max_inventory_weight: 0.0f32,
     }
@@ -1678,7 +1678,7 @@ pub fn native_status_update_inventory_weight(max_weight: f32, min_weight: f32, i
 
 /// Evaluates `APrimalDinoCharacter::GetCorpseLifespan` for a wild or tamed dino corpse.
 pub fn native_dino_corpse_lifespan(wild: f32, tamed: f32, non_relevant: f32, is_tamed: bool, relevant: bool) -> Option<f32> {
-    let dino = blood_ark_server_functions.APrimalDinoCharacter {
+    let dino = blood_ark_server_core.APrimalDinoCharacter {
         object_flags: 0u32,
         targeting_team: if is_tamed { 100000i32 } else { 0i32 },
         corpse_lifespan: wild,
@@ -1686,15 +1686,15 @@ pub fn native_dino_corpse_lifespan(wild: f32, tamed: f32, non_relevant: f32, is_
         corpse_lifespan_non_relevant: non_relevant,
         b_is_ocean_manager_dino: false,
     }
-    let mesh = blood_ark_server_functions.USkeletalMeshComponent { last_mesh_gameplay_relevant_time: 0.0 }
-    let outer = blood_ark_server_functions.ULevel { object_flags: 0u32, owning_world: 1u64 }
-    let world = blood_ark_server_functions.UWorld { time_seconds: if relevant { 10.0 } else { 100.0 } }
+    let mesh = blood_ark_server_core.USkeletalMeshComponent { last_mesh_gameplay_relevant_time: 0.0 }
+    let outer = blood_ark_server_core.ULevel { object_flags: 0u32, owning_world: 1u64 }
+    let world = blood_ark_server_core.UWorld { time_seconds: if relevant { 10.0 } else { 100.0 } }
     .Some(bind_a_primal_dino_character_get_corpse_lifespan(dino, mesh, outer, world))
 }
 
 /// Evaluates `APrimalCharacter::CanBeDragged` for a character's drag flags without offline-PvP protection.
 pub fn native_character_can_be_dragged(can_be_dragged: bool, dead: bool, sleeping: bool, being_dragged: bool) -> Option<bool> {
-    let ch = blood_ark_server_functions.APrimalCharacter {
+    let ch = blood_ark_server_core.APrimalCharacter {
         b_can_be_dragged: can_be_dragged,
         b_is_dead: dead,
         b_is_sleeping: sleeping,
@@ -1702,9 +1702,9 @@ pub fn native_character_can_be_dragged(can_be_dragged: bool, dead: bool, sleepin
         b_is_being_dragged: being_dragged,
         targeting_team: 0i32,
     }
-    let world = blood_ark_server_functions.UWorld {}
-    let gs = blood_ark_server_functions.AShooterGameState { b_prevent_offline_pv_p: false }
-    let level = blood_ark_server_functions.ULevel {}
+    let world = blood_ark_server_core.UWorld {}
+    let gs = blood_ark_server_core.AShooterGameState { b_prevent_offline_pv_p: false }
+    let level = blood_ark_server_core.ULevel {}
     .Some(bind_a_primal_character_can_be_dragged_ov2(ch, world, gs, level, world))
 }
 
@@ -1718,7 +1718,7 @@ pub fn native_item_structure_to_build(structure_class: str) -> Option<str> {
 
 /// Evaluates `UPrimalItem::SetEngramBlueprint`, returning `(is_blueprint, allow_removal)`.
 pub fn native_item_set_engram_blueprint() -> Option<(bool, bool)> {
-    let item = blood_ark_server_functions.UPrimalItem {
+    let item = blood_ark_server_core.UPrimalItem {
         b_allow_equpping_item: true,
         b_can_slot: true,
         b_is_blueprint: false,
@@ -1726,33 +1726,33 @@ pub fn native_item_set_engram_blueprint() -> Option<(bool, bool)> {
         b_allow_removal_from_inventory: true,
         b_hide_from_remote_inventory_display: false,
     }
-    item.set_engram_blueprint()
+    blood_ark_server_settings_0.u_primal_item__set_engram_blueprint(mut item)
     .Some((item.b_is_blueprint, item.b_allow_removal_from_inventory))
 }
 
 /// Evaluates `UPrimalInventoryComponent::OverrideItemMinimumUseInterval` when no Blueprint override runs.
 pub fn native_inventory_override_min_use_interval(usual: f32) -> Option<f32> {
-    let inv = blood_ark_server_functions.UPrimalInventoryComponent { b_bp_override_item_minimum_use_interval: false }
-    let item = blood_ark_server_functions.UPrimalItem { minimum_use_interval: usual }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    .Some(inv.override_item_minimum_use_interval(1u64, item, mut heard))
+    let inv = blood_ark_server_core.UPrimalInventoryComponent { b_bp_override_item_minimum_use_interval: false }
+    let item = blood_ark_server_core.UPrimalItem { minimum_use_interval: usual }
+    let heard = blood_ark_server_core.Heard { on: false }
+    .Some(blood_ark_server_settings_1.u_primal_inventory_component__override_item_minimum_use_interval(inv, 1u64, item, mut heard))
 }
 
 /// Evaluates `APrimalBuff::TemplateAllowActorSpawn` for a server-replicated buff.
 pub fn native_buff_template_allow_spawn(replicates: bool) -> Option<bool> {
-    let b = blood_ark_server_functions.APrimalBuff { b_replicates: replicates }
-    let loc = blood_ark_server_functions.FVector {}
-    let rot = blood_ark_server_functions.FRotator {}
-    let sp = blood_ark_server_functions.FActorSpawnParameters { b_remote_owned: false }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    .Some(b.template_allow_actor_spawn(1u64, loc, rot, sp, mut heard))
+    let b = blood_ark_server_core.APrimalBuff { b_replicates: replicates }
+    let loc = blood_ark_server_core.FVector {}
+    let rot = blood_ark_server_core.FRotator {}
+    let sp = blood_ark_server_core.FActorSpawnParameters { b_remote_owned: false }
+    let heard = blood_ark_server_core.Heard { on: false }
+    .Some(blood_ark_server_settings_1.a_primal_buff__template_allow_actor_spawn(b, 1u64, loc, rot, sp, mut heard))
 }
 
 /// Minimal live `GUObjectArray` + `FUObjectItem` adapter feeding real `ArkServer` object
 /// handles directly into generated `blood_ark_server_functions` methods without frame strings.
 pub struct LiveObjectTable {
-    pub program: blood_ark_server_functions.ArkProgram
-    pub items: Map<u64, blood_ark_server_functions.FUObjectItem>
+    pub program: blood_ark_server_core.ArkProgram
+    pub items: Map<u64, blood_ark_server_core.FUObjectItem>
     pub next_index: i32
 }
 
@@ -1760,7 +1760,7 @@ const LIVE_OBJ_CHUNK0_BASE: u64 = 0x10000u64
 
 pub fn LiveObjectTable.new() -> LiveObjectTable {
     LiveObjectTable {
-        program: blood_ark_server_functions.ArkProgram {
+        program: blood_ark_server_core.ArkProgram {
             gu_object_array_obj_objects_objects: [LIVE_OBJ_CHUNK0_BASE],
             gu_object_array_obj_objects_num_elements: 1i32,
         },
@@ -1773,7 +1773,7 @@ pub fn LiveObjectTable.new() -> LiveObjectTable {
 pub fn LiveObjectTable.register(mut t: LiveObjectTable, object: u64, serial: i32) -> (i32, i32) {
     let idx = t.next_index
     let slot = LIVE_OBJ_CHUNK0_BASE.wrapping_add(idx.to_u64() << 4u64)
-    t.items.insert(slot, blood_ark_server_functions.FUObjectItem { object, serial_number: serial })
+    t.items.insert(slot, blood_ark_server_core.FUObjectItem { object, serial_number: serial })
     t.next_index = idx + 1i32
     t.program.gu_object_array_obj_objects_num_elements = t.next_index
     (idx, serial)
@@ -1784,16 +1784,16 @@ pub fn native_item_can_spoil(is_blueprint: bool, spoiling_time: f32) -> bool {
     let objs = LiveObjectTable.new()
     let inv_ptr = 0x2000u64
     let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
-    let invs: Map<u64, blood_ark_server_functions.UPrimalInventoryComponent> = Map.new()
-    invs.insert(inv_ptr, blood_ark_server_functions.UPrimalInventoryComponent { object_flags: 0u32 })
-    let item = blood_ark_server_functions.UPrimalItem {
+    let invs: Map<u64, blood_ark_server_core.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_server_core.UPrimalInventoryComponent { object_flags: 0u32 })
+    let item = blood_ark_server_core.UPrimalItem {
         b_is_blueprint: is_blueprint,
         owner_inventory_object_index: inv_idx,
         owner_inventory_object_serial_number: inv_sn,
         spoiling_time,
     }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    blood_ark_server_functions.UPrimalItem.can_spoil(item, objs.items, invs, objs.program, mut heard)
+    let heard = blood_ark_server_core.Heard { on: false }
+    blood_ark_server_settings_1.u_primal_item__can_spoil(item, objs.items, invs, objs.program, mut heard)
 }
 
 /// Evaluates `APrimalStructureItemContainer_SupplyCrate::CanOpen` directly through `LiveObjectTable`.
@@ -1803,27 +1803,27 @@ pub fn native_supply_crate_can_open(min_level: i32, max_level: i32, player_level
     let status_ptr = 0x4000u64
     let pc_ptr = 0x5000u64
     let (char_idx, char_sn) = objs.register(char_ptr, 1i32)
-    let chars: Map<u64, blood_ark_server_functions.AShooterCharacter> = Map.new()
-    chars.insert(char_ptr, blood_ark_server_functions.AShooterCharacter {
+    let chars: Map<u64, blood_ark_server_core.AShooterCharacter> = Map.new()
+    chars.insert(char_ptr, blood_ark_server_core.AShooterCharacter {
         object_flags: 0u32,
         b_is_dead: is_dead,
         my_character_status_component: status_ptr,
     })
-    let statuses: Map<u64, blood_ark_server_functions.UPrimalCharacterStatusComponent> = Map.new()
-    statuses.insert(status_ptr, blood_ark_server_functions.UPrimalCharacterStatusComponent {
+    let statuses: Map<u64, blood_ark_server_core.UPrimalCharacterStatusComponent> = Map.new()
+    statuses.insert(status_ptr, blood_ark_server_core.UPrimalCharacterStatusComponent {
         base_character_level: player_level,
         extra_character_level: 0u16,
     })
-    let pc = blood_ark_server_functions.AShooterPlayerController {
+    let pc = blood_ark_server_core.AShooterPlayerController {
         last_controlled_player_character_object_index: char_idx,
         last_controlled_player_character_object_serial_number: char_sn,
     }
-    let crate_actor = blood_ark_server_functions.APrimalStructureItemContainer_SupplyCrate {
+    let crate_actor = blood_ark_server_core.APrimalStructureItemContainer_SupplyCrate {
         required_level_to_access: min_level,
         max_level_to_access: max_level,
     }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    blood_ark_server_functions.APrimalStructureItemContainer_SupplyCrate.can_open(crate_actor, pc_ptr, chars, objs.items, statuses, pc, objs.program, mut heard)
+    let heard = blood_ark_server_core.Heard { on: false }
+    blood_ark_server_settings_0.a_primal_structure_item_container_supply_crate__can_open(crate_actor, pc_ptr, chars, objs.items, statuses, pc, objs.program, mut heard)
 }
 
 /// Evaluates `UPrimalItem::CanDrop` directly through `LiveObjectTable`.
@@ -1831,10 +1831,10 @@ pub fn native_item_can_drop(allow_removal: bool, is_engram: bool, hide_inv: bool
     let objs = LiveObjectTable.new()
     let inv_ptr = 0x2000u64
     let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
-    let uobjs: Map<u64, blood_ark_server_functions.UObject> = Map.new()
-    let invs: Map<u64, blood_ark_server_functions.UPrimalInventoryComponent> = Map.new()
-    invs.insert(inv_ptr, blood_ark_server_functions.UPrimalInventoryComponent { object_flags: 0u32, b_has_cached_owner: true, cached_owner: 0u64 })
-    let item = blood_ark_server_functions.UPrimalItem {
+    let uobjs: Map<u64, blood_ark_server_core.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_server_core.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_server_core.UPrimalInventoryComponent { object_flags: 0u32, b_has_cached_owner: true, cached_owner: 0u64 })
+    let item = blood_ark_server_core.UPrimalItem {
         owner_inventory_object_index: inv_idx,
         owner_inventory_object_serial_number: inv_sn,
         b_allow_removal_from_inventory: allow_removal,
@@ -1845,8 +1845,8 @@ pub fn native_item_can_drop(allow_removal: bool, is_engram: bool, hide_inv: bool
         b_only_equip_when_unconscious: false,
         b_is_egg: false,
     }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    blood_ark_server_functions.UPrimalItem.can_drop(item, objs.items, uobjs, mut invs, objs.program, mut heard)
+    let heard = blood_ark_server_core.Heard { on: false }
+    blood_ark_server_settings_0.u_primal_item__can_drop(item, objs.items, uobjs, mut invs, objs.program, mut heard)
 }
 
 /// Evaluates `UProjectileMovementComponent::ComputeHomingAcceleration` directly through `LiveObjectTable`.
@@ -1854,8 +1854,8 @@ pub fn native_projectile_homing_accel(at: Vec3, target: Vec3, pull: f32) -> Vec3
     let objs = LiveObjectTable.new()
     let tgt_ptr = 0x6000u64
     let (tgt_idx, tgt_sn) = objs.register(tgt_ptr, 1i32)
-    let comps: Map<u64, blood_ark_server_functions.USceneComponent> = Map.new()
-    comps.insert(tgt_ptr, blood_ark_server_functions.USceneComponent {
+    let comps: Map<u64, blood_ark_server_core.USceneComponent> = Map.new()
+    comps.insert(tgt_ptr, blood_ark_server_core.USceneComponent {
         object_flags: 0u32,
         component_to_world_translation_x: target.x,
         component_to_world_translation_y: target.y,
@@ -1865,20 +1865,20 @@ pub fn native_projectile_homing_accel(at: Vec3, target: Vec3, pull: f32) -> Vec3
         component_to_world_scale3_d_z: 1.0f32,
         component_to_world_rotation_w: 1.0f32,
     })
-    let updated = blood_ark_server_functions.UPrimitiveComponent {
+    let updated = blood_ark_server_core.UPrimitiveComponent {
         component_to_world_translation_x: at.x,
         component_to_world_translation_y: at.y,
         component_to_world_translation_z: at.z,
     }
-    let pm = blood_ark_server_functions.UProjectileMovementComponent {
+    let pm = blood_ark_server_core.UProjectileMovementComponent {
         homing_target_component_object_index: tgt_idx,
         homing_target_component_object_serial_number: tgt_sn,
         homing_acceleration_magnitude: pull,
     }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    let out = blood_ark_server_functions.UProjectileMovementComponent.compute_homing_acceleration(
+    let heard = blood_ark_server_core.Heard { on: false }
+    let out = blood_ark_server_settings_0.u_projectile_movement_component__compute_homing_acceleration(
         pm,
-        blood_ark_server_functions.FVector {},
+        blood_ark_server_core.FVector {},
         0.0f32,
         false,
         objs.items,
@@ -1897,23 +1897,23 @@ pub fn native_item_time_to_craft(seconds: f32, least: f32, speed: f32) -> f32 {
     let inv_ptr = 0x2000u64
     let world_ptr = 0x3000u64
     let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
-    let actors: Map<u64, blood_ark_server_functions.AActor> = Map.new()
-    let modes: Map<u64, blood_ark_server_functions.AShooterGameMode> = Map.new()
-    let states: Map<u64, blood_ark_server_functions.AShooterGameState> = Map.new()
-    let chars: Map<u64, blood_ark_server_functions.APrimalCharacter> = Map.new()
-    let levels: Map<u64, blood_ark_server_functions.ULevel> = Map.new()
-    let uobjs: Map<u64, blood_ark_server_functions.UObject> = Map.new()
-    let statuses: Map<u64, blood_ark_server_functions.UPrimalCharacterStatusComponent> = Map.new()
-    let invs: Map<u64, blood_ark_server_functions.UPrimalInventoryComponent> = Map.new()
-    invs.insert(inv_ptr, blood_ark_server_functions.UPrimalInventoryComponent {
+    let actors: Map<u64, blood_ark_server_core.AActor> = Map.new()
+    let modes: Map<u64, blood_ark_server_core.AShooterGameMode> = Map.new()
+    let states: Map<u64, blood_ark_server_core.AShooterGameState> = Map.new()
+    let chars: Map<u64, blood_ark_server_core.APrimalCharacter> = Map.new()
+    let levels: Map<u64, blood_ark_server_core.ULevel> = Map.new()
+    let uobjs: Map<u64, blood_ark_server_core.UObject> = Map.new()
+    let statuses: Map<u64, blood_ark_server_core.UPrimalCharacterStatusComponent> = Map.new()
+    let invs: Map<u64, blood_ark_server_core.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_server_core.UPrimalInventoryComponent {
         object_flags: 0u32,
         b_has_cached_owner: true,
         cached_owner: 0u64,
         world: world_ptr,
         crafting_item_speed: speed,
     })
-    let worlds: Map<u64, blood_ark_server_functions.UWorld> = Map.new()
-    let item = blood_ark_server_functions.UPrimalItem {
+    let worlds: Map<u64, blood_ark_server_core.UWorld> = Map.new()
+    let item = blood_ark_server_core.UPrimalItem {
         owner_inventory_object_index: inv_idx,
         owner_inventory_object_serial_number: inv_sn,
         b_divide_time_to_craft_by_global_crop_growth_speed: false,
@@ -1922,8 +1922,8 @@ pub fn native_item_time_to_craft(seconds: f32, least: f32, speed: f32) -> f32 {
         min_blueprint_time_to_craft: least,
         single_player_crafting_speed_multiplier: 1.0f32,
     }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    blood_ark_server_functions.UPrimalItem.get_time_to_craft_blueprint(
+    let heard = blood_ark_server_core.Heard { on: false }
+    blood_ark_server_settings_1.u_primal_item__get_time_to_craft_blueprint(
         item, actors, modes, states, chars, objs.items, levels, uobjs, statuses, mut invs, worlds, objs.program, mut heard,
     )
 }
@@ -1941,11 +1941,11 @@ pub fn native_item_weight(
     max_val: f32,
 ) -> f32 {
     let objs = LiveObjectTable.new()
-    let classes: Map<u64, blood_ark_server_functions.UClass> = Map.new()
-    let uobjs: Map<u64, blood_ark_server_functions.UObject> = Map.new()
-    let invs: Map<u64, blood_ark_server_functions.UPrimalInventoryComponent> = Map.new()
+    let classes: Map<u64, blood_ark_server_core.UClass> = Map.new()
+    let uobjs: Map<u64, blood_ark_server_core.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_server_core.UPrimalInventoryComponent> = Map.new()
     let skin_ptr = if skin_adds { 0x3000u64 } else { 0u64 }
-    let item = blood_ark_server_functions.UPrimalItem {
+    let item = blood_ark_server_core.UPrimalItem {
         b_is_blueprint: is_blueprint,
         b_is_engram: false,
         owner_inventory_object_index: -1i32,
@@ -1965,13 +1965,13 @@ pub fn native_item_weight(
         my_item_skin: skin_ptr,
         my_map_override_item_skin: 0u64,
     }
-    let skin = blood_ark_server_functions.UPrimalItem {
+    let skin = blood_ark_server_core.UPrimalItem {
         b_skin_add_weight_to_skinned_item: skin_adds,
         base_item_weight: skin_weight,
     }
-    let no_skin = blood_ark_server_functions.UPrimalItem {}
-    let heard = blood_ark_server_functions.Heard { on: false }
-    blood_ark_server_functions.UPrimalItem.get_item_weight(
+    let no_skin = blood_ark_server_core.UPrimalItem {}
+    let heard = blood_ark_server_core.Heard { on: false }
+    blood_ark_server_settings_0.u_primal_item__get_item_weight(
         item, false, false, objs.items, classes, uobjs, mut invs, objs.program, skin, no_skin, mut heard,
     )
 }
@@ -1979,14 +1979,14 @@ pub fn native_item_weight(
 /// Evaluates `UPrimalItem::GetItemStatModifier` directly through `LiveObjectTable`.
 pub fn native_item_stat_modifier(stat: u8, value: u16, initial: f32, mult: f32, scale: f32, max_val: f32) -> f32 {
     let objs = LiveObjectTable.new()
-    let actors: Map<u64, blood_ark_server_functions.AActor> = Map.new()
-    let buffs: Map<u64, blood_ark_server_functions.APrimalBuff> = Map.new()
-    let chars: Map<u64, blood_ark_server_functions.APrimalCharacter> = Map.new()
-    let levels: Map<u64, blood_ark_server_functions.ULevel> = Map.new()
-    let uobjs: Map<u64, blood_ark_server_functions.UObject> = Map.new()
-    let invs: Map<u64, blood_ark_server_functions.UPrimalInventoryComponent> = Map.new()
-    let worlds: Map<u64, blood_ark_server_functions.UWorld> = Map.new()
-    let item = blood_ark_server_functions.UPrimalItem {
+    let actors: Map<u64, blood_ark_server_core.AActor> = Map.new()
+    let buffs: Map<u64, blood_ark_server_core.APrimalBuff> = Map.new()
+    let chars: Map<u64, blood_ark_server_core.APrimalCharacter> = Map.new()
+    let levels: Map<u64, blood_ark_server_core.ULevel> = Map.new()
+    let uobjs: Map<u64, blood_ark_server_core.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_server_core.UPrimalInventoryComponent> = Map.new()
+    let worlds: Map<u64, blood_ark_server_core.UWorld> = Map.new()
+    let item = blood_ark_server_core.UPrimalItem {
         owner_inventory_object_index: -1i32,
         owner_inventory_object_serial_number: 0i32,
         b_prevent_modify_armor_value: true,
@@ -2040,8 +2040,8 @@ pub fn native_item_stat_modifier(stat: u8, value: u16, initial: f32, mult: f32, 
         item.item_stat_infos_7_absolute_max_value = max_val
         item.item_stat_values_7 = value
     }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    blood_ark_server_functions.UPrimalItem.get_item_stat_modifier(
+    let heard = blood_ark_server_core.Heard { on: false }
+    blood_ark_server_settings_0.u_primal_item__get_item_stat_modifier(
         item, stat.to_u32(), actors, buffs, chars, objs.items, levels, uobjs, mut invs, worlds, objs.program, mut heard,
     )
 }
@@ -2051,16 +2051,16 @@ pub fn native_item_valid_for_crafting(counts: bool, any_charge: bool, least: f32
     let objs = LiveObjectTable.new()
     let inv_ptr = 0x2000u64
     let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
-    let uobjs: Map<u64, blood_ark_server_functions.UObject> = Map.new()
-    let invs: Map<u64, blood_ark_server_functions.UPrimalInventoryComponent> = Map.new()
-    invs.insert(inv_ptr, blood_ark_server_functions.UPrimalInventoryComponent {
+    let uobjs: Map<u64, blood_ark_server_core.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_server_core.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_server_core.UPrimalInventoryComponent {
         object_flags: 0u32,
         b_has_cached_owner: true,
         cached_owner: 0u64,
         b_override_crafting_min_durability_requirement: any_charge,
         b_use_parent_structure_is_valid_crafting_resource: false,
     })
-    let item = blood_ark_server_functions.UPrimalItem {
+    let item = blood_ark_server_core.UPrimalItem {
         owner_inventory_object_index: inv_idx,
         owner_inventory_object_serial_number: inv_sn,
         b_valid_crafting_resource: counts,
@@ -2072,8 +2072,8 @@ pub fn native_item_valid_for_crafting(counts: bool, any_charge: bool, least: f32
         item_durability: durability,
         max_durabiltiy_override: full,
     }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    blood_ark_server_functions.UPrimalItem.is_valid_for_crafting(item, objs.items, uobjs, mut invs, objs.program, mut heard)
+    let heard = blood_ark_server_core.Heard { on: false }
+    blood_ark_server_settings_1.u_primal_item__is_valid_for_crafting(item, objs.items, uobjs, mut invs, objs.program, mut heard)
 }
 
 /// Evaluates `UPrimalItem::IsCooldownReadyForUse` directly through `LiveObjectTable`.
@@ -2083,30 +2083,30 @@ pub fn native_item_cooldown_ready(wait: f32, now: f64, last_used: f64) -> bool {
     let world_ptr = 0x3000u64
     let item_cls = blood_ark_server_functions.ark_place(5u64, 29i64)
     let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
-    let actors: Map<u64, blood_ark_server_functions.AActor> = Map.new()
-    let levels: Map<u64, blood_ark_server_functions.ULevel> = Map.new()
-    let uobjs: Map<u64, blood_ark_server_functions.UObject> = Map.new()
-    let worlds: Map<u64, blood_ark_server_functions.UWorld> = Map.new()
-    worlds.insert(world_ptr, blood_ark_server_functions.UWorld { time_seconds: now })
-    let invs: Map<u64, blood_ark_server_functions.UPrimalInventoryComponent> = Map.new()
-    invs.insert(inv_ptr, blood_ark_server_functions.UPrimalInventoryComponent {
+    let actors: Map<u64, blood_ark_server_core.AActor> = Map.new()
+    let levels: Map<u64, blood_ark_server_core.ULevel> = Map.new()
+    let uobjs: Map<u64, blood_ark_server_core.UObject> = Map.new()
+    let worlds: Map<u64, blood_ark_server_core.UWorld> = Map.new()
+    worlds.insert(world_ptr, blood_ark_server_core.UWorld { time_seconds: now })
+    let invs: Map<u64, blood_ark_server_core.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_server_core.UPrimalInventoryComponent {
         object_flags: 0u32,
         b_has_cached_owner: true,
         cached_owner: 0u64,
         world: world_ptr,
         b_bp_override_item_minimum_use_interval: false,
-        last_used_item_classes: [blood_ark_server_functions.TSubclassOf_UPrimalItem { class: item_cls }],
+        last_used_item_classes: [blood_ark_server_core.TSubclassOf_UPrimalItem { class: item_cls }],
         last_used_item_classes_count: 1i32,
         last_used_item_times: [last_used],
     })
-    let item = blood_ark_server_functions.UPrimalItem {
+    let item = blood_ark_server_core.UPrimalItem {
         class: item_cls,
         owner_inventory_object_index: inv_idx,
         owner_inventory_object_serial_number: inv_sn,
         minimum_use_interval: wait,
     }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    blood_ark_server_functions.UPrimalItem.is_cooldown_ready_for_use(item, actors, objs.items, levels, uobjs, mut invs, worlds, objs.program, mut heard)
+    let heard = blood_ark_server_core.Heard { on: false }
+    blood_ark_server_settings_1.u_primal_item__is_cooldown_ready_for_use(item, actors, objs.items, levels, uobjs, mut invs, worlds, objs.program, mut heard)
 }
 
 /// Evaluates `UPrimalItem::AllowUseInInventory` directly through `LiveObjectTable`.
@@ -2114,26 +2114,26 @@ pub fn native_item_allow_use_in_inventory(allow_use: bool, allow_remote: bool, f
     let objs = LiveObjectTable.new()
     let inv_ptr = 0x2000u64
     let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
-    let actors: Map<u64, blood_ark_server_functions.AActor> = Map.new()
-    let levels: Map<u64, blood_ark_server_functions.ULevel> = Map.new()
-    let uobjs: Map<u64, blood_ark_server_functions.UObject> = Map.new()
-    let worlds: Map<u64, blood_ark_server_functions.UWorld> = Map.new()
-    let invs: Map<u64, blood_ark_server_functions.UPrimalInventoryComponent> = Map.new()
-    invs.insert(inv_ptr, blood_ark_server_functions.UPrimalInventoryComponent {
+    let actors: Map<u64, blood_ark_server_core.AActor> = Map.new()
+    let levels: Map<u64, blood_ark_server_core.ULevel> = Map.new()
+    let uobjs: Map<u64, blood_ark_server_core.UObject> = Map.new()
+    let worlds: Map<u64, blood_ark_server_core.UWorld> = Map.new()
+    let invs: Map<u64, blood_ark_server_core.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_server_core.UPrimalInventoryComponent {
         object_flags: 0u32,
         b_has_cached_owner: true,
         cached_owner: 0u64,
         b_bp_allow_use_in_inventory: false,
         b_force_allow_all_use_in_inventory: force_all,
     })
-    let item = blood_ark_server_functions.UPrimalItem {
+    let item = blood_ark_server_core.UPrimalItem {
         owner_inventory_object_index: inv_idx,
         owner_inventory_object_serial_number: inv_sn,
         b_allow_use_in_inventory: allow_use,
         b_allow_remote_use_in_inventory: allow_remote,
     }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    blood_ark_server_functions.UPrimalItem.allow_use_in_inventory(
+    let heard = blood_ark_server_core.Heard { on: false }
+    blood_ark_server_settings_0.u_primal_item__allow_use_in_inventory(
         item, from_outside, 0u64, true, actors, objs.items, levels, uobjs, mut invs, worlds, objs.program, mut heard,
     )
 }
@@ -2142,19 +2142,19 @@ pub fn native_item_allow_use_in_inventory(allow_use: bool, allow_remote: bool, f
 pub fn native_inventory_equipped_armor_rating(slot: u8, stat_value: u16, initial: f32, mult: f32, scale: f32, max_val: f32) -> f32 {
     let objs = LiveObjectTable.new()
     let item_ptr = 0x2000u64
-    let actors: Map<u64, blood_ark_server_functions.AActor> = Map.new()
-    let buffs: Map<u64, blood_ark_server_functions.APrimalBuff> = Map.new()
-    let chars: Map<u64, blood_ark_server_functions.APrimalCharacter> = Map.new()
-    let levels: Map<u64, blood_ark_server_functions.ULevel> = Map.new()
-    let uobjs: Map<u64, blood_ark_server_functions.UObject> = Map.new()
-    let invs: Map<u64, blood_ark_server_functions.UPrimalInventoryComponent> = Map.new()
-    let worlds: Map<u64, blood_ark_server_functions.UWorld> = Map.new()
-    let inv = blood_ark_server_functions.UPrimalInventoryComponent {
+    let actors: Map<u64, blood_ark_server_core.AActor> = Map.new()
+    let buffs: Map<u64, blood_ark_server_core.APrimalBuff> = Map.new()
+    let chars: Map<u64, blood_ark_server_core.APrimalCharacter> = Map.new()
+    let levels: Map<u64, blood_ark_server_core.ULevel> = Map.new()
+    let uobjs: Map<u64, blood_ark_server_core.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_server_core.UPrimalInventoryComponent> = Map.new()
+    let worlds: Map<u64, blood_ark_server_core.UWorld> = Map.new()
+    let inv = blood_ark_server_core.UPrimalInventoryComponent {
         b_is_taxidermy_base: false,
         equipped_items__: [item_ptr],
         equipped_items_count: 1i32,
     }
-    let eq = [blood_ark_server_functions.UPrimalItem {
+    let eq = [blood_ark_server_core.UPrimalItem {
         my_equipment_type: slot,
         owner_inventory_object_index: -1i32,
         owner_inventory_object_serial_number: 0i32,
@@ -2165,8 +2165,8 @@ pub fn native_inventory_equipped_armor_rating(slot: u8, stat_value: u16, initial
         item_stat_infos_1_absolute_max_value: max_val,
         item_stat_values_1: stat_value,
     }].to_vec()
-    let heard = blood_ark_server_functions.Heard { on: false }
-    blood_ark_server_functions.UPrimalInventoryComponent.get_equipped_armor_rating(
+    let heard = blood_ark_server_core.Heard { on: false }
+    blood_ark_server_settings_0.u_primal_inventory_component__get_equipped_armor_rating(
         inv, slot.to_u32(), actors, buffs, chars, objs.items, levels, uobjs, mut invs, worlds, objs.program, eq, mut heard,
     )
 }
@@ -2182,31 +2182,31 @@ pub fn native_item_can_be_ark_tribute(prevent_upload: bool, can_tribute: bool, m
     let first_cls = blood_ark_server_functions.ark_place(5u64, 29i64)
     let item_cls = if matches_first { first_cls } else { 0x7000u64 }
     let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
-    let actors: Map<u64, blood_ark_server_functions.AActor> = Map.new()
-    actors.insert(owner_ptr, blood_ark_server_functions.AActor { outer: level_ptr })
-    let game_states: Map<u64, blood_ark_server_functions.AGameState> = Map.new()
-    game_states.insert(gs_ptr, blood_ark_server_functions.AGameState { class: blood_ark_server_functions.ark_place(5u64, 11i64) })
-    let shooter_gs: Map<u64, blood_ark_server_functions.AShooterGameState> = Map.new()
-    shooter_gs.insert(gs_ptr, blood_ark_server_functions.AShooterGameState { cluster_id_count: 0i32, b_is_official_server: true })
-    let levels: Map<u64, blood_ark_server_functions.ULevel> = Map.new()
-    levels.insert(level_ptr, blood_ark_server_functions.ULevel { owning_world: world_ptr })
-    let uobjs: Map<u64, blood_ark_server_functions.UObject> = Map.new()
-    let invs: Map<u64, blood_ark_server_functions.UPrimalInventoryComponent> = Map.new()
-    invs.insert(inv_ptr, blood_ark_server_functions.UPrimalInventoryComponent {
+    let actors: Map<u64, blood_ark_server_core.AActor> = Map.new()
+    actors.insert(owner_ptr, blood_ark_server_core.AActor { outer: level_ptr })
+    let game_states: Map<u64, blood_ark_server_core.AGameState> = Map.new()
+    game_states.insert(gs_ptr, blood_ark_server_core.AGameState { class: blood_ark_server_functions.ark_place(5u64, 11i64) })
+    let shooter_gs: Map<u64, blood_ark_server_core.AShooterGameState> = Map.new()
+    shooter_gs.insert(gs_ptr, blood_ark_server_core.AShooterGameState { cluster_id_count: 0i32, b_is_official_server: true })
+    let levels: Map<u64, blood_ark_server_core.ULevel> = Map.new()
+    levels.insert(level_ptr, blood_ark_server_core.ULevel { owning_world: world_ptr })
+    let uobjs: Map<u64, blood_ark_server_core.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_server_core.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_server_core.UPrimalInventoryComponent {
         object_flags: 0u32,
         b_has_cached_owner: true,
         cached_owner: owner_ptr,
     })
-    let worlds: Map<u64, blood_ark_server_functions.UWorld> = Map.new()
-    worlds.insert(world_ptr, blood_ark_server_functions.UWorld { game_state: gs_ptr })
-    let globals = blood_ark_server_functions.UPrimalGlobals { primal_game_data: 0x8000u64, primal_game_data_override: 0u64 }
-    let gd = blood_ark_server_functions.UPrimalGameData {
-        master_item_list: [blood_ark_server_functions.TSubclassOf_UPrimalItem { class: first_cls }],
+    let worlds: Map<u64, blood_ark_server_core.UWorld> = Map.new()
+    worlds.insert(world_ptr, blood_ark_server_core.UWorld { game_state: gs_ptr })
+    let globals = blood_ark_server_core.UPrimalGlobals { primal_game_data: 0x8000u64, primal_game_data_override: 0u64 }
+    let gd = blood_ark_server_core.UPrimalGameData {
+        master_item_list: [blood_ark_server_core.TSubclassOf_UPrimalItem { class: first_cls }],
         master_item_list_count: 1i32,
         master_item_list_data: 0x9000u64,
     }
-    let gd_ovr = blood_ark_server_functions.UPrimalGameData {}
-    let item = blood_ark_server_functions.UPrimalItem {
+    let gd_ovr = blood_ark_server_core.UPrimalGameData {}
+    let item = blood_ark_server_core.UPrimalItem {
         class: item_cls,
         owner_inventory_object_index: inv_idx,
         owner_inventory_object_serial_number: inv_sn,
@@ -2220,8 +2220,8 @@ pub fn native_item_can_be_ark_tribute(prevent_upload: bool, can_tribute: bool, m
         b_allow_remove_from_steam_inventory: true,
         ark_tribute_version: 1i32,
     }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    blood_ark_server_functions.UPrimalItem.can_be_ark_tribute_item(
+    let heard = blood_ark_server_core.Heard { on: false }
+    blood_ark_server_settings_0.u_primal_item__can_be_ark_tribute_item(
         item, actors, game_states, shooter_gs, objs.items, levels, uobjs, mut invs, worlds, objs.program, globals, gd, gd_ovr, mut heard,
     )
 }
@@ -2231,16 +2231,16 @@ pub fn native_item_can_repair(uses_durability: bool, allow_repair: bool, is_blue
     let objs = LiveObjectTable.new()
     let inv_ptr = 0x2000u64
     let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
-    let classes: Map<u64, blood_ark_server_functions.UClass> = Map.new()
-    let uobjs: Map<u64, blood_ark_server_functions.UObject> = Map.new()
-    let invs: Map<u64, blood_ark_server_functions.UPrimalInventoryComponent> = Map.new()
-    invs.insert(inv_ptr, blood_ark_server_functions.UPrimalInventoryComponent {
+    let classes: Map<u64, blood_ark_server_core.UClass> = Map.new()
+    let uobjs: Map<u64, blood_ark_server_core.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_server_core.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_server_core.UPrimalInventoryComponent {
         object_flags: 0u32,
         b_has_cached_owner: true,
         cached_owner: 0u64,
         b_repairing_enabled: true,
     })
-    let item = blood_ark_server_functions.UPrimalItem {
+    let item = blood_ark_server_core.UPrimalItem {
         owner_inventory_object_index: inv_idx,
         owner_inventory_object_serial_number: inv_sn,
         b_use_item_durability: uses_durability,
@@ -2252,23 +2252,23 @@ pub fn native_item_can_repair(uses_durability: bool, allow_repair: bool, is_blue
         item_durability: durability,
         max_durabiltiy_override: full,
     }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    blood_ark_server_functions.UPrimalItem.can_repair(item, true, objs.items, classes, uobjs, mut invs, objs.program, mut heard)
+    let heard = blood_ark_server_core.Heard { on: false }
+    blood_ark_server_settings_1.u_primal_item__can_repair(item, true, objs.items, classes, uobjs, mut invs, objs.program, mut heard)
 }
 
 /// Evaluates `APrimalCharacter::CanIgnoreImmobilizationTrap` flags, returning `(ignores, force_trigger)`.
 pub fn native_character_can_ignore_trap(ignore_all: bool, prevent_immob: bool, force_trigger: bool, trap_pkg: str) -> Option<(bool, bool)> {
     let _ = trap_pkg
-    let ch = blood_ark_server_functions.APrimalCharacter {
+    let ch = blood_ark_server_core.APrimalCharacter {
         b_ignore_all_immobilization_traps: ignore_all,
         b_force_trigger_ignored_traps: force_trigger,
         b_prevent_immobilization: prevent_immob,
         immobilization_traps_to_ignore_count: 0i32,
     }
-    let trap = blood_ark_server_functions.TSubclassOf_APrimalStructure { class: 0u64 }
+    let trap = blood_ark_server_core.TSubclassOf_APrimalStructure { class: 0u64 }
     let force_out = false
-    let classes: Map<u64, blood_ark_server_functions.UClass> = Map.new()
-    let heard = blood_ark_server_functions.Heard { on: false }
-    let shrugs = ch.can_ignore_immobilization_trap(trap, mut force_out, classes, mut heard)
+    let classes: Map<u64, blood_ark_server_core.UClass> = Map.new()
+    let heard = blood_ark_server_core.Heard { on: false }
+    let shrugs = blood_ark_server_settings_1.a_primal_character__can_ignore_immobilization_trap(ch, trap, mut force_out, classes, mut heard)
     .Some((shrugs, force_out || force_trigger))
 }

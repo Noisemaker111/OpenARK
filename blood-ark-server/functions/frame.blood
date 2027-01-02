@@ -1,113 +1,29 @@
-/// Thin wrapper delegating frame parsing, formatting, and address/name resolution to `blood_ark_frame`.
-/// Keeps the generated `blood_ark_server_functions` signatures intact without recompiling all 95 generated files on frame edits.
+/// Thin facade delegating frame parsing to `blood_ark_server_core` and dispatching into split subsystem packages.
 namespace blood_ark_server_functions
 
-/// What a function tells while it runs: the functions it calls in turn. Off unless somebody compares.
-pub struct Heard {
-    pub on: bool = false
-    pub said: Vec<str> = []
-    names: Vec<str> = []
-    things: Vec<str> = []
-    classes: Map<str, str> = Map.new<str, str>()
-    parents: Map<str, str> = Map.new()
-    texts: Map<str, str> = Map.new()
+pub fn ark_place(who: u64, off: i64) -> u64 { blood_ark_server_core.ark_place(who, off) }
+pub fn rpc_fields(name: str) -> Option<Vec<str>> { blood_ark_server_core.rpc_fields(name) }
+pub fn rpc_parameters(name: str) -> Option<Vec<str>> { blood_ark_server_core.rpc_parameters(name) }
+pub fn builtin_name(id: u32) -> Option<str> { blood_ark_server_core.builtin_name(id) }
+
+pub fn setting_class(name: str) -> Option<str> { blood_ark_server_settings_meta.setting_class(name) }
+pub fn setting_parent(name: str) -> Option<str> { blood_ark_server_settings_meta.setting_parent(name) }
+pub fn setting_references() -> Vec<str> { blood_ark_server_settings_meta.setting_references() }
+pub fn setting_inputs(function: str) -> Option<(str, u64, Vec<(str, str)>)> { blood_ark_server_settings_meta.setting_inputs(function) }
+pub fn setting_body(function: str, native: str) -> Option<str> { blood_ark_server_settings_meta.setting_body(function, native) }
+pub fn setting_self_slot(function: str) -> Option<u64> { blood_ark_server_settings_meta.setting_self_slot(function) }
+pub fn setting_self_body(function: str, native: str) -> Option<str> { blood_ark_server_settings_meta.setting_self_body(function, native) }
+pub fn setting_enum(source: str, key: str, label: str) -> Option<str> { blood_ark_server_settings_meta.setting_enum(source, key, label) }
+
+pub fn a_primal_weapon_bow_server_set_pull_string_implementation(mut this: blood_ark_server_core.APrimalWeaponBow, arg1: u64, mut heard: blood_ark_server_core.Heard) {
+    blood_ark_server_client_calls.a_primal_weapon_bow_server_set_pull_string_implementation(mut this, arg1, mut heard)
 }
-
-pub fn Heard.call(mut h: Heard, what: str) {
-    if h.on { h.said.push(what.clone()) }
+pub fn a_primal_character_can_be_dragged(this: blood_ark_server_core.APrimalCharacter, n14_33: blood_ark_server_core.AShooterGameState, world: blood_ark_server_core.UWorld, mut heard: blood_ark_server_core.Heard) -> bool {
+    blood_ark_server_comdat.a_primal_character_can_be_dragged(this, n14_33, world, mut heard)
 }
-
-/// A place inside something the function was handed: 1 is `this`, 2 the result, 3 the program's own things, 5 a class, from 16 the arguments.
-pub fn ark_place(who: u64, off: i64) -> u64 { blood_ark_frame.ark_place(who, off) }
-
-pub fn Heard.thing(h: Heard, v: u64) -> str {
-    blood_ark_frame.format_thing(h.things, v, ark_symbols(), ark_classes())
+pub fn a_primal_structure_repair_check_timer(mut this: blood_ark_server_core.APrimalStructure, world: blood_ark_server_core.UWorld, mut heard: blood_ark_server_core.Heard) {
+    blood_ark_server_timed.a_primal_structure_repair_check_timer(mut this, world, mut heard)
 }
-
-/// Whether a class is another or made from it, however far up. Nothing is of no class.
-pub fn Heard.is_a(h: Heard, class: u64, kind: str) -> bool {
-    let label = h.thing(class)
-    let known = h.classes.lookup(label.clone()) ?? label
-    blood_ark_frame.is_class_a(known, kind, h.parents, { cls => ark_parent(cls) })
-}
-
-pub fn Heard.name(h: Heard, v: u64) -> str {
-    blood_ark_frame.format_name(h.names, v, ark_names())
-}
-
-pub fn Heard.f32(_h: Heard, v: f32) -> str { blood_ark_frame.format_f32(v) }
-pub fn Heard.f64(_h: Heard, v: f64) -> str { blood_ark_frame.format_f64(v) }
-pub fn Heard.text(h: Heard, v: u64) -> str { blood_ark_frame.lookup_held(h.thing(v), h.texts, "s;") }
-pub fn Heard.list(h: Heard, v: u64) -> str { blood_ark_frame.lookup_held(h.thing(v), h.texts, "[]") }
-pub fn Heard.weak_ptr(_h: Heard, kind: str, oi: i32, sn: i32) -> str { blood_ark_frame.format_weak_ptr(kind, oi, sn) }
-pub fn Heard.name_text(h: Heard, v: u64) -> str { blood_ark_frame.format_name_text(h.name(v)) }
-
-struct Frame {
-    heard: Heard
-    parts: Vec<blood_ark_frame.Part>
-    values: Map<str, str>
-    given: str
-    /// The things beside `this` that the frame gives a name and says something of: `.Outer=@level;|.level.OwningWorld=@world;`.
-    named: Vec<str>
-    /// Something the frame has no words for: then there is no answer.
-    odd: bool
-    /// Live server execution records newly written fields instead of treating omitted fields as errors.
-    live: bool = false
-    /// Dynamic native class name of the receiver when dispatched through `class_effects`.
-    native: str = ""
-}
-
-fn Frame.weak_ptr(_f: Frame, kind: str, oi: i32, sn: i32) -> str { blood_ark_frame.format_weak_ptr(kind, oi, sn) }
-fn Frame.held(mut f: Frame, path: str, n: u64) { blood_ark_frame.record_held(mut f.values, path, n) }
-
-fn Frame.read(mut f: Frame, text: str, at: u64, path: str, mut pieces: Vec<blood_ark_frame.Piece>) -> u64 {
-    blood_ark_frame.read_value(mut f.values, mut f.heard.texts, mut f.odd, text, at, path, mut pieces, true)
-}
-
-fn Frame.find(f: Frame, paths: Vec<str>) -> Option<str> { blood_ark_frame.find_value(f.values, f.named, paths) }
-fn Frame.bool(f: Frame, paths: Vec<str>) -> bool { (f.find(paths) ?? "F") == "T" }
-fn Frame.f32(f: Frame, paths: Vec<str>) -> f32 { std.f32.from_bits(blood_ark_frame.from_hex(f.find(paths) ?? "f0").to_u32()) }
-fn Frame.f64(f: Frame, paths: Vec<str>) -> f64 { std.f64.from_bits(blood_ark_frame.from_hex(f.find(paths) ?? "d0")) }
-fn Frame.number(mut f: Frame, paths: Vec<str>) -> u64 { blood_ark_frame.parse_number(f.values, f.named, mut f.odd, paths) }
-fn Frame.count(f: Frame, path: str) -> u64 { blood_ark_frame.count_list(f.values, f.named, path) }
-fn Frame.argument(mut f: Frame, text: str) -> u64 { blood_ark_frame.parse_argument(mut f.odd, text) }
-fn Frame.holders(f: Frame) -> Vec<str> { blood_ark_frame.list_holders(f.named, f.parts) }
-
-fn Frame.holder(mut f: Frame, who: str) -> u64 {
-    if who == "this" { ark_place(1u64, 0i64) } else if who.starts_with("this.") { f.thing([who[5u64..who.len()].clone()]) } else { f.thing([who.clone()]) }
-}
-
-fn Frame.thing(mut f: Frame, paths: Vec<str>) -> u64 {
-    let v = blood_ark_frame.resolve_thing(f.values, f.named, f.parts, mut f.heard.things, mut f.odd, paths, ark_classes())
-    let raw = blood_ark_frame.find_value(f.values, f.named, paths) ?? ""
-    if raw.starts_with("@") && raw.ends_with(";") && raw.len() > 2u64 {
-        let label = raw[1u64..raw.len() - 1u64].clone()
-        if !label.starts_with("class ") && !label.starts_with("arg") && !label.starts_with("stack") {
-            if blood_ark_frame.class_of_label(f.values, label) is .Some(cl) {
-                f.heard.classes.insert(blood_ark_frame.format_thing(f.heard.things, v, ark_symbols(), ark_classes()), cl)
-            }
-        }
-    }
-    v
-}
-
-fn Frame.name(mut f: Frame, paths: Vec<str>) -> u64 {
-    blood_ark_frame.resolve_name(f.values, f.named, mut f.heard.names, mut f.odd, paths, ark_names())
-}
-
-fn Frame.resolve(f: Frame, p: str) -> Option<str> { blood_ark_frame.resolve_hops(f.values, f.named, p, 8u64) }
-fn Frame.grow_list(mut f: Frame, list: str, want: u64) { blood_ark_frame.grow_frame_list(mut f.parts, mut f.values, f.named, list, want) }
-
-fn Frame.put(mut f: Frame, paths: Vec<str>, text: str) {
-    blood_ark_frame.put_frame_value(mut f.parts, mut f.values, f.named, mut f.odd, paths, text, f.live)
-}
-
-fn Frame.empty(mut f: Frame, count: i32, text: str) -> str {
-    if count != 0i32 { f.odd = true }
-    text.clone()
-}
-
-fn Frame.give(mut f: Frame, text: str) { f.given = text.clone() }
 
 /// What the function of that name answers to a frame, or `.None` where Blood does not have it.
 pub fn answer(function: str, frame: str) -> Option<str> { run_frame(function, frame, false) }
@@ -129,7 +45,7 @@ pub fn run_with_native_and_parents(function: str, native: str, frame: str, live:
     let picked = parts.len() > 1u64 && parts[1].starts_with("^")
     let name = if picked { "$function#${parts[1].replace("^", "")}" } else { function.clone() }
     let group = tied_group(name) ?? return .None
-    let f = Frame { heard: Heard { on: true, parents: parents.clone() }, parts: [], values: Map.new(), given: "", named: [], odd: false, live, native: native.clone() }
+    let f = blood_ark_server_core.Frame { heard: blood_ark_server_core.Heard { on: true, parents: parents.clone() }, parts: [], values: Map.new(), given: "", named: [], odd: false, live, native: native.clone() }
     let maths: Vec<str> = []
     if !blood_ark_frame.populate_frame(parts, picked, mut f.values, mut f.heard.texts, mut f.parts, mut f.named, mut f.odd, true, true, mut maths) {
         return .None

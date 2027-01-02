@@ -341,7 +341,7 @@ pub fn ArkServer.step_structure_repairs(mut srv: ArkServer, dt: f32) {
         if job.timer >= interval {
             job.timer -= interval
             let full = srv.structures.structures[idx].max_health
-            let st = blood_ark_server_functions.APrimalStructure {
+            let st = blood_ark_server_core.APrimalStructure {
                 role: 3u8,
                 health: srv.structures.structures[idx].health,
                 max_health: full,
@@ -349,8 +349,8 @@ pub fn ArkServer.step_structure_repairs(mut srv: ArkServer, dt: f32) {
                 repair_amount_remaining: job.remaining,
                 f_0x5ec: 0x8u8,
             }
-            let world = blood_ark_server_functions.UWorld {}
-            let heard = blood_ark_server_functions.Heard { on: false }
+            let world = blood_ark_server_core.UWorld {}
+            let heard = blood_ark_server_core.Heard { on: false }
             blood_ark_server_functions.a_primal_structure_repair_check_timer(mut st, world, mut heard)
             srv.structures.structures[idx].health = st.health
             srv.structures.rep_revision += 1u64

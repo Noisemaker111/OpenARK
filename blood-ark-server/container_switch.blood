@@ -135,7 +135,7 @@ fn ArkServer.can_be_switched_on(srv: ArkServer, si: u64) -> bool {
         (false, 0i32, false, 0.0f64)
     }
     let objs = LiveObjectTable.new()
-    let c = blood_ark_server_functions.APrimalStructureItemContainer {
+    let c = blood_ark_server_core.APrimalStructureItemContainer {
         b_disable_activation_underwater: underwater,
         b_is_underwater: underwater,
         b_container_activated: false,
@@ -149,14 +149,14 @@ fn ArkServer.can_be_switched_on(srv: ArkServer, si: u64) -> bool {
         b_is_powered: p.powered,
         b_fuel_allow_activation_when_no_power: instead,
     }
-    let days: Map<u64, blood_ark_server_functions.ADayCycleManager> = Map.new()
-    let levels: Map<u64, blood_ark_server_functions.ULevel> = Map.new()
-    let worlds: Map<u64, blood_ark_server_functions.UWorld> = Map.new()
-    let outer = blood_ark_server_functions.ULevel {}
-    let world = blood_ark_server_functions.UWorld {}
-    let gi = blood_ark_server_functions.UShooterGameInstance {}
-    let heard = blood_ark_server_functions.Heard { on: false }
-    c.can_be_activated(days, objs.items, levels, worlds, mut objs.program, outer, world, gi, outer, mut heard)
+    let days: Map<u64, blood_ark_server_core.ADayCycleManager> = Map.new()
+    let levels: Map<u64, blood_ark_server_core.ULevel> = Map.new()
+    let worlds: Map<u64, blood_ark_server_core.UWorld> = Map.new()
+    let outer = blood_ark_server_core.ULevel {}
+    let world = blood_ark_server_core.UWorld {}
+    let gi = blood_ark_server_core.UShooterGameInstance {}
+    let heard = blood_ark_server_core.Heard { on: false }
+    blood_ark_server_settings_1.a_primal_structure_item_container__can_be_activated(c, days, objs.items, levels, worlds, mut objs.program, outer, world, gi, outer, mut heard)
 }
 
 /// Switches a container on or off. Refuses to switch on what cannot run.

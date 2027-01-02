@@ -544,12 +544,12 @@ pub fn ArkServer.step_breeding(mut srv: ArkServer, dt: f32) needs { std.sys.Fs }
 
 /// Evaluates remaining egg hatch time via the generated `UPrimalItem::GetEggHatchTimeRemaining`.
 pub fn native_egg_hatch_time_remaining(durability: f32, lose_per_sec: f32, extra_mult: f32, world_hatch_mult: f32, temp_mult: f32) -> Option<str> {
-    let item = blood_ark_server_functions.UPrimalItem {
+    let item = blood_ark_server_core.UPrimalItem {
         item_durability: durability,
         egg_lose_durability_per_second: lose_per_sec,
         extra_egg_lose_durability_per_second_multiplier: extra_mult,
     }
-    let world = blood_ark_server_functions.UWorld { game_state: 1u64 }
-    let gs = blood_ark_server_functions.AShooterGameState { egg_hatch_speed_multiplier: world_hatch_mult }
-    .Some(frame_f32(item.get_egg_hatch_time_remaining(1u64, temp_mult, world, gs)))
+    let world = blood_ark_server_core.UWorld { game_state: 1u64 }
+    let gs = blood_ark_server_core.AShooterGameState { egg_hatch_speed_multiplier: world_hatch_mult }
+    .Some(frame_f32(blood_ark_server_settings_1.u_primal_item__get_egg_hatch_time_remaining(item, 1u64, temp_mult, world, gs)))
 }

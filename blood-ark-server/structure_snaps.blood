@@ -180,7 +180,7 @@ pub struct MeshMount {
 /// @derived ShooterGameServer.pdb USceneComponent::CalcNewComponentToWorld
 pub fn MeshMount.place(m: MeshMount, p: Vec3) -> Vec3 {
     let half = m.turn.y * std.f32.PI / 360.0f32
-    let parent = blood_ark_server_functions.USceneComponent {
+    let parent = blood_ark_server_core.USceneComponent {
         component_to_world_rotation_z: std.f32.sin(half),
         component_to_world_rotation_w: std.f32.cos(half),
         component_to_world_translation_x: m.at.x,
@@ -190,13 +190,13 @@ pub fn MeshMount.place(m: MeshMount, p: Vec3) -> Vec3 {
         component_to_world_scale3_d_y: m.scale.y,
         component_to_world_scale3_d_z: m.scale.z,
     }
-    let child = blood_ark_server_functions.USceneComponent {
+    let child = blood_ark_server_core.USceneComponent {
         attach_parent: 1u64,
         b_absolute_location: false,
         b_absolute_rotation: false,
         b_absolute_scale: false,
     }
-    let rel = blood_ark_server_functions.FTransform {
+    let rel = blood_ark_server_core.FTransform {
         rotation_w: 1.0f32,
         translation_x: p.x,
         translation_y: p.y,
@@ -205,8 +205,8 @@ pub fn MeshMount.place(m: MeshMount, p: Vec3) -> Vec3 {
         scale3_d_y: 1.0f32,
         scale3_d_z: 1.0f32,
     }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    let world = child.calc_new_component_to_world(rel, 0u64, parent, parent, mut heard)
+    let heard = blood_ark_server_core.Heard { on: false }
+    let world = blood_ark_server_settings_0.u_scene_component__calc_new_component_to_world(child, rel, 0u64, parent, parent, mut heard)
     Vec3.new(world.translation_x, world.translation_y, world.translation_z)
 }
 

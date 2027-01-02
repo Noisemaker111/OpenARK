@@ -1054,7 +1054,7 @@ test "MeshMount.place and Vehicle4WSetup.engine_torque route through lifted serv
 }
 
 test "a_primal_structure_repair_check_timer advances health and clears b_is_repairing on completion" {
-    let st = blood_ark_server_functions.APrimalStructure {
+    let st = blood_ark_server_core.APrimalStructure {
         role: 3u8,
         health: 50.0f32,
         max_health: 100.0f32,
@@ -1062,8 +1062,8 @@ test "a_primal_structure_repair_check_timer advances health and clears b_is_repa
         repair_amount_remaining: 40.0f32,
         f_0x5ec: 0x8u8,
     }
-    let world = blood_ark_server_functions.UWorld {}
-    let heard = blood_ark_server_functions.Heard { on: false }
+    let world = blood_ark_server_core.UWorld {}
+    let heard = blood_ark_server_core.Heard { on: false }
     blood_ark_server_functions.a_primal_structure_repair_check_timer(mut st, world, mut heard)
     assert f32_abs(st.health - 75.0f32) < 0.01f32
     assert f32_abs(st.repair_amount_remaining - 15.0f32) < 0.01f32
@@ -1075,45 +1075,45 @@ test "a_primal_structure_repair_check_timer advances health and clears b_is_repa
 }
 
 test "can_crouch_in_current_state and set_underwater_walking_enabled gate posture and sea walking" {
-    let heard = blood_ark_server_functions.Heard { on: false }
-    let ground_cmc = blood_ark_server_functions.UCharacterMovementComponent {
+    let heard = blood_ark_server_core.Heard { on: false }
+    let ground_cmc = blood_ark_server_core.UCharacterMovementComponent {
         character_owner: 1u64, updated_component: 1u64, nav_agent_props_b_can_crouch: true, movement_mode: 1u8,
     }
-    let swim_cmc = blood_ark_server_functions.UCharacterMovementComponent {
+    let swim_cmc = blood_ark_server_core.UCharacterMovementComponent {
         character_owner: 1u64, updated_component: 1u64, nav_agent_props_b_can_crouch: true, movement_mode: 3u8,
     }
-    assert ground_cmc.can_crouch_in_current_state(mut heard)
-    assert !swim_cmc.can_crouch_in_current_state(mut heard)
+    assert blood_ark_server_settings_0.u_character_movement_component__can_crouch_in_current_state(ground_cmc, mut heard)
+    assert !blood_ark_server_settings_0.u_character_movement_component__can_crouch_in_current_state(swim_cmc, mut heard)
 
-    let ch_off = blood_ark_server_functions.APrimalCharacter { role: 3u8, b_can_underwater_walk: false, b_underwater_walking_enabled: false }
-    ch_off.set_underwater_walking_enabled(true)
+    let ch_off = blood_ark_server_core.APrimalCharacter { role: 3u8, b_can_underwater_walk: false, b_underwater_walking_enabled: false }
+    blood_ark_server_settings_0.a_primal_character__set_underwater_walking_enabled(mut ch_off, true)
     assert !ch_off.b_underwater_walking_enabled
-    let ch_on = blood_ark_server_functions.APrimalCharacter { role: 3u8, b_can_underwater_walk: true, b_underwater_walking_enabled: false }
-    ch_on.set_underwater_walking_enabled(true)
+    let ch_on = blood_ark_server_core.APrimalCharacter { role: 3u8, b_can_underwater_walk: true, b_underwater_walking_enabled: false }
+    blood_ark_server_settings_0.a_primal_character__set_underwater_walking_enabled(mut ch_on, true)
     assert ch_on.b_underwater_walking_enabled
 }
 
 test "APrimalStructureItemContainer.can_be_activated checks underwater, fuel, and power" {
     let objs = LiveObjectTable.new()
-    let days: Map<u64, blood_ark_server_functions.ADayCycleManager> = Map.new()
-    let levels: Map<u64, blood_ark_server_functions.ULevel> = Map.new()
-    let worlds: Map<u64, blood_ark_server_functions.UWorld> = Map.new()
-    let outer = blood_ark_server_functions.ULevel {}
-    let world = blood_ark_server_functions.UWorld {}
-    let gi = blood_ark_server_functions.UShooterGameInstance {}
-    let heard = blood_ark_server_functions.Heard { on: false }
-    let ok = blood_ark_server_functions.APrimalStructureItemContainer {
+    let days: Map<u64, blood_ark_server_core.ADayCycleManager> = Map.new()
+    let levels: Map<u64, blood_ark_server_core.ULevel> = Map.new()
+    let worlds: Map<u64, blood_ark_server_core.UWorld> = Map.new()
+    let outer = blood_ark_server_core.ULevel {}
+    let world = blood_ark_server_core.UWorld {}
+    let gi = blood_ark_server_core.UShooterGameInstance {}
+    let heard = blood_ark_server_core.Heard { on: false }
+    let ok = blood_ark_server_core.APrimalStructureItemContainer {
         active_requires_fuel_items_count: 1i32, b_has_fuel: true, b_active_requires_power: false,
     }
-    assert ok.can_be_activated(days, objs.items, levels, worlds, mut objs.program, outer, world, gi, outer, mut heard)
-    let no_fuel = blood_ark_server_functions.APrimalStructureItemContainer {
+    assert blood_ark_server_settings_1.a_primal_structure_item_container__can_be_activated(ok, days, objs.items, levels, worlds, mut objs.program, outer, world, gi, outer, mut heard)
+    let no_fuel = blood_ark_server_core.APrimalStructureItemContainer {
         active_requires_fuel_items_count: 1i32, b_has_fuel: false, current_fuel_time_cache: 0.0, b_active_requires_power: false,
     }
-    assert !no_fuel.can_be_activated(days, objs.items, levels, worlds, mut objs.program, outer, world, gi, outer, mut heard)
-    let uw = blood_ark_server_functions.APrimalStructureItemContainer {
+    assert !blood_ark_server_settings_1.a_primal_structure_item_container__can_be_activated(no_fuel, days, objs.items, levels, worlds, mut objs.program, outer, world, gi, outer, mut heard)
+    let uw = blood_ark_server_core.APrimalStructureItemContainer {
         b_disable_activation_underwater: true, b_is_underwater: true, b_container_activated: false,
     }
-    assert !uw.can_be_activated(days, objs.items, levels, worlds, mut objs.program, outer, world, gi, outer, mut heard)
+    assert !blood_ark_server_settings_1.a_primal_structure_item_container__can_be_activated(uw, days, objs.items, levels, worlds, mut objs.program, outer, world, gi, outer, mut heard)
 }
 
 test "recovers_in and level_within route through lifted server methods" {

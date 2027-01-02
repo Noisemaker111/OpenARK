@@ -113,7 +113,7 @@ fn ShotFlight.chase(f: ShotFlight, at: Vec3, target: Vec3) -> Vec3 {
 /// @derived ShooterGameServer.pdb UProjectileMovementComponent::ComputeBounceResult (0x02658a60), BounceVelocityStopSimulatingThreshold
 fn ShotFlight.off_surface(f: ShotFlight, speed: Vec3, normal: Vec3) -> Option<Vec3> {
     if !f.bounces { return .None }
-    let pmc = blood_ark_server_functions.UProjectileMovementComponent {
+    let pmc = blood_ark_server_core.UProjectileMovementComponent {
         bounciness: f.bounciness,
         friction: f.friction,
         max_speed: f.max_speed,
@@ -121,10 +121,10 @@ fn ShotFlight.off_surface(f: ShotFlight, speed: Vec3, normal: Vec3) -> Option<Ve
         velocity_y: speed.y,
         velocity_z: speed.z,
     }
-    let hit = blood_ark_server_functions.FHitResult { normal_x: normal.x, normal_y: normal.y, normal_z: normal.z }
-    let vel = blood_ark_server_functions.FVector { x: speed.x, y: speed.y, z: speed.z }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    let out_v = pmc.compute_bounce_result(hit, 0.0f32, vel, mut heard)
+    let hit = blood_ark_server_core.FHitResult { normal_x: normal.x, normal_y: normal.y, normal_z: normal.z }
+    let vel = blood_ark_server_core.FVector { x: speed.x, y: speed.y, z: speed.z }
+    let heard = blood_ark_server_core.Heard { on: false }
+    let out_v = blood_ark_server_settings_1.u_projectile_movement_component__compute_bounce_result(pmc, hit, 0.0f32, vel, mut heard)
     let off = Vec3.new(out_v.x, out_v.y, out_v.z)
     if off.len_sq() < f.rest_speed * f.rest_speed { .None } else { .Some(off) }
 }

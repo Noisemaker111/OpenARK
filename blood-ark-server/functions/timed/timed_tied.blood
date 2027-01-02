@@ -1,0 +1,248 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own server: how the general comparer calls the functions of the part "timed".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_timed
+
+pub fn timed_tied_1(function: str, mut f: blood_ark_server_core.Frame) -> bool {
+    match function {
+        "AActor::ReceiveTick" => {
+            let this = blood_ark_server_core.AActor { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = f.f32(["arg0"])
+            let program = blood_ark_server_core.ArkProgram {}
+            let this_outer = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            blood_ark_server_core.AActor.receive_tick(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
+        "AFadingDestructibleActor::SetupFade" => {
+            let this = blood_ark_server_core.AFadingDestructibleActor { root_component: f.thing(["this.RootComponent"]) }
+            let this_root_component = blood_ark_server_core.UMeshComponent { class: f.thing(["this.RootComponent.Class"]) }
+            blood_ark_server_core.AFadingDestructibleActor.setup_fade(this, this_root_component, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::PlayFootstep" => {
+            let this = blood_ark_server_core.APrimalCharacter {  }
+            blood_ark_server_core.APrimalCharacter.play_footstep(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::AddFlyerTakeOffImpulse" => {
+            let this = blood_ark_server_core.APrimalDinoCharacter { flyer_take_off_additional_velocity_x: f.f32(["this.FlyerTakeOffAdditionalVelocity.X"]), flyer_take_off_additional_velocity_y: f.f32(["this.FlyerTakeOffAdditionalVelocity.Y"]), flyer_take_off_additional_velocity_z: f.f32(["this.FlyerTakeOffAdditionalVelocity.Z"]) }
+            let this_character_movement_object = blood_ark_server_core.UCharacterMovementComponent { velocity_x: f.f32(["this.CharacterMovement.Object.Velocity.X"]), velocity_y: f.f32(["this.CharacterMovement.Object.Velocity.Y"]), velocity_z: f.f32(["this.CharacterMovement.Object.Velocity.Z"]) }
+            blood_ark_server_core.APrimalDinoCharacter.add_flyer_take_off_impulse(this, mut this_character_movement_object)
+            f.put(["this.CharacterMovement.Object.Velocity.X"], f.heard.f32(this_character_movement_object.velocity_x))
+            f.put(["this.CharacterMovement.Object.Velocity.Y"], f.heard.f32(this_character_movement_object.velocity_y))
+            f.put(["this.CharacterMovement.Object.Velocity.Z"], f.heard.f32(this_character_movement_object.velocity_z))
+            f.give("-")
+        }
+        "APrimalDinoCharacter::InternalRemoveDinoFromTamingArray" => {
+            let this = blood_ark_server_core.APrimalDinoCharacter { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let this_outer = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = blood_ark_server_core.UWorld { authority_game_mode: f.thing(["this.Outer.OwningWorld.AuthorityGameMode"]) }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos") {
+                row1.push(f.thing(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos.$i"]))
+            }
+            let this_outer_owning_world_authority_game_mode = blood_ark_server_core.AShooterGameMode { actively_taming_dinos: row1, actively_taming_dinos_data: f.thing(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos#data"]), actively_taming_dinos_count: f.number(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos#num"]).to_i32() }
+            blood_ark_server_core.APrimalDinoCharacter.internal_remove_dino_from_taming_array(this, this_outer, this_outer_owning_world, mut this_outer_owning_world_authority_game_mode, mut f.heard)
+            for i in 0..this_outer_owning_world_authority_game_mode.actively_taming_dinos.len() {
+                f.put(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos.$i"], f.heard.thing(this_outer_owning_world_authority_game_mode.actively_taming_dinos[i]))
+            }
+            f.put(["this.Outer.OwningWorld.AuthorityGameMode.ActivelyTamingDinos#num"], "${this_outer_owning_world_authority_game_mode.actively_taming_dinos_count}")
+            f.give("-")
+        }
+        "APrimalDinoCharacter::ResetTakingOff" => {
+            let this = blood_ark_server_core.APrimalDinoCharacter { b_taking_off: f.bool(["this.bTakingOff"]) }
+            blood_ark_server_core.APrimalDinoCharacter.reset_taking_off(mut this)
+            f.put(["this.bTakingOff"], if this.b_taking_off { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalDinoCharacter::UpdateAttackTargets" => {
+            let this = blood_ark_server_core.APrimalDinoCharacter { controller: f.thing(["this.Controller"]) }
+            blood_ark_server_core.APrimalDinoCharacter.update_attack_targets(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalProjectileNetGun::StartDissolveFX" => {
+            let this = blood_ark_server_core.APrimalProjectileNetGun { b_start_dissolve_fx: f.bool(["this.bStartDissolveFX"]) }
+            blood_ark_server_core.APrimalProjectileNetGun.start_dissolve_fx(mut this)
+            f.put(["this.bStartDissolveFX"], if this.b_start_dissolve_fx { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalStructurePortableLadder::PlaySetupAnimation" => {
+            let this = blood_ark_server_core.APrimalStructurePortableLadder {  }
+            blood_ark_server_core.APrimalStructurePortableLadder.play_setup_animation(this)
+            f.give("-")
+        }
+        "APrimalStructureTurret::FinishWarning" => {
+            let this = blood_ark_server_core.APrimalStructureTurret { b_warned: f.bool(["this.bWarned"]) }
+            blood_ark_server_core.APrimalStructureTurret.finish_warning(mut this)
+            f.put(["this.bWarned"], if this.b_warned { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalWeaponBoomerang::UnHideArrow" => {
+            let this = blood_ark_server_core.APrimalWeaponBoomerang { my_pawn: f.thing(["this.MyPawn"]) }
+            let this_my_pawn = blood_ark_server_core.AShooterCharacter { last_fired_boomerang: f.thing(["this.MyPawn.LastFiredBoomerang"]) }
+            blood_ark_server_core.APrimalWeaponBoomerang.un_hide_arrow(this, this_my_pawn, mut f.heard)
+            f.give("-")
+        }
+        "APrimalWeaponBow::UnHideArrow" => {
+            let this = blood_ark_server_core.APrimalWeaponBow {  }
+            blood_ark_server_core.APrimalWeaponBow.un_hide_arrow(this, mut f.heard)
+            f.give("-")
+        }
+        "ASOTFNotification::Tick" => {
+            let this = blood_ark_server_core.ASOTFNotification { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = f.f32(["arg0"])
+            let this_outer = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            blood_ark_server_core.ASOTFNotification.tick(this, arg0, this_outer, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::ClearSpawnAnim" => {
+            let this = blood_ark_server_core.AShooterCharacter { b_play_spawn_anim: f.bool(["this.bPlaySpawnAnim"]), b_play_first_spawn_anim: f.bool(["this.bPlayFirstSpawnAnim"]) }
+            blood_ark_server_core.AShooterCharacter.clear_spawn_anim(mut this)
+            f.put(["this.bPlaySpawnAnim"], if this.b_play_spawn_anim { "T" } else { "F" })
+            f.put(["this.bPlayFirstSpawnAnim"], if this.b_play_first_spawn_anim { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterCharacter::PlayFootstep" => {
+            let this = blood_ark_server_core.AShooterCharacter {  }
+            blood_ark_server_core.AShooterCharacter.play_footstep(this, mut f.heard)
+            f.give("-")
+        }
+        "AShooterCharacter::UnlockHeadPosition" => {
+            let this = blood_ark_server_core.AShooterCharacter { b_normalize_head_position: f.bool(["this.bNormalizeHeadPosition"]) }
+            blood_ark_server_core.AShooterCharacter.unlock_head_position(mut this)
+            f.put(["this.bNormalizeHeadPosition"], if this.b_normalize_head_position { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::FinalFlushLevelStreaming" => {
+            let this = blood_ark_server_core.AShooterPlayerController {  }
+            let this_outer_owning_world = blood_ark_server_core.UWorld { time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]), b_block_all_on_next_level_streaming_process: f.bool(["this.Outer.OwningWorld.bBlockAllOnNextLevelStreamingProcess"]), force_block_load_timeout: f.f64(["this.Outer.OwningWorld.ForceBlockLoadTimeout"]) }
+            blood_ark_server_core.AShooterPlayerController.final_flush_level_streaming(this, mut this_outer_owning_world, mut f.heard)
+            f.put(["this.Outer.OwningWorld.bBlockAllOnNextLevelStreamingProcess"], if this_outer_owning_world.b_block_all_on_next_level_streaming_process { "T" } else { "F" })
+            f.put(["this.Outer.OwningWorld.ForceBlockLoadTimeout"], f.heard.f64(this_outer_owning_world.force_block_load_timeout))
+            f.give("-")
+        }
+        "AShooterPlayerController::FlushPrimalStats" => {
+            let this = blood_ark_server_core.AShooterPlayerController { b_is_primal_stats_timer_active: f.bool(["this.bIsPrimalStatsTimerActive"]) }
+            let this_outer_owning_world = blood_ark_server_core.UWorld { authority_game_mode: f.thing(["this.Outer.OwningWorld.AuthorityGameMode"]) }
+            blood_ark_server_core.AShooterPlayerController.flush_primal_stats(mut this, this_outer_owning_world, mut f.heard)
+            f.put(["this.bIsPrimalStatsTimerActive"], if this.b_is_primal_stats_timer_active { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterWeapon::ClearClientReload" => {
+            let this = blood_ark_server_core.AShooterWeapon { b_client_already_reloaded: f.bool(["this.bClientAlreadyReloaded"]) }
+            blood_ark_server_core.AShooterWeapon.clear_client_reload(mut this)
+            f.put(["this.bClientAlreadyReloaded"], if this.b_client_already_reloaded { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterWeapon::EndDoMeleeSwing" => {
+            let this = blood_ark_server_core.AShooterWeapon { b_do_melee_swing: f.bool(["this.bDoMeleeSwing"]) }
+            blood_ark_server_core.AShooterWeapon.end_do_melee_swing(mut this)
+            f.put(["this.bDoMeleeSwing"], if this.b_do_melee_swing { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterWeapon_FlameThrower::EndFXDelay" => {
+            let this = blood_ark_server_core.AShooterWeapon_FlameThrower { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), current_state: f.number(["this.CurrentState"]).to_u32(), b_allow_local_execution: f.bool(["this.bAllowLocalExecution"]), fx_delay_completed: f.bool(["this.FXDelayCompleted"]) }
+            let program = blood_ark_server_core.ArkProgram {}
+            let this_outer = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            blood_ark_server_core.AShooterWeapon_FlameThrower.end_fx_delay(mut this, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.bAllowLocalExecution"], if this.b_allow_local_execution { "T" } else { "F" })
+            f.put(["this.FXDelayCompleted"], if this.fx_delay_completed { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterWeapon_Placer::RefreshLeftArmVisibility" => {
+            let this = blood_ark_server_core.AShooterWeapon_Placer { b_hide_left_arm_fpv: f.bool(["this.bHideLeftArmFPV"]), current_ammo_in_clip: f.number(["this.CurrentAmmoInClip"]).to_i32(), b_hide_left_arm_fpv_when_no_ammo: f.bool(["this.bHideLeftArmFPVWhenNoAmmo"]), b_waiting_for_placement: f.bool(["this.bWaitingForPlacement"]) }
+            blood_ark_server_core.AShooterWeapon_Placer.refresh_left_arm_visibility(mut this)
+            f.put(["this.bHideLeftArmFPV"], if this.b_hide_left_arm_fpv { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterWeapon_Placer::UnHideLeftArm" => {
+            let this = blood_ark_server_core.AShooterWeapon_Placer { b_hide_left_arm_fpv: f.bool(["this.bHideLeftArmFPV"]) }
+            blood_ark_server_core.AShooterWeapon_Placer.un_hide_left_arm(mut this)
+            f.put(["this.bHideLeftArmFPV"], if this.b_hide_left_arm_fpv { "T" } else { "F" })
+            f.give("-")
+        }
+        "UBTDecorator_BlueprintBase::ReceiveTick" => {
+            let this = blood_ark_server_core.UBTDecorator_BlueprintBase {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.f32(["arg1"])
+            blood_ark_server_core.UBTDecorator_BlueprintBase.receive_tick(this, arg0, arg1, mut f.heard)
+            f.give("-")
+        }
+        "UBrainComponent::TickComponent" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.MessageObservers") {
+                row1.push(f.thing(["this.MessageObservers.$i"]))
+            }
+            let this = blood_ark_server_core.UBrainComponent { messages_to_process_data: f.thing(["this.MessagesToProcess#data"]), messages_to_process_count: f.number(["this.MessagesToProcess#num"]).to_i32(), messages_to_process_room: f.number(["this.MessagesToProcess#max"]).to_i32(), message_observers: row1, message_observers_count: f.number(["this.MessageObservers#num"]).to_i32() }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = f.number(["arg1"]).to_u32()
+            let arg2 = f.thing(["arg2"])
+            blood_ark_server_core.UBrainComponent.tick_component(mut this, arg0, arg1, arg2, mut f.heard)
+            f.put(["this.MessagesToProcess#data"], f.heard.thing(this.messages_to_process_data))
+            f.put(["this.MessagesToProcess#num"], "${this.messages_to_process_count}")
+            f.put(["this.MessagesToProcess#max"], "${this.messages_to_process_room}")
+            f.give("-")
+        }
+        "UChannel::Tick" => {
+            let this = blood_ark_server_core.UChannel { b_pending_dormancy: f.bool(["this.bPendingDormancy"]) }
+            blood_ark_server_core.UChannel.tick(this, mut f.heard)
+            f.give("-")
+        }
+        "UChildConnection::Tick" => {
+            let this = blood_ark_server_core.UChildConnection { state: f.number(["this.State"]).to_u32() }
+            let this_parent = blood_ark_server_core.UNetConnection { state: f.number(["this.Parent.State"]).to_u32() }
+            blood_ark_server_core.UChildConnection.tick(mut this, this_parent)
+            f.put(["this.State"], "${this.state}")
+            f.give("-")
+        }
+        "UE4Function_Private::TFunctionRefAsserter<void___cdecl(void)>::Call" => {
+            let arg0 = f.thing(["arg0"])
+            blood_ark_server_core.UE4Function_Private_TFunctionRefAsserter_void_cdecl_void.call(arg0)
+            f.give("-")
+        }
+        "UPawnAction_BlueprintBase::Tick" => {
+            let this = blood_ark_server_core.UPawnAction_BlueprintBase { owner_component: f.thing(["this.OwnerComponent"]) }
+            let arg0 = f.f32(["arg0"])
+            let this_owner_component = blood_ark_server_core.UPawnActionsComponent { controlled_pawn: f.thing(["this.OwnerComponent.ControlledPawn"]) }
+            blood_ark_server_core.UPawnAction_BlueprintBase.tick(this, arg0, this_owner_component, mut f.heard)
+            f.give("-")
+        }
+        "UPrimalWorldBuffCustomImplement::Tick" => {
+            let this = blood_ark_server_core.UPrimalWorldBuffCustomImplement { object_flags: f.number(["this.ObjectFlags"]).to_u32() }
+            let arg0 = f.f32(["arg0"])
+            blood_ark_server_core.UPrimalWorldBuffCustomImplement.tick(this, arg0, mut f.heard)
+            f.give("-")
+        }
+        "URCONServer::Tick" => {
+            let this = blood_ark_server_core.URCONServer {  }
+            let arg0 = f.f32(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            blood_ark_server_core.URCONServer.tick(this, arg0, arg1)
+            f.give("-")
+        }
+        "UShooterGameInstance::Tick" => {
+            let this = blood_ark_server_core.UShooterGameInstance {  }
+            let arg0 = f.f32(["arg0"])
+            let given = blood_ark_server_core.UShooterGameInstance.tick(this, arg0)
+            f.give(if given { "T" } else { "F" })
+        }
+        "UStructurePaintingComponent::TryPaintExtraPaintingComponent" => {
+            let this = blood_ark_server_core.UStructurePaintingComponent { outer: f.thing(["this.Outer"]), b_has_cached_owner: f.bool(["this.bHasCachedOwner"]), cached_owner: f.thing(["this.CachedOwner"]), world: f.thing(["this.World"]), b_is_extra_dino_saddle_canvas: f.bool(["this.bIsExtraDinoSaddleCanvas"]) }
+            let every_u_object: Map<u64, blood_ark_server_core.UObject> = Map.new()
+            for who in f.holders() {
+                every_u_object.insert(f.holder(who), blood_ark_server_core.UObject { outer: f.thing(["$who.Outer"]) })
+            }
+            let this_cached_owner = blood_ark_server_core.AActor { object_flags: f.number(["this.CachedOwner.ObjectFlags"]).to_u32() }
+            let this_cached_owner_outer = blood_ark_server_core.ULevel { object_flags: f.number(["this.CachedOwner.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.CachedOwner.Outer.OwningWorld"]) }
+            let this_outer = blood_ark_server_core.UObject { class: f.thing(["this.Outer.Class"]) }
+            blood_ark_server_core.UStructurePaintingComponent.try_paint_extra_painting_component(mut this, every_u_object, this_cached_owner, this_cached_owner_outer, this_outer, mut f.heard)
+            f.put(["this.bHasCachedOwner"], if this.b_has_cached_owner { "T" } else { "F" })
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

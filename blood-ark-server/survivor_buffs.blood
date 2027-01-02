@@ -52,12 +52,12 @@ fn ArkServer.walks_sea_floor(srv: ArkServer, ai: u64, joined: bool) -> bool {
         let (package, _, _) = buffs[b]
         if srv.environment.sea_walkers.contains(package) { has_buff = true; break }
     }
-    let ch = blood_ark_server_functions.APrimalCharacter {
+    let ch = blood_ark_server_core.APrimalCharacter {
         role: 3u8,
         b_can_underwater_walk: has_buff,
         b_underwater_walking_enabled: false,
     }
-    ch.set_underwater_walking_enabled(true)
+    blood_ark_server_settings_0.a_primal_character__set_underwater_walking_enabled(mut ch, true)
     ch.b_underwater_walking_enabled
 }
 

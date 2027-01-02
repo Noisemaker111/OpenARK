@@ -107,8 +107,8 @@ pub fn ServerLiveBridge.register_world(mut b: ServerLiveBridge) -> (u64, u64, u6
 // ============================================================================
 
 /// Bridge #1: `UWorld` from live `ArkServer` tick clock and singleton pointers.
-pub fn bridge_to_world(srv: ArkServer) -> blood_ark_server_functions.UWorld {
-    blood_ark_server_functions.UWorld {
+pub fn bridge_to_world(srv: ArkServer) -> blood_ark_server_core.UWorld {
+    blood_ark_server_core.UWorld {
         time_seconds: srv.world_time_secs(),
         delta_time_seconds: FIXED_DT_30HZ,
         game_state: BRIDGE_GAME_STATE_PTR,
@@ -119,8 +119,8 @@ pub fn bridge_to_world(srv: ArkServer) -> blood_ark_server_functions.UWorld {
 }
 
 /// Bridge #2: `ULevel` from live `ArkServer` actor count and owning world pointer.
-pub fn bridge_to_level(srv: ArkServer) -> blood_ark_server_functions.ULevel {
-    blood_ark_server_functions.ULevel {
+pub fn bridge_to_level(srv: ArkServer) -> blood_ark_server_core.ULevel {
+    blood_ark_server_core.ULevel {
         object_flags: 0u32,
         owning_world: BRIDGE_WORLD_PTR,
         actors_items_data_count: srv.actors.actor_id.len().to_i32(),
@@ -128,8 +128,8 @@ pub fn bridge_to_level(srv: ArkServer) -> blood_ark_server_functions.ULevel {
 }
 
 /// Bridge #3: `AShooterGameState` from live `ArkServer` network time and player count.
-pub fn bridge_to_shooter_game_state(srv: ArkServer, player_count: i32, prevent_offline_pvp: bool) -> blood_ark_server_functions.AShooterGameState {
-    blood_ark_server_functions.AShooterGameState {
+pub fn bridge_to_shooter_game_state(srv: ArkServer, player_count: i32, prevent_offline_pvp: bool) -> blood_ark_server_core.AShooterGameState {
+    blood_ark_server_core.AShooterGameState {
         network_time: srv.world_time_secs(),
         b_prevent_offline_pv_p: prevent_offline_pvp,
         player_array_count: player_count,
@@ -145,8 +145,8 @@ pub fn bridge_to_primal_item(
     item: InventoryItem,
     owner_inv_handle: (i32, i32),
     spoiling_time: f32,
-) -> blood_ark_server_functions.UPrimalItem {
-    blood_ark_server_functions.UPrimalItem {
+) -> blood_ark_server_core.UPrimalItem {
+    blood_ark_server_core.UPrimalItem {
         item_quantity: item.quantity.to_i32(),
         item_durability: item.durability,
         slot_index: item.slot_index,
@@ -167,7 +167,7 @@ pub fn bridge_to_primal_item(
 }
 
 /// Writes mutated `UPrimalItem` fields back to a live `InventoryItem`.
-pub fn bridge_apply_primal_item(mut item: InventoryItem, src: blood_ark_server_functions.UPrimalItem) {
+pub fn bridge_apply_primal_item(mut item: InventoryItem, src: blood_ark_server_core.UPrimalItem) {
     item.quantity = if src.item_quantity > 0i32 { src.item_quantity.to_u32() } else { 0u32 }
     item.durability = src.item_durability
     item.slot_index = src.slot_index
@@ -185,7 +185,7 @@ pub fn bridge_apply_primal_item(mut item: InventoryItem, src: blood_ark_server_f
 pub fn bridge_to_inventory_component(
     inv: ActorInventory,
     inv_idx: u64,
-) -> blood_ark_server_functions.UPrimalInventoryComponent {
+) -> blood_ark_server_core.UPrimalInventoryComponent {
     let item_ptrs = Vec.with_capacity<u64>(inv.items.len())
     let equipped_ptrs = Vec.new<u64>()
     for i in 0..inv.items.len() {
@@ -196,7 +196,7 @@ pub fn bridge_to_inventory_component(
         }
     }
     let owner_ptr = bridge_actor_ptr(inv.owner_actor_idx)
-    blood_ark_server_functions.UPrimalInventoryComponent {
+    blood_ark_server_core.UPrimalInventoryComponent {
         max_inventory_weight: inv.max_weight,
         b_has_cached_owner: true,
         cached_owner: owner_ptr,
@@ -213,7 +213,7 @@ pub fn bridge_to_inventory_component(
 /// Writes mutated `UPrimalInventoryComponent` fields back to a live `ActorInventory`.
 pub fn bridge_apply_inventory_component(
     mut inv: ActorInventory,
-    src: blood_ark_server_functions.UPrimalInventoryComponent,
+    src: blood_ark_server_core.UPrimalInventoryComponent,
 ) {
     inv.max_weight = src.max_inventory_weight
     inv.last_prevent_spoil_mult = src.b_last_prevent_use_item_spoiling_time_multipliers
@@ -224,9 +224,9 @@ pub fn bridge_apply_inventory_component(
 // ============================================================================
 
 /// Bridge #6: `APrimalStructure` from live `PlacedStructure`.
-pub fn bridge_to_primal_structure(st: PlacedStructure, struct_idx: u64) -> blood_ark_server_functions.APrimalStructure {
+pub fn bridge_to_primal_structure(st: PlacedStructure, struct_idx: u64) -> blood_ark_server_core.APrimalStructure {
     let flags = if st.destroyed { 0x100u32 } else { 0u32 }
-    blood_ark_server_functions.APrimalStructure {
+    blood_ark_server_core.APrimalStructure {
         object_flags: flags,
         class: st.bp_object_id,
         health: st.health,
@@ -241,7 +241,7 @@ pub fn bridge_to_primal_structure(st: PlacedStructure, struct_idx: u64) -> blood
 }
 
 /// Writes mutated `APrimalStructure` fields back to a live `PlacedStructure`.
-pub fn bridge_apply_primal_structure(mut st: PlacedStructure, src: blood_ark_server_functions.APrimalStructure) {
+pub fn bridge_apply_primal_structure(mut st: PlacedStructure, src: blood_ark_server_core.APrimalStructure) {
     st.health = src.health
     st.max_health = src.max_health
     st.owner_tribe_id = src.targeting_team
@@ -254,9 +254,9 @@ pub fn bridge_apply_primal_structure(mut st: PlacedStructure, src: blood_ark_ser
 pub fn bridge_to_structure_item_container(
     st: PlacedStructure,
     inv_ptr: u64,
-) -> blood_ark_server_functions.APrimalStructureItemContainer {
+) -> blood_ark_server_core.APrimalStructureItemContainer {
     let flags = if st.destroyed { 0x100u32 } else { 0u32 }
-    blood_ark_server_functions.APrimalStructureItemContainer {
+    blood_ark_server_core.APrimalStructureItemContainer {
         object_flags: flags,
         health: st.health,
         max_health: st.max_health,
@@ -275,7 +275,7 @@ pub fn bridge_to_structure_item_container(
 /// Writes mutated `APrimalStructureItemContainer` fields back to a live `PlacedStructure`.
 pub fn bridge_apply_structure_item_container(
     mut st: PlacedStructure,
-    src: blood_ark_server_functions.APrimalStructureItemContainer,
+    src: blood_ark_server_core.APrimalStructureItemContainer,
 ) {
     st.health = src.health
     st.max_health = src.max_health
@@ -288,8 +288,8 @@ pub fn bridge_apply_structure_item_container(
 }
 
 /// Bridge #8: `APrimalStructureDoor` from live `PlacedStructure`.
-pub fn bridge_to_structure_door(st: PlacedStructure) -> blood_ark_server_functions.APrimalStructureDoor {
-    blood_ark_server_functions.APrimalStructureDoor {
+pub fn bridge_to_structure_door(st: PlacedStructure) -> blood_ark_server_core.APrimalStructureDoor {
+    blood_ark_server_core.APrimalStructureDoor {
         door_open_state: if st.is_door_open { 1i8 } else { 0i8 },
         b_is_locked: st.locked,
         b_is_pin_locked: st.pin_locked,
@@ -301,7 +301,7 @@ pub fn bridge_to_structure_door(st: PlacedStructure) -> blood_ark_server_functio
 }
 
 /// Writes mutated `APrimalStructureDoor` fields back to a live `PlacedStructure`.
-pub fn bridge_apply_structure_door(mut st: PlacedStructure, src: blood_ark_server_functions.APrimalStructureDoor) {
+pub fn bridge_apply_structure_door(mut st: PlacedStructure, src: blood_ark_server_core.APrimalStructureDoor) {
     st.is_door_open = src.door_open_state != 0i8
     st.locked = src.b_is_locked
     st.pin_locked = src.b_is_pin_locked
@@ -317,9 +317,9 @@ pub fn bridge_apply_structure_door(mut st: PlacedStructure, src: blood_ark_serve
 // ============================================================================
 
 /// Bridge #9: `AActor` from live `WorldActor.SoA` / `ActorGameplay.SoA` row.
-pub fn bridge_to_actor(srv: ArkServer, idx: u64) -> blood_ark_server_functions.AActor {
+pub fn bridge_to_actor(srv: ArkServer, idx: u64) -> blood_ark_server_core.AActor {
     let is_dead = srv.gameplay.is_dead[idx] != 0u8
-    blood_ark_server_functions.AActor {
+    blood_ark_server_core.AActor {
         object_flags: if is_dead { 0x100u32 } else { 0u32 },
         class: 0u64,
         owner: if srv.gameplay.owner_actor_idx[idx] >= 0i32 { bridge_actor_ptr(srv.gameplay.owner_actor_idx[idx].to_u64()) } else { 0u64 },
@@ -336,15 +336,15 @@ pub fn bridge_to_actor(srv: ArkServer, idx: u64) -> blood_ark_server_functions.A
 }
 
 /// Writes mutated `AActor` fields back to live `ArkServer` row `idx`.
-pub fn bridge_apply_actor(mut srv: ArkServer, idx: u64, src: blood_ark_server_functions.AActor) {
+pub fn bridge_apply_actor(mut srv: ArkServer, idx: u64, src: blood_ark_server_core.AActor) {
     srv.gameplay.targeting_team[idx] = src.targeting_team
     srv.gameplay.stasis[idx] = if src.b_stasised { 1u8 } else { 0u8 }
 }
 
 /// Bridge #10: `ACharacter` from live `ArkServer` actor row `idx`.
-pub fn bridge_to_character(srv: ArkServer, idx: u64) -> blood_ark_server_functions.ACharacter {
+pub fn bridge_to_character(srv: ArkServer, idx: u64) -> blood_ark_server_core.ACharacter {
     let flags = srv.actors.flags[idx]
-    blood_ark_server_functions.ACharacter {
+    blood_ark_server_core.ACharacter {
         owner: if srv.gameplay.owner_actor_idx[idx] >= 0i32 { bridge_actor_ptr(srv.gameplay.owner_actor_idx[idx].to_u64()) } else { 0u64 },
         controller: bridge_ctrl_ptr(idx),
         character_movement_object: bridge_move_ptr(idx),
@@ -355,16 +355,16 @@ pub fn bridge_to_character(srv: ArkServer, idx: u64) -> blood_ark_server_functio
 }
 
 /// Writes mutated `ACharacter` fields back to live `ArkServer` row `idx`.
-pub fn bridge_apply_character(mut srv: ArkServer, idx: u64, src: blood_ark_server_functions.ACharacter) {
+pub fn bridge_apply_character(mut srv: ArkServer, idx: u64, src: blood_ark_server_core.ACharacter) {
     srv.actors.mode[idx] = src.replicated_movement_mode
     let base = srv.actors.flags[idx] & (0xFFu8 ^ FLAG_CROUCH)
     srv.actors.flags[idx] = if src.b_is_crouched { base | FLAG_CROUCH } else { base }
 }
 
 /// Bridge #11: `APrimalCharacter` from live `ArkServer` actor row `idx`.
-pub fn bridge_to_primal_character(srv: ArkServer, idx: u64) -> blood_ark_server_functions.APrimalCharacter {
+pub fn bridge_to_primal_character(srv: ArkServer, idx: u64) -> blood_ark_server_core.APrimalCharacter {
     let flags = srv.actors.flags[idx]
-    blood_ark_server_functions.APrimalCharacter {
+    blood_ark_server_core.APrimalCharacter {
         b_is_dead: srv.gameplay.is_dead[idx] != 0u8,
         b_is_sleeping: srv.gameplay.unconscious[idx] != 0u8,
         b_stasised: srv.gameplay.stasis[idx] != 0u8,
@@ -384,7 +384,7 @@ pub fn bridge_to_primal_character(srv: ArkServer, idx: u64) -> blood_ark_server_
 }
 
 /// Writes mutated `APrimalCharacter` fields back to live `ArkServer` row `idx`.
-pub fn bridge_apply_primal_character(mut srv: ArkServer, idx: u64, src: blood_ark_server_functions.APrimalCharacter) {
+pub fn bridge_apply_primal_character(mut srv: ArkServer, idx: u64, src: blood_ark_server_core.APrimalCharacter) {
     srv.gameplay.is_dead[idx] = if src.b_is_dead { 1u8 } else { 0u8 }
     srv.gameplay.unconscious[idx] = if src.b_is_sleeping { 1u8 } else { 0u8 }
     srv.gameplay.stasis[idx] = if src.b_stasised { 1u8 } else { 0u8 }
@@ -397,9 +397,9 @@ pub fn bridge_apply_primal_character(mut srv: ArkServer, idx: u64, src: blood_ar
 }
 
 /// Bridge #12: `AShooterCharacter` from live `ArkServer` player row `idx`.
-pub fn bridge_to_shooter_character(srv: ArkServer, idx: u64) -> blood_ark_server_functions.AShooterCharacter {
+pub fn bridge_to_shooter_character(srv: ArkServer, idx: u64) -> blood_ark_server_core.AShooterCharacter {
     let flags = srv.actors.flags[idx]
-    blood_ark_server_functions.AShooterCharacter {
+    blood_ark_server_core.AShooterCharacter {
         b_is_dead: srv.gameplay.is_dead[idx] != 0u8,
         b_is_sleeping: srv.gameplay.unconscious[idx] != 0u8,
         b_stasised: srv.gameplay.stasis[idx] != 0u8,
@@ -417,7 +417,7 @@ pub fn bridge_to_shooter_character(srv: ArkServer, idx: u64) -> blood_ark_server
 }
 
 /// Writes mutated `AShooterCharacter` fields back to live `ArkServer` player row `idx`.
-pub fn bridge_apply_shooter_character(mut srv: ArkServer, idx: u64, src: blood_ark_server_functions.AShooterCharacter) {
+pub fn bridge_apply_shooter_character(mut srv: ArkServer, idx: u64, src: blood_ark_server_core.AShooterCharacter) {
     srv.gameplay.is_dead[idx] = if src.b_is_dead { 1u8 } else { 0u8 }
     srv.gameplay.unconscious[idx] = if src.b_is_sleeping { 1u8 } else { 0u8 }
     srv.gameplay.stasis[idx] = if src.b_stasised { 1u8 } else { 0u8 }
@@ -427,8 +427,8 @@ pub fn bridge_apply_shooter_character(mut srv: ArkServer, idx: u64, src: blood_a
 }
 
 /// Bridge #13: `APrimalDinoCharacter` from live `ArkServer` dino row `idx`.
-pub fn bridge_to_dino_character(srv: ArkServer, idx: u64) -> blood_ark_server_functions.APrimalDinoCharacter {
-    blood_ark_server_functions.APrimalDinoCharacter {
+pub fn bridge_to_dino_character(srv: ArkServer, idx: u64) -> blood_ark_server_core.APrimalDinoCharacter {
+    blood_ark_server_core.APrimalDinoCharacter {
         b_is_dead: srv.gameplay.is_dead[idx] != 0u8,
         b_is_sleeping: srv.gameplay.unconscious[idx] != 0u8,
         b_stasised: srv.gameplay.stasis[idx] != 0u8,
@@ -446,7 +446,7 @@ pub fn bridge_to_dino_character(srv: ArkServer, idx: u64) -> blood_ark_server_fu
 }
 
 /// Writes mutated `APrimalDinoCharacter` fields back to live `ArkServer` dino row `idx`.
-pub fn bridge_apply_dino_character(mut srv: ArkServer, idx: u64, src: blood_ark_server_functions.APrimalDinoCharacter) {
+pub fn bridge_apply_dino_character(mut srv: ArkServer, idx: u64, src: blood_ark_server_core.APrimalDinoCharacter) {
     srv.gameplay.is_dead[idx] = if src.b_is_dead { 1u8 } else { 0u8 }
     srv.gameplay.unconscious[idx] = if src.b_is_sleeping { 1u8 } else { 0u8 }
     srv.gameplay.stasis[idx] = if src.b_stasised { 1u8 } else { 0u8 }
@@ -457,8 +457,8 @@ pub fn bridge_apply_dino_character(mut srv: ArkServer, idx: u64, src: blood_ark_
 }
 
 /// Bridge #14: `APrimalTargetableActor` from live `ArkServer` row `idx`.
-pub fn bridge_to_targetable_actor(srv: ArkServer, idx: u64) -> blood_ark_server_functions.APrimalTargetableActor {
-    blood_ark_server_functions.APrimalTargetableActor {
+pub fn bridge_to_targetable_actor(srv: ArkServer, idx: u64) -> blood_ark_server_core.APrimalTargetableActor {
+    blood_ark_server_core.APrimalTargetableActor {
         object_flags: if srv.gameplay.is_dead[idx] != 0u8 { 0x100u32 } else { 0u32 },
         targeting_team: srv.gameplay.targeting_team[idx],
         root_component: bridge_scene_ptr(idx),
@@ -477,9 +477,9 @@ pub fn bridge_to_shooter_player_controller(
     idx: u64,
     is_admin: bool,
     pitch: f32,
-) -> blood_ark_server_functions.AShooterPlayerController {
+) -> blood_ark_server_core.AShooterPlayerController {
     let p_ptr = bridge_actor_ptr(idx)
-    blood_ark_server_functions.AShooterPlayerController {
+    blood_ark_server_core.AShooterPlayerController {
         pawn: p_ptr,
         acknowledged_pawn: p_ptr,
         player_state: bridge_ps_ptr(idx),
@@ -496,7 +496,7 @@ pub fn bridge_to_shooter_player_controller(
 pub fn bridge_apply_shooter_player_controller(
     mut srv: ArkServer,
     idx: u64,
-    src: blood_ark_server_functions.AShooterPlayerController,
+    src: blood_ark_server_core.AShooterPlayerController,
 ) {
     srv.gameplay.targeting_team[idx] = src.targeting_team
     srv.actors.yaw[idx] = src.control_rotation_yaw
@@ -508,9 +508,9 @@ pub fn bridge_to_player_controller(
     idx: u64,
     is_admin: bool,
     pitch: f32,
-) -> blood_ark_server_functions.APlayerController {
+) -> blood_ark_server_core.APlayerController {
     let p_ptr = bridge_actor_ptr(idx)
-    blood_ark_server_functions.APlayerController {
+    blood_ark_server_core.APlayerController {
         pawn: p_ptr,
         acknowledged_pawn: p_ptr,
         player_state: bridge_ps_ptr(idx),
@@ -526,7 +526,7 @@ pub fn bridge_to_player_controller(
 pub fn bridge_apply_player_controller(
     mut srv: ArkServer,
     idx: u64,
-    src: blood_ark_server_functions.APlayerController,
+    src: blood_ark_server_core.APlayerController,
 ) {
     srv.actors.yaw[idx] = src.control_rotation_yaw
 }
@@ -536,8 +536,8 @@ pub fn bridge_to_shooter_player_state(
     srv: ArkServer,
     idx: u64,
     is_admin: bool,
-) -> blood_ark_server_functions.AShooterPlayerState {
-    blood_ark_server_functions.AShooterPlayerState {
+) -> blood_ark_server_core.AShooterPlayerState {
+    blood_ark_server_core.AShooterPlayerState {
         targeting_team: srv.gameplay.targeting_team[idx],
         b_is_admin: is_admin,
         owner: bridge_ctrl_ptr(idx),
@@ -546,8 +546,8 @@ pub fn bridge_to_shooter_player_state(
 }
 
 /// Bridge #18: `APrimalDinoAIController` from live `ArkServer` dino row `idx`.
-pub fn bridge_to_dino_ai_controller(srv: ArkServer, idx: u64) -> blood_ark_server_functions.APrimalDinoAIController {
-    blood_ark_server_functions.APrimalDinoAIController {
+pub fn bridge_to_dino_ai_controller(srv: ArkServer, idx: u64) -> blood_ark_server_core.APrimalDinoAIController {
+    blood_ark_server_core.APrimalDinoAIController {
         pawn: bridge_actor_ptr(idx),
         object_flags: if srv.gameplay.is_dead[idx] != 0u8 { 0x100u32 } else { 0u32 },
     }
@@ -558,8 +558,8 @@ pub fn bridge_to_dino_ai_controller(srv: ArkServer, idx: u64) -> blood_ark_serve
 // ============================================================================
 
 /// Bridge #19: `UCharacterMovementComponent` from live `WorldActor.SoA` row `idx`.
-pub fn bridge_to_character_movement(srv: ArkServer, idx: u64) -> blood_ark_server_functions.UCharacterMovementComponent {
-    blood_ark_server_functions.UCharacterMovementComponent {
+pub fn bridge_to_character_movement(srv: ArkServer, idx: u64) -> blood_ark_server_core.UCharacterMovementComponent {
+    blood_ark_server_core.UCharacterMovementComponent {
         velocity_x: srv.actors.vx[idx],
         velocity_y: srv.actors.vy[idx],
         velocity_z: srv.actors.vz[idx],
@@ -577,7 +577,7 @@ pub fn bridge_to_character_movement(srv: ArkServer, idx: u64) -> blood_ark_serve
 pub fn bridge_apply_character_movement(
     mut srv: ArkServer,
     idx: u64,
-    src: blood_ark_server_functions.UCharacterMovementComponent,
+    src: blood_ark_server_core.UCharacterMovementComponent,
 ) {
     srv.actors.vx[idx] = src.velocity_x
     srv.actors.vy[idx] = src.velocity_y
@@ -590,8 +590,8 @@ pub fn bridge_apply_character_movement(
 }
 
 /// Bridge #20: `UPrimalCharacterStatusComponent` from live `WorldActor.SoA` + `ActorGameplay.SoA`.
-pub fn bridge_to_status_component(srv: ArkServer, idx: u64) -> blood_ark_server_functions.UPrimalCharacterStatusComponent {
-    blood_ark_server_functions.UPrimalCharacterStatusComponent {
+pub fn bridge_to_status_component(srv: ArkServer, idx: u64) -> blood_ark_server_core.UPrimalCharacterStatusComponent {
+    blood_ark_server_core.UPrimalCharacterStatusComponent {
         current_status_values_0: srv.actors.health[idx],
         current_status_values_1: srv.actors.stamina[idx],
         current_status_values_2: srv.gameplay.torpor[idx],
@@ -619,7 +619,7 @@ pub fn bridge_to_status_component(srv: ArkServer, idx: u64) -> blood_ark_server_
 pub fn bridge_apply_status_component(
     mut srv: ArkServer,
     idx: u64,
-    src: blood_ark_server_functions.UPrimalCharacterStatusComponent,
+    src: blood_ark_server_core.UPrimalCharacterStatusComponent,
 ) {
     srv.actors.health[idx] = src.current_status_values_0
     srv.actors.stamina[idx] = src.current_status_values_1
@@ -643,9 +643,9 @@ pub fn bridge_apply_status_component(
 }
 
 /// Bridge #21: `AShooterWeapon` from live equipped `InventoryItem` clip and owner actor row `idx`.
-pub fn bridge_to_shooter_weapon(clip: WeaponClip, owner_idx: u64) -> blood_ark_server_functions.AShooterWeapon {
+pub fn bridge_to_shooter_weapon(clip: WeaponClip, owner_idx: u64) -> blood_ark_server_core.AShooterWeapon {
     let owner = bridge_actor_ptr(owner_idx)
-    blood_ark_server_functions.AShooterWeapon {
+    blood_ark_server_core.AShooterWeapon {
         current_ammo_in_clip: clip.rounds.to_i32(),
         owner,
         instigator: owner,
@@ -653,21 +653,21 @@ pub fn bridge_to_shooter_weapon(clip: WeaponClip, owner_idx: u64) -> blood_ark_s
 }
 
 /// Writes mutated `AShooterWeapon` clip count back to live `WeaponClip`.
-pub fn bridge_apply_shooter_weapon(mut clip: WeaponClip, src: blood_ark_server_functions.AShooterWeapon) {
+pub fn bridge_apply_shooter_weapon(mut clip: WeaponClip, src: blood_ark_server_core.AShooterWeapon) {
     clip.rounds = if src.current_ammo_in_clip > 0i32 { src.current_ammo_in_clip.to_u32() } else { 0u32 }
 }
 
 /// Bridge #22: `AShooterWeapon_Instant` from owner actor row `idx`.
-pub fn bridge_to_shooter_weapon_instant(owner_idx: u64) -> blood_ark_server_functions.AShooterWeapon_Instant {
-    blood_ark_server_functions.AShooterWeapon_Instant {
+pub fn bridge_to_shooter_weapon_instant(owner_idx: u64) -> blood_ark_server_core.AShooterWeapon_Instant {
+    blood_ark_server_core.AShooterWeapon_Instant {
         instigator: bridge_actor_ptr(owner_idx),
     }
 }
 
 /// Bridge #23: `AShooterProjectile` from owner actor row `idx` and team id.
-pub fn bridge_to_shooter_projectile(owner_idx: u64, team: i32, exploded: bool) -> blood_ark_server_functions.AShooterProjectile {
+pub fn bridge_to_shooter_projectile(owner_idx: u64, team: i32, exploded: bool) -> blood_ark_server_core.AShooterProjectile {
     let owner = bridge_actor_ptr(owner_idx)
-    blood_ark_server_functions.AShooterProjectile {
+    blood_ark_server_core.AShooterProjectile {
         owner,
         instigator: owner,
         targeting_team: team,
@@ -687,9 +687,9 @@ pub fn bridge_to_primal_buff(
     start_time: f64,
     duration: f32,
     deactivated: bool,
-) -> blood_ark_server_functions.APrimalBuff {
+) -> blood_ark_server_core.APrimalBuff {
     let owner = bridge_actor_ptr(owner_idx)
-    blood_ark_server_functions.APrimalBuff {
+    blood_ark_server_core.APrimalBuff {
         targeting_team: team,
         b_deactivated: deactivated,
         deactivate_after_time: duration,
@@ -700,13 +700,13 @@ pub fn bridge_to_primal_buff(
 }
 
 /// Writes mutated `APrimalBuff` lifecycle flags back to caller state `(deactivated, deactivate_after_time)`.
-pub fn bridge_apply_primal_buff(src: blood_ark_server_functions.APrimalBuff) -> (bool, f32) {
+pub fn bridge_apply_primal_buff(src: blood_ark_server_core.APrimalBuff) -> (bool, f32) {
     (src.b_deactivated, src.deactivate_after_time)
 }
 
 /// Bridge #25: `AMissionType` from mission start network time and max duration seconds.
-pub fn bridge_to_mission_type(start_net_time: f64, max_duration: f32) -> blood_ark_server_functions.AMissionType {
-    blood_ark_server_functions.AMissionType {
+pub fn bridge_to_mission_type(start_net_time: f64, max_duration: f32) -> blood_ark_server_core.AMissionType {
+    blood_ark_server_core.AMissionType {
         object_flags: 0u32,
         mission_max_duration_seconds: max_duration,
         mission_start_network_time: start_net_time,
@@ -719,8 +719,8 @@ pub fn bridge_to_mission_type(start_net_time: f64, max_duration: f32) -> blood_a
 // ============================================================================
 
 /// Bridge #26: `USceneComponent` from live `WorldActor.SoA` transform and velocity.
-pub fn bridge_to_scene_component(srv: ArkServer, idx: u64) -> blood_ark_server_functions.USceneComponent {
-    blood_ark_server_functions.USceneComponent {
+pub fn bridge_to_scene_component(srv: ArkServer, idx: u64) -> blood_ark_server_core.USceneComponent {
+    blood_ark_server_core.USceneComponent {
         cached_owner: bridge_actor_ptr(idx),
         world: BRIDGE_WORLD_PTR,
         component_to_world_translation_x: srv.actors.px[idx],
@@ -736,7 +736,7 @@ pub fn bridge_to_scene_component(srv: ArkServer, idx: u64) -> blood_ark_server_f
 pub fn bridge_apply_scene_component(
     mut srv: ArkServer,
     idx: u64,
-    src: blood_ark_server_functions.USceneComponent,
+    src: blood_ark_server_core.USceneComponent,
 ) {
     srv.actors.px[idx] = src.component_to_world_translation_x
     srv.actors.py[idx] = src.component_to_world_translation_y
@@ -747,8 +747,8 @@ pub fn bridge_apply_scene_component(
 }
 
 /// Bridge #27: `UPrimitiveComponent` from live `WorldActor.SoA` transform.
-pub fn bridge_to_primitive_component(srv: ArkServer, idx: u64) -> blood_ark_server_functions.UPrimitiveComponent {
-    blood_ark_server_functions.UPrimitiveComponent {
+pub fn bridge_to_primitive_component(srv: ArkServer, idx: u64) -> blood_ark_server_core.UPrimitiveComponent {
+    blood_ark_server_core.UPrimitiveComponent {
         cached_owner: bridge_actor_ptr(idx),
         world: BRIDGE_WORLD_PTR,
         component_to_world_translation_x: srv.actors.px[idx],
@@ -758,8 +758,8 @@ pub fn bridge_to_primitive_component(srv: ArkServer, idx: u64) -> blood_ark_serv
 }
 
 /// Bridge #28: `USkinnedMeshComponent` from live `WorldActor.SoA` transform.
-pub fn bridge_to_skinned_mesh_component(srv: ArkServer, idx: u64) -> blood_ark_server_functions.USkinnedMeshComponent {
-    blood_ark_server_functions.USkinnedMeshComponent {
+pub fn bridge_to_skinned_mesh_component(srv: ArkServer, idx: u64) -> blood_ark_server_core.USkinnedMeshComponent {
+    blood_ark_server_core.USkinnedMeshComponent {
         cached_owner: bridge_actor_ptr(idx),
         world: BRIDGE_WORLD_PTR,
         component_to_world_translation_x: srv.actors.px[idx],
@@ -773,8 +773,8 @@ pub fn bridge_to_skeletal_mesh_component(
     srv: ArkServer,
     idx: u64,
     last_relevant_time: f64,
-) -> blood_ark_server_functions.USkeletalMeshComponent {
-    blood_ark_server_functions.USkeletalMeshComponent {
+) -> blood_ark_server_core.USkeletalMeshComponent {
+    blood_ark_server_core.USkeletalMeshComponent {
         cached_owner: bridge_actor_ptr(idx),
         world: BRIDGE_WORLD_PTR,
         last_mesh_gameplay_relevant_time: last_relevant_time,
@@ -785,8 +785,8 @@ pub fn bridge_to_skeletal_mesh_component(
 }
 
 /// Bridge #30: `UStaticMeshComponent` from live `PlacedStructure` transform.
-pub fn bridge_to_static_mesh_component(st: PlacedStructure, struct_idx: u64) -> blood_ark_server_functions.UStaticMeshComponent {
-    blood_ark_server_functions.UStaticMeshComponent {
+pub fn bridge_to_static_mesh_component(st: PlacedStructure, struct_idx: u64) -> blood_ark_server_core.UStaticMeshComponent {
+    blood_ark_server_core.UStaticMeshComponent {
         cached_owner: bridge_struct_ptr(struct_idx),
         component_to_world_translation_x: st.x,
         component_to_world_translation_y: st.y,
@@ -854,7 +854,7 @@ pub fn bridge_spc_set_suppress_admin_icon(srv: ArkServer, idx: u64, is_admin: bo
 }
 
 /// Runs generated `AShooterWeapon::ServerSetColorizeRegion_Implementation` on live weapon clip state.
-pub fn bridge_weapon_set_colorize_region(clip: WeaponClip, owner_idx: u64, region_idx: i32, enabled: bool) -> blood_ark_server_functions.AShooterWeapon {
+pub fn bridge_weapon_set_colorize_region(clip: WeaponClip, owner_idx: u64, region_idx: i32, enabled: bool) -> blood_ark_server_core.AShooterWeapon {
     let weap = bridge_to_shooter_weapon(clip, owner_idx)
     bind_a_shooter_weapon_server_set_colorize_region_implementation(mut weap, region_idx, enabled)
     weap
@@ -864,72 +864,72 @@ pub fn bridge_weapon_set_colorize_region(clip: WeaponClip, owner_idx: u64, regio
 // Live server bindings (moved from deleted `native_bundle_core30.blood`; 15/1426 kept)
 // ============================================================================
 
-pub fn bind_a_actor_get_net_stasis_and_range_multiplier(this: blood_ark_server_functions.AActor, objs: LiveObjectTable) -> f32 {
-    let heard = blood_ark_server_functions.Heard { on: false }
-    blood_ark_server_functions.AActor.get_net_stasis_and_range_multiplier(this, objs.program, mut heard)
+pub fn bind_a_actor_get_net_stasis_and_range_multiplier(this: blood_ark_server_core.AActor, objs: LiveObjectTable) -> f32 {
+    let heard = blood_ark_server_core.Heard { on: false }
+    blood_ark_server_settings_0.a_actor__get_net_stasis_and_range_multiplier(this, objs.program, mut heard)
 }
 
-pub fn bind_a_mission_type_get_remaining_time(this: blood_ark_server_functions.AMissionType, this_outer: blood_ark_server_functions.ULevel, this_outer_owning_world: blood_ark_server_functions.UWorld, this_outer_owning_world_game_state: blood_ark_server_functions.AShooterGameState) -> f32 {
-    let heard = blood_ark_server_functions.Heard { on: false }
-    blood_ark_server_functions.AMissionType.get_remaining_time(this, this_outer, this_outer_owning_world, this_outer_owning_world_game_state, mut heard)
+pub fn bind_a_mission_type_get_remaining_time(this: blood_ark_server_core.AMissionType, this_outer: blood_ark_server_core.ULevel, this_outer_owning_world: blood_ark_server_core.UWorld, this_outer_owning_world_game_state: blood_ark_server_core.AShooterGameState) -> f32 {
+    let heard = blood_ark_server_core.Heard { on: false }
+    blood_ark_server_settings_1.a_mission_type__get_remaining_time(this, this_outer, this_outer_owning_world, this_outer_owning_world_game_state, mut heard)
 }
 
-pub fn bind_a_player_controller_server_acknowledge_possession_implementation(mut this: blood_ark_server_functions.APlayerController, arg0: u64) {
-    blood_ark_server_functions.APlayerController.server_acknowledge_possession_implementation(mut this, arg0)
+pub fn bind_a_player_controller_server_acknowledge_possession_implementation(mut this: blood_ark_server_core.APlayerController, arg0: u64) {
+    blood_ark_server_client_calls.a_player_controller__server_acknowledge_possession_implementation(mut this, arg0)
 }
 
-pub fn bind_a_player_controller_server_check_client_possession_validate(this: blood_ark_server_functions.APlayerController) -> bool {
-    blood_ark_server_functions.APlayerController.server_check_client_possession_validate(this)
+pub fn bind_a_player_controller_server_check_client_possession_validate(this: blood_ark_server_core.APlayerController) -> bool {
+    blood_ark_server_client_calls.a_player_controller__server_check_client_possession_validate(this)
 }
 
-pub fn bind_a_primal_character_can_be_dragged(this: blood_ark_server_functions.APrimalCharacter, n14_33: blood_ark_server_functions.AShooterGameState, world: blood_ark_server_functions.UWorld) -> bool {
-    let heard = blood_ark_server_functions.Heard { on: false }
+pub fn bind_a_primal_character_can_be_dragged(this: blood_ark_server_core.APrimalCharacter, n14_33: blood_ark_server_core.AShooterGameState, world: blood_ark_server_core.UWorld) -> bool {
+    let heard = blood_ark_server_core.Heard { on: false }
     blood_ark_server_functions.a_primal_character_can_be_dragged(this, n14_33, world, mut heard)
 }
 
-pub fn bind_a_primal_character_can_be_dragged_ov2(this: blood_ark_server_functions.APrimalCharacter, this_outer_owning_world: blood_ark_server_functions.UWorld, this_outer_owning_world_game_state: blood_ark_server_functions.AShooterGameState, this_outer_owning_world_game_state_outer: blood_ark_server_functions.ULevel, this_outer_owning_world_game_state_outer_owning_world: blood_ark_server_functions.UWorld) -> bool {
-    let heard = blood_ark_server_functions.Heard { on: false }
-    blood_ark_server_functions.APrimalCharacter.can_be_dragged(this, this_outer_owning_world, this_outer_owning_world_game_state, this_outer_owning_world_game_state_outer, this_outer_owning_world_game_state_outer_owning_world, mut heard)
+pub fn bind_a_primal_character_can_be_dragged_ov2(this: blood_ark_server_core.APrimalCharacter, this_outer_owning_world: blood_ark_server_core.UWorld, this_outer_owning_world_game_state: blood_ark_server_core.AShooterGameState, this_outer_owning_world_game_state_outer: blood_ark_server_core.ULevel, this_outer_owning_world_game_state_outer_owning_world: blood_ark_server_core.UWorld) -> bool {
+    let heard = blood_ark_server_core.Heard { on: false }
+    blood_ark_server_settings_0.a_primal_character__can_be_dragged(this, this_outer_owning_world, this_outer_owning_world_game_state, this_outer_owning_world_game_state_outer, this_outer_owning_world_game_state_outer_owning_world, mut heard)
 }
 
-pub fn bind_a_primal_character_get_kill_xp(this: blood_ark_server_functions.APrimalBotCharacter, this_my_character_status_component: blood_ark_server_functions.UPrimalCharacterStatusComponent, this_outer_owning_world_persistent_level_actors_items_data_each_at: Vec<blood_ark_server_functions.APrimalWorldSettings>) -> f32 {
-    let heard = blood_ark_server_functions.Heard { on: false }
-    blood_ark_server_functions.APrimalBotCharacter.get_kill_xp(this, this_my_character_status_component, this_outer_owning_world_persistent_level_actors_items_data_each_at, mut heard)
+pub fn bind_a_primal_character_get_kill_xp(this: blood_ark_server_core.APrimalBotCharacter, this_my_character_status_component: blood_ark_server_core.UPrimalCharacterStatusComponent, this_outer_owning_world_persistent_level_actors_items_data_each_at: Vec<blood_ark_server_core.APrimalWorldSettings>) -> f32 {
+    let heard = blood_ark_server_core.Heard { on: false }
+    blood_ark_server_settings_0.a_primal_bot_character__get_kill_xp(this, this_my_character_status_component, this_outer_owning_world_persistent_level_actors_items_data_each_at, mut heard)
 }
 
-pub fn bind_a_primal_character_get_kill_xp_ov4(this: blood_ark_server_functions.APrimalCharacter, this_my_character_status_component: blood_ark_server_functions.UPrimalCharacterStatusComponent) -> f32 {
-    let heard = blood_ark_server_functions.Heard { on: false }
-    blood_ark_server_functions.APrimalCharacter.get_kill_xp(this, this_my_character_status_component, mut heard)
+pub fn bind_a_primal_character_get_kill_xp_ov4(this: blood_ark_server_core.APrimalCharacter, this_my_character_status_component: blood_ark_server_core.UPrimalCharacterStatusComponent) -> f32 {
+    let heard = blood_ark_server_core.Heard { on: false }
+    blood_ark_server_settings_1.a_primal_character__get_kill_xp(this, this_my_character_status_component, mut heard)
 }
 
-pub fn bind_a_primal_dino_character_get_corpse_lifespan(this: blood_ark_server_functions.APrimalDinoCharacter, this_mesh_object: blood_ark_server_functions.USkeletalMeshComponent, this_outer: blood_ark_server_functions.ULevel, this_outer_owning_world: blood_ark_server_functions.UWorld) -> f32 {
-    let heard = blood_ark_server_functions.Heard { on: false }
-    blood_ark_server_functions.APrimalDinoCharacter.get_corpse_lifespan(this, this_mesh_object, this_outer, this_outer_owning_world, mut heard)
+pub fn bind_a_primal_dino_character_get_corpse_lifespan(this: blood_ark_server_core.APrimalDinoCharacter, this_mesh_object: blood_ark_server_core.USkeletalMeshComponent, this_outer: blood_ark_server_core.ULevel, this_outer_owning_world: blood_ark_server_core.UWorld) -> f32 {
+    let heard = blood_ark_server_core.Heard { on: false }
+    blood_ark_server_settings_0.a_primal_dino_character__get_corpse_lifespan(this, this_mesh_object, this_outer, this_outer_owning_world, mut heard)
 }
 
-pub fn bind_a_shooter_player_controller_server_set_supress_admin_icon_implementation(mut this: blood_ark_server_functions.AShooterPlayerController, arg0: bool) {
-    blood_ark_server_functions.AShooterPlayerController.server_set_supress_admin_icon_implementation(mut this, arg0)
+pub fn bind_a_shooter_player_controller_server_set_supress_admin_icon_implementation(mut this: blood_ark_server_core.AShooterPlayerController, arg0: bool) {
+    blood_ark_server_client_calls.a_shooter_player_controller__server_set_supress_admin_icon_implementation(mut this, arg0)
 }
 
-pub fn bind_a_shooter_weapon_server_set_colorize_region_implementation(mut this: blood_ark_server_functions.AShooterWeapon, arg0: i32, arg1: bool) {
-    blood_ark_server_functions.AShooterWeapon.server_set_colorize_region_implementation(mut this, arg0, arg1)
+pub fn bind_a_shooter_weapon_server_set_colorize_region_implementation(mut this: blood_ark_server_core.AShooterWeapon, arg0: i32, arg1: bool) {
+    blood_ark_server_client_calls.a_shooter_weapon__server_set_colorize_region_implementation(mut this, arg0, arg1)
 }
 
-pub fn bind_u_character_movement_component_can_crouch_in_current_state(this: blood_ark_server_functions.UCharacterMovementComponent) -> bool {
-    let heard = blood_ark_server_functions.Heard { on: false }
-    blood_ark_server_functions.UCharacterMovementComponent.can_crouch_in_current_state(this, mut heard)
+pub fn bind_u_character_movement_component_can_crouch_in_current_state(this: blood_ark_server_core.UCharacterMovementComponent) -> bool {
+    let heard = blood_ark_server_core.Heard { on: false }
+    blood_ark_server_settings_0.u_character_movement_component__can_crouch_in_current_state(this, mut heard)
 }
 
-pub fn bind_u_primal_character_status_component_update_inventory_weight(this: blood_ark_server_functions.UPrimalCharacterStatusComponent, arg0: u64, arg0_at: blood_ark_server_functions.APrimalCharacter, mut arg0_at_my_inventory_component: blood_ark_server_functions.UPrimalInventoryComponent) {
-    let heard = blood_ark_server_functions.Heard { on: false }
-    blood_ark_server_functions.UPrimalCharacterStatusComponent.update_inventory_weight(this, arg0, arg0_at, mut arg0_at_my_inventory_component, mut heard)
+pub fn bind_u_primal_character_status_component_update_inventory_weight(this: blood_ark_server_core.UPrimalCharacterStatusComponent, arg0: u64, arg0_at: blood_ark_server_core.APrimalCharacter, mut arg0_at_my_inventory_component: blood_ark_server_core.UPrimalInventoryComponent) {
+    let heard = blood_ark_server_core.Heard { on: false }
+    blood_ark_server_settings_0.u_primal_character_status_component__update_inventory_weight(this, arg0, arg0_at, mut arg0_at_my_inventory_component, mut heard)
 }
 
-pub fn bind_u_primal_inventory_component_get_current_num_inventory_items(this: blood_ark_server_functions.UPrimalInventoryComponent) -> i32 {
-    blood_ark_server_functions.UPrimalInventoryComponent.get_current_num_inventory_items(this)
+pub fn bind_u_primal_inventory_component_get_current_num_inventory_items(this: blood_ark_server_core.UPrimalInventoryComponent) -> i32 {
+    blood_ark_server_settings_0.u_primal_inventory_component__get_current_num_inventory_items(this)
 }
 
-pub fn bind_u_primal_item_is_broken(this: blood_ark_server_functions.UPrimalItem) -> bool {
-    let heard = blood_ark_server_functions.Heard { on: false }
-    blood_ark_server_functions.UPrimalItem.is_broken(this, mut heard)
+pub fn bind_u_primal_item_is_broken(this: blood_ark_server_core.UPrimalItem) -> bool {
+    let heard = blood_ark_server_core.Heard { on: false }
+    blood_ark_server_settings_0.u_primal_item__is_broken(this, mut heard)
 }

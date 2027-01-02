@@ -60,7 +60,7 @@ pub fn native_item_uses_durability(use_durability: bool, is_egg: bool, spawns_di
 
 /// Evaluates whether an item is broken via the core-30 bundle `UPrimalItem::IsBroken`.
 pub fn native_item_is_broken(use_durability: bool, is_egg: bool, spawns_dino: bool, prevent_broken: bool, durability: f32) -> Option<bool> {
-    let ue = blood_ark_server_functions.UPrimalItem {
+    let ue = blood_ark_server_core.UPrimalItem {
         b_use_item_durability: use_durability,
         b_is_egg: is_egg,
         b_prevent_native_item_broken: prevent_broken,

@@ -1,0 +1,9 @@
+/// Sub-package of `blood_ark_server_functions` split by subsystem to keep `blood check` fast and bounded in RAM.
+Package {
+    name: "blood_ark_server_client_calls"
+    entry: "blood_ark_server_client_calls"
+    deps: [
+        Dep { name: "blood_ark_server_core", source: .Path { path: "../core" } }
+        Dep { name: "blood_ark_frame", source: .Path { path: "../../../blood-ark-frame" } }
+    ]
+}

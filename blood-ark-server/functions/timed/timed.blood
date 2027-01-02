@@ -1,0 +1,624 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own server: the functions of the part "timed".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_timed
+
+/// @derived ShooterGameServer.exe AActor::ReceiveTick
+/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where it is of its own class, with no script's class below it.
+pub fn blood_ark_server_core.AActor.receive_tick(this: blood_ark_server_core.AActor, arg0: f32, program: blood_ark_server_core.ArkProgram, this_outer: blood_ark_server_core.ULevel, this_outer_owning_world: blood_ark_server_core.UWorld, this_outer_owning_world_persistent_level: blood_ark_server_core.ULevel, mut heard: blood_ark_server_core.Heard) {
+    let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
+    let v2 = program.g_allow_actor_script_execution_in_editor && !program.g_is_garbage_collecting
+    if heard.on { heard.call(">UClass::FindFunctionByName(${heard.thing(blood_ark_server_core.ark_place(5, 0))},${heard.name(0x80000008u64)},${"~"})") }
+    if heard.on { heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AActor;,@stack65560;,nReceiveTick;)") }
+    if heard.on { heard.call(">folded-low32(nReceiveTick;)") }
+    if heard.on { heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AActor+56;)") }
+    if heard.on { heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AActor;,34)") }
+    if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@function AActor::ReceiveTick;"},${"@stack65520;{DeltaSeconds=${heard.f32(arg0)}}"})") }
+    if heard.on { heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+    if !v1 {
+        if heard.on { heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+    }
+    if if v1 { (((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting) } else { (if (this_outer_owning_world.persistent_level == 0u64) { v2 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v2 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v2 }) }) }) } {
+        if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@function AActor::ReceiveTick;"},${"@stack65520;{DeltaSeconds=${heard.f32(arg0)}}"})") }
+        if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+    }
+}
+
+/// @derived ShooterGameServer.exe AFadingDestructibleActor::SetupFade
+/// Holds where a `UMeshComponent` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn blood_ark_server_core.AFadingDestructibleActor.setup_fade(this: blood_ark_server_core.AFadingDestructibleActor, this_root_component: blood_ark_server_core.UMeshComponent, mut heard: blood_ark_server_core.Heard) {
+    let v1 = this.root_component == 0u64
+    let v2 = heard.is_a(this_root_component.class, "UMeshComponent")
+    if this.root_component != 0u64 {
+        if heard.on { heard.call(">Cast<UMeshComponent%3e(${heard.thing(this.root_component)})") }
+        if heard.on { heard.call(">folded%5bUMeshComponent::StaticClass/+2%5d(${"~"})") }
+        if heard.on { heard.call(">UObjectBaseUtility::IsA(${heard.thing(this.root_component)},${heard.thing(blood_ark_server_core.ark_place(5, 2))})") }
+        if v2 {
+            if !v2 || v1 {
+                if heard.on { heard.call(">folded%5bOggClose/+972%5d()") }
+            } else {
+                if heard.on { heard.call(">UMeshComponent::GetNumMaterials(${heard.thing((if v2 { this.root_component } else { 0u64 }))})") }
+            }
+        }
+    }
+}
+
+/// @derived ShooterGameServer.exe APrimalCharacter::PlayFootstep
+pub fn blood_ark_server_core.APrimalCharacter.play_footstep(this: blood_ark_server_core.APrimalCharacter, mut heard: blood_ark_server_core.Heard) {
+    if heard.on { heard.call(">folded%5bAActor::GetNetMode/+68%5d()") }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+}
+
+/// @derived ShooterGameServer.exe APrimalDinoCharacter::AddFlyerTakeOffImpulse
+pub fn blood_ark_server_core.APrimalDinoCharacter.add_flyer_take_off_impulse(this: blood_ark_server_core.APrimalDinoCharacter, mut this_character_movement_object: blood_ark_server_core.UCharacterMovementComponent) {
+    this_character_movement_object.velocity_x = (this_character_movement_object.velocity_x + this.flyer_take_off_additional_velocity_x)
+    this_character_movement_object.velocity_y = (this_character_movement_object.velocity_y + this.flyer_take_off_additional_velocity_y)
+    this_character_movement_object.velocity_z = (this_character_movement_object.velocity_z + this.flyer_take_off_additional_velocity_z)
+}
+
+/// @derived ShooterGameServer.exe APrimalDinoCharacter::InternalRemoveDinoFromTamingArray
+/// Holds where a `APrimalDinoCharacter` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn blood_ark_server_core.APrimalDinoCharacter.internal_remove_dino_from_taming_array(this: blood_ark_server_core.APrimalDinoCharacter, this_outer: blood_ark_server_core.ULevel, this_outer_owning_world: blood_ark_server_core.UWorld, mut this_outer_owning_world_authority_game_mode: blood_ark_server_core.AShooterGameMode, mut heard: blood_ark_server_core.Heard) {
+    let round1: u64 = 0
+    let way1: u8 = 0
+    let x1: u8 = 0
+    let x2: u32 = 0
+    let x3: u32 = 0
+    let x4: u32 = 0
+    let v1 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
+    let v2 = this_outer_owning_world.authority_game_mode == 0u64
+    let v3 = this_outer_owning_world_authority_game_mode.actively_taming_dinos_count == 0i32
+    let v4 = this_outer_owning_world.authority_game_mode.wrapping_add(2528u64)
+    let v5 = this_outer_owning_world_authority_game_mode.actively_taming_dinos.get_cloned(0u64) ?? 0u64
+    if heard.on { heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+    if !v1 {
+        if heard.on { heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+        if this_outer_owning_world.authority_game_mode != 0u64 {
+            if heard.on { heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+            if heard.on { heard.call(">TArray<APrimalDinoCharacter *%2cTSizedDefaultAllocator<32%3e %3e::Find(${heard.thing(v4)},${"@stack65584;"})") }
+            round1 = 0u64
+            loop {
+                let v6 = round1 == this_outer_owning_world_authority_game_mode.actively_taming_dinos_count.to_i64().to_u64()
+                way1 = if v6 { 1u8 } else if (round1 != this_outer_owning_world_authority_game_mode.actively_taming_dinos_count.to_i64().to_u64()) && ((this_outer_owning_world_authority_game_mode.actively_taming_dinos.get_cloned(round1) ?? 0u64) == blood_ark_server_core.ark_place(1, 0)) { 2u8 } else { 0u8 }
+                if way1 != 0u8 { break }
+                round1 = round1.wrapping_add(1u64)
+            }
+            let v7 = (way1 == 1u8) || ((this_outer_owning_world_authority_game_mode.actively_taming_dinos_data.wrapping_add(((round1 & 0x1fffffffffffffffu64) << 3u64)).wrapping_sub(this_outer_owning_world_authority_game_mode.actively_taming_dinos_data) & 0x400000000u64) != 0u64)
+            if !v7 {
+                if heard.on { heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+                if heard.on { heard.call(">folded%5bTAutoPtr<FArchive%3e::TAutoPtr<FArchive%3e/+132%5d(${"@stack65560;"},${"@stack65576;"})") }
+                if heard.on { heard.call(">TArray<APrimalDinoCharacter *%2cTSizedDefaultAllocator<32%3e %3e::RemoveAll<<lambda_642f5935732812be575ce5b8939826bb%3e %3e(${heard.thing(v4)},${"@stack65560;"})") }
+                if this_outer_owning_world_authority_game_mode.actively_taming_dinos_count != 0i32 {
+                    if heard.on { heard.call(">folded%5b<lambda_020a77538a238fd919a292949d6ab76b%3e::operator%28%29/+12%5d(${"@stack65560;"},${heard.thing(this_outer_owning_world_authority_game_mode.actively_taming_dinos_data)})") }
+                    x1 = if (v5 == blood_ark_server_core.ark_place(1, 0)) { 0u8 } else { 1u8 }
+                    x2 = 0u32
+                    x3 = 0u32
+                    loop {
+                        let v8 = x1 == 0u8
+                        x4 = x2.wrapping_add(1u32)
+                        loop {
+                            let v9 = !(x4.to_i32() < this_outer_owning_world_authority_game_mode.actively_taming_dinos_count) || (x1 != (if ((this_outer_owning_world_authority_game_mode.actively_taming_dinos.get_cloned(x4.to_i32().to_i64().to_u64()) ?? 0u64) == blood_ark_server_core.ark_place(1, 0)) { 0u8 } else { 1u8 }))
+                            let v10 = this_outer_owning_world_authority_game_mode.actively_taming_dinos_data.wrapping_add(((x4.to_i32().to_i64().to_u64() & 0x1fffffffffffffffu64) << 3u64))
+                            if v9 {
+                                if x4.to_i32() < this_outer_owning_world_authority_game_mode.actively_taming_dinos_count {
+                                    if heard.on { heard.call(">folded%5b<lambda_020a77538a238fd919a292949d6ab76b%3e::operator%28%29/+12%5d(${"@stack65560;"},${heard.thing(v10)})") }
+                                }
+                            } else {
+                                if heard.on { heard.call(">folded%5b<lambda_020a77538a238fd919a292949d6ab76b%3e::operator%28%29/+12%5d(${"@stack65560;"},${heard.thing(v10)})") }
+                            }
+                            if v9 { break }
+                            x4 = x4.wrapping_add(1u32)
+                        }
+                        let v11 = x4.wrapping_sub(x2)
+                        let v12 = if v8 { x3 } else { x3.wrapping_add(v11) }
+                        if x1 != 0u8 {
+                            if x3 != x2 {
+                                if heard.on { heard.call(">MSVCR120%21memmove(${heard.thing(this_outer_owning_world_authority_game_mode.actively_taming_dinos_data.wrapping_add(((x3.to_i32().to_i64().to_u64() & 0x1fffffffffffffffu64) << 3u64)))},${heard.thing(this_outer_owning_world_authority_game_mode.actively_taming_dinos_data.wrapping_add(((x2.to_i32().to_i64().to_u64() & 0x1fffffffffffffffu64) << 3u64)))},${"${((v11.to_i32().to_i64().to_u64() & 0x1fffffffffffffffu64) << 3u64)}"})") }
+                                let mm_dst_1 = x3.to_i32().to_i64().to_u64()
+                                let mm_src_1 = x2.to_i32().to_i64().to_u64()
+                                let mm_n_1 = v11.to_i32().to_i64().to_u64()
+                                if mm_dst_1 <= mm_src_1 {
+                                    let mm_i_1 = 0u64
+                                    while mm_i_1 < mm_n_1 && mm_src_1 + mm_i_1 < this_outer_owning_world_authority_game_mode.actively_taming_dinos.len() && mm_dst_1 + mm_i_1 < this_outer_owning_world_authority_game_mode.actively_taming_dinos.len() {
+                                        this_outer_owning_world_authority_game_mode.actively_taming_dinos[mm_dst_1 + mm_i_1] = this_outer_owning_world_authority_game_mode.actively_taming_dinos[mm_src_1 + mm_i_1]
+                                        mm_i_1 += 1u64
+                                    }
+                                } else {
+                                    let mm_i_1 = mm_n_1
+                                    while mm_i_1 > 0u64 {
+                                        mm_i_1 -= 1u64
+                                        if mm_src_1 + mm_i_1 < this_outer_owning_world_authority_game_mode.actively_taming_dinos.len() && mm_dst_1 + mm_i_1 < this_outer_owning_world_authority_game_mode.actively_taming_dinos.len() {
+                                            this_outer_owning_world_authority_game_mode.actively_taming_dinos[mm_dst_1 + mm_i_1] = this_outer_owning_world_authority_game_mode.actively_taming_dinos[mm_src_1 + mm_i_1]
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if !(x4.to_i32() < this_outer_owning_world_authority_game_mode.actively_taming_dinos_count) { break }
+                        let next_x1 = if v8 { 1u8 } else { 0u8 }
+                        let next_x2 = x4
+                        let next_x3 = v12
+                        x1 = next_x1
+                        x2 = next_x2
+                        x3 = next_x3
+                    }
+                }
+            }
+        }
+    }
+    let v13 = (way1 == 1u8) || ((this_outer_owning_world_authority_game_mode.actively_taming_dinos_data.wrapping_add(((round1 & 0x1fffffffffffffffu64) << 3u64)).wrapping_sub(this_outer_owning_world_authority_game_mode.actively_taming_dinos_data) & 0x400000000u64) != 0u64)
+    let v14 = x1 == 0u8
+    let v15 = x4.wrapping_sub(x2)
+    let v16 = if v14 { x3 } else { x3.wrapping_add(v15) }
+    if !v1 {
+        if this_outer_owning_world.authority_game_mode != 0u64 {
+            if !v13 {
+                if v3 {
+                    this_outer_owning_world_authority_game_mode.actively_taming_dinos_count = 0i32
+                } else {
+                    if v14 {
+                        this_outer_owning_world_authority_game_mode.actively_taming_dinos_count = x3.to_i32()
+                    } else {
+                        this_outer_owning_world_authority_game_mode.actively_taming_dinos_count = x3.to_i32().wrapping_add(v15.to_i32())
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// @derived ShooterGameServer.exe APrimalDinoCharacter::ResetTakingOff
+pub fn blood_ark_server_core.APrimalDinoCharacter.reset_taking_off(mut this: blood_ark_server_core.APrimalDinoCharacter) {
+    this.b_taking_off = false
+}
+
+/// @derived ShooterGameServer.exe APrimalDinoCharacter::UpdateAttackTargets
+/// Holds where a `AController` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn blood_ark_server_core.APrimalDinoCharacter.update_attack_targets(this: blood_ark_server_core.APrimalDinoCharacter, mut heard: blood_ark_server_core.Heard) {
+    if this.controller != 0u64 {
+        if heard.on { heard.call(">AController::IsPlayerController(${heard.thing(this.controller)})") }
+    }
+}
+
+/// @derived ShooterGameServer.exe APrimalProjectileNetGun::StartDissolveFX
+pub fn blood_ark_server_core.APrimalProjectileNetGun.start_dissolve_fx(mut this: blood_ark_server_core.APrimalProjectileNetGun) {
+    this.b_start_dissolve_fx = true
+}
+
+/// @derived ShooterGameServer.exe APrimalStructurePortableLadder::PlaySetupAnimation
+pub fn blood_ark_server_core.APrimalStructurePortableLadder.play_setup_animation(this: blood_ark_server_core.APrimalStructurePortableLadder) {}
+
+/// @derived ShooterGameServer.exe APrimalStructureTurret::FinishWarning
+pub fn blood_ark_server_core.APrimalStructureTurret.finish_warning(mut this: blood_ark_server_core.APrimalStructureTurret) {
+    this.b_warned = true
+}
+
+/// @derived ShooterGameServer.exe APrimalWeaponBoomerang::UnHideArrow
+pub fn blood_ark_server_core.APrimalWeaponBoomerang.un_hide_arrow(this: blood_ark_server_core.APrimalWeaponBoomerang, this_my_pawn: blood_ark_server_core.AShooterCharacter, mut heard: blood_ark_server_core.Heard) {
+    if heard.on { heard.call(">APrimalWeaponBoomerang::IsValidBoomerangAirborn(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+    if (this.my_pawn == 0u64) || (this_my_pawn.last_fired_boomerang == 0u64) {
+        if heard.on { heard.call(">APrimalWeaponBow::UnHideArrow(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+        if heard.on { heard.call(">folded%5bAActor::GetNetMode/+68%5d()") }
+    }
+}
+
+/// @derived ShooterGameServer.exe APrimalWeaponBow::UnHideArrow
+pub fn blood_ark_server_core.APrimalWeaponBow.un_hide_arrow(this: blood_ark_server_core.APrimalWeaponBow, mut heard: blood_ark_server_core.Heard) {
+    if heard.on { heard.call(">folded%5bAActor::GetNetMode/+68%5d()") }
+}
+
+/// @derived ShooterGameServer.exe ASOTFNotification::Tick
+/// Holds where a `ASOTFNotification` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn blood_ark_server_core.ASOTFNotification.tick(this: blood_ark_server_core.ASOTFNotification, arg0: f32, this_outer: blood_ark_server_core.ULevel, mut heard: blood_ark_server_core.Heard) {
+    let v1 = ((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)
+    if heard.on { heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+    if ((this.object_flags & 0x10u32) != 0u32) || (v1 || (this_outer.owning_world == 0u64)) {
+        if heard.on { heard.call(">folded%5bAActor::GetNetMode/+68%5d()") }
+    } else {
+        if heard.on { heard.call(">UWorld::GetNetMode(${heard.thing((if ((this.object_flags & 0x10u32) != 0u32) { 0u64 } else { (if v1 { 0u64 } else { this_outer.owning_world }) }))})") }
+    }
+}
+
+/// @derived ShooterGameServer.exe AShooterCharacter::ClearSpawnAnim
+pub fn blood_ark_server_core.AShooterCharacter.clear_spawn_anim(mut this: blood_ark_server_core.AShooterCharacter) {
+    this.b_play_spawn_anim = false
+    this.b_play_first_spawn_anim = false
+}
+
+/// @derived ShooterGameServer.exe AShooterCharacter::PlayFootstep
+pub fn blood_ark_server_core.AShooterCharacter.play_footstep(this: blood_ark_server_core.AShooterCharacter, mut heard: blood_ark_server_core.Heard) {
+    if heard.on { heard.call(">folded%5bAActor::GetNetMode/+68%5d()") }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+}
+
+/// @derived ShooterGameServer.exe AShooterCharacter::UnlockHeadPosition
+pub fn blood_ark_server_core.AShooterCharacter.unlock_head_position(mut this: blood_ark_server_core.AShooterCharacter) {
+    this.b_normalize_head_position = false
+}
+
+/// @derived ShooterGameServer.exe AShooterPlayerController::FinalFlushLevelStreaming
+/// Holds where a `AShooterPlayerController` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn blood_ark_server_core.AShooterPlayerController.final_flush_level_streaming(this: blood_ark_server_core.AShooterPlayerController, mut this_outer_owning_world: blood_ark_server_core.UWorld, mut heard: blood_ark_server_core.Heard) {
+    if heard.on { heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+    if heard.on { heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+    if heard.on { heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+    this_outer_owning_world.b_block_all_on_next_level_streaming_process = true
+    this_outer_owning_world.force_block_load_timeout = (this_outer_owning_world.time_seconds + 3.0f64)
+}
+
+/// @derived ShooterGameServer.exe AShooterPlayerController::FlushPrimalStats
+/// Holds where a `AShooterPlayerController` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a read from the null page ends the program.
+/// Holds where its statics are taken as set up, as they are from the second call on.
+/// Holds where the allocator is initialized.
+/// Holds where the name table and collision profiles are initialized.
+pub fn blood_ark_server_core.AShooterPlayerController.flush_primal_stats(mut this: blood_ark_server_core.AShooterPlayerController, this_outer_owning_world: blood_ark_server_core.UWorld, mut heard: blood_ark_server_core.Heard) {
+    if heard.on { heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+    if heard.on { heard.call(">AShooterGameMode::FlushPrimalStats(${heard.thing(this_outer_owning_world.authority_game_mode)},${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+    this.b_is_primal_stats_timer_active = false
+}
+
+/// @derived ShooterGameServer.exe AShooterWeapon::ClearClientReload
+pub fn blood_ark_server_core.AShooterWeapon.clear_client_reload(mut this: blood_ark_server_core.AShooterWeapon) {
+    this.b_client_already_reloaded = false
+}
+
+/// @derived ShooterGameServer.exe AShooterWeapon::EndDoMeleeSwing
+pub fn blood_ark_server_core.AShooterWeapon.end_do_melee_swing(mut this: blood_ark_server_core.AShooterWeapon) {
+    this.b_do_melee_swing = false
+}
+
+/// @derived ShooterGameServer.exe AShooterWeapon_FlameThrower::EndFXDelay
+/// Holds where a `AShooterWeapon_FlameThrower` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UNetDriver` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where an actor speaks through the game's own net driver.
+/// Holds where it is of its own class, with no script's class below it.
+pub fn blood_ark_server_core.AShooterWeapon_FlameThrower.end_fx_delay(mut this: blood_ark_server_core.AShooterWeapon_FlameThrower, program: blood_ark_server_core.ArkProgram, this_outer: blood_ark_server_core.ULevel, this_outer_owning_world: blood_ark_server_core.UWorld, this_outer_owning_world_persistent_level: blood_ark_server_core.ULevel, mut heard: blood_ark_server_core.Heard) {
+    let v1 = this.current_state == 1u32
+    let v2 = ((this.object_flags & 0x10u32) != 0u32) || ((((this_outer.object_flags & 0x100u32) != 0u32) || ((this_outer.object_flags & 0x8000u32) != 0u32)) || (this_outer.owning_world == 0u64))
+    let v3 = program.g_allow_actor_script_execution_in_editor && !program.g_is_garbage_collecting
+    let v4 = if v2 { (((this.object_flags & 0x10u32) != 0u32) && !program.g_is_garbage_collecting) } else { (if (this_outer_owning_world.persistent_level == 0u64) { v3 } else { (if (this_outer_owning_world_persistent_level.actors_items_data_count == 0i32) { v3 } else { (if this_outer_owning_world.b_actors_initialized { !program.g_is_garbage_collecting } else { v3 }) }) }) }
+    let v5 = !program.g_allow_actor_script_execution_in_editor && (!v2 && (!((this.object_flags & 0x4000u32) != 0u32) && ((this.remote_role != 0u8) || this.b_force_allow_net_multicast)))
+    if heard.on { heard.call(">AShooterWeapon::IsFiring(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+    if v1 {
+        if heard.on { heard.call(">AShooterWeapon_FlameThrower::ServerBeginShootFX(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+        if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000082u64)})") }
+        if heard.on { heard.call(">UClass::FindFunctionByName(${heard.thing(blood_ark_server_core.ark_place(5, 39))},${heard.name(0x80000082u64)},${"~"})") }
+        if heard.on { heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_FlameThrower;,@stack65672;,nServerBeginShootFX;)") }
+        if heard.on { heard.call(">folded-low32(nServerBeginShootFX;)") }
+        if heard.on { heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_FlameThrower+56;)") }
+        if heard.on { heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AShooterWeapon_FlameThrower;,5)") }
+        if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::ServerBeginShootFX;"},${heard.thing(0u64)})") }
+        if heard.on { heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+        if !v2 {
+            if heard.on { heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+        }
+        if v4 {
+            if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::ServerBeginShootFX;"},${heard.thing(0u64)})") }
+            if !((this.object_flags & 0x4000u32) != 0u32) {
+                if heard.on { heard.call(">AActor::GetFunctionCallspace(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::ServerBeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)})") }
+                if !program.g_allow_actor_script_execution_in_editor {
+                    if heard.on { heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+                    if !v2 {
+                        if heard.on { heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(blood_ark_server_core.ark_place(1, 304))})") }
+                    }
+                }
+                if heard.on { heard.call(">FFrame::FFrame(${"@stack65896;"},${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::ServerBeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})") }
+                if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65800;)") }
+                if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65800;)") }
+                if heard.on { heard.call(">MSVCR120%21memcpy(@;,@;,0)") }
+                if heard.on { heard.call(">MSVCR120%21memset(@;,0,0)") }
+                if heard.on { heard.call(">UFunction::Invoke(${"@function AShooterWeapon_FlameThrower::ServerBeginShootFX;"},${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@stack65896;"},${"@no result;"})") }
+                if heard.on { heard.call(">AShooterWeapon_FlameThrower::execServerBeginShootFX(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@stack65896;"},${"@no result;"})") }
+                if heard.on { heard.call(">AShooterWeapon_FlameThrower::ServerBeginShootFX_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+                if heard.on { heard.call(">AShooterWeapon_FlameThrower::BeginShootFX(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+                if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000081u64)})") }
+                if heard.on { heard.call(">UClass::FindFunctionByName(${heard.thing(blood_ark_server_core.ark_place(5, 39))},${heard.name(0x80000081u64)},${"~"})") }
+                if heard.on { heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_FlameThrower;,@stack69560;,nBeginShootFX;)") }
+                if heard.on { heard.call(">folded-low32(nBeginShootFX;)") }
+                if heard.on { heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_FlameThrower+56;)") }
+                if heard.on { heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AShooterWeapon_FlameThrower;,9)") }
+                if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)})") }
+                if heard.on { heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+                if !v2 {
+                    if heard.on { heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+                }
+                if v4 {
+                    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)})") }
+                    if !((this.object_flags & 0x4000u32) != 0u32) {
+                        if heard.on { heard.call(">AActor::GetFunctionCallspace(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)})") }
+                        if !program.g_allow_actor_script_execution_in_editor {
+                            if heard.on { heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+                            if !v2 {
+                                if heard.on { heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(blood_ark_server_core.ark_place(1, 304))})") }
+                                if !((this.object_flags & 0x4000u32) != 0u32) {
+                                    if heard.on { heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(blood_ark_server_core.ark_place(1, 149))})") }
+                                }
+                            }
+                        }
+                        if v5 {
+                            if heard.on { heard.call(">AActor::CallRemoteFunction(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})") }
+                            if heard.on { heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+                        }
+                        if heard.on { heard.call(">FFrame::FFrame(${"@stack69784;"},${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})") }
+                        if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack69688;)") }
+                        if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack69688;)") }
+                        if heard.on { heard.call(">MSVCR120%21memcpy(@;,@;,0)") }
+                        if heard.on { heard.call(">MSVCR120%21memset(@;,0,0)") }
+                        if heard.on { heard.call(">UFunction::Invoke(${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@stack69784;"},${"@no result;"})") }
+                        if heard.on { heard.call(">AShooterWeapon_FlameThrower::execBeginShootFX(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@stack69784;"},${"@no result;"})") }
+                        if heard.on { heard.call(">AShooterWeapon_FlameThrower::BeginShootFX_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+                        if heard.on { heard.call(">folded%5bAActor::GetNetMode/+68%5d()") }
+                        if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+                        if heard.on { heard.call(">FFrame::~FFrame(@stack69784;)") }
+                        if heard.on { heard.call(">KERNEL32%21GetCurrentThreadId()") }
+                        if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack69688;)") }
+                    }
+                    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+                }
+                if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+                if heard.on { heard.call(">FFrame::~FFrame(@stack65896;)") }
+                if heard.on { heard.call(">KERNEL32%21GetCurrentThreadId()") }
+                if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65800;)") }
+            }
+            if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+        }
+        if heard.on { heard.call(">AShooterWeapon_FlameThrower::BeginShootFX(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+        if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000081u64)})") }
+        if heard.on { heard.call(">UClass::FindFunctionByName(${heard.thing(blood_ark_server_core.ark_place(5, 39))},${heard.name(0x80000081u64)},${"~"})") }
+        if heard.on { heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map AShooterWeapon_FlameThrower;,@stack65672;,nBeginShootFX;)") }
+        if heard.on { heard.call(">folded-low32(nBeginShootFX;)") }
+        if heard.on { heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map AShooterWeapon_FlameThrower+56;)") }
+        if heard.on { heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map AShooterWeapon_FlameThrower;,9)") }
+        if heard.on { heard.call(">AActor::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)})") }
+        if heard.on { heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+        if !v2 {
+            if heard.on { heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+        }
+        if v4 {
+            if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)})") }
+            if !((this.object_flags & 0x4000u32) != 0u32) {
+                if heard.on { heard.call(">AActor::GetFunctionCallspace(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)})") }
+                if !program.g_allow_actor_script_execution_in_editor {
+                    if heard.on { heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+                    if !v2 {
+                        if heard.on { heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(blood_ark_server_core.ark_place(1, 304))})") }
+                        if !((this.object_flags & 0x4000u32) != 0u32) {
+                            if heard.on { heard.call(">TEnumAsByte<enum ENetRole%3e::operator enum ENetRole(${heard.thing(blood_ark_server_core.ark_place(1, 149))})") }
+                        }
+                    }
+                }
+                if v5 {
+                    if heard.on { heard.call(">AActor::CallRemoteFunction(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})") }
+                    if heard.on { heard.call(">AActor::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+                }
+                if heard.on { heard.call(">FFrame::FFrame(${"@stack65896;"},${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(0u64)},${heard.thing(0u64)},${heard.thing(0u64)})") }
+                if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65800;)") }
+                if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65800;)") }
+                if heard.on { heard.call(">MSVCR120%21memcpy(@;,@;,0)") }
+                if heard.on { heard.call(">MSVCR120%21memset(@;,0,0)") }
+                if heard.on { heard.call(">UFunction::Invoke(${"@function AShooterWeapon_FlameThrower::BeginShootFX;"},${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@stack65896;"},${"@no result;"})") }
+                if heard.on { heard.call(">AShooterWeapon_FlameThrower::execBeginShootFX(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@stack65896;"},${"@no result;"})") }
+                if heard.on { heard.call(">AShooterWeapon_FlameThrower::BeginShootFX_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+                if heard.on { heard.call(">folded%5bAActor::GetNetMode/+68%5d()") }
+                if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+                if heard.on { heard.call(">FFrame::~FFrame(@stack65896;)") }
+                if heard.on { heard.call(">KERNEL32%21GetCurrentThreadId()") }
+                if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65800;)") }
+            }
+            if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+        }
+    }
+    this.b_allow_local_execution = ((this.current_state != 1u32) && this.b_allow_local_execution)
+    this.fx_delay_completed = (v1 || this.fx_delay_completed)
+}
+
+/// @derived ShooterGameServer.exe AShooterWeapon_Placer::RefreshLeftArmVisibility
+pub fn blood_ark_server_core.AShooterWeapon_Placer.refresh_left_arm_visibility(mut this: blood_ark_server_core.AShooterWeapon_Placer) {
+    this.b_hide_left_arm_fpv = (this.b_hide_left_arm_fpv_when_no_ammo && (this.b_waiting_for_placement || (this.current_ammo_in_clip == 0i32)))
+}
+
+/// @derived ShooterGameServer.exe AShooterWeapon_Placer::UnHideLeftArm
+pub fn blood_ark_server_core.AShooterWeapon_Placer.un_hide_left_arm(mut this: blood_ark_server_core.AShooterWeapon_Placer) {
+    this.b_hide_left_arm_fpv = false
+}
+
+/// @derived ShooterGameServer.exe UBTDecorator_BlueprintBase::ReceiveTick
+/// Holds where a `UBTDecorator_BlueprintBase` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where it is of its own class, with no script's class below it.
+pub fn blood_ark_server_core.UBTDecorator_BlueprintBase.receive_tick(this: blood_ark_server_core.UBTDecorator_BlueprintBase, arg0: u64, arg1: f32, mut heard: blood_ark_server_core.Heard) {
+    if heard.on { heard.call(">UClass::FindFunctionByName(${heard.thing(blood_ark_server_core.ark_place(5, 42))},${heard.name(0x80000008u64)},${"~"})") }
+    if heard.on { heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UBTDecorator_BlueprintBase;,@stack65576;,nReceiveTick;)") }
+    if heard.on { heard.call(">folded-low32(nReceiveTick;)") }
+    if heard.on { heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UBTDecorator_BlueprintBase+56;)") }
+    if heard.on { heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UBTDecorator_BlueprintBase;,0)") }
+    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@function UBTDecorator_BlueprintBase::ReceiveTick;"},${"@stack65560;{OwnerActor=${heard.thing(arg0)},DeltaSeconds=${heard.f32(arg1)}}"})") }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+}
+
+/// @derived ShooterGameServer.exe UBrainComponent::TickComponent
+/// Holds where a `IDelegateInstance` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where the allocator is initialized.
+pub fn blood_ark_server_core.UBrainComponent.tick_component(mut this: blood_ark_server_core.UBrainComponent, arg0: f32, arg1: u32, arg2: u64, mut heard: blood_ark_server_core.Heard) {
+    let was_messages_to_process_count = this.messages_to_process_count
+    let was_messages_to_process_room = this.messages_to_process_room
+    let round1: u64 = 0
+    let round2: u64 = 0
+    let v1 = 0i32 < was_messages_to_process_count
+    let v2 = was_messages_to_process_room == 0i32
+    let v3 = this.messages_to_process_data == 0u64
+    if v1 {
+        round1 = 0u64
+        loop {
+            let v4 = round1.to_u32().to_i32() == was_messages_to_process_count
+            if round1.to_u32().to_i32() != was_messages_to_process_count {
+                if 0i32 < this.message_observers_count {
+                    round2 = 0u64
+                    loop {
+                        if heard.on { heard.call(">FAIMessageObserver::OnMessage(${heard.thing(blood_ark_server_core.ark_row_u64(this.message_observers, round2))},${"@stack65592;"})") }
+                        if !(round2.to_u32().to_i32().wrapping_add(1i32) < this.message_observers_count) { break }
+                        round2 = round2.wrapping_add(1u64)
+                    }
+                }
+            }
+            if v4 { break }
+            round1 = round1.wrapping_add(1u64)
+        }
+        if was_messages_to_process_room < 0i32 {
+            if was_messages_to_process_room != 0i32 {
+                if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_server_core.ark_place(1, 240))},${"~"},${"${0i32}"},${"${24u64}"})") }
+                if this.messages_to_process_data != 0u64 {
+                    if heard.on { heard.call(">FMalloc::Realloc(${"@GMalloc;"},${heard.thing(this.messages_to_process_data)},${"${0u64}"},${"${0u32}"})") }
+                }
+            }
+        }
+    }
+    if v1 {
+        this.messages_to_process_count = 0i32
+        if was_messages_to_process_room < 0i32 {
+            this.messages_to_process_room = 0i32
+            if was_messages_to_process_room != 0i32 {
+                if this.messages_to_process_data != 0u64 {
+                    this.messages_to_process_data = 0u64
+                }
+            }
+        }
+    }
+}
+
+/// @derived ShooterGameServer.exe UChannel::Tick
+/// Holds where a `UChannel` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn blood_ark_server_core.UChannel.tick(this: blood_ark_server_core.UChannel, mut heard: blood_ark_server_core.Heard) {
+    if this.b_pending_dormancy {
+        if heard.on { heard.call(">UChannel::ReadyForDormancy(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${(if false { "T" } else { "F" })})") }
+    }
+}
+
+/// @derived ShooterGameServer.exe UChildConnection::Tick
+pub fn blood_ark_server_core.UChildConnection.tick(mut this: blood_ark_server_core.UChildConnection, this_parent: blood_ark_server_core.UNetConnection) {
+    this.state = this_parent.state
+}
+
+/// @derived ShooterGameServer.exe UE4Function_Private::TFunctionRefAsserter<void___cdecl(void)>::Call
+pub fn blood_ark_server_core.UE4Function_Private_TFunctionRefAsserter_void_cdecl_void.call(arg0: u64) {}
+
+/// @derived ShooterGameServer.exe UPawnAction_BlueprintBase::Tick
+/// Holds where a `UPawnAction_BlueprintBase` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where it is of its own class, with no script's class below it.
+pub fn blood_ark_server_core.UPawnAction_BlueprintBase.tick(this: blood_ark_server_core.UPawnAction_BlueprintBase, arg0: f32, this_owner_component: blood_ark_server_core.UPawnActionsComponent, mut heard: blood_ark_server_core.Heard) {
+    if heard.on { heard.call(">UClass::FindFunctionByName(${heard.thing(blood_ark_server_core.ark_place(5, 44))},${heard.name(0x80000088u64)},${"~"})") }
+    if heard.on { heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPawnAction_BlueprintBase;,@stack65576;,nActionTick;)") }
+    if heard.on { heard.call(">folded-low32(nActionTick;)") }
+    if heard.on { heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPawnAction_BlueprintBase+56;)") }
+    if heard.on { heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPawnAction_BlueprintBase;,0)") }
+    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@function UPawnAction_BlueprintBase::ActionTick;"},${"@stack65560;{ControlledPawn=${heard.thing((if (this.owner_component == 0u64) { 0u64 } else { this_owner_component.controlled_pawn }))},DeltaSeconds=${heard.f32(arg0)}}"})") }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+}
+
+/// @derived ShooterGameServer.exe UPrimalWorldBuffCustomImplement::Tick
+/// Holds where a `UPrimalWorldBuffCustomImplement` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where it is of its own class, with no script's class below it.
+pub fn blood_ark_server_core.UPrimalWorldBuffCustomImplement.tick(this: blood_ark_server_core.UPrimalWorldBuffCustomImplement, arg0: f32, mut heard: blood_ark_server_core.Heard) {
+    if heard.on { heard.call(">folded%5bUObject::FindFunction/UObject::FindFunctionChecked%5d(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.name(0x80000090u64)})") }
+    if heard.on { heard.call(">UClass::FindFunctionByName(${heard.thing(blood_ark_server_core.ark_place(5, 47))},${heard.name(0x80000090u64)},${"~"})") }
+    if heard.on { heard.call(">TSet<TPair<FName%2cUFunction *%3e%2cTDefaultMapKeyFuncs<FName%2cUFunction *%2c0%3e%2cFDefaultSetAllocator%3e::FindId(@map UPrimalWorldBuffCustomImplement;,@stack65624;,nTick;)") }
+    if heard.on { heard.call(">folded-low32(nTick;)") }
+    if heard.on { heard.call(">TSizedInlineAllocator<1%2c32%2cTSizedDefaultAllocator<32%3e %3e::ForElementType<FSetElementId%3e::GetInlineElements(@map UPrimalWorldBuffCustomImplement+56;)") }
+    if heard.on { heard.call(">folded%5bTArray<FKey%2cTSizedDefaultAllocator<32%3e %3e::DebugGet/+61%5d(@map UPrimalWorldBuffCustomImplement;,1)") }
+    if heard.on { heard.call(">UObject::ProcessEvent(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@function UPrimalWorldBuffCustomImplement::Tick;"},${"@stack65560;{DeltaSeconds=${heard.f32(arg0)}}"})") }
+    if !((this.object_flags & 0x4000u32) != 0u32) {
+        if heard.on { heard.call(">UObject::GetFunctionCallspace(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@function UPrimalWorldBuffCustomImplement::Tick;"},${"@stack65560;{DeltaSeconds=${heard.f32(arg0)}}"},${heard.thing(0u64)})") }
+        if heard.on { heard.call(">__chkstk(32)") }
+        if heard.on { heard.call(">FFrame::FFrame(${"@stack65800;"},${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@function UPrimalWorldBuffCustomImplement::Tick;"},${"@stack65840;"},${heard.thing(0u64)},${"@property UPrimalWorldBuffCustomImplement::Tick.DeltaSeconds;"})") }
+        if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::ForElementType<unsigned int%3e(@stack65704;)") }
+        if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForAnyElementType::ForAnyElementType(@stack65704;)") }
+        if heard.on { heard.call(">MSVCR120%21memcpy(@stack65840;,@stack65560;,4)") }
+        if heard.on { heard.call(">MSVCR120%21memset(@stack65836;,0,0)") }
+        if heard.on { heard.call(">UFunction::Invoke(${"@function UPrimalWorldBuffCustomImplement::Tick;"},${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@stack65800;"},${"@no result;"})") }
+        if heard.on { heard.call(">UPrimalWorldBuffCustomImplement::execTick(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${"@stack65800;"},${"@no result;"})") }
+        if heard.on { heard.call(">folded%5bUProperty::CopyCompleteValueFromScriptVM/UProperty::CopyCompleteValueToScriptVM%5d(${"@property UPrimalWorldBuffCustomImplement::Tick.DeltaSeconds;"},${"@stack69288;"},${"@stack65840;"})") }
+        if heard.on { heard.call(">MSVCR120%21memcpy(${"@stack69288;"},${"@stack65840;"},${"${4u64}"})") }
+        if heard.on { heard.call(">UPrimalWorldBuffCustomImplement::Tick_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.f32(arg0)})") }
+        if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+        if heard.on { heard.call(">FFrame::~FFrame(@stack65800;)") }
+        if heard.on { heard.call(">KERNEL32%21GetCurrentThreadId()") }
+        if heard.on { heard.call(">TSizedHeapAllocator<32%2cFMemory%3e::ForElementType<unsigned int%3e::~ForElementType<unsigned int%3e(@stack65704;)") }
+    }
+    if heard.on { heard.call(">__security_check_cookie(@symbol __security_cookie;)") }
+}
+
+/// @derived ShooterGameServer.exe URCONServer::Tick
+/// Holds where a `FSocket` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where the allocator is initialized.
+/// Holds where the clock reads the offline sample.
+pub fn blood_ark_server_core.URCONServer.tick(this: blood_ark_server_core.URCONServer, arg0: f32, arg1: u64) {}
+
+/// @derived ShooterGameServer.exe UShooterGameInstance::Tick
+pub fn blood_ark_server_core.UShooterGameInstance.tick(this: blood_ark_server_core.UShooterGameInstance, arg0: f32) -> bool {
+    true
+}
+
+/// @derived ShooterGameServer.exe UStructurePaintingComponent::TryPaintExtraPaintingComponent
+/// Holds where a `AActor` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UObject` is taken to be of that class itself: one of a class made from it may do something else.
+/// Holds where a `UStructurePaintingComponent` is taken to be of that class itself: one of a class made from it may do something else.
+pub fn blood_ark_server_core.UStructurePaintingComponent.try_paint_extra_painting_component(mut this: blood_ark_server_core.UStructurePaintingComponent, every_u_object: Map<u64, blood_ark_server_core.UObject>, this_cached_owner: blood_ark_server_core.AActor, this_cached_owner_outer: blood_ark_server_core.ULevel, this_outer: blood_ark_server_core.UObject, mut heard: blood_ark_server_core.Heard) {
+    let x1: u64 = 0
+    let v1 = this.world == 0u64
+    let v2 = this.outer == 0u64
+    let v3 = this.cached_owner == 0u64
+    let v4 = !this.b_has_cached_owner || v3
+    let v5 = (((this_cached_owner_outer.object_flags & 0x100u32) != 0u32) || ((this_cached_owner_outer.object_flags & 0x8000u32) != 0u32)) || (this_cached_owner_outer.owning_world == 0u64)
+    let v6 = v2 || ((this_outer.class == 0u64) || !heard.is_a(this_outer.class, "UWorld"))
+    if this.b_is_extra_dino_saddle_canvas {
+        if heard.on { heard.call(">UActorComponent::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+        if v1 {
+            if heard.on { heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+            if !this.b_has_cached_owner {
+                if this.outer != 0u64 {
+                    x1 = this.outer
+                    loop {
+                        let v7 = (every_u_object.lookup(x1) ?? blood_ark_server_core.UObject {}).outer
+                        if heard.on { heard.call(">UObject::IsActor(${heard.thing(x1)})") }
+                        if v7 == 0u64 { break }
+                        x1 = v7
+                    }
+                }
+            }
+            if v4 {
+                if heard.on { heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})") }
+            } else {
+                if (this_cached_owner.object_flags & 0x10u32) != 0u32 {
+                    if heard.on { heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})") }
+                } else {
+                    if heard.on { heard.call(">AActor::GetWorld(${heard.thing((if this.b_has_cached_owner { this.cached_owner } else { 0u64 }))})") }
+                    if v5 {
+                        if heard.on { heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})") }
+                    }
+                }
+            }
+        }
+        if !(v1 && (if v4 { v6 } else { (if ((this_cached_owner.object_flags & 0x10u32) != 0u32) { v6 } else { (v5 && v6) }) })) {
+            if heard.on { heard.call(">UActorComponent::GetWorld(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+            if v1 {
+                if heard.on { heard.call(">UActorComponent::GetOwner(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
+                if v3 {
+                    if heard.on { heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})") }
+                } else {
+                    if (this_cached_owner.object_flags & 0x10u32) != 0u32 {
+                        if heard.on { heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})") }
+                    } else {
+                        if heard.on { heard.call(">AActor::GetWorld(${heard.thing(this.cached_owner)})") }
+                        if v5 {
+                            if heard.on { heard.call(">Cast<UWorld%3e(${heard.thing(this.outer)})") }
+                        }
+                    }
+                }
+            }
+            if heard.on { heard.call(">folded%5bAActor::GetNetMode/+68%5d()") }
+        }
+    }
+    if this.b_is_extra_dino_saddle_canvas {
+        this.b_has_cached_owner = (v1 || this.b_has_cached_owner)
+    }
+}

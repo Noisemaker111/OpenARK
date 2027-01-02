@@ -195,8 +195,8 @@ pub fn ArkServer.in_net_range(srv: ArkServer, viewer: u64, x: f32, y: f32, z: f3
 /// @derived ShooterGameServer.pdb USphereComponent::CalcBounds
 pub fn stasis_extent(radius: f32, yaw: f32) -> Vec3 {
     let half_turn = yaw * std.f32.PI / 360.0f32
-    let sphere = blood_ark_server_functions.USphereComponent { sphere_radius: radius }
-    let xf = blood_ark_server_functions.FTransform {
+    let sphere = blood_ark_server_core.USphereComponent { sphere_radius: radius }
+    let xf = blood_ark_server_core.FTransform {
         rotation_x: 0.0f32,
         rotation_y: 0.0f32,
         rotation_z: std.f32.sin(half_turn),
@@ -205,8 +205,8 @@ pub fn stasis_extent(radius: f32, yaw: f32) -> Vec3 {
         scale3_d_y: 1.0f32,
         scale3_d_z: 1.0f32,
     }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    let bounds = sphere.calc_bounds(xf, mut heard)
+    let heard = blood_ark_server_core.Heard { on: false }
+    let bounds = blood_ark_server_settings_1.u_sphere_component__calc_bounds(sphere, xf, mut heard)
     Vec3.new(bounds.box_extent_x, bounds.box_extent_y, bounds.box_extent_z)
 }
 
@@ -235,10 +235,10 @@ pub fn past_any_bounds(from: Vec3, at: Vec3, widest: f32, half: f32) -> bool {
 priv fn bounds_in_box(from: Vec3, at: Vec3, extent: Vec3, range: f32, half: f32) -> bool {
     let d = at.sub(from)
     if std.f32.abs(d.x) > half + extent.x || std.f32.abs(d.y) > half + extent.y || std.f32.abs(d.z) > half + extent.z { return false }
-    let actor = blood_ark_server_functions.AActor { network_and_stasis_range_multiplier: range }
-    let program = blood_ark_server_functions.ArkProgram { gnpc_network_stasis_range_scale_player_count_end: 0i32 }
-    let heard = blood_ark_server_functions.Heard { on: false }
-    let eff = actor.get_net_stasis_and_range_multiplier(program, mut heard)
+    let actor = blood_ark_server_core.AActor { network_and_stasis_range_multiplier: range }
+    let program = blood_ark_server_core.ArkProgram { gnpc_network_stasis_range_scale_player_count_end: 0i32 }
+    let heard = blood_ark_server_core.Heard { on: false }
+    let eff = blood_ark_server_settings_0.a_actor__get_net_stasis_and_range_multiplier(actor, program, mut heard)
     let reach = half * eff
     eff <= 0.0f32 || d.len_sq() <= reach * reach
 }

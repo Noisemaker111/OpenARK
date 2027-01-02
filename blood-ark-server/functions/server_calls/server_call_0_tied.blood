@@ -1,0 +1,754 @@
+/// Made by `stock-answers/native_blood.py` from the machine code of ARK's own server: how the general comparer calls the functions of the part "server_call_0".
+/// Do not edit: change the reader and run it again.
+namespace blood_ark_server_calls
+
+pub fn server_call_0_tied_1(function: str, mut f: blood_ark_server_core.Frame) -> bool {
+    match function {
+        "AActor::ActorPlaySoundUnreliable_Implementation" => {
+            let this = blood_ark_server_core.AActor {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.bool(["arg1"])
+            let arg2 = f.name(["arg2"])
+            let arg3 = blood_ark_server_core.FVector {  }
+            blood_ark_server_core.AActor.actor_play_sound_unreliable_implementation(this, arg0, arg1, arg2, arg3, mut f.heard)
+            f.give("-")
+        }
+        "AActor::MulticastDrawDebugCapsuleWithExtents_Implementation" => {
+            let this = blood_ark_server_core.AActor {  }
+            let arg0 = blood_ark_server_core.FVector {  }
+            let arg1 = blood_ark_server_core.FVector {  }
+            let arg2 = f.f32(["arg2"])
+            let arg3 = blood_ark_server_core.FLinearColor {  }
+            let arg4 = f.f32(["arg4"])
+            let arg5 = f.bool(["arg5"])
+            let arg6 = f.bool(["arg6"])
+            blood_ark_server_core.AActor.multicast_draw_debug_capsule_with_extents_implementation(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6)
+            f.give("-")
+        }
+        "AActor::MulticastDrawDebugCapsule_Implementation" => {
+            let this = blood_ark_server_core.AActor {  }
+            let arg0 = blood_ark_server_core.FVector {  }
+            let arg1 = f.f32(["arg1"])
+            let arg2 = f.f32(["arg2"])
+            let arg3 = blood_ark_server_core.FRotator {  }
+            let arg4 = blood_ark_server_core.FLinearColor {  }
+            let arg5 = f.f32(["arg5"])
+            let arg6 = f.bool(["arg6"])
+            blood_ark_server_core.AActor.multicast_draw_debug_capsule_implementation(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6)
+            f.give("-")
+        }
+        "AActor::MulticastDrawDebugCoordinateSystem" => {
+            let this = blood_ark_server_core.AActor { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg0 = blood_ark_server_core.FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = blood_ark_server_core.FRotator { pitch: f.f32(["arg1.Pitch"]), yaw: f.f32(["arg1.Yaw"]), roll: f.f32(["arg1.Roll"]) }
+            let arg2 = f.f32(["arg2"])
+            let arg3 = f.f32(["arg3"])
+            let arg4 = f.f32(["arg4"])
+            let arg5 = f.bool(["arg5"])
+            let program = blood_ark_server_core.ArkProgram {}
+            let this_outer = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            blood_ark_server_core.AActor.multicast_draw_debug_coordinate_system(this, arg0, arg1, arg2, arg3, arg4, arg5, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
+        "AActor::MulticastDrawDebugLineTraceHitResult_Implementation" => {
+            let this = blood_ark_server_core.AActor {  }
+            let arg0 = blood_ark_server_core.FHitResult {  }
+            let arg1 = blood_ark_server_core.FVector {  }
+            let arg2 = blood_ark_server_core.FVector {  }
+            let arg3 = blood_ark_server_core.FLinearColor {  }
+            let arg4 = blood_ark_server_core.FLinearColor {  }
+            let arg5 = f.f32(["arg5"])
+            let arg6 = f.f32(["arg6"])
+            let arg7 = f.bool(["arg7"])
+            let arg8 = blood_ark_server_core.FLinearColor {  }
+            let arg9 = f.f32(["arg9"])
+            let arg10 = f.f32(["arg10"])
+            let arg11 = f.bool(["arg11"])
+            blood_ark_server_core.AActor.multicast_draw_debug_line_trace_hit_result_implementation(this, arg0, arg1, arg2, arg3, arg4, arg5, arg6, arg7, arg8, arg9, arg10, arg11)
+            f.give("-")
+        }
+        "AActor::MulticastDrawDebugSphere" => {
+            let this = blood_ark_server_core.AActor { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg0 = blood_ark_server_core.FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = f.f32(["arg1"])
+            let arg2 = f.number(["arg2"]).to_i32()
+            let arg3 = blood_ark_server_core.FLinearColor { r: f.f32(["arg3.R"]), g: f.f32(["arg3.G"]), b: f.f32(["arg3.B"]), a: f.f32(["arg3.A"]) }
+            let arg4 = f.f32(["arg4"])
+            let arg5 = f.bool(["arg5"])
+            let program = blood_ark_server_core.ArkProgram {}
+            let this_outer = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            blood_ark_server_core.AActor.multicast_draw_debug_sphere(this, arg0, arg1, arg2, arg3, arg4, arg5, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
+        "AHazardTrigger::ClientActivation" => {
+            let this = blood_ark_server_core.AHazardTrigger { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg0 = f.bool(["arg0"])
+            let program = blood_ark_server_core.ArkProgram {}
+            let this_outer = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            blood_ark_server_core.AHazardTrigger.client_activation(this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
+        "AMissionType::MultiMissionPhaseStarted_Implementation" => {
+            let this = blood_ark_server_core.AMissionType {  }
+            let arg0 = f.name(["arg0"])
+            let arg1 = f.name(["arg1"])
+            blood_ark_server_core.AMissionType.multi_mission_phase_started_implementation(this, arg0, arg1, mut f.heard)
+            f.give("-")
+        }
+        "AMissionType::SetMissionMusic" => {
+            let this = blood_ark_server_core.AMissionType { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), current_mission_music: f.thing(["this.CurrentMissionMusic"]) }
+            let arg0 = f.thing(["arg0"])
+            let program = blood_ark_server_core.ArkProgram {}
+            let this_outer = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            blood_ark_server_core.AMissionType.set_mission_music(mut this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.CurrentMissionMusic"], f.heard.thing(this.current_mission_music))
+            f.give("-")
+        }
+        "APlayerController::ClientMessage_Implementation" => {
+            let this = blood_ark_server_core.APlayerController {  }
+            let arg0 = blood_ark_server_core.FString {  }
+            let arg1 = f.name(["arg1"])
+            let arg2 = f.f32(["arg2"])
+            blood_ark_server_core.APlayerController.client_message_implementation(this, arg0, arg1, arg2)
+            f.give("-")
+        }
+        "APlayerController::ClientNetGUIDActorDeletion_Implementation" => {
+            let this = blood_ark_server_core.APlayerController {  }
+            let arg0 = blood_ark_server_core.FNetworkGUID {  }
+            let this_outer_owning_world_net_driver_server_connection = blood_ark_server_core.UNetConnection { package_map: f.thing(["this.Outer.OwningWorld.NetDriver.ServerConnection.PackageMap"]) }
+            blood_ark_server_core.APlayerController.client_net_guid_actor_deletion_implementation(this, arg0, this_outer_owning_world_net_driver_server_connection, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientNotifyReconnected_Implementation" => {
+            let this = blood_ark_server_core.APlayerController {  }
+            let arg0 = f.thing(["arg0"])
+            blood_ark_server_core.APlayerController.client_notify_reconnected_implementation(this, arg0)
+            f.give("-")
+        }
+        "APlayerController::ClientNotifyRespawned_Implementation" => {
+            let this = blood_ark_server_core.APlayerController {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.bool(["arg1"])
+            blood_ark_server_core.APlayerController.client_notify_respawned_implementation(this, arg0, arg1)
+            f.give("-")
+        }
+        "APlayerController::ClientProcessNetExecCommandBP_Implementation" => {
+            let this = blood_ark_server_core.APlayerController {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.name(["arg1"])
+            let arg2 = blood_ark_server_core.FBPNetExecParams { int_param1: f.number(["arg2.IntParam1"]).to_i32(), int_param2: f.number(["arg2.IntParam2"]).to_i32(), int_param3: f.number(["arg2.IntParam3"]).to_i32(), float_param1: f.f32(["arg2.FloatParam1"]), float_param2: f.f32(["arg2.FloatParam2"]), float_param3: f.f32(["arg2.FloatParam3"]), obj_param1: f.thing(["arg2.ObjParam1"]), obj_param2: f.thing(["arg2.ObjParam2"]), obj_param3: f.thing(["arg2.ObjParam3"]), string_param1_data: f.thing(["arg2.StringParam1#data"]), string_param1_count: f.number(["arg2.StringParam1#num"]).to_i32() }
+            let arg0_at = blood_ark_server_core.AActor { object_flags: f.number(["arg0*.ObjectFlags"]).to_u32() }
+            let arg0_at_outer = blood_ark_server_core.ULevel { object_flags: f.number(["arg0*.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["arg0*.Outer.OwningWorld"]) }
+            let arg0_at_outer_owning_world = blood_ark_server_core.UWorld { persistent_level: f.thing(["arg0*.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["arg0*.Outer.OwningWorld.bActorsInitialized"]) }
+            let arg0_at_outer_owning_world_persistent_level = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["arg0*.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let program = blood_ark_server_core.ArkProgram {}
+            blood_ark_server_core.APlayerController.client_process_net_exec_command_bp_implementation(this, arg0, arg1, arg2, arg0_at, arg0_at_outer, arg0_at_outer_owning_world, arg0_at_outer_owning_world_persistent_level, program, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientProcessNetExecCommand_Implementation" => {
+            let this = blood_ark_server_core.APlayerController {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.name(["arg1"])
+            let arg2 = blood_ark_server_core.FNetExecParams {  }
+            blood_ark_server_core.APlayerController.client_process_net_exec_command_implementation(this, arg0, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientProcessSimpleNetExecCommandUnreliableBP_Implementation" => {
+            let this = blood_ark_server_core.APlayerController {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.name(["arg1"])
+            let arg0_at = blood_ark_server_core.AActor { object_flags: f.number(["arg0*.ObjectFlags"]).to_u32() }
+            let arg0_at_outer = blood_ark_server_core.ULevel { object_flags: f.number(["arg0*.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["arg0*.Outer.OwningWorld"]) }
+            let arg0_at_outer_owning_world = blood_ark_server_core.UWorld { persistent_level: f.thing(["arg0*.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["arg0*.Outer.OwningWorld.bActorsInitialized"]) }
+            let arg0_at_outer_owning_world_persistent_level = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["arg0*.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let program = blood_ark_server_core.ArkProgram {}
+            blood_ark_server_core.APlayerController.client_process_simple_net_exec_command_unreliable_bp_implementation(this, arg0, arg1, arg0_at, arg0_at_outer, arg0_at_outer_owning_world, arg0_at_outer_owning_world_persistent_level, program, mut f.heard)
+            f.give("-")
+        }
+        "APlayerController::ClientRepObjRef_Implementation" => {
+            let this = blood_ark_server_core.APlayerController {  }
+            let arg0 = f.thing(["arg0"])
+            blood_ark_server_core.APlayerController.client_rep_obj_ref_implementation(this, arg0)
+            f.give("-")
+        }
+        "APlayerController::ClientSetCameraFade_Implementation" => {
+            let this = blood_ark_server_core.APlayerController { player_camera_manager: f.thing(["this.PlayerCameraManager"]) }
+            let arg0 = f.bool(["arg0"])
+            let arg1 = blood_ark_server_core.FColor { b: f.number(["arg1.B"]).to_u8(), g: f.number(["arg1.G"]).to_u8(), r: f.number(["arg1.R"]).to_u8(), a: f.number(["arg1.A"]).to_u8() }
+            let arg2 = blood_ark_server_core.FVector2D { x: f.f32(["arg2.X"]), y: f.f32(["arg2.Y"]) }
+            let arg3 = f.f32(["arg3"])
+            let arg4 = f.bool(["arg4"])
+            let this_player_camera_manager = blood_ark_server_core.APlayerCameraManager { fade_color_b: f.number(["this.PlayerCameraManager.FadeColor.B"]).to_u8(), fade_color_g: f.number(["this.PlayerCameraManager.FadeColor.G"]).to_u8(), fade_color_r: f.number(["this.PlayerCameraManager.FadeColor.R"]).to_u8(), fade_color_a: f.number(["this.PlayerCameraManager.FadeColor.A"]).to_u8(), fade_amount: f.f32(["this.PlayerCameraManager.FadeAmount"]), fade_alpha_x: f.f32(["this.PlayerCameraManager.FadeAlpha.X"]), fade_alpha_y: f.f32(["this.PlayerCameraManager.FadeAlpha.Y"]), fade_time: f.f32(["this.PlayerCameraManager.FadeTime"]), fade_time_remaining: f.f32(["this.PlayerCameraManager.FadeTimeRemaining"]), b_enable_fading: f.bool(["this.PlayerCameraManager.bEnableFading"]), b_fade_audio: f.bool(["this.PlayerCameraManager.bFadeAudio"]) }
+            blood_ark_server_core.APlayerController.client_set_camera_fade_implementation(this, arg0, arg1, arg2, arg3, arg4, mut this_player_camera_manager)
+            f.put(["this.PlayerCameraManager.FadeColor.B"], "${this_player_camera_manager.fade_color_b}")
+            f.put(["this.PlayerCameraManager.FadeColor.G"], "${this_player_camera_manager.fade_color_g}")
+            f.put(["this.PlayerCameraManager.FadeColor.R"], "${this_player_camera_manager.fade_color_r}")
+            f.put(["this.PlayerCameraManager.FadeColor.A"], "${this_player_camera_manager.fade_color_a}")
+            f.put(["this.PlayerCameraManager.FadeAmount"], f.heard.f32(this_player_camera_manager.fade_amount))
+            f.put(["this.PlayerCameraManager.FadeAlpha.X"], f.heard.f32(this_player_camera_manager.fade_alpha_x))
+            f.put(["this.PlayerCameraManager.FadeAlpha.Y"], f.heard.f32(this_player_camera_manager.fade_alpha_y))
+            f.put(["this.PlayerCameraManager.FadeTime"], f.heard.f32(this_player_camera_manager.fade_time))
+            f.put(["this.PlayerCameraManager.FadeTimeRemaining"], f.heard.f32(this_player_camera_manager.fade_time_remaining))
+            f.put(["this.PlayerCameraManager.bEnableFading"], if this_player_camera_manager.b_enable_fading { "T" } else { "F" })
+            f.put(["this.PlayerCameraManager.bFadeAudio"], if this_player_camera_manager.b_fade_audio { "T" } else { "F" })
+            f.put(["this.PlayerCameraManager.FadeColor.AlignmentDummy"], "${(this_player_camera_manager.fade_color_b.to_u32() | (this_player_camera_manager.fade_color_g.to_u32() << 8u32) | (this_player_camera_manager.fade_color_r.to_u32() << 16u32) | (this_player_camera_manager.fade_color_a.to_u32() << 24u32))}")
+            f.give("-")
+        }
+        "APrimalBuff::Multi_SyncBuffLifetime_Implementation" => {
+            let this = blood_ark_server_core.APrimalBuff { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), b_deactivated: f.bool(["this.bDeactivated"]), deactivate_after_time: f.f32(["this.DeactivateAfterTime"]) }
+            let arg0 = f.f32(["arg0"])
+            let program = blood_ark_server_core.ArkProgram {}
+            let this_outer = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            blood_ark_server_core.APrimalBuff.multi_sync_buff_lifetime_implementation(mut this, arg0, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.DeactivateAfterTime"], f.heard.f32(this.deactivate_after_time))
+            f.give("-")
+        }
+        "APrimalBuff::NetResetBuffStart" => {
+            let this = blood_ark_server_core.APrimalBuff { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), b_deactivated: f.bool(["this.bDeactivated"]), buff_start_time: f.f64(["this.BuffStartTime"]) }
+            let program = blood_ark_server_core.ArkProgram {}
+            let this_outer = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), game_state: f.thing(["this.Outer.OwningWorld.GameState"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_game_state = blood_ark_server_core.AShooterGameState { class: f.thing(["this.Outer.OwningWorld.GameState.Class"]), network_time: f.f64(["this.Outer.OwningWorld.GameState.NetworkTime"]) }
+            let this_outer_owning_world_persistent_level = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            blood_ark_server_core.APrimalBuff.net_reset_buff_start(mut this, program, this_outer, this_outer_owning_world, this_outer_owning_world_game_state, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.BuffStartTime"], f.heard.f64(this.buff_start_time))
+            f.give("-")
+        }
+        "APrimalBuff_MissionData::ClientSpawnEmitter_Implementation" => {
+            let this = blood_ark_server_core.APrimalBuff_MissionData {  }
+            let arg0 = blood_ark_server_core.TSubclassOf_APrimalEmitterSpawnable {  }
+            let arg1 = blood_ark_server_core.FTransform {  }
+            let arg2 = f.f32(["arg2"])
+            blood_ark_server_core.APrimalBuff_MissionData.client_spawn_emitter_implementation(this, arg0, arg1, arg2, mut f.heard)
+            f.give("-")
+        }
+        "APrimalCharacter::ClientFailedPoop_Implementation" => {
+            let this = blood_ark_server_core.APrimalCharacter { controller: f.thing(["this.Controller"]) }
+            blood_ark_server_core.APrimalCharacter.client_failed_poop_implementation(this, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::AddedImprintingQuality_Implementation" => {
+            let this = blood_ark_server_core.APrimalDinoCharacter {  }
+            let arg0 = f.f32(["arg0"])
+            blood_ark_server_core.APrimalDinoCharacter.added_imprinting_quality_implementation(this, arg0, mut f.heard)
+            f.give("-")
+        }
+        "APrimalDinoCharacter::NetUpdateDinoNameStrings_Implementation" => {
+            let row1: Vec<u16> = []
+            for i in 0..f.count("this.TamerString") {
+                row1.push(f.number(["this.TamerString.$i"]).to_u16())
+            }
+            let row2: Vec<u16> = []
+            for i in 0..f.count("this.TamedName") {
+                row2.push(f.number(["this.TamedName.$i"]).to_u16())
+            }
+            let this = blood_ark_server_core.APrimalDinoCharacter { tamer_string: row1, tamer_string_data: f.thing(["this.TamerString#data"]), tamer_string_count: f.number(["this.TamerString#num"]).to_i32(), tamer_string_room: f.number(["this.TamerString#max"]).to_i32(), tamed_name: row2, tamed_name_data: f.thing(["this.TamedName#data"]), tamed_name_count: f.number(["this.TamedName#num"]).to_i32(), tamed_name_room: f.number(["this.TamedName#max"]).to_i32() }
+            let row3: Vec<u16> = []
+            for i in 0..f.count("arg0") {
+                row3.push(f.number(["arg0.$i"]).to_u16())
+            }
+            let arg0 = blood_ark_server_core.FString { items: row3, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            let row4: Vec<u16> = []
+            for i in 0..f.count("arg1") {
+                row4.push(f.number(["arg1.$i"]).to_u16())
+            }
+            let arg1 = blood_ark_server_core.FString { items_: row4, data: f.thing(["arg1#data"]), count: f.number(["arg1#num"]).to_i32() }
+            blood_ark_server_core.APrimalDinoCharacter.net_update_dino_name_strings_implementation(mut this, arg0, arg1, mut f.heard)
+            f.grow_list("this.TamerString", this.tamer_string.len())
+            for i in 0..this.tamer_string.len() {
+                f.put(["this.TamerString.$i"], "${this.tamer_string[i]}")
+            }
+            f.grow_list("this.TamedName", this.tamed_name.len())
+            for i in 0..this.tamed_name.len() {
+                f.put(["this.TamedName.$i"], "${this.tamed_name[i]}")
+            }
+            f.put(["this.TamerString#data"], f.heard.thing(this.tamer_string_data))
+            f.put(["this.TamerString#num"], "${this.tamer_string_count}")
+            f.put(["this.TamerString#max"], "${this.tamer_string_room}")
+            f.put(["this.TamedName#data"], f.heard.thing(this.tamed_name_data))
+            f.put(["this.TamedName#num"], "${this.tamed_name_count}")
+            f.put(["this.TamedName#max"], "${this.tamed_name_room}")
+            f.give("-")
+        }
+        "APrimalDinoCharacter::NetUpdateDinoOwnerData_Implementation" => {
+            let row1: Vec<u16> = []
+            for i in 0..f.count("this.OwningPlayerName") {
+                row1.push(f.number(["this.OwningPlayerName.$i"]).to_u16())
+            }
+            let this = blood_ark_server_core.APrimalDinoCharacter { owning_player_id: f.number(["this.OwningPlayerID"]).to_i32(), owning_player_name: row1, owning_player_name_data: f.thing(["this.OwningPlayerName#data"]), owning_player_name_count: f.number(["this.OwningPlayerName#num"]).to_i32(), owning_player_name_room: f.number(["this.OwningPlayerName#max"]).to_i32() }
+            let row2: Vec<u16> = []
+            for i in 0..f.count("arg0") {
+                row2.push(f.number(["arg0.$i"]).to_u16())
+            }
+            let arg0 = blood_ark_server_core.FString { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            let arg1 = f.number(["arg1"]).to_i32()
+            blood_ark_server_core.APrimalDinoCharacter.net_update_dino_owner_data_implementation(mut this, arg0, arg1, mut f.heard)
+            f.grow_list("this.OwningPlayerName", this.owning_player_name.len())
+            for i in 0..this.owning_player_name.len() {
+                f.put(["this.OwningPlayerName.$i"], "${this.owning_player_name[i]}")
+            }
+            f.put(["this.OwningPlayerID"], "${this.owning_player_id}")
+            f.put(["this.OwningPlayerName#data"], f.heard.thing(this.owning_player_name_data))
+            f.put(["this.OwningPlayerName#num"], "${this.owning_player_name_count}")
+            f.put(["this.OwningPlayerName#max"], "${this.owning_player_name_room}")
+            f.give("-")
+        }
+        "APrimalDinoCharacter::UpdateTribeGroupRanks_Implementation" => {
+            let this = blood_ark_server_core.APrimalDinoCharacter { tribe_group_pet_ordering_rank: f.number(["this.TribeGroupPetOrderingRank"]).to_u8(), tribe_group_pet_riding_rank: f.number(["this.TribeGroupPetRidingRank"]).to_u8() }
+            let arg0 = f.number(["arg0"]).to_u8()
+            let arg1 = f.number(["arg1"]).to_u8()
+            blood_ark_server_core.APrimalDinoCharacter.update_tribe_group_ranks_implementation(mut this, arg0, arg1)
+            f.put(["this.TribeGroupPetOrderingRank"], "${this.tribe_group_pet_ordering_rank}")
+            f.put(["this.TribeGroupPetRidingRank"], "${this.tribe_group_pet_riding_rank}")
+            f.give("-")
+        }
+        "APrimalShip::Multicast_ChangeLightColor_Implementation" => {
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.LightMaterials") {
+                row1.push(f.thing(["this.LightMaterials.$i"]))
+            }
+            let this = blood_ark_server_core.APrimalShip { light_materials: row1, light_materials_count: f.number(["this.LightMaterials#num"]).to_i32() }
+            let arg0 = blood_ark_server_core.FColor { b: f.number(["arg0.B"]).to_u8(), g: f.number(["arg0.G"]).to_u8(), r: f.number(["arg0.R"]).to_u8(), a: f.number(["arg0.A"]).to_u8() }
+            let this_light_materials_each_at: Vec<blood_ark_server_core.UMaterialInstanceDynamic> = []
+            for i in 0..f.count("this.LightMaterials") {
+                let row2: Vec<blood_ark_server_core.FVectorParameterValue> = []
+                for i2 in 0..f.count("this.LightMaterials.$i*.VectorParameterValues") {
+                    row2.push(blood_ark_server_core.FVectorParameterValue { parameter_name: f.name(["this.LightMaterials.$i*.VectorParameterValues.$i2.ParameterName"]) })
+                }
+                this_light_materials_each_at.push(blood_ark_server_core.UMaterialInstanceDynamic { vector_parameter_values: row2, vector_parameter_values_data: f.thing(["this.LightMaterials.$i*.VectorParameterValues#data"]), vector_parameter_values_count: f.number(["this.LightMaterials.$i*.VectorParameterValues#num"]).to_i32(), vector_parameter_values_room: f.number(["this.LightMaterials.$i*.VectorParameterValues#max"]).to_i32() })
+            }
+            blood_ark_server_core.APrimalShip.multicast_change_light_color_implementation(this, arg0, mut this_light_materials_each_at, mut f.heard)
+            for i in 0..this_light_materials_each_at.len() {
+                f.put(["this.LightMaterials.$i*.VectorParameterValues#num"], "${this_light_materials_each_at[i].vector_parameter_values_count}")
+            }
+            for i in 0..this_light_materials_each_at.len() {
+                f.put(["this.LightMaterials.$i*.VectorParameterValues#max"], "${this_light_materials_each_at[i].vector_parameter_values_room}")
+            }
+            for i in 0..this_light_materials_each_at.len() {
+                f.put(["this.LightMaterials.$i*.VectorParameterValues#data"], f.heard.thing(this_light_materials_each_at[i].vector_parameter_values_data))
+            }
+            f.give("-")
+        }
+        "APrimalStructure::NetResetClientReceivedStructuersPlacedOnFloors_Implementation" => {
+            let this = blood_ark_server_core.APrimalStructure { b_client_received_structures_placed_on_floor: f.bool(["this.bClientReceivedStructuresPlacedOnFloor"]) }
+            blood_ark_server_core.APrimalStructure.net_reset_client_received_structuers_placed_on_floors_implementation(mut this)
+            f.put(["this.bClientReceivedStructuresPlacedOnFloor"], if this.b_client_received_structures_placed_on_floor { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalStructure::NetSetIgnoreDestructionEffects_Implementation" => {
+            let this = blood_ark_server_core.APrimalStructure { b_ignore_destruction_effects: f.bool(["this.bIgnoreDestructionEffects"]) }
+            let arg0 = f.bool(["arg0"])
+            blood_ark_server_core.APrimalStructure.net_set_ignore_destruction_effects_implementation(mut this, arg0)
+            f.put(["this.bIgnoreDestructionEffects"], if this.b_ignore_destruction_effects { "T" } else { "F" })
+            f.give("-")
+        }
+        "APrimalStructureItemContainer::UpdateTribeGroupInventoryRank_Implementation" => {
+            let this = blood_ark_server_core.APrimalStructureItemContainer { my_inventory_component: f.thing(["this.MyInventoryComponent"]) }
+            let arg0 = f.number(["arg0"]).to_u8()
+            let this_my_inventory_component = blood_ark_server_core.UPrimalInventoryComponent { tribe_group_inventory_rank: f.number(["this.MyInventoryComponent.TribeGroupInventoryRank"]).to_u8() }
+            blood_ark_server_core.APrimalStructureItemContainer.update_tribe_group_inventory_rank_implementation(this, arg0, mut this_my_inventory_component)
+            f.put(["this.MyInventoryComponent.TribeGroupInventoryRank"], "${this_my_inventory_component.tribe_group_inventory_rank}")
+            f.give("-")
+        }
+        "AShooterCharacter::ClientNotifyTribeRequest_Implementation" => {
+            let row1: Vec<u16> = []
+            for i in 0..f.count("this.LastRequestedTribeName") {
+                row1.push(f.number(["this.LastRequestedTribeName.$i"]).to_u16())
+            }
+            let this = blood_ark_server_core.AShooterCharacter { controller: f.thing(["this.Controller"]), last_requested_tribe_time: f.f64(["this.LastRequestedTribeTime"]), last_requested_tribe_name: row1, last_requested_tribe_name_data: f.thing(["this.LastRequestedTribeName#data"]), last_requested_tribe_name_count: f.number(["this.LastRequestedTribeName#num"]).to_i32(), last_requested_tribe_name_room: f.number(["this.LastRequestedTribeName#max"]).to_i32(), last_requested_tribe_player_character_object_index: f.number(["this.LastRequestedTribePlayerCharacter.ObjectIndex"]).to_i32(), last_requested_tribe_player_character_object_serial_number: f.number(["this.LastRequestedTribePlayerCharacter.ObjectSerialNumber"]).to_i32() }
+            let row2: Vec<u16> = []
+            for i in 0..f.count("arg0") {
+                row2.push(f.number(["arg0.$i"]).to_u16())
+            }
+            let arg0 = blood_ark_server_core.FString { items: row2, data: f.thing(["arg0#data"]), count: f.number(["arg0#num"]).to_i32() }
+            let arg1 = f.thing(["arg1"])
+            let every_fu_object_item: Map<u64, blood_ark_server_core.FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), blood_ark_server_core.FUObjectItem { serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let arg1_at = blood_ark_server_core.AShooterCharacter { internal_index: f.number(["arg1*.InternalIndex"]).to_i32() }
+            let program = blood_ark_server_core.ArkProgram {}
+            let this_outer_owning_world = blood_ark_server_core.UWorld { time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]) }
+            blood_ark_server_core.AShooterCharacter.client_notify_tribe_request_implementation(mut this, arg0, arg1, mut every_fu_object_item, arg1_at, mut program, this_outer_owning_world, mut f.heard)
+            f.grow_list("this.LastRequestedTribeName", this.last_requested_tribe_name.len())
+            for i in 0..this.last_requested_tribe_name.len() {
+                f.put(["this.LastRequestedTribeName.$i"], "${this.last_requested_tribe_name[i]}")
+            }
+            f.put(["this.LastRequestedTribeTime"], f.heard.f64(this.last_requested_tribe_time))
+            f.put(["this.LastRequestedTribeName#data"], f.heard.thing(this.last_requested_tribe_name_data))
+            f.put(["this.LastRequestedTribeName#num"], "${this.last_requested_tribe_name_count}")
+            f.put(["this.LastRequestedTribeName#max"], "${this.last_requested_tribe_name_room}")
+            f.put(["this.LastRequestedTribePlayerCharacter.ObjectIndex"], "${this.last_requested_tribe_player_character_object_index}")
+            f.put(["this.LastRequestedTribePlayerCharacter.ObjectSerialNumber"], "${this.last_requested_tribe_player_character_object_serial_number}")
+            for who in f.holders() {
+                if every_fu_object_item.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.SerialNumber"], "${left.serial_number}")
+                }
+            }
+            f.give("-")
+        }
+        "AShooterCharacter::ClientSetExpectedBase_Implementation" => {
+            let this = blood_ark_server_core.AShooterCharacter { expected_base_id: f.number(["this.ExpectedBaseID"]).to_u32(), last_expected_base_time: f.f64(["this.LastExpectedBaseTime"]) }
+            let arg0 = f.number(["arg0"]).to_u32()
+            let this_outer_owning_world = blood_ark_server_core.UWorld { time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]) }
+            blood_ark_server_core.AShooterCharacter.client_set_expected_base_implementation(mut this, arg0, this_outer_owning_world, mut f.heard)
+            f.put(["this.ExpectedBaseID"], "${this.expected_base_id}")
+            f.put(["this.LastExpectedBaseTime"], f.heard.f64(this.last_expected_base_time))
+            f.give("-")
+        }
+        "AShooterGameState::NetUpdateOfflinePvPExpiringTeams_Implementation" => {
+            let row1: Vec<i32> = []
+            for i in 0..f.count("this.PreventOfflinePvPExpiringTeams") {
+                row1.push(f.number(["this.PreventOfflinePvPExpiringTeams.$i"]).to_i32())
+            }
+            let row2: Vec<f64> = []
+            for i in 0..f.count("this.PreventOfflinePvPExpiringTimes") {
+                row2.push(f.f64(["this.PreventOfflinePvPExpiringTimes.$i"]))
+            }
+            let this = blood_ark_server_core.AShooterGameState { role: f.number(["this.Role"]).to_u8(), prevent_offline_pv_p_expiring_teams: row1, prevent_offline_pv_p_expiring_teams_data: f.thing(["this.PreventOfflinePvPExpiringTeams#data"]), prevent_offline_pv_p_expiring_teams_count: f.number(["this.PreventOfflinePvPExpiringTeams#num"]).to_i32(), prevent_offline_pv_p_expiring_teams_room: f.number(["this.PreventOfflinePvPExpiringTeams#max"]).to_i32(), prevent_offline_pv_p_expiring_times: row2, prevent_offline_pv_p_expiring_times_data: f.thing(["this.PreventOfflinePvPExpiringTimes#data"]), prevent_offline_pv_p_expiring_times_count: f.number(["this.PreventOfflinePvPExpiringTimes#num"]).to_i32(), prevent_offline_pv_p_expiring_times_room: f.number(["this.PreventOfflinePvPExpiringTimes#max"]).to_i32() }
+            let row3: Vec<i32> = []
+            for i in 0..f.count("arg0") {
+                row3.push(f.number(["arg0.$i"]).to_i32())
+            }
+            let arg0 = blood_ark_server_core.TArray_int_TSizedDefaultAllocator_32 { items: row3, count: f.number(["arg0#num"]).to_i32() }
+            let row4: Vec<f64> = []
+            for i in 0..f.count("arg1") {
+                row4.push(f.f64(["arg1.$i"]))
+            }
+            let arg1 = blood_ark_server_core.TArray_double_TSizedDefaultAllocator_32 { items: row4, count: f.number(["arg1#num"]).to_i32() }
+            blood_ark_server_core.AShooterGameState.net_update_offline_pv_p_expiring_teams_implementation(mut this, arg0, arg1, mut f.heard)
+            f.grow_list("this.PreventOfflinePvPExpiringTeams", this.prevent_offline_pv_p_expiring_teams.len())
+            for i in 0..this.prevent_offline_pv_p_expiring_teams.len() {
+                f.put(["this.PreventOfflinePvPExpiringTeams.$i"], "${this.prevent_offline_pv_p_expiring_teams[i]}")
+            }
+            f.grow_list("this.PreventOfflinePvPExpiringTimes", this.prevent_offline_pv_p_expiring_times.len())
+            for i in 0..this.prevent_offline_pv_p_expiring_times.len() {
+                f.put(["this.PreventOfflinePvPExpiringTimes.$i"], f.heard.f64(this.prevent_offline_pv_p_expiring_times[i]))
+            }
+            f.put(["this.PreventOfflinePvPExpiringTeams#data"], f.heard.thing(this.prevent_offline_pv_p_expiring_teams_data))
+            f.put(["this.PreventOfflinePvPExpiringTeams#num"], "${this.prevent_offline_pv_p_expiring_teams_count}")
+            f.put(["this.PreventOfflinePvPExpiringTeams#max"], "${this.prevent_offline_pv_p_expiring_teams_room}")
+            f.put(["this.PreventOfflinePvPExpiringTimes#data"], f.heard.thing(this.prevent_offline_pv_p_expiring_times_data))
+            f.put(["this.PreventOfflinePvPExpiringTimes#num"], "${this.prevent_offline_pv_p_expiring_times_count}")
+            f.put(["this.PreventOfflinePvPExpiringTimes#max"], "${this.prevent_offline_pv_p_expiring_times_room}")
+            f.give("-")
+        }
+        "AShooterGameState::NetUpdateOfflinePvPLiveTeams_Implementation" => {
+            let row1: Vec<i32> = []
+            for i in 0..f.count("this.PreventOfflinePvPLiveTeams") {
+                row1.push(f.number(["this.PreventOfflinePvPLiveTeams.$i"]).to_i32())
+            }
+            let this = blood_ark_server_core.AShooterGameState { role: f.number(["this.Role"]).to_u8(), prevent_offline_pv_p_live_teams: row1, prevent_offline_pv_p_live_teams_data: f.thing(["this.PreventOfflinePvPLiveTeams#data"]), prevent_offline_pv_p_live_teams_count: f.number(["this.PreventOfflinePvPLiveTeams#num"]).to_i32(), prevent_offline_pv_p_live_teams_room: f.number(["this.PreventOfflinePvPLiveTeams#max"]).to_i32() }
+            let row2: Vec<i32> = []
+            for i in 0..f.count("arg0") {
+                row2.push(f.number(["arg0.$i"]).to_i32())
+            }
+            let arg0 = blood_ark_server_core.TArray_int_TSizedDefaultAllocator_32 { items: row2, count: f.number(["arg0#num"]).to_i32() }
+            blood_ark_server_core.AShooterGameState.net_update_offline_pv_p_live_teams_implementation(mut this, arg0, mut f.heard)
+            f.grow_list("this.PreventOfflinePvPLiveTeams", this.prevent_offline_pv_p_live_teams.len())
+            for i in 0..this.prevent_offline_pv_p_live_teams.len() {
+                f.put(["this.PreventOfflinePvPLiveTeams.$i"], "${this.prevent_offline_pv_p_live_teams[i]}")
+            }
+            f.put(["this.PreventOfflinePvPLiveTeams#data"], f.heard.thing(this.prevent_offline_pv_p_live_teams_data))
+            f.put(["this.PreventOfflinePvPLiveTeams#num"], "${this.prevent_offline_pv_p_live_teams_count}")
+            f.put(["this.PreventOfflinePvPLiveTeams#max"], "${this.prevent_offline_pv_p_live_teams_room}")
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientAddFloatingDamageText" => {
+            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]) }
+            let arg0 = blood_ark_server_core.FVector_NetQuantize { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = f.number(["arg1"]).to_i32()
+            let arg2 = f.number(["arg2"]).to_i32()
+            let program = blood_ark_server_core.ArkProgram {}
+            let this_net_connection = blood_ark_server_core.UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let this_net_connection_driver = blood_ark_server_core.UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let this_outer = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), game_state: f.thing(["this.Outer.OwningWorld.GameState"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_player = blood_ark_server_core.UPlayer { class: f.thing(["this.Player.Class"]) }
+            blood_ark_server_core.AShooterPlayerController.client_add_floating_damage_text(this, arg0, arg1, arg2, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_player, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientDrawUndermeshSphere" => {
+            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]) }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let program = blood_ark_server_core.ArkProgram {}
+            let this_net_connection = blood_ark_server_core.UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let this_net_connection_driver = blood_ark_server_core.UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let this_outer = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_player = blood_ark_server_core.UPlayer { class: f.thing(["this.Player.Class"]) }
+            blood_ark_server_core.AShooterPlayerController.client_draw_undermesh_sphere(this, arg0, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_player, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientNotifyAdmin_Implementation" => {
+            let this = blood_ark_server_core.AShooterPlayerController { b_is_admin: f.bool(["this.bIsAdmin"]) }
+            blood_ark_server_core.AShooterPlayerController.client_notify_admin_implementation(mut this)
+            f.put(["this.bIsAdmin"], if this.b_is_admin { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientNotifyPaintFinished" => {
+            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]), b_server_is_painting: f.bool(["this.bServerIsPainting"]), b_server_painting_success: f.bool(["this.bServerPaintingSuccess"]) }
+            let arg0 = f.bool(["arg0"])
+            let program = blood_ark_server_core.ArkProgram {}
+            let this_net_connection = blood_ark_server_core.UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let this_net_connection_driver = blood_ark_server_core.UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let this_outer = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_player = blood_ark_server_core.UPlayer { class: f.thing(["this.Player.Class"]) }
+            blood_ark_server_core.AShooterPlayerController.client_notify_paint_finished(mut this, arg0, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_player, mut f.heard)
+            f.put(["this.bServerIsPainting"], if this.b_server_is_painting { "T" } else { "F" })
+            f.put(["this.bServerPaintingSuccess"], if this.b_server_painting_success { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientNotifyTorpidityIncrease" => {
+            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), my_hud: f.thing(["this.MyHUD"]), net_connection: f.thing(["this.NetConnection"]) }
+            let program = blood_ark_server_core.ArkProgram {}
+            let this_my_hud = blood_ark_server_core.AShooterHUD { last_torpidity_increase_time: f.f64(["this.MyHUD.LastTorpidityIncreaseTime"]) }
+            let this_net_connection = blood_ark_server_core.UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let this_net_connection_driver = blood_ark_server_core.UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let this_outer = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_player = blood_ark_server_core.UPlayer { class: f.thing(["this.Player.Class"]) }
+            blood_ark_server_core.AShooterPlayerController.client_notify_torpidity_increase(this, program, mut this_my_hud, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_player, mut f.heard)
+            f.put(["this.MyHUD.LastTorpidityIncreaseTime"], f.heard.f64(this_my_hud.last_torpidity_increase_time))
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientProcessItemNetExecCommandBP_Implementation" => {
+            let this = blood_ark_server_core.AShooterPlayerController {  }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = blood_ark_server_core.FItemNetID { item_id1: f.number(["arg1.ItemID1"]).to_u32(), item_id2: f.number(["arg1.ItemID2"]).to_u32() }
+            let arg2 = f.bool(["arg2"])
+            let arg3 = f.name(["arg3"])
+            let arg4 = blood_ark_server_core.FBPNetExecParams { int_param1: f.number(["arg4.IntParam1"]).to_i32(), int_param2: f.number(["arg4.IntParam2"]).to_i32(), int_param3: f.number(["arg4.IntParam3"]).to_i32(), float_param1: f.f32(["arg4.FloatParam1"]), float_param2: f.f32(["arg4.FloatParam2"]), float_param3: f.f32(["arg4.FloatParam3"]), obj_param1: f.thing(["arg4.ObjParam1"]), obj_param2: f.thing(["arg4.ObjParam2"]), obj_param3: f.thing(["arg4.ObjParam3"]), string_param1_data: f.thing(["arg4.StringParam1#data"]), string_param1_count: f.number(["arg4.StringParam1#num"]).to_i32() }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("arg0*.InventoryItems") {
+                row1.push(f.thing(["arg0*.InventoryItems.$i"]))
+            }
+            let row2: Vec<u64> = []
+            for i in 0..f.count("arg0*.EquippedItems") {
+                row2.push(f.thing(["arg0*.EquippedItems.$i"]))
+            }
+            let arg0_at = blood_ark_server_core.UPrimalInventoryComponent { inventory_items: row1, inventory_items_count: f.number(["arg0*.InventoryItems#num"]).to_i32(), equipped_items: row2, equipped_items_count: f.number(["arg0*.EquippedItems#num"]).to_i32() }
+            let arg0_at_equipped_items_each_at: Vec<blood_ark_server_core.UPrimalItem> = []
+            for i in 0..f.count("arg0*.EquippedItems") {
+                arg0_at_equipped_items_each_at.push(blood_ark_server_core.UPrimalItem { item_id_item_id1: f.number(["arg0*.EquippedItems.$i*.ItemID.ItemID1"]).to_u32(), item_id_item_id2: f.number(["arg0*.EquippedItems.$i*.ItemID.ItemID2"]).to_u32() })
+            }
+            let arg0_at_inventory_items_each_at: Vec<blood_ark_server_core.UPrimalItem> = []
+            for i in 0..f.count("arg0*.InventoryItems") {
+                arg0_at_inventory_items_each_at.push(blood_ark_server_core.UPrimalItem { item_id_item_id1: f.number(["arg0*.InventoryItems.$i*.ItemID.ItemID1"]).to_u32(), item_id_item_id2: f.number(["arg0*.InventoryItems.$i*.ItemID.ItemID2"]).to_u32() })
+            }
+            let program = blood_ark_server_core.ArkProgram {}
+            blood_ark_server_core.AShooterPlayerController.client_process_item_net_exec_command_bp_implementation(this, arg0, arg1, arg2, arg3, arg4, arg0_at, arg0_at_equipped_items_each_at, arg0_at_inventory_items_each_at, program, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientSetPersonalDinoTameCount" => {
+            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]), personal_dino_tame_count: f.number(["this.PersonalDinoTameCount"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let program = blood_ark_server_core.ArkProgram {}
+            let this_net_connection = blood_ark_server_core.UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let this_net_connection_driver = blood_ark_server_core.UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let this_outer = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_player = blood_ark_server_core.UPlayer { class: f.thing(["this.Player.Class"]) }
+            blood_ark_server_core.AShooterPlayerController.client_set_personal_dino_tame_count(mut this, arg0, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_player, mut f.heard)
+            f.put(["this.PersonalDinoTameCount"], "${this.personal_dino_tame_count}")
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientStopLocalSound" => {
+            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), pawn: f.thing(["this.Pawn"]), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]) }
+            let arg0 = f.thing(["arg0"])
+            let program = blood_ark_server_core.ArkProgram { g_engine: f.thing(["program.GEngine"]) }
+            let program_g_engine = blood_ark_server_core.UEngine { audio_device: f.thing(["program.GEngine.AudioDevice"]) }
+            let this_net_connection = blood_ark_server_core.UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let this_net_connection_driver = blood_ark_server_core.UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let this_outer = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("this.Pawn.OwnedComponents") {
+                row1.push(f.thing(["this.Pawn.OwnedComponents.$i"]))
+            }
+            let this_pawn = blood_ark_server_core.APawn { owned_components: row1, owned_components_count: f.number(["this.Pawn.OwnedComponents#num"]).to_i32() }
+            let this_pawn_owned_components_each_at: Vec<blood_ark_server_core.UAudioComponent> = []
+            for i in 0..f.count("this.Pawn.OwnedComponents") {
+                this_pawn_owned_components_each_at.push(blood_ark_server_core.UAudioComponent { class: f.thing(["this.Pawn.OwnedComponents.$i*.Class"]), b_is_active: f.bool(["this.Pawn.OwnedComponents.$i*.bIsActive"]), sound: f.thing(["this.Pawn.OwnedComponents.$i*.Sound"]) })
+            }
+            let this_player = blood_ark_server_core.UPlayer { class: f.thing(["this.Player.Class"]) }
+            blood_ark_server_core.AShooterPlayerController.client_stop_local_sound(this, arg0, program, program_g_engine, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_pawn, this_pawn_owned_components_each_at, this_player, mut f.heard)
+            f.give("-")
+        }
+        "AShooterPlayerController::ClientUpdateItemWeaponClipAmmo" => {
+            let this = blood_ark_server_core.AShooterPlayerController { object_flags: f.number(["this.ObjectFlags"]).to_u32(), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), player: f.thing(["this.Player"]), net_connection: f.thing(["this.NetConnection"]) }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = blood_ark_server_core.FItemNetID { item_id1: f.number(["arg1.ItemID1"]).to_u32(), item_id2: f.number(["arg1.ItemID2"]).to_u32() }
+            let arg2 = f.number(["arg2"]).to_i32()
+            let every_u_primal_item: Map<u64, blood_ark_server_core.UPrimalItem> = Map.new()
+            for who in f.holders() {
+                every_u_primal_item.insert(f.holder(who), blood_ark_server_core.UPrimalItem { weapon_clip_ammo: f.number(["$who.WeaponClipAmmo"]).to_u32(), upload_earliest_valid_time: f.f64(["$who.UploadEarliestValidTime"]) })
+            }
+            let row1: Vec<u64> = []
+            for i in 0..f.count("arg0*.InventoryItems") {
+                row1.push(f.thing(["arg0*.InventoryItems.$i"]))
+            }
+            let row2: Vec<u64> = []
+            for i in 0..f.count("arg0*.EquippedItems") {
+                row2.push(f.thing(["arg0*.EquippedItems.$i"]))
+            }
+            let arg0_at = blood_ark_server_core.UPrimalInventoryComponent { inventory_items: row1, inventory_items_count: f.number(["arg0*.InventoryItems#num"]).to_i32(), equipped_items: row2, equipped_items_count: f.number(["arg0*.EquippedItems#num"]).to_i32() }
+            let arg0_at_equipped_items_each_at: Vec<blood_ark_server_core.UPrimalItem> = []
+            for i in 0..f.count("arg0*.EquippedItems") {
+                arg0_at_equipped_items_each_at.push(blood_ark_server_core.UPrimalItem { item_id_item_id1: f.number(["arg0*.EquippedItems.$i*.ItemID.ItemID1"]).to_u32(), item_id_item_id2: f.number(["arg0*.EquippedItems.$i*.ItemID.ItemID2"]).to_u32() })
+            }
+            let arg0_at_inventory_items_each_at: Vec<blood_ark_server_core.UPrimalItem> = []
+            for i in 0..f.count("arg0*.InventoryItems") {
+                arg0_at_inventory_items_each_at.push(blood_ark_server_core.UPrimalItem { item_id_item_id1: f.number(["arg0*.InventoryItems.$i*.ItemID.ItemID1"]).to_u32(), item_id_item_id2: f.number(["arg0*.InventoryItems.$i*.ItemID.ItemID2"]).to_u32() })
+            }
+            let program = blood_ark_server_core.ArkProgram {}
+            let this_net_connection = blood_ark_server_core.UNetConnection { driver: f.thing(["this.NetConnection.Driver"]) }
+            let this_net_connection_driver = blood_ark_server_core.UNetDriver { world: f.thing(["this.NetConnection.Driver.World"]) }
+            let this_outer = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            let this_player = blood_ark_server_core.UPlayer { class: f.thing(["this.Player.Class"]) }
+            blood_ark_server_core.AShooterPlayerController.client_update_item_weapon_clip_ammo(this, arg0, arg1, arg2, mut every_u_primal_item, arg0_at, arg0_at_equipped_items_each_at, arg0_at_inventory_items_each_at, program, this_net_connection, this_net_connection_driver, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, this_player, mut f.heard)
+            for who in f.holders() {
+                if every_u_primal_item.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.WeaponClipAmmo"], "${left.weapon_clip_ammo}")
+                }
+            }
+            for who in f.holders() {
+                if every_u_primal_item.lookup(f.holder(who)) is .Some(left) {
+                    f.put(["$who.UploadEarliestValidTime"], f.heard.f64(left.upload_earliest_valid_time))
+                }
+            }
+            f.give("-")
+        }
+        "AShooterPlayerState::BroadcastDeath" => {
+            let this = blood_ark_server_core.AShooterPlayerState { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg0 = f.thing(["arg0"])
+            let arg1 = f.thing(["arg1"])
+            let arg2 = f.thing(["arg2"])
+            let every_a_player_controller: Map<u64, blood_ark_server_core.APlayerController> = Map.new()
+            for who in f.holders() {
+                every_a_player_controller.insert(f.holder(who), blood_ark_server_core.APlayerController { object_flags: f.number(["$who.ObjectFlags"]).to_u32(), class: f.thing(["$who.Class"]) })
+            }
+            let every_a_shooter_player_controller: Map<u64, blood_ark_server_core.AShooterPlayerController> = Map.new()
+            for who in f.holders() {
+                every_a_shooter_player_controller.insert(f.holder(who), blood_ark_server_core.AShooterPlayerController { player: f.thing(["$who.Player"]) })
+            }
+            let every_fu_object_item: Map<u64, blood_ark_server_core.FUObjectItem> = Map.new()
+            for who in f.holders() {
+                every_fu_object_item.insert(f.holder(who), blood_ark_server_core.FUObjectItem { object: f.thing(["$who.Object"]), serial_number: f.number(["$who.SerialNumber"]).to_i32() })
+            }
+            let program = blood_ark_server_core.ArkProgram {}
+            let this_outer = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let row1: Vec<blood_ark_server_core.TAutoWeakObjectPtr_APlayerController> = []
+            for i in 0..f.count("this.Outer.OwningWorld.PlayerControllerList") {
+                row1.push(blood_ark_server_core.TAutoWeakObjectPtr_APlayerController { object_index: f.number(["this.Outer.OwningWorld.PlayerControllerList.$i.ObjectIndex"]).to_i32(), object_serial_number: f.number(["this.Outer.OwningWorld.PlayerControllerList.$i.ObjectSerialNumber"]).to_i32() })
+            }
+            let this_outer_owning_world = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), player_controller_list: row1, player_controller_list_data: f.thing(["this.Outer.OwningWorld.PlayerControllerList#data"]), player_controller_list_count: f.number(["this.Outer.OwningWorld.PlayerControllerList#num"]).to_i32(), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            blood_ark_server_core.AShooterPlayerState.broadcast_death(this, arg0, arg1, arg2, every_a_player_controller, every_a_shooter_player_controller, every_fu_object_item, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}
+
+pub fn server_call_0_tied_2(function: str, mut f: blood_ark_server_core.Frame) -> bool {
+    match function {
+        "AShooterWeapon::ClientSetClipAmmo_Implementation" => {
+            let this = blood_ark_server_core.AShooterWeapon { associated_primal_item: f.thing(["this.AssociatedPrimalItem"]), current_ammo_in_clip: f.number(["this.CurrentAmmoInClip"]).to_i32() }
+            let arg0 = f.number(["arg0"]).to_i32()
+            let arg1 = f.bool(["arg1"])
+            let this_associated_primal_item = blood_ark_server_core.UPrimalItem { weapon_clip_ammo: f.number(["this.AssociatedPrimalItem.WeaponClipAmmo"]).to_u32(), upload_earliest_valid_time: f.f64(["this.AssociatedPrimalItem.UploadEarliestValidTime"]) }
+            let this_outer_owning_world = blood_ark_server_core.UWorld { time_seconds: f.f64(["this.Outer.OwningWorld.TimeSeconds"]) }
+            blood_ark_server_core.AShooterWeapon.client_set_clip_ammo_implementation(mut this, arg0, arg1, mut this_associated_primal_item, this_outer_owning_world, mut f.heard)
+            f.put(["this.CurrentAmmoInClip"], "${this.current_ammo_in_clip}")
+            f.put(["this.AssociatedPrimalItem.WeaponClipAmmo"], "${this_associated_primal_item.weapon_clip_ammo}")
+            f.put(["this.AssociatedPrimalItem.UploadEarliestValidTime"], f.heard.f64(this_associated_primal_item.upload_earliest_valid_time))
+            f.give("-")
+        }
+        "AShooterWeapon::ClientSpawnMeleeEffects" => {
+            let this = blood_ark_server_core.AShooterWeapon { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8() }
+            let arg0 = blood_ark_server_core.FVector { x: f.f32(["arg0.X"]), y: f.f32(["arg0.Y"]), z: f.f32(["arg0.Z"]) }
+            let arg1 = blood_ark_server_core.FVector { x: f.f32(["arg1.X"]), y: f.f32(["arg1.Y"]), z: f.f32(["arg1.Z"]) }
+            let program = blood_ark_server_core.ArkProgram {}
+            let this_outer = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            blood_ark_server_core.AShooterWeapon.client_spawn_melee_effects(this, arg0, arg1, program, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon::ClientSpawnMeleeEffects_Implementation" => {
+            let this = blood_ark_server_core.AShooterWeapon {  }
+            let arg0 = blood_ark_server_core.FVector {  }
+            let arg1 = blood_ark_server_core.FVector {  }
+            blood_ark_server_core.AShooterWeapon.client_spawn_melee_effects_implementation(this, arg0, arg1)
+            f.give("-")
+        }
+        "AShooterWeapon::ClientStopSimulatingWeaponFire" => {
+            let this = blood_ark_server_core.AShooterWeapon { object_flags: f.number(["this.ObjectFlags"]).to_u32(), b_force_allow_net_multicast: f.bool(["this.bForceAllowNetMulticast"]), remote_role: f.number(["this.RemoteRole"]).to_u8(), role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]), b_client_looping_simulate_weapon_fire: f.bool(["this.bClientLoopingSimulateWeaponFire"]), b_fired_first_burst_shot: f.bool(["this.bFiredFirstBurstShot"]) }
+            let program = blood_ark_server_core.ArkProgram {}
+            let this_my_pawn = blood_ark_server_core.AShooterCharacter { controller: f.thing(["this.MyPawn.Controller"]) }
+            let this_my_pawn_controller = blood_ark_server_core.AController { remote_role: f.number(["this.MyPawn.Controller.RemoteRole"]).to_u8(), role: f.number(["this.MyPawn.Controller.Role"]).to_u8() }
+            let this_outer = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            blood_ark_server_core.AShooterWeapon.client_stop_simulating_weapon_fire(mut this, program, this_my_pawn, this_my_pawn_controller, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.put(["this.bClientLoopingSimulateWeaponFire"], if this.b_client_looping_simulate_weapon_fire { "T" } else { "F" })
+            f.put(["this.bFiredFirstBurstShot"], if this.b_fired_first_burst_shot { "T" } else { "F" })
+            f.give("-")
+        }
+        "AShooterWeapon_Activated::ClientHandleActivation_Implementation" => {
+            let this = blood_ark_server_core.AShooterWeapon_Activated { object_flags: f.number(["this.ObjectFlags"]).to_u32(), role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]), b_is_activated: f.bool(["this.bIsActivated"]) }
+            let arg0 = f.bool(["arg0"])
+            let program = blood_ark_server_core.ArkProgram {}
+            let this_my_pawn = blood_ark_server_core.AShooterCharacter { controller: f.thing(["this.MyPawn.Controller"]) }
+            let this_my_pawn_controller = blood_ark_server_core.AController { remote_role: f.number(["this.MyPawn.Controller.RemoteRole"]).to_u8(), role: f.number(["this.MyPawn.Controller.Role"]).to_u8() }
+            let this_outer = blood_ark_server_core.ULevel { object_flags: f.number(["this.Outer.ObjectFlags"]).to_u32(), owning_world: f.thing(["this.Outer.OwningWorld"]) }
+            let this_outer_owning_world = blood_ark_server_core.UWorld { persistent_level: f.thing(["this.Outer.OwningWorld.PersistentLevel"]), b_actors_initialized: f.bool(["this.Outer.OwningWorld.bActorsInitialized"]) }
+            let this_outer_owning_world_persistent_level = blood_ark_server_core.ULevel { actors_items_data_count: f.number(["this.Outer.OwningWorld.PersistentLevel.Actors.Items.Data#num"]).to_i32() }
+            blood_ark_server_core.AShooterWeapon_Activated.client_handle_activation_implementation(this, arg0, program, this_my_pawn, this_my_pawn_controller, this_outer, this_outer_owning_world, this_outer_owning_world_persistent_level, mut f.heard)
+            f.give("-")
+        }
+        "AShooterWeapon_ChainSaw::ClientSimulateChangeFireAnim_Implementation" => {
+            let this = blood_ark_server_core.AShooterWeapon_ChainSaw { role: f.number(["this.Role"]).to_u8(), my_pawn: f.thing(["this.MyPawn"]) }
+            let this_my_pawn = blood_ark_server_core.AShooterCharacter { controller: f.thing(["this.MyPawn.Controller"]) }
+            let this_my_pawn_controller = blood_ark_server_core.AController { remote_role: f.number(["this.MyPawn.Controller.RemoteRole"]).to_u8(), role: f.number(["this.MyPawn.Controller.Role"]).to_u8() }
+            blood_ark_server_core.AShooterWeapon_ChainSaw.client_simulate_change_fire_anim_implementation(this, this_my_pawn, this_my_pawn_controller, mut f.heard)
+            f.give("-")
+        }
+        "ATestBeaconClient::ClientPing_Implementation" => {
+            let this = blood_ark_server_core.ATestBeaconClient {  }
+            blood_ark_server_core.ATestBeaconClient.client_ping_implementation(this)
+            f.give("-")
+        }
+        "UPrimalInventoryComponent::SetNextItemConsumptionID_Implementation" => {
+            let this = blood_ark_server_core.UPrimalInventoryComponent { next_item_consumption_id_item_id1: f.number(["this.NextItemConsumptionID.ItemID1"]).to_u32(), next_item_consumption_id_item_id2: f.number(["this.NextItemConsumptionID.ItemID2"]).to_u32() }
+            let arg0 = blood_ark_server_core.FItemNetID { item_id1: f.number(["arg0.ItemID1"]).to_u32(), item_id2: f.number(["arg0.ItemID2"]).to_u32() }
+            blood_ark_server_core.UPrimalInventoryComponent.set_next_item_consumption_id_implementation(mut this, arg0)
+            f.put(["this.NextItemConsumptionID.ItemID1"], "${this.next_item_consumption_id_item_id1}")
+            f.put(["this.NextItemConsumptionID.ItemID2"], "${this.next_item_consumption_id_item_id2}")
+            f.give("-")
+        }
+        _ => return false
+    }
+    true
+}

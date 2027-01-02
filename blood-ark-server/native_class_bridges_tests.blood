@@ -74,8 +74,8 @@ test "server bridges actor character dino movement status roundtrip" {
     let inv = bridge_to_inventory_component(srv.inventories[idx], idx)
     let st_live = bridge_to_status_component(srv, idx)
     let ch_live = bridge_to_primal_character(srv, idx)
-    let heard = blood_ark_server_functions.Heard { on: false }
-    st_live.update_inventory_weight(1u64, ch_live, mut inv, mut heard)
+    let heard = blood_ark_server_core.Heard { on: false }
+    blood_ark_server_settings_0.u_primal_character_status_component__update_inventory_weight(st_live, 1u64, ch_live, mut inv, mut heard)
     bridge_apply_inventory_component(mut srv.inventories[idx], inv)
     assert(srv.inventories[idx].max_weight == 500.0f32)
 }
@@ -130,15 +130,15 @@ test "server bridges mission remaining time on live state" {
     let srv = ArkServer.new("BridgeMission", "TheIsland", 17777u16, move actors)
     let level = bridge_to_level(srv)
     let world = bridge_to_world(srv)
-    let gs = blood_ark_server_functions.AShooterGameState {
+    let gs = blood_ark_server_core.AShooterGameState {
         class: blood_ark_server_functions.ark_place(5u64, 11i64),
         network_time: 12.5,
         b_prevent_offline_pv_p: false,
         player_array_count: 1i32,
     }
     let mission = bridge_to_mission_type(0.0, 60.0f32)
-    let heard = blood_ark_server_functions.Heard { on: false }
-    let rem = mission.get_remaining_time(level, world, gs, mut heard)
+    let heard = blood_ark_server_core.Heard { on: false }
+    let rem = blood_ark_server_settings_1.a_mission_type__get_remaining_time(mission, level, world, gs, mut heard)
     assert(rem > 47.0f32 && rem < 48.0f32)
 }
 
