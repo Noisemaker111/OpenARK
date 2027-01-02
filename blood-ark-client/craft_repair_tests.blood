@@ -622,6 +622,13 @@ test "ClientSendFolderData, ClientAddFolderToInventoryComponent, ClientNotifyUnl
     let ok_use = craft_rpc_payload("ClientUsedActorItem", [wire_object(7693u32), wire_pair(65537u32, 9u32)], WireItems.none())?
     assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, ok_use)? == 1u64
     assert ev.used_items_received == 1u64 && ev.last_used_item.0 == 65537u32 && ev.last_used_item.1 == 9u32
+
+    // Switching own inventory session via ClientStartReceivingActorItems clears own_folders and last_used_item.
+    let switch_session = craft_rpc_payload("ClientStartReceivingActorItems", [wire_object(5000u32), wire_bit(false)], WireItems.none())?
+    assert craft_decode(mut ev, cache, CLIENT_CH_PLAYER_CONTROLLER, switch_session)? == 1u64
+    assert ev.own_inventory_guid == 5000u32
+    assert ev.own_folders.is_empty()
+    assert ev.last_used_item.0 == 0u32 && ev.last_used_item.1 == 0u32
 }
 
 test "ClientAddActorItemToFolder stores folder membership, ClientInsertActorItem orders, and durability seeds from ItemNetInfo" {

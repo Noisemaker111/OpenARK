@@ -310,6 +310,8 @@ pub fn LiveRpcEvents.note_own_inventory(mut events: LiveRpcEvents, inv_guid: u32
     if events.own_inventory_guid != inv_guid {
         events.inventory_items.clear()
         events.craft_queue_entries.clear()
+        events.own_folders.clear()
+        events.last_used_item = (0u32, 0u32)
         events.own_sync_active = false
         events.own_sync_complete = false
         events.own_inventory_guid = inv_guid
