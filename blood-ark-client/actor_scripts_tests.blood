@@ -973,6 +973,11 @@ test "client scripts start standalone, switch to connected on join, back on disc
     // 2. Joined session: NM_Client (3), refuses replicated non-remote buff/actor/emitter (zero effects), allows remote-owned.
     s.host.shallow_effects = []
     s.sync_net_driver(true)
+    let joined_objects = s.host.memory.objects.len()
+    // Repeated connected frames must not allocate additional driver/connection objects.
+    s.sync_net_driver(true)
+    s.sync_net_driver(true)
+    assert(s.host.memory.objects.len() == joined_objects)
     assert(s.host.world_net_mode(.Some(world)) == 3u8)
     assert(!s.host.allow_actor_spawn("ClientBuff_Rep_C", .Some(world), tf, false))
     assert(!s.host.allow_actor_spawn("ClientActor_Rep_C", .Some(world), tf, false))

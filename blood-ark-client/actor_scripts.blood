@@ -452,7 +452,7 @@ fn LiveUdpSession.step_scripts(mut sess: LiveUdpSession, content: str, facts: bl
     for w in sess.guid_cache.waiting { if w.event is .Some(_) { let _ = pending.insert(w.made.clone()) } }
     for made in pending.items_view() { sess.resolve_class(content, made) }
     let s = std.mem.replace(mut sess.scripts, .None) ?? ClientScripts.new(sess.welcome_level)
-    s.sync_net_driver(sess.stage >= 4u8)
+    s.sync_net_driver(sess.stage == 4u8)
     let dt = facts.delta_seconds
     if sess.files is .None { sess.files = .Some(drop_content(content)) }
     if sess.files is .Some(files) {
