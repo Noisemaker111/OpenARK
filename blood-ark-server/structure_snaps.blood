@@ -127,21 +127,24 @@ priv fn read_snap(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.Prope
 }
 
 /// @derived UE4.5 TArray<TSubclassOf<APrimalStructure>> cooked object array
-priv fn read_snap_list(pkg: blood_ark_core.UassetPackage, value: blood_ark_core.PropertyValue, point: u64, from: bool, only: bool, mut out: Vec<SnapRule>) {
+priv fn read_snap_list(pkg: blood_ark_core.UassetPackage, self_pkg: str, value: blood_ark_core.PropertyValue, point: u64, from: bool, only: bool, mut out: Vec<SnapRule>) {
     let .Array { items } = value else { return }
     for k in 0..items.len() {
-        if items[k] is .Object { index } { out.push(SnapRule { point, from, only, class_package: import_package_path(pkg, index) }) }
+        if items[k] is .Object { index } {
+            let class_package = if index < 0i32 { import_package_path(pkg, index) } else if index > 0i32 { self_pkg.clone() } else { "" }
+            if !class_package.is_empty() { out.push(SnapRule { point, from, only, class_package }) }
+        }
     }
 }
 
 /// The lists `GetSnapToLocation` reads off a parent's snap point, and the new piece's `From` exclusions.
 /// @derived ShooterGameServer.pdb APrimalStructure::GetSnapToLocation (0x009161f0) FPrimalStructureSnapPoint +0x48, +0x58, +0x68
-priv fn read_point_rules(pkg: blood_ark_core.UassetPackage, props: blood_ark_core.PropertyList, point: u64, mut out: Vec<SnapRule>) {
+priv fn read_point_rules(pkg: blood_ark_core.UassetPackage, self_pkg: str, props: blood_ark_core.PropertyList, point: u64, mut out: Vec<SnapRule>) {
     for j in 0..props.props.len() {
         let name = pkg.name(props.props[j].name)
-        if name == "SnapToStructureTypesToExclude" { read_snap_list(pkg, props.props[j].value.clone(), point, false, false, mut out) }
-        if name == "SnapToStructureTypesToInclude" { read_snap_list(pkg, props.props[j].value.clone(), point, false, true, mut out) }
-        if name == "SnapFromStructureTypesToExclude" { read_snap_list(pkg, props.props[j].value.clone(), point, true, false, mut out) }
+        if name == "SnapToStructureTypesToExclude" { read_snap_list(pkg, self_pkg, props.props[j].value.clone(), point, false, false, mut out) }
+        if name == "SnapToStructureTypesToInclude" { read_snap_list(pkg, self_pkg, props.props[j].value.clone(), point, false, true, mut out) }
+        if name == "SnapFromStructureTypesToExclude" { read_snap_list(pkg, self_pkg, props.props[j].value.clone(), point, true, false, mut out) }
     }
 }
 
@@ -262,7 +265,7 @@ pub fn load_snap_facts(roots: ArkMapRoots, blueprint_path: str, lift: f32) -> Op
     let rules = Vec.new<SnapRule>()
     for k in 0..items.len() {
         let .Struct { props } = items[k] else { continue }
-        read_point_rules(chain[c].pkg, props, points.len(), mut rules)
+        read_point_rules(chain[c].pkg, package, props, points.len(), mut rules)
         let snap = read_snap(chain[c].pkg, props)
         for j in 0..props.props.len() {
             if !chain[c].pkg.name_is(props.props[j].name, "StaticMeshSnapSocketName") { continue }
@@ -277,7 +280,7 @@ pub fn load_snap_facts(roots: ArkMapRoots, blueprint_path: str, lift: f32) -> Op
     }
     for k in 0..4u64 {
         let list = ["SnapToStructureTypesToExclude", "SnapFromStructureTypesToExclude", "OnlyAllowStructureClassesToAttach", "OnlyAllowStructureClassesFromAttach"]
-        if chain_value(chain, list[k], 0i32) is .Some((owner, value)) { read_snap_list(chain[owner].pkg, value, CLASS_WIDE, k == 1u64 || k == 3u64, k >= 2u64, mut rules) }
+        if chain_value(chain, list[k], 0i32) is .Some((owner, value)) { read_snap_list(chain[owner].pkg, package, value, CLASS_WIDE, k == 1u64 || k == 3u64, k >= 2u64, mut rules) }
     }
     let lineage = [package.clone()].to_vec()
     for k in 0..chain.len() { lineage.push(parent_blueprint_package(chain[k].pkg)) }

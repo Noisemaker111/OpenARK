@@ -238,6 +238,12 @@ fn ArkServer.script_controller(mut srv: ArkServer, ai: u64) -> Option<blood_ark_
     if failed is .Some(detail) { srv.not_1to1("bp:${class_name_of(SURVIVOR_PAWN)}", detail) }
     let me = srv.script_body(mut rt, ai)
     let player = srv.creature_scripts.bodies[me].controller
+    let pawn = srv.creature_scripts.bodies[me].object
+    if rt.host.get_controlled_pawn(player).is_none() {
+        rt.host.possess(player, pawn)
+        rt.host.keep(pawn, "Controller", .Object(.Some(player)))
+        rt.host.keep(player, "Pawn", .Object(.Some(pawn)))
+    }
     srv.creature_scripts.rt = .Some(move rt)
     .Some(player)
 }
