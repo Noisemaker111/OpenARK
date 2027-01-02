@@ -71,7 +71,8 @@ fn wears_out(c: ClassSettings) -> bool {
 /// ARK take that one for an item that is not listed at all.
 /// @derived ShooterGameServer.pdb UPrimalItem::CanBeArkTributeItem (0x0081a6d0) bPreventUpload, bCanBeArkTributeItem, UPrimalGameData::MasterItemList
 fn may_go_up(c: ClassSettings, first: str) -> bool {
-    !c.on("bPreventUpload") && c.on("bCanBeArkTributeItem") && ascii_lower_str(package_of_class_path(first)) != ascii_lower_str(c.package)
+    let matches_first = ascii_lower_str(package_of_class_path(first)) == ascii_lower_str(c.package)
+    native_item_can_be_ark_tribute(c.on("bPreventUpload"), c.on("bCanBeArkTributeItem"), matches_first)
 }
 
 /// @derived cooked BASE_PrimalGameData_BP MasterItemList

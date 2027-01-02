@@ -2049,6 +2049,94 @@ pub fn native_item_allow_use_in_inventory(allow_use: bool, allow_remote: bool, f
     )
 }
 
+/// Evaluates `UPrimalInventoryComponent::GetEquippedArmorRating` directly through `LiveObjectTable` for a single equipped item.
+pub fn native_inventory_equipped_armor_rating(slot: u8, stat_value: u16, initial: f32, mult: f32, scale: f32, max_val: f32) -> f32 {
+    let objs = LiveObjectTable.new()
+    let item_ptr = 0x2000u64
+    let actors: Map<u64, blood_ark_server_functions.AActor> = Map.new()
+    let buffs: Map<u64, blood_ark_server_functions.APrimalBuff> = Map.new()
+    let chars: Map<u64, blood_ark_server_functions.APrimalCharacter> = Map.new()
+    let levels: Map<u64, blood_ark_server_functions.ULevel> = Map.new()
+    let uobjs: Map<u64, blood_ark_server_functions.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_server_functions.UPrimalInventoryComponent> = Map.new()
+    let worlds: Map<u64, blood_ark_server_functions.UWorld> = Map.new()
+    let inv = blood_ark_server_functions.UPrimalInventoryComponent {
+        b_is_taxidermy_base: false,
+        equipped_items__: [item_ptr],
+        equipped_items_count: 1i32,
+    }
+    let eq = [blood_ark_server_functions.UPrimalItem {
+        my_equipment_type: slot,
+        owner_inventory_object_index: -1i32,
+        owner_inventory_object_serial_number: 0i32,
+        b_prevent_modify_armor_value: true,
+        item_stat_infos_1_initial_value_constant: initial,
+        item_stat_infos_1_randomizer_range_multiplier: mult,
+        item_stat_infos_1_state_modifier_scale: scale,
+        item_stat_infos_1_absolute_max_value: max_val,
+        item_stat_values_1: stat_value,
+    }].to_vec()
+    let heard = blood_ark_server_functions.Heard { on: false }
+    blood_ark_server_functions.UPrimalInventoryComponent.get_equipped_armor_rating(
+        inv, slot.to_u32(), actors, buffs, chars, objs.items, levels, uobjs, mut invs, worlds, objs.program, eq, mut heard,
+    )
+}
+
+/// Evaluates `UPrimalItem::CanBeArkTributeItem` directly through `LiveObjectTable`.
+pub fn native_item_can_be_ark_tribute(prevent_upload: bool, can_tribute: bool, matches_first: bool) -> bool {
+    let objs = LiveObjectTable.new()
+    let inv_ptr = 0x2000u64
+    let owner_ptr = 0x3000u64
+    let level_ptr = 0x4000u64
+    let world_ptr = 0x5000u64
+    let gs_ptr = 0x6000u64
+    let first_cls = blood_ark_server_functions.ark_place(5u64, 29i64)
+    let item_cls = if matches_first { first_cls } else { 0x7000u64 }
+    let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
+    let actors: Map<u64, blood_ark_server_functions.AActor> = Map.new()
+    actors.insert(owner_ptr, blood_ark_server_functions.AActor { outer: level_ptr })
+    let game_states: Map<u64, blood_ark_server_functions.AGameState> = Map.new()
+    game_states.insert(gs_ptr, blood_ark_server_functions.AGameState { class: blood_ark_server_functions.ark_place(5u64, 11i64) })
+    let shooter_gs: Map<u64, blood_ark_server_functions.AShooterGameState> = Map.new()
+    shooter_gs.insert(gs_ptr, blood_ark_server_functions.AShooterGameState { cluster_id_count: 0i32, b_is_official_server: true })
+    let levels: Map<u64, blood_ark_server_functions.ULevel> = Map.new()
+    levels.insert(level_ptr, blood_ark_server_functions.ULevel { owning_world: world_ptr })
+    let uobjs: Map<u64, blood_ark_server_functions.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_server_functions.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_server_functions.UPrimalInventoryComponent {
+        object_flags: 0u32,
+        b_has_cached_owner: true,
+        cached_owner: owner_ptr,
+    })
+    let worlds: Map<u64, blood_ark_server_functions.UWorld> = Map.new()
+    worlds.insert(world_ptr, blood_ark_server_functions.UWorld { game_state: gs_ptr })
+    let globals = blood_ark_server_functions.UPrimalGlobals { primal_game_data: 0x8000u64, primal_game_data_override: 0u64 }
+    let gd = blood_ark_server_functions.UPrimalGameData {
+        master_item_list: [blood_ark_server_functions.TSubclassOf_UPrimalItem { class: first_cls }],
+        master_item_list_count: 1i32,
+        master_item_list_data: 0x9000u64,
+    }
+    let gd_ovr = blood_ark_server_functions.UPrimalGameData {}
+    let item = blood_ark_server_functions.UPrimalItem {
+        class: item_cls,
+        owner_inventory_object_index: inv_idx,
+        owner_inventory_object_serial_number: inv_sn,
+        b_prevent_upload: prevent_upload,
+        b_use_bp_prevent_upload: false,
+        b_can_be_ark_tribute_item: can_tribute,
+        b_use_item_stats: false,
+        b_is_blueprint: false,
+        b_is_engram: false,
+        b_from_steam_inventory: false,
+        b_allow_remove_from_steam_inventory: true,
+        ark_tribute_version: 1i32,
+    }
+    let heard = blood_ark_server_functions.Heard { on: false }
+    blood_ark_server_functions.UPrimalItem.can_be_ark_tribute_item(
+        item, actors, game_states, shooter_gs, objs.items, levels, uobjs, mut invs, worlds, objs.program, globals, gd, gd_ovr, mut heard,
+    )
+}
+
 /// Evaluates `APrimalCharacter::CanIgnoreImmobilizationTrap` flags, returning `(ignores, force_trigger)`.
 pub fn native_character_can_ignore_trap(ignore_all: bool, prevent_immob: bool, force_trigger: bool, trap_pkg: str) -> Option<(bool, bool)> {
     let frame = "member|@class $trap_pkg;|F|.bIgnoreAllImmobilizationTraps=${if ignore_all { "T" } else { "F" }}|.bForceTriggerIgnoredTraps=${if force_trigger { "T" } else { "F" }}|.bPreventImmobilization=${if prevent_immob { "T" } else { "F" }}|.ImmobilizationTrapsToIgnore#num=0"

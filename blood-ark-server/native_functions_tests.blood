@@ -675,6 +675,12 @@ test "damage type victim buff, primitive step-up, and remaining 9 gameplay class
     assert native_item_allow_use_in_inventory(true, true, false, true)
     assert native_item_allow_use_in_inventory(false, true, true, true)
     assert !native_item_allow_use_in_inventory(false, false, false, false)
+    assert native_inventory_equipped_armor_rating(0u8, 0u16, 40.0f32, 0.0f32, 1.0f32, 0.0f32) == 40.0f32
+    assert native_inventory_equipped_armor_rating(1u8, 100u16, 100.0f32, 0.01f32, 1.0f32, 0.0f32) == 200.0f32
+    assert native_item_can_be_ark_tribute(false, true, false)
+    assert !native_item_can_be_ark_tribute(true, true, false)
+    assert !native_item_can_be_ark_tribute(false, false, false)
+    assert !native_item_can_be_ark_tribute(false, true, true)
 }
 
 test "step_charges stops on sharp turn and applies knock-back impulse on ram" {
