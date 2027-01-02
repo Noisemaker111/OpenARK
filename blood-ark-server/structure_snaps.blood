@@ -260,12 +260,14 @@ pub fn load_snap_facts(roots: ArkMapRoots, blueprint_path: str, lift: f32) -> Op
     push_class_chain(roots, package.clone(), mut chain)
     let .Some((c, v)) = chain_value(chain, "SnapPoints", 0i32) else { return .None }
     let .Array { items } = v else { return .None }
+    let lineage = [package.clone()].to_vec()
+    for k in 0..chain.len() { lineage.push(parent_blueprint_package(chain[k].pkg)) }
     let points = Vec.new<CookedSnap>()
     let names = Vec.new<str>()
     let rules = Vec.new<SnapRule>()
     for k in 0..items.len() {
         let .Struct { props } = items[k] else { continue }
-        read_point_rules(chain[c].pkg, package, props, points.len(), mut rules)
+        read_point_rules(chain[c].pkg, lineage[c], props, points.len(), mut rules)
         let snap = read_snap(chain[c].pkg, props)
         for j in 0..props.props.len() {
             if !chain[c].pkg.name_is(props.props[j].name, "StaticMeshSnapSocketName") { continue }
@@ -280,10 +282,8 @@ pub fn load_snap_facts(roots: ArkMapRoots, blueprint_path: str, lift: f32) -> Op
     }
     for k in 0..4u64 {
         let list = ["SnapToStructureTypesToExclude", "SnapFromStructureTypesToExclude", "OnlyAllowStructureClassesToAttach", "OnlyAllowStructureClassesFromAttach"]
-        if chain_value(chain, list[k], 0i32) is .Some((owner, value)) { read_snap_list(chain[owner].pkg, package, value, CLASS_WIDE, k == 1u64 || k == 3u64, k >= 2u64, mut rules) }
+        if chain_value(chain, list[k], 0i32) is .Some((owner, value)) { read_snap_list(chain[owner].pkg, lineage[owner], value, CLASS_WIDE, k == 1u64 || k == 3u64, k >= 2u64, mut rules) }
     }
-    let lineage = [package.clone()].to_vec()
-    for k in 0..chain.len() { lineage.push(parent_blueprint_package(chain[k].pkg)) }
     let turn_offset = match chain_value(chain, "SnappingRotationOffset", 0i32) {
         .Some((_, rot)) => match cooked_vec3(rot) { .Some(r) => r.y, .None => 0.0f32 }
         .None => 0.0f32
