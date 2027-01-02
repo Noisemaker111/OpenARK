@@ -71,8 +71,8 @@ pub fn ArkNativeHost.ring_creature_timer(mut host: ArkNativeHost, who: ObjectId)
 }
 
 /// Someone got on, or off.
-/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetRider, APrimalDinoCharacter::ClearRider PreviousRider, BPGetRiderSocket (0x006ee020), BPGetPassengerDinoAdditionalOffset (0x013a4b40), BPGetOtherActorToIgnore (0x013a4ae0), BPCanAutodrag (0x013a3990), BPNotifyIfPassengerLaunchShoulderMount (0x013a5a00), BPPrepareForLaunchFromShoulder (0x013a6800), APrimalStructureSeating::BPSeatedPlayer (0x013a9320), BPPreventReleaseSeatingStructure (0x013a9240), BPHandleSitterPoop (0x013a9120)
-/// @runs APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPNotifyClearRider APrimalDinoCharacter::BPGetRiderSocket APrimalDinoCharacter::BPGetPassengerDinoAdditionalOffset APrimalDinoCharacter::BPGetOtherActorToIgnore APrimalDinoCharacter::BPCanAutodrag APrimalDinoCharacter::BPNotifyIfPassengerLaunchShoulderMount APrimalDinoCharacter::BPPrepareForLaunchFromShoulder APrimalStructureSeating::BPSeatedPlayer APrimalStructureSeating::BPPreventReleaseSeatingStructure APrimalStructureSeating::BPHandleSitterPoop
+/// @derived ShooterGameServer.pdb APrimalDinoCharacter::SetRider, APrimalDinoCharacter::ClearRider PreviousRider, BPHandleOnStopTargeting (0x013a5050), BPGetRiderSocket (0x006ee020), BPGetPassengerDinoAdditionalOffset (0x013a4b40), BPGetOtherActorToIgnore (0x013a4ae0), BPCanAutodrag (0x013a3990), BPNotifyIfPassengerLaunchShoulderMount (0x013a5a00), BPPrepareForLaunchFromShoulder (0x013a6800), APrimalStructureSeating::BPSeatedPlayer (0x013a9320), BPPreventReleaseSeatingStructure (0x013a9240), BPHandleSitterPoop (0x013a9120)
+/// @runs APrimalDinoCharacter::BPNotifySetRider APrimalDinoCharacter::BPNotifyClearRider APrimalDinoCharacter::BPHandleOnStopTargeting APrimalDinoCharacter::BPGetRiderSocket APrimalDinoCharacter::BPGetPassengerDinoAdditionalOffset APrimalDinoCharacter::BPGetOtherActorToIgnore APrimalDinoCharacter::BPCanAutodrag APrimalDinoCharacter::BPNotifyIfPassengerLaunchShoulderMount APrimalDinoCharacter::BPPrepareForLaunchFromShoulder APrimalStructureSeating::BPSeatedPlayer APrimalStructureSeating::BPPreventReleaseSeatingStructure APrimalStructureSeating::BPHandleSitterPoop
 /// @runs APrimalBuff::DinoInstigatorReceivedRider APrimalBuff::DinoInstigatorClearedRider
 pub fn ArkNativeHost.creature_ridden(mut host: ArkNativeHost, who: ObjectId, rider: ObjectId, on: bool) {
     if host.is_a(who, "PrimalStructureSeating") {
@@ -97,6 +97,7 @@ pub fn ArkNativeHost.creature_ridden(mut host: ArkNativeHost, who: ObjectId, rid
     }
     if !on {
         host.keep(who, "PreviousRider", .Object(.Some(rider)))
+        host.mount_targeting(who, false)
         let _ = host.raise(who, "BPNotifyIfPassengerLaunchShoulderMount", [.Object(.Some(rider))])
         let _ = host.raise(who, "BPPrepareForLaunchFromShoulder", [.Vector(host.get_actor_location(who)), .Vector(Vec3.zero())])
     }

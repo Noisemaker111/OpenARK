@@ -25,3 +25,19 @@ test "component hit and audio finished dispatch through blow and leave_world pat
     assert !host.is_valid_object(shooter)
     assert host.script_faults.is_empty()
 }
+
+test "item_goes_on checks BPCanEquipItem and creature_ridden stops targeting on dismount" {
+    let host = ArkNativeHost.new()
+    let owner = host.memory.spawn_object("Owner_W57", "ShooterCharacter")
+    let bag = host.memory.spawn_object("Bag_W57", "PrimalInventoryComponent")
+    host.set_owner(bag, owner)
+    let item = host.memory.spawn_object("Item_W57", "PrimalItem")
+    host.keep(item, "OwnerInventory", .Object(.Some(bag)))
+    host.item_goes_on(item, false)
+    assert host.held_flag(item, "bEquippedItem")
+    let dino = host.memory.spawn_object("Dino_W57", "PrimalDinoCharacter")
+    host.creature_ridden(dino, owner, true)
+    host.creature_ridden(dino, owner, false)
+    assert host.object_prop(dino, "Rider").is_none()
+    assert host.script_faults.is_empty()
+}

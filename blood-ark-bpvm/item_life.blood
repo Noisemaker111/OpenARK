@@ -129,8 +129,8 @@ pub fn ArkNativeHost.item_used(mut host: ArkNativeHost, item: ObjectId) {
 }
 
 /// `again` when the world only puts back what was worn before.
-/// @derived ShooterGameServer.pdb UPrimalItem::EquippedItem, EquippedWeapon bUseBlueprintEquippedNotifications, GWorldIsSaveGame, UPrimalItem::BPAddedAttachments, BPPreventEquip (0x01366bc0), BPEquippedItemOnXPEarning (0x01365b70), OverrideCrouchingSound (0x01367530), APrimalCharacter::BPAddedAttachmentsForItem, AActor::BPPreventAttachments (0x029fc3e0), UPrimalInventoryComponent::BPPreventEquipItem (0x0136c240), BPPreventEquipItemType (0x0136c2c0), APrimalBuff::BPPreventEquipItem
-/// @runs UPrimalItem::BlueprintEquipped UPrimalItem::BPAddedAttachments UPrimalItem::BPPreventEquip UPrimalItem::BPEquippedItemOnXPEarning UPrimalItem::OverrideCrouchingSound APrimalCharacter::BPAddedAttachmentsForItem AActor::BPPreventAttachments UPrimalInventoryComponent::BPPreventEquipItem UPrimalInventoryComponent::BPPreventEquipItemType APrimalBuff::BPPreventEquipItem
+/// @derived ShooterGameServer.pdb UPrimalItem::EquippedItem, EquippedWeapon bUseBlueprintEquippedNotifications, GWorldIsSaveGame, UPrimalItem::BPAddedAttachments, BPCanEquipItem (0x01365630) bUseBPCanEquipItem, BPPreventEquip (0x01366bc0), BPEquippedItemOnXPEarning (0x01365b70), OverrideCrouchingSound (0x01367530), APrimalCharacter::BPAddedAttachmentsForItem, AActor::BPPreventAttachments (0x029fc3e0), UPrimalInventoryComponent::BPPreventEquipItem (0x0136c240), BPPreventEquipItemType (0x0136c2c0), APrimalBuff::BPPreventEquipItem
+/// @runs UPrimalItem::BlueprintEquipped UPrimalItem::BPAddedAttachments UPrimalItem::BPCanEquipItem UPrimalItem::BPPreventEquip UPrimalItem::BPEquippedItemOnXPEarning UPrimalItem::OverrideCrouchingSound APrimalCharacter::BPAddedAttachmentsForItem AActor::BPPreventAttachments UPrimalInventoryComponent::BPPreventEquipItem UPrimalInventoryComponent::BPPreventEquipItemType APrimalBuff::BPPreventEquipItem
 pub fn ArkNativeHost.item_goes_on(mut host: ArkNativeHost, item: ObjectId, again: bool) {
     let _ = host.raise(item, "OverrideCrouchingSound", [.Object(.None), .Bool(false), .Int(0i32)])
     if host.held(item, "OwnerInventory").as_object() is .Some(bag) {
@@ -138,6 +138,7 @@ pub fn ArkNativeHost.item_goes_on(mut host: ArkNativeHost, item: ObjectId, again
         if host.raise(bag, "BPPreventEquipItem", [.Object(.Some(item))]) is .Some(no) && no.as_bool() { return }
         if host.raise(bag, "BPPreventEquipItemType", [.Byte(host.held(item, "MyEquipmentType").as_u8())]) is .Some(no) && no.as_bool() { return }
         if host.get_owner(bag) is .Some(owner) {
+            if host.raise_if(item, "bUseBPCanEquipItem", "BPCanEquipItem", [.Object(host.get_controller_of(owner))]) is .Some(yes) && !yes.as_bool() { return }
             if host.raise(owner, "BPPreventAttachments", [.Object(.Some(item))]) is .Some(no) && no.as_bool() { return }
             let _ = host.raise(item, "BPEquippedItemOnXPEarning", [.Object(.Some(owner)), .Float(0.0f32), .Byte(0u8)])
             let buffs = host.active_buff_actors(owner)
