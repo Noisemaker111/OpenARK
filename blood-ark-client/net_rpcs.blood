@@ -250,6 +250,68 @@ pub fn decode_actor_rpc_block(
             events.buff_rpc_events += 1u64
             1u64
         }
+        // --- AShooterPlayerState (19/19) ---
+        "ClientNotifyLevelUpAvailable" => {
+            events.level_up_available_events += 1u64
+            1u64
+        }
+        "NotifyPlayerJoined" | "NotifyPlayerLeft" | "NotifyTribememberJoined" | "NotifyTribememberLeft"
+        | "NotifyPlayerJoinedTribe" | "NotifyPlayerLeftTribe" | "NotifyUniqueDinoDownloaded"
+        | "NotifyUniqueDinoDownloadAllowed" | "BroadcastDeath" | "SendTribeInviteData"
+        | "ClientRefreshDinoOrderGroup" | "ClientReceiveSpawnPoints" | "ClientGetServerOptions"
+        | "ClientGetPlayerWhiteListedData" | "ClientGetPlayerConnectedData"
+        | "ClientGetPlayerBannedData" | "ClientGetAllPlayerNamesAndLocations"
+        | "ClientGetAlivePlayerConnectedData" => {
+            events.player_state_rpc_events += 1u64
+            1u64
+        }
+        // --- AShooterWeapon (10/10) ---
+        "ClientSetClipAmmo" => {
+            let new_ammo = h.word("NewClipAmmo").i32()
+            let (id1, id2) = events.held_item
+            if id1 != 0u32 || id2 != 0u32 {
+                let ammo_u = if new_ammo > 0i32 { new_ammo.to_u32() } else { 0u32 }
+                let _ = set_replicated_item_details(mut events.inventory_items, id1, id2, .None, ammo_u, .None)
+            }
+            events.weapon_rpc_events += 1u64
+            1u64
+        }
+        "StartUnequip" | "PlayWeaponBreakAnimation" | "PlayUseHarvestAnimation"
+        | "ClientStopSimulatingWeaponFire" | "ClientStartReload" | "ClientStartMuzzleFX"
+        | "ClientSpawnMeleeEffects" | "ClientSimulateWeaponFire" | "ClientPlayShieldHitAnim" => {
+            events.weapon_rpc_events += 1u64
+            1u64
+        }
+        // --- APrimalDinoCharacter (24/24) ---
+        "NetUpdateDinoNameStrings" => {
+            let who = events.creatures.lookup(actor_guid) ?? CreatureWho {}
+            who.tamer = h.word("NewTamerString").text.clone()
+            who.name = h.word("NewTamedName").text.clone()
+            events.creatures.insert(actor_guid, who)
+            events.dino_rpc_events += 1u64
+            1u64
+        }
+        "UpdateImprintingQuality" => {
+            events.last_imprint_quality = h.word("NewImprintingQuality").f32()
+            events.dino_rpc_events += 1u64
+            1u64
+        }
+        "AddedImprintingQuality" => {
+            events.last_imprint_quality += h.word("Amount").f32()
+            events.dino_rpc_events += 1u64
+            1u64
+        }
+        "UpdateTribeGroupRanks" | "UpdateImprintingDetails" | "UpdateBabyCuddling"
+        | "ServerToClientsPlayAttackAnimation" | "PlayHardEndChargingShake"
+        | "NotifyClientsEmbryoTerminated" | "NetUpdateDinoOwnerData"
+        | "MulticastUpdateAllColorSets" | "MulticastSetMovementSpeedVariables"
+        | "Multi_OnCryo" | "ForceUpdateColorSets" | "FireProjectile"
+        | "FireMultipleProjectilesEx" | "FireMultipleProjectiles" | "FedWakingTameDino"
+        | "DoNeuter" | "DinoFireProjectileEx" | "CopySettingsToOtherDino"
+        | "ClientStartLanding" | "ClientShouldNotifyLanded" | "ClientInterruptLanding" => {
+            events.dino_rpc_events += 1u64
+            1u64
+        }
         _ => 0u64
     }
 }
@@ -1769,6 +1831,12 @@ pub struct LiveRpcEvents {
     pub structure_rpc_events: u64
     pub structure_box_names: Map<u32, str>
     pub buff_rpc_events: u64
+    /// `AShooterPlayerState`, `AShooterWeapon`, and `APrimalDinoCharacter` actor RPC state.
+    pub level_up_available_events: u64
+    pub player_state_rpc_events: u64
+    pub weapon_rpc_events: u64
+    pub dino_rpc_events: u64
+    pub last_imprint_quality: f32
     /// Persistent object graph backing generated `UPrimalItem::get_crafting_percent`.
     pub craft_graph: CraftRuntimeGraph
 }
@@ -2013,6 +2081,11 @@ pub fn LiveRpcEvents.empty() -> LiveRpcEvents {
         structure_rpc_events: 0u64,
         structure_box_names: Map.new(),
         buff_rpc_events: 0u64,
+        level_up_available_events: 0u64,
+        player_state_rpc_events: 0u64,
+        weapon_rpc_events: 0u64,
+        dino_rpc_events: 0u64,
+        last_imprint_quality: 0.0f32,
         craft_graph: CraftRuntimeGraph.new(),
     }
 }

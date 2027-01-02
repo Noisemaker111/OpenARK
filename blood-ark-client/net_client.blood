@@ -1369,6 +1369,17 @@ pub fn decode_actor_channel_bunch_full_into(
                 }
                 if n_st > 0u64 { struct_updates += 1u64 }
                 sub_props += n_st
+            } else if is_actor && actor_guid != 0u32 && actor_guid == rpc_events.held_weapon_guid {
+                let n_wp = decode_actor_rpc_block("AShooterWeapon", actor_guid, mut pr, pbuf, mut rpc_events, mut structures) catch {
+                    ClientNetError { .. } => 0u64
+                }
+                sub_props += n_wp
+            } else if is_actor && (actors.contains(actor_guid) || (b.ch_index >= CLIENT_CH_FIRST_DINO && b.ch_index < CLIENT_CH_FOLIAGE_MANAGER && !rpc_events.unread_actors.contains(actor_guid))) {
+                let n_dn = decode_actor_rpc_block("APrimalDinoCharacter", actor_guid, mut pr, pbuf, mut rpc_events, mut structures) catch {
+                    ClientNetError { .. } => 0u64
+                }
+                if n_dn > 0u64 { dino_updates += 1u64 }
+                sub_props += n_dn
             } else if !is_actor && b.ch_index == CLIENT_CH_SHOOTER_CHARACTER {
                 let sub_name = guid_cache.path_of(target_guid)
                 // Only match a foreign "PrimalInventory1" name when no own inventory GUID is established yet.

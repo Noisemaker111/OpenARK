@@ -461,3 +461,47 @@ test "AShooterGameState, APrimalStructure, APrimalStructureItemContainer, and AP
     assert decode_actor_rpc_block("APrimalBuff", 500u32, mut bf_r, bf_w.buf.view_of(), mut ev, mut structures)? == 1u64
     assert ev.buff_rpc_events == 1u64
 }
+
+priv fn inner_actor_rpc(class_name: str, rpc_name: str, args: Vec<WireValue>) -> ClientBitWriter fails { ClientNetError } {
+    let .Some(call) = wire_class(class_name).call(rpc_name) else {
+        fail ClientNetError { detail: "missing $class_name::$rpc_name" }
+    }
+    let params = ClientBitWriter.new()
+    call.write(mut params, args, WireItems.none())?
+    let w = ClientBitWriter.new()
+    w.write_int_wrapped(call.field, wire_sizes(class_name, wire_class(class_name).fields))
+    w.write_int_packed(params.num_bits.to_u32())
+    w.write_bits(params.buf.view_of(), params.num_bits)
+    w
+}
+
+test "AShooterPlayerState, AShooterWeapon, and APrimalDinoCharacter RPCs decode live" {
+    let ev = LiveRpcEvents.empty()
+    let structures = Map.new<u32, ReplicatedStructureState>()
+
+    let ps = inner_actor_rpc("AShooterPlayerState", "ClientNotifyLevelUpAvailable", [])?
+    let psr = ClientBitReader.new(ps.num_bits)
+    assert decode_actor_rpc_block("AShooterPlayerState", 600u32, mut psr, ps.buf.view_of(), mut ev, mut structures)? == 1u64
+    assert ev.level_up_available_events == 1u64
+
+    ev.held_item = (65537u32, 7u32)
+    ev.inventory_items.push(ReplicatedInventoryItem {
+        item_id1: 65537u32, item_id2: 7u32, archetype_guid: 323u32, quantity: 1u32,
+        slot_index: 0i32, equipped: true, class_name: "PrimalItem_WeaponGun_C",
+    })
+    let wp = inner_actor_rpc("AShooterWeapon", "ClientSetClipAmmo", [wire_whole(12i32), wire_bit(false)])?
+    let wpr = ClientBitReader.new(wp.num_bits)
+    assert decode_actor_rpc_block("AShooterWeapon", 700u32, mut wpr, wp.buf.view_of(), mut ev, mut structures)? == 1u64
+    assert ev.weapon_rpc_events == 1u64 && (ev.inventory_items[0].weapon_clip_ammo ?? 0u32) == 12u32
+
+    let dn = inner_actor_rpc("APrimalDinoCharacter", "NetUpdateDinoNameStrings", [wire_text("IronPact"), wire_text("Rexy")])?
+    let dnr = ClientBitReader.new(dn.num_bits)
+    assert decode_actor_rpc_block("APrimalDinoCharacter", 800u32, mut dnr, dn.buf.view_of(), mut ev, mut structures)? == 1u64
+    assert ev.dino_rpc_events == 1u64
+    assert ev.creatures.lookup(800u32) is .Some(w) && w.tamer == "IronPact" && w.name == "Rexy"
+
+    let imp = inner_actor_rpc("APrimalDinoCharacter", "UpdateImprintingQuality", [wire_float(0.85f32)])?
+    let impr = ClientBitReader.new(imp.num_bits)
+    assert decode_actor_rpc_block("APrimalDinoCharacter", 800u32, mut impr, imp.buf.view_of(), mut ev, mut structures)? == 1u64
+    assert rep_abs_close(ev.last_imprint_quality, 0.85f32)
+}
