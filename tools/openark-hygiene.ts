@@ -235,22 +235,38 @@ function stripBloodLineComments(text: string): string {
 /** Pattern C: detect any non-test .blood file with >=3 `@derived` or `Class::Fn` citations that has 0 real callers in any other non-test engine .blood file. */
 export function findUncalledDerivedModules(files: Map<string, string>): { file: string; rule: "uncalled-module"; line: number; detail: string }[] {
   const hits: { file: string; rule: "uncalled-module"; line: number; detail: string }[] = [];
-  const nonTestCode = new Map<string, string>();
-  const nonTestByPkg = new Map<string, { file: string; code: string }[]>();
+  // Map each \w+ token to the single file containing it, or "" once 2+ distinct files contain it.
+  // Checking `hit !== undefined && hit !== r` is exact for `\b<name>\b` in any other file.
+  const globalRefs = new Map<string, string>();
+  const pkgRefs = new Map<string, Map<string, string>>();
+  const recordToken = (map: Map<string, string>, tok: string, file: string) => {
+    const prev = map.get(tok);
+    if (prev === undefined) map.set(tok, file);
+    else if (prev !== "" && prev !== file) map.set(tok, "");
+  };
+
   for (const [rawPath, text] of files) {
     const r = rawPath.replace(/\\/g, "/");
     if (!r.endsWith(".blood")) continue;
     if (r.startsWith("blood-ark-client/functions/") || r.startsWith("blood-ark-server/functions/")) continue;
     if (r.endsWith("_tests.blood") || r.includes("/tests/")) continue;
     const code = stripBloodLineComments(text);
-    nonTestCode.set(r, code);
     const pkg = r.split("/")[0] ?? r;
-    let list = nonTestByPkg.get(pkg);
-    if (!list) {
-      list = [];
-      nonTestByPkg.set(pkg, list);
+    let pkgMap = pkgRefs.get(pkg);
+    if (!pkgMap) {
+      pkgMap = new Map<string, string>();
+      pkgRefs.set(pkg, pkgMap);
     }
-    list.push({ file: r, code });
+    const seen = new Set<string>();
+    const tokenRe = /[A-Za-z0-9_]+/g;
+    let m: RegExpExecArray | null;
+    while ((m = tokenRe.exec(code)) !== null) {
+      const tok = m[0];
+      if (seen.has(tok)) continue;
+      seen.add(tok);
+      recordToken(globalRefs, tok, r);
+      recordToken(pkgMap, tok, r);
+    }
   }
 
   for (const [rawPath, text] of files) {
@@ -273,32 +289,24 @@ export function findUncalledDerivedModules(files: Map<string, string>): { file: 
     for (const m of text.matchAll(/^\s*(?:pub\s+|priv\s+)?(?:struct|enum|const|type)\s+([A-Za-z_][A-Za-z0-9_]*)\b/gm)) pkgFnsAndTypes.add(m[1]!);
 
     let referenced = false;
-    if (freeFns.size > 0) {
-      const fns = [...freeFns].map((name) => ({ name, re: new RegExp(`\\b${name}\\b`) }));
-      for (const [other, code] of nonTestCode) {
-        if (other === r) continue;
-        for (const fn of fns) {
-          if (code.includes(fn.name) && fn.re.test(code)) {
-            referenced = true;
-            break;
-          }
-        }
-        if (referenced) break;
+    for (const name of freeFns) {
+      const hit = globalRefs.get(name);
+      if (hit !== undefined && hit !== r) {
+        referenced = true;
+        break;
       }
     }
     if (!referenced && pkgFnsAndTypes.size > 0) {
       const pkg = r.split("/")[0] ?? r;
-      const peers = nonTestByPkg.get(pkg) ?? [];
-      const types = [...pkgFnsAndTypes].map((name) => ({ name, re: new RegExp(`\\b${name}\\b`) }));
-      for (const peer of peers) {
-        if (peer.file === r) continue;
-        for (const t of types) {
-          if (peer.code.includes(t.name) && t.re.test(peer.code)) {
+      const pkgMap = pkgRefs.get(pkg);
+      if (pkgMap) {
+        for (const name of pkgFnsAndTypes) {
+          const hit = pkgMap.get(name);
+          if (hit !== undefined && hit !== r) {
             referenced = true;
             break;
           }
         }
-        if (referenced) break;
       }
     }
 
