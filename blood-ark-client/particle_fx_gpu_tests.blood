@@ -201,3 +201,12 @@ test "fx_module_bytes_and_pivot_offset matches UE4 byte footprints and centering
     assert cam == 8u32 && bs == 96u32 && sk == 148u32 && mr == 8u32 && pd == 8u32
     assert std.f32.abs(px + 0.25f32) < 1.0e-5f32 && std.f32.abs(py - 0.25f32) < 1.0e-5f32
 }
+
+test "fx_replay_slot_and_primitive_seed_bytes finds replay clip, named slot, and seeded bytes" {
+    let ids: Vec<i32> = [10i32, 20i32, 30i32]
+    let names: Vec<u64> = [0x11u64, 0x22u64, 0x33u64]
+    let (clip_hit, slot_hit, cyl, sph) = fx_replay_slot_and_primitive_seed_bytes(ids.clone(), 20i32, names.clone(), 0x33u64, 1i32)
+    assert clip_hit == 2u64 && slot_hit == 2i32 && cyl == 8u32 && sph == 8u32
+    let (clip_miss, slot_miss, cyl0, sph0) = fx_replay_slot_and_primitive_seed_bytes(ids, 99i32, names, 0x99u64, 0i32)
+    assert clip_miss == 0u64 && slot_miss == -1i32 && cyl0 == 0u32 && sph0 == 0u32
+}

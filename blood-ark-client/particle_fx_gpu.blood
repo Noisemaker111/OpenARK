@@ -662,6 +662,44 @@ pub fn fx_module_bytes_and_pivot_offset(
     (cam_off, bs_bytes, sk_bytes, mr_bytes, pd_bytes, info.pivot_offset_x, info.pivot_offset_y)
 }
 
+/// Looks up a particle replay clip by ID, a named material slot index, and primitive-location
+/// seeded byte requirements via lifted `ShooterGame.exe`.
+/// @derived ShooterGame.exe UParticleSystemComponent::FindReplayClipForIDNumber
+pub fn fx_replay_slot_and_primitive_seed_bytes(
+    clip_ids: Vec<i32>,
+    target_clip_id: i32,
+    slot_names: Vec<u64>,
+    target_slot: u64,
+    seed_count: i32,
+) -> (u64, i32, u32, u32) {
+    let ptrs: Vec<u64> = []
+    let clips: Vec<blood_ark_functions.UParticleSystemReplay> = []
+    for i in 0u64..clip_ids.len() {
+        ptrs.push(i + 1u64)
+        clips.push(blood_ark_functions.UParticleSystemReplay { clip_id_number: clip_ids[i] })
+    }
+    let slots: Vec<blood_ark_functions.FNamedEmitterMaterial> = []
+    for i in 0u64..slot_names.len() {
+        slots.push(blood_ark_functions.FNamedEmitterMaterial { name: slot_names[i] })
+    }
+    let psc = blood_ark_functions.UParticleSystemComponent {
+        replay_clips_count: ptrs.len().to_i32(),
+        replay_clips: ptrs,
+    }
+    let ps = blood_ark_functions.UParticleSystem {
+        named_material_slots_count: slots.len().to_i32(),
+        named_material_slots_: slots,
+    }
+    let cyl = blood_ark_functions.UParticleModuleLocationPrimitiveCylinder_Seeded { random_seed_info_random_seeds_count: seed_count }
+    let sph = blood_ark_functions.UParticleModuleLocationPrimitiveSphere_Seeded { random_seed_info_random_seeds_count: seed_count }
+    (
+        psc.find_replay_clip_for_id_number(target_clip_id, clips),
+        psc.get_named_material_index(target_slot, ps),
+        cyl.required_bytes_per_instance(0u64),
+        sph.required_bytes_per_instance(0u64),
+    )
+}
+
 /// Returns the dynamic vertex stride for a mesh emitter via lifted `ShooterGame.exe`.
 /// @derived ShooterGame.exe FDynamicMeshEmitterData::GetDynamicVertexStride
 @budget(max_heap_allocs: 0)
