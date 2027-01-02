@@ -735,7 +735,7 @@ fn ArkNativeHost.set_up_buff(mut host: ArkNativeHost, buff: ObjectId) {
     }
     let .Some(w) = who else { host.lose_buff(buff); return }
     if told { let _ = host.raise(buff, "BPPreSetupForInstigator", [given.clone()]) }
-    if host.held_flag(buff, "bDoCharacterDetachment") && !host.is_loading_save {
+    if !host.lists_nobody && host.held_flag(buff, "bDoCharacterDetachment") && !host.is_loading_save {
         if host.held_flag(buff, "bDoCharacterDetachmentIncludeRiding") {
             if host.held(w, "RidingDino").as_object() is .Some(mount) { host.keep(w, "RidingDino", .Object(.None)); host.keep(mount, "Rider", .Object(.None)) }
         }
@@ -1186,7 +1186,7 @@ pub fn ArkNativeHost.tick_buff(mut host: ArkNativeHost, buff: ObjectId, dt: f32)
     }
     let was_under = host.held_flag(buff, "bIsSubmerged")
     host.keep(buff, "bIsSubmerged", .Bool(under))
-    let wades = under && !host.held_flag(w, "bUnderwaterWalkingToggledOn")
+    let wades = under && !(host.held_flag(w, "bUnderwaterWalkingEnabled") && host.held_flag(w, "bUnderwaterWalkingToggledOn"))
     let paced: [(str, str, str, str); 3] = [
         ("bModifyMaxSpeed", "SubmergedMaxSpeedModifier", "UnsubmergedMaxSpeedModifier", "ExtraMaxSpeedModifier"),
         ("bModifyMaxAcceleration", "SubmergedMaxAccelerationModifier", "UnsubmergedMaxAccelerationModifier", "ExtraMaxAccelerationModifier"),

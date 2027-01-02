@@ -6,6 +6,19 @@ priv fn effect_text(token: str) -> str { token.replace("%20", " ").replace("%25"
 
 priv fn effect_token(text: str) -> str { text.replace("%", "%25").replace(" ", "%20") }
 
+priv fn query_effect_result(s: ClassSettings, name: str, frame: str) -> Option<str> {
+    let parts = frame.split("|")
+    if parts.is_empty() || (parts[0] != "member" && parts[0] != "exec") { return .None }
+    let given = Vec.new<RepPropValue>()
+    for i in 1u64..parts.len() {
+        let p = parts[i]
+        if p.is_empty() || p.starts_with("^") { return .None }
+        if p.starts_with(".") || p.starts_with("!") { continue }
+        given.push(query_argument(p) ?? return .None)
+    }
+    query_result(s, name, given)
+}
+
 priv fn effect_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<str>) -> Option<Vec<str>> needs { std.sys.Fs } {
     if args.len() < 8u64 { return .None }
     let asset = args[3] == "asset" && args[4].starts_with("/Game/")
@@ -19,9 +32,23 @@ priv fn effect_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<s
     let suffix = ".$field"
     if field.is_empty() || !method.ends_with(suffix) { return .None }
     let name = method["effect.".len()..method.len() - suffix.len()].clone()
-    let body = blood_ark_server_functions.setting_body(name, native) ?? return .None
-    let (owner, _, inputs) = blood_ark_server_functions.setting_inputs(body) ?? blood_ark_server_functions.setting_inputs(name) ?? return .None
-    if !inputs.contains((field.clone(), kind.clone())) { return .None }
+    let body = blood_ark_server_functions.setting_body(name, native)
+    let spec: Option<(str, u64, Vec<(str, str)>)> = match body {
+        .Some(b) => match blood_ark_server_functions.setting_inputs(b) {
+            .Some(found) => .Some(found)
+            .None => blood_ark_server_functions.setting_inputs(name)
+        }
+        .None => .None
+    }
+    let has_effect = spec.is_some()
+    let (owner, inputs): (str, Vec<(str, str)>) = match spec {
+        .Some((own, _, ins)) => (own, ins)
+        .None => {
+            if args.len() > 8u64 { return .None }
+            ("", Vec.new<(str, str)>())
+        }
+    }
+    if has_effect && !inputs.contains((field.clone(), kind.clone())) { return .None }
     if part == "-" {
         if read_cooked_class_value(roots, package, path[0]) is .None { return .None }
     } else if read_cooked_subobject_property(roots, package, part, path[0]) is .None { return .None }
@@ -51,6 +78,7 @@ priv fn effect_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<s
         ("i32", .Whole { .. }) | ("u8", .Whole { .. }) | ("u16", .Whole { .. }) | ("u32", .Whole { .. }) =>
             .Whole { v: if one { 1i32 } else { 0i32 } }
         (_, .Text { v }) => {
+            if owner.is_empty() { return .None }
             let number = blood_ark_server_functions.setting_enum(owner, field, v) ?? return .None
             if number == args[4] { return .None }
             .Whole { v: if one { 1i32 } else { 0i32 } }
@@ -61,6 +89,14 @@ priv fn effect_trials(roots: ArkMapRoots, method: str, package: str, args: Vec<s
     let frame = effect_text(args[5])
     let cooked = if args[6] == "=" { frame.clone() } else { effect_text(args[6]) }
     let changed = if args[7] == "=" { frame.clone() } else { effect_text(args[7]) }
+    if !has_effect {
+        let first = query_effect_result(initial, name, frame) ?? return .None
+        let second = query_effect_result(loaded, name, cooked) ?? return .None
+        let previous = loaded.query_write(path, replacement) ?? return .None
+        if previous != before { return .None }
+        let third = query_effect_result(loaded, name, changed) ?? return .None
+        return .Some([effect_token(first), effect_token(second), effect_token(third)])
+    }
     let first = initial.method_effect(name, frame) ?? return .None
     // Branch controls stay fixed for the cooked and changed calls. They
     // cannot supply the struct under test or change the native default.

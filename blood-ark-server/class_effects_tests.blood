@@ -278,3 +278,13 @@ test "member_property traverses nested structs across multiple dots" {
     assert s.member_property("WeaponConfig.Nested.Missing.X").is_none()
     assert s.member_property("WeaponConfig.Nested.Offset.X.TooDeep").is_none()
 }
+
+test "query_effect_result evaluates read-only queries without setting_inputs" {
+    let buff = native_settings("PrimalBuff")
+    let method = "APrimalBuff::HideBuffFromHUD_Implementation"
+    assert query_effect_result(buff, method, "member|.bHideTimerFromHUD=F") == .Some("F")
+    buff.set_saved("bHideBuffFromHUD", .Flag { v: true })
+    assert query_effect_result(buff, method, "member|.bHideTimerFromHUD=T") == .Some("T")
+    assert query_effect_result(buff, method, "badframe").is_none()
+    assert query_effect_result(buff, method, "member|^invalid").is_none()
+}
