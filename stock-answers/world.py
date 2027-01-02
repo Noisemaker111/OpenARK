@@ -599,11 +599,20 @@ class World:
         own = exports.get(f"{path.split('.')[-1]} ({kind})")
         if not own:
             return 0
-        before, keeping, made = dict(a.assets), a.keeping, {}
+        items = (
+            list(exports.items())
+            if kind in ("InterpData", "ParticleSystem", "BehaviorTree", "BlackboardData", "Material", "MaterialFunction")
+            else [(f"{own['name']} ({kind})", own)]
+        )
+        # Only export-local `name (class)` keys are scoped to this package; nested
+        # `asset(a, reference)` loads stay cached in `a.assets` so shared assets are
+        # constructed and registered once with one identity.
+        prev_locals = {said: a.assets[said] for said, _ in items if said in a.assets}
+        keeping, made = a.keeping, {}
         a.keeping = True
         try:
             # What the file is made of names its other things: each is there before any is filled.
-            for said, e in exports.items() if kind in ("InterpData", "ParticleSystem", "BehaviorTree", "BlackboardData", "Material", "MaterialFunction") else [(f"{own['name']} ({kind})", own)]:
+            for said, e in items:
                 made[said] = a.assets[said] = construct(a, self.blueprints.native_class(e["class"]))
             if kind in ("Material", "MaterialFunction"):
                 root = made[f"{own['name']} ({kind})"]
@@ -641,7 +650,12 @@ class World:
             a.why = e if isinstance(e, Unanswered) else Unanswered(repr(e)[:170])
             return 0
         finally:
-            a.keeping, a.assets = keeping, before
+            a.keeping = keeping
+            for said in made:
+                if said in prev_locals:
+                    a.assets[said] = prev_locals[said]
+                else:
+                    a.assets.pop(said, None)
         at = made[f"{own['name']} ({kind})"]
         a.noted[at] = f"asset {reference}"
         return at

@@ -137,6 +137,84 @@ class MaterialAssets(unittest.TestCase):
         finally:
             ark.work_limit = 0
 
+    def test_loaded_retains_nested_assets_and_restores_local_export_keys(self):
+        class FakeLayouts:
+            def of(self, native):
+                return (0, {}, [])
+
+        class FakeArk:
+            def __init__(self):
+                self.assets = {"Shared (Material)": 0x1000}
+                self.keeping = False
+                self.noted = {}
+                self.why = None
+                self.load_asset = None
+                self.layouts = FakeLayouts()
+
+            def set(self, *args):
+                pass
+
+        class FakeBlueprints:
+            def native_class(self, cls):
+                return "U" + cls
+
+            def native_chain(self, native):
+                return []
+
+            def registered(self, kind, cls):
+                return []
+
+        class FakeCooked:
+            def __init__(self):
+                self.packages = {
+                    "/Game/Outer": {
+                        "exports": [
+                            {"name": "Outer", "class": "Material", "outer": "", "props": [{"name": "Nested", "index": 0}]},
+                            {"name": "Shared", "class": "Material", "outer": "Outer", "props": []},
+                        ]
+                    },
+                    "/Game/Inner": {
+                        "exports": [
+                            {"name": "Inner", "class": "MaterialFunction", "outer": "", "props": []},
+                        ]
+                    },
+                }
+
+            def read(self, packages):
+                return None
+
+        w = object.__new__(world_module.World)
+        w.ark = FakeArk()
+        w.blueprints = FakeBlueprints()
+        w.cooked = FakeCooked()
+        w.ark.load_asset = w.loaded
+        created = []
+
+        def fake_construct(ark, native):
+            obj = 0x2000 + len(created) * 0x100
+            created.append((native, obj))
+            return obj
+
+        def fake_apply(ark, obj, native, props):
+            if ("Nested", 0) in props:
+                first = world_module.asset(ark, "MaterialFunction'/Game/Inner.Inner'")
+                second = world_module.asset(ark, "MaterialFunction'/Game/Inner.Inner'")
+                self.assertEqual(first, second)
+
+        inner_ref = "MaterialFunction'/Game/Inner.Inner'"
+        with patch.object(world_module, "package_file") as pkg_file, \
+             patch.object(world_module, "construct", side_effect=fake_construct), \
+             patch.object(world_module, "apply", side_effect=fake_apply):
+            pkg_file.return_value.exists.return_value = True
+            outer = w.loaded("Material", "/Game/Outer.Outer", "Material'/Game/Outer.Outer'")
+
+        self.assertTrue(outer)
+        self.assertIn(inner_ref, w.ark.assets)
+        self.assertEqual(w.ark.assets["Shared (Material)"], 0x1000)
+        self.assertNotIn("Outer (Material)", w.ark.assets)
+        self.assertNotIn("Inner (MaterialFunction)", w.ark.assets)
+        self.assertEqual(len(created), 3)
+
 
 if __name__ == "__main__":
     unittest.main()
