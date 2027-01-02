@@ -1338,29 +1338,29 @@ pub fn answer_server_native_frame(function: str, frame: str) -> Option<str> {
 
 /// Evaluates whether an elevator platform has reached its max weight via `APrimalStructureElevatorPlatform::HasReachedMaxWeight`.
 pub fn native_elevator_has_reached_max_weight(max_weight: f32, current_weight: f32) -> Option<bool> {
-    let frame = "member|.MaxCarryWeight=${frame_f32(max_weight)}|.CurrentLiftedWeight=${frame_f32(current_weight)}"
-    match answer_server_native_frame("APrimalStructureElevatorPlatform::HasReachedMaxWeight", frame) {
-        .Some(out) => .Some(out.starts_with("T"))
-        .None => .None
+    let e = blood_ark_server_functions.APrimalStructureElevatorPlatform {
+        max_carry_weight: max_weight,
+        current_lifted_weight: current_weight,
     }
+    let heard = blood_ark_server_functions.Heard { on: false }
+    .Some(e.has_reached_max_weight(mut heard))
 }
 
 /// Evaluates whether an elevator platform can be activated via `APrimalStructureElevatorPlatform::CanBeActivated`.
 pub fn native_elevator_can_be_activated(max_weight: f32, current_weight: f32) -> Option<bool> {
-    let frame = "member|.MaxCarryWeight=${frame_f32(max_weight)}|.CurrentLiftedWeight=${frame_f32(current_weight)}"
-    match answer_server_native_frame("APrimalStructureElevatorPlatform::CanBeActivated", frame) {
-        .Some(out) => .Some(out.starts_with("T"))
-        .None => .None
+    let e = blood_ark_server_functions.APrimalStructureElevatorPlatform {
+        max_carry_weight: max_weight,
+        current_lifted_weight: current_weight,
     }
+    let heard = blood_ark_server_functions.Heard { on: false }
+    .Some(e.can_be_activated(mut heard))
 }
 
 /// Evaluates whether a native AI state may be entered via `UPrimalAIState::CanUseState`.
 pub fn native_ai_state_can_use(use_bp_can_use: bool) -> Option<bool> {
-    let frame = "member|.bBPCanUseState=${if use_bp_can_use { "T" } else { "F" }}"
-    match answer_server_native_frame("UPrimalAIState::CanUseState", frame) {
-        .Some(out) => .Some(out.starts_with("T"))
-        .None => .None
-    }
+    let s = blood_ark_server_functions.UPrimalAIState { b_bp_can_use_state: use_bp_can_use }
+    let heard = blood_ark_server_functions.Heard { on: false }
+    .Some(s.can_use_state(mut heard))
 }
 
 /// Evaluates a character's default max movement speed via `UShooterCharacterMovement::GetDefaultMaxSpeed`.
@@ -1381,63 +1381,42 @@ pub fn native_shooter_default_max_speed(
 
 /// Evaluates whether a velocity vector exceeds `max_speed` via `UMovementComponent::IsExceedingMaxSpeed`.
 pub fn native_movement_exceeds_max_speed(vx: f32, vy: f32, vz: f32, max_speed: f32) -> Option<bool> {
-    let frame = "member|${frame_f32(max_speed)}|.Velocity.X=${frame_f32(vx)}|.Velocity.Y=${frame_f32(vy)}|.Velocity.Z=${frame_f32(vz)}"
-    match answer_server_native_frame("UMovementComponent::IsExceedingMaxSpeed", frame) {
-        .Some(out) => .Some(out.starts_with("T"))
-        .None => .None
-    }
+    let m = blood_ark_server_functions.UMovementComponent { velocity_x: vx, velocity_y: vy, velocity_z: vz }
+    .Some(m.is_exceeding_max_speed(max_speed))
 }
 
 /// Evaluates whether a component replicates via `UActorComponent::GetIsReplicated`.
 pub fn native_component_is_replicated(replicates: bool) -> Option<bool> {
-    let frame = "member|.bReplicates=${if replicates { "T" } else { "F" }}"
-    match answer_server_native_frame("UActorComponent::GetIsReplicated", frame) {
-        .Some(out) => .Some(out.starts_with("T"))
-        .None => .None
-    }
+    let comp = blood_ark_server_functions.UActorComponent { b_replicates: replicates }
+    .Some(comp.get_is_replicated())
 }
 
 /// Evaluates zero-extent checks for box, capsule, and sphere collision shapes via their generated server methods.
 pub fn native_box_is_zero_extent(ex: f32, ey: f32, ez: f32) -> Option<bool> {
-    let frame = "member|.BoxExtent.X=${frame_f32(ex)}|.BoxExtent.Y=${frame_f32(ey)}|.BoxExtent.Z=${frame_f32(ez)}"
-    match answer_server_native_frame("UBoxComponent::IsZeroExtent", frame) {
-        .Some(out) => .Some(out.starts_with("T"))
-        .None => .None
-    }
+    let b = blood_ark_server_functions.UBoxComponent { box_extent_x: ex, box_extent_y: ey, box_extent_z: ez }
+    .Some(b.is_zero_extent())
 }
 
 pub fn native_capsule_is_zero_extent(half_height: f32, radius: f32) -> Option<bool> {
-    let frame = "member|.CapsuleHalfHeight=${frame_f32(half_height)}|.CapsuleRadius=${frame_f32(radius)}"
-    match answer_server_native_frame("UCapsuleComponent::IsZeroExtent", frame) {
-        .Some(out) => .Some(out.starts_with("T"))
-        .None => .None
-    }
+    let c = blood_ark_server_functions.UCapsuleComponent { capsule_half_height: half_height, capsule_radius: radius }
+    .Some(c.is_zero_extent())
 }
 
 pub fn native_sphere_is_zero_extent(radius: f32) -> Option<bool> {
-    let frame = "member|.SphereRadius=${frame_f32(radius)}"
-    match answer_server_native_frame("USphereComponent::IsZeroExtent", frame) {
-        .Some(out) => .Some(out.starts_with("T"))
-        .None => .None
-    }
+    let s = blood_ark_server_functions.USphereComponent { sphere_radius: radius }
+    .Some(s.is_zero_extent())
 }
 
 /// Evaluates component visibility via `USceneComponent::IsVisible`.
 pub fn native_scene_is_visible(visible: bool, hidden_in_game: bool) -> Option<bool> {
-    let frame = "member|.bVisible=${if visible { "T" } else { "F" }}|.bHiddenInGame=${if hidden_in_game { "T" } else { "F" }}"
-    match answer_server_native_frame("USceneComponent::IsVisible", frame) {
-        .Some(out) => .Some(out.starts_with("T"))
-        .None => .None
-    }
+    let sc = blood_ark_server_functions.USceneComponent { b_visible: visible, b_hidden_in_game: hidden_in_game }
+    .Some(sc.is_visible())
 }
 
 /// Evaluates editor visibility via `USceneComponent::IsVisibleInEditor`.
 pub fn native_scene_is_visible_in_editor(visible: bool) -> Option<bool> {
-    let frame = "member|.bVisible=${if visible { "T" } else { "F" }}"
-    match answer_server_native_frame("USceneComponent::IsVisibleInEditor", frame) {
-        .Some(out) => .Some(out.starts_with("T"))
-        .None => .None
-    }
+    let sc = blood_ark_server_functions.USceneComponent { b_visible: visible }
+    .Some(sc.is_visible_in_editor())
 }
 
 /// Evaluates grenade cooked projectile lifetime via `APrimalWeaponGrenade::ApplyWeaponConfig`.
@@ -1446,22 +1425,21 @@ pub fn native_grenade_cooked_life(max_life: f32, cooking_time: f32, initial_life
     answer_server_native_frame("APrimalWeaponGrenade::ApplyWeaponConfig", frame)
 }
 
-/// Evaluates whether a dino may enter melee AI state via `UPrimalAIStateDinoMeleeState::CanUseState`.
+/// Evaluates `UPrimalAIStateDinoMeleeState::CanUseState` (whether a dino may enter melee AI state).
 pub fn native_dino_melee_state_can_use(use_bp_can_use: bool, can_attack_flying: bool, is_flying: bool) -> Option<bool> {
-    let frame = "member|.bBPCanUseState=${if use_bp_can_use { "T" } else { "F" }}|.bCanAttackWhileFlying=${if can_attack_flying { "T" } else { "F" }}|.Pawn.bIsFlying=${if is_flying { "T" } else { "F" }}"
-    match answer_server_native_frame("UPrimalAIStateDinoMeleeState::CanUseState", frame) {
-        .Some(out) => .Some(out.starts_with("T"))
-        .None => .None
+    let s = blood_ark_server_functions.UPrimalAIStateDinoMeleeState {
+        b_bp_can_use_state: use_bp_can_use,
+        b_can_attack_while_flying: can_attack_flying,
     }
+    let pawn = blood_ark_server_functions.APrimalDinoCharacter { b_is_flying: is_flying }
+    let heard = blood_ark_server_functions.Heard { on: false }
+    .Some(s.can_use_state(pawn, mut heard))
 }
 
 /// Evaluates whether a harvesting component should attach via `UPrimalHarvestingComponent::ShouldAddToActorComponents`.
 pub fn native_harvesting_should_attach(is_default: bool) -> Option<bool> {
-    let frame = "member|.bIsDefaultHarvestingComponent=${if is_default { "T" } else { "F" }}"
-    match answer_server_native_frame("UPrimalHarvestingComponent::ShouldAddToActorComponents", frame) {
-        .Some(out) => .Some(out.starts_with("T"))
-        .None => .None
-    }
+    let h = blood_ark_server_functions.UPrimalHarvestingComponent { b_is_default_harvesting_component: is_default }
+    .Some(h.should_add_to_actor_components())
 }
 
 /// Evaluates the victim buff class returned by `UShooterDamageType::OverrideBuffToGiveVictimCharacter_Implementation`.
@@ -1510,122 +1488,229 @@ pub fn parse_native_class_ref(raw: str) -> Option<str> {
 
 /// Evaluates `UPrimitiveComponent::CanCharacterStepUp` for `ECB_Yes` (1) vs `ECB_No` (0).
 pub fn native_primitive_can_step_up(can_step_up_on: u8) -> Option<bool> {
-    let frame = "member|@pawn;|.Outer=@owner;|.bHasCachedOwner=T|.CachedOwner=@owner;|.CanCharacterStepUpOn=$can_step_up_on"
-    match answer_server_native_frame("UPrimitiveComponent::CanCharacterStepUp", frame) {
-        .Some(out) => .Some(out.starts_with("T"))
-        .None => .None
+    let comp = blood_ark_server_functions.UPrimitiveComponent {
+        b_has_cached_owner: true,
+        cached_owner: 1u64,
+        can_character_step_up_on: can_step_up_on,
     }
+    let uobjs: Map<u64, blood_ark_server_functions.UObject> = Map.new()
+    let heard = blood_ark_server_functions.Heard { on: false }
+    .Some(comp.can_character_step_up(1u64, uobjs, mut heard))
 }
 
 /// Evaluates `UPrimalEngramEntry::GetEngramBitFlag` for a single engram group value.
 pub fn native_engram_bit_flag(group: i32) -> Option<i32> {
-    let frame = "member|.EngramGroup=$group|.AdditionalEngramGroups#num=0"
-    let out = answer_server_native_frame("UPrimalEngramEntry::GetEngramBitFlag", frame) ?? return .None
-    parse_native_i32_prefix(out)
+    let e = blood_ark_server_functions.UPrimalEngramEntry { engram_group: group.to_u8(), additional_engram_groups_count: 0i32 }
+    .Some(e.get_engram_bit_flag())
 }
 
 /// Evaluates `APrimalDinoCharacter::GetUsesColorizationRegion` for color region `part` (0..6).
 pub fn native_dino_uses_colorization_region(use_color: bool, prevented: [u8; 6], part: i32) -> Option<bool> {
-    let frame = "member|$part|.bUseColorization=${if use_color { "T" } else { "F" }}|.PreventColorizationRegions.0=${prevented[0]}|.PreventColorizationRegions.1=${prevented[1]}|.PreventColorizationRegions.2=${prevented[2]}|.PreventColorizationRegions.3=${prevented[3]}|.PreventColorizationRegions.4=${prevented[4]}|.PreventColorizationRegions.5=${prevented[5]}"
-    let out = answer_server_native_frame("APrimalDinoCharacter::GetUsesColorizationRegion", frame) ?? return .None
-    .Some(out.starts_with("T"))
+    let d = blood_ark_server_functions.APrimalDinoCharacter {
+        b_use_colorization: use_color,
+        prevent_colorization_regions_0: prevented[0],
+        prevent_colorization_regions_1: prevented[1],
+        prevent_colorization_regions_2: prevented[2],
+        prevent_colorization_regions_3: prevented[3],
+        prevent_colorization_regions_4: prevented[4],
+        prevent_colorization_regions_5: prevented[5],
+    }
+    .Some(d.get_uses_colorization_region(part))
 }
 
 /// Evaluates `AShooterWeapon::GetConsumeDurabilityPerShot` for base per-shot durability cost.
 pub fn native_weapon_consume_durability_per_shot(per_shot: f32) -> Option<f32> {
-    let frame = "member|.WeaponConfig.ItemDurabilityToConsumePerShot=${frame_f32(per_shot)}|.bAllowSettingColorizeRegions=F|.bColorizeRegions.0=F|.bColorizeRegions.1=F|.bColorizeRegions.2=F|.bColorizeRegions.3=F|.bColorizeRegions.4=F|.bColorizeRegions.5=F"
-    let out = answer_server_native_frame("AShooterWeapon::GetConsumeDurabilityPerShot", frame) ?? return .None
-    parse_native_f32_prefix(out)
+    let w = blood_ark_server_functions.AShooterWeapon {
+        weapon_config_item_durability_to_consume_per_shot: per_shot,
+        b_allow_setting_colorize_regions: false,
+    }
+    .Some(w.get_consume_durability_per_shot())
 }
 
 /// Evaluates `UPrimalInventoryComponent::AllowAddingToArkTribute`.
 pub fn native_inventory_allow_ark_tribute(allow: bool) -> Option<bool> {
-    let frame = "member|.bAllowAddingToArkTribute=${if allow { "T" } else { "F" }}"
-    let out = answer_server_native_frame("UPrimalInventoryComponent::AllowAddingToArkTribute", frame) ?? return .None
-    .Some(out.starts_with("T"))
+    let inv = blood_ark_server_functions.UPrimalInventoryComponent { b_allow_adding_to_ark_tribute: allow }
+    .Some(inv.allow_adding_to_ark_tribute())
 }
 
 /// Evaluates `UPrimalInventoryComponent::GetCurrentNumInventoryItems`.
 pub fn native_inventory_current_num_items(total: i32, default_count: i32) -> Option<i32> {
-    let frame = "member|.InventoryItems#num=$total|.DefaultInventoryItems#num=$default_count"
-    let out = answer_server_native_frame("UPrimalInventoryComponent::GetCurrentNumInventoryItems", frame) ?? return .None
-    parse_native_i32_prefix(out)
+    let inv = blood_ark_server_functions.UPrimalInventoryComponent {
+        inventory_items_count: total,
+        default_inventory_items_count: default_count,
+    }
+    .Some(inv.get_current_num_inventory_items())
 }
 
 /// Evaluates `UPrimalInventoryComponent::IsCraftingAllowed` when no class whitelist restricts crafting.
 pub fn native_inventory_is_crafting_allowed(crafting_enabled: bool, free_crafting: bool) -> Option<bool> {
-    let frame = "member|@item;|.bFreeCraftingMode=${if free_crafting { "T" } else { "F" }}|.bCraftingEnabled=${if crafting_enabled { "T" } else { "F" }}|.bUseBPIsCraftingAllowed=F|.OnlyAllowCraftingItemClasses#num=0|.OnlyAllowCraftingItemClasses#data=@;"
-    let out = answer_server_native_frame("UPrimalInventoryComponent::IsCraftingAllowed", frame) ?? return .None
-    .Some(out.starts_with("T"))
+    let inv = blood_ark_server_functions.UPrimalInventoryComponent {
+        b_free_crafting_mode: free_crafting,
+        b_crafting_enabled: crafting_enabled,
+        b_use_bp_is_crafting_allowed: false,
+        only_allow_crafting_item_classes_count: 0i32,
+    }
+    let item = blood_ark_server_functions.UPrimalItem {}
+    let heard = blood_ark_server_functions.Heard { on: false }
+    .Some(inv.is_crafting_allowed(1u64, item, mut heard))
 }
 
 /// Evaluates `UPrimalItem::IsDyed` for whether an item shows dye colors.
 pub fn native_item_is_dyed(use_item_colors: bool, allow_custom: bool, force_skin_color: bool, has_colored_skin: bool, dyed: bool) -> Option<bool> {
-    let color0 = if dyed { 1i32 } else { 0i32 }
-    let skin = if has_colored_skin { "@skin;" } else { "@;" }
-    let frame = "member|.bUseItemColors=${if use_item_colors { "T" } else { "F" }}|.bAllowCustomColors=${if allow_custom { "T" } else { "F" }}|.bForceAllowSkinColorization=${if force_skin_color { "T" } else { "F" }}|.ItemColorID.0=$color0|.ItemColorID.1=0|.ItemColorID.2=0|.ItemColorID.3=0|.ItemColorID.4=0|.ItemColorID.5=0|.MyItemSkin=$skin|.MyItemSkin.bUseItemColors=${if has_colored_skin { "T" } else { "F" }}|.MyMapOverrideItemSkin=@;|.MyMapOverrideItemSkin.bUseItemColors=F"
-    let out = answer_server_native_frame("UPrimalItem::IsDyed", frame) ?? return .None
-    .Some(out.starts_with("T"))
+    let item = blood_ark_server_functions.UPrimalItem {
+        b_use_item_colors: use_item_colors,
+        b_allow_custom_colors: allow_custom,
+        b_force_allow_skin_colorization: force_skin_color,
+        item_color_id_0: if dyed { 1i16 } else { 0i16 },
+        my_item_skin: if has_colored_skin { 1u64 } else { 0u64 },
+        my_map_override_item_skin: 0u64,
+    }
+    let skin = blood_ark_server_functions.UPrimalItem { b_use_item_colors: has_colored_skin }
+    let no_skin = blood_ark_server_functions.UPrimalItem { b_use_item_colors: false }
+    .Some(item.is_dyed(skin, no_skin))
 }
 
 /// Evaluates `APrimalCharacter::GetDragWeight` for a dragged character carried by a ground or flying actor.
 pub fn native_character_drag_weight(base_drag: f32, current_weight: f32, is_flyer: bool) -> Option<f32> {
-    let frame = "member|@dragger;|.DragWeight=${frame_f32(base_drag)}|.MyCharacterStatusComponent=@status;|.MyCharacterStatusComponent.CurrentStatusValues.7=${frame_f32(current_weight)}|.MyCharacterStatusComponent.AdditionalStatusValues.7=${frame_f32(0.0f32)}|.dragger.bIsFlyerDino=${if is_flyer { "T" } else { "F" }}"
-    let out = answer_server_native_frame("APrimalCharacter::GetDragWeight", frame) ?? return .None
-    parse_native_f32_prefix(out)
+    let ch = blood_ark_server_functions.APrimalCharacter {
+        drag_weight: base_drag,
+        my_character_status_component: 1u64,
+    }
+    let dragger = blood_ark_server_functions.APrimalCharacter { b_is_flyer_dino: is_flyer }
+    let status = blood_ark_server_functions.UPrimalCharacterStatusComponent {
+        current_status_values_7: current_weight,
+        additional_status_values_7: 0.0f32,
+    }
+    let heard = blood_ark_server_functions.Heard { on: false }
+    .Some(ch.get_drag_weight(1u64, dragger, status, mut heard))
 }
 
 /// Evaluates `UPrimalInventoryComponent::GetCraftingSpeed` for an inventory with `item_speed` and owner crafting bonus.
 pub fn native_inventory_crafting_speed(item_speed: f32, owner_craft_bonus: f32) -> Option<f32> {
-    let frame = "member|.bHasCachedOwner=T|.CachedOwner=@owner;|.CraftingItemSpeed=${frame_f32(item_speed)}|.owner.Class=@class APrimalCharacter;|.owner.MyCharacterStatusComponent=@status;|.owner.MyCharacterStatusComponent.CurrentStatusValues.11=${frame_f32(owner_craft_bonus)}|.owner.MyCharacterStatusComponent.AdditionalStatusValues.11=${frame_f32(0.0f32)}"
-    let out = answer_server_native_frame("UPrimalInventoryComponent::GetCraftingSpeed", frame) ?? return .None
-    parse_native_f32_prefix(out)
+    let inv = blood_ark_server_functions.UPrimalInventoryComponent {
+        b_has_cached_owner: true,
+        cached_owner: 1u64,
+        crafting_item_speed: item_speed,
+    }
+    let uobjs: Map<u64, blood_ark_server_functions.UObject> = Map.new()
+    let owner = blood_ark_server_functions.APrimalCharacter {
+        class: blood_ark_server_functions.ark_place(5u64, 15i64),
+        my_character_status_component: 1u64,
+    }
+    let status = blood_ark_server_functions.UPrimalCharacterStatusComponent {
+        current_status_values_11: owner_craft_bonus,
+        additional_status_values_11: 0.0f32,
+    }
+    let heard = blood_ark_server_functions.Heard { on: false }
+    .Some(inv.get_crafting_speed(uobjs, owner, status, mut heard))
 }
 
 /// Evaluates `UPrimalItem::GetDurabilityPercentage` when no Blueprint override is active.
 pub fn native_item_durability_percentage(durability: f32, max_override: f32, stat_value: u16, initial: f32, mult: f32, scale: f32, max_val: f32) -> Option<f32> {
-    let frame = "member|.bUseBPGetItemDurabilityPercentage=F|.OwnerInventory.ObjectIndex=0|.OwnerInventory.ObjectSerialNumber=0|.ItemDurability=${frame_f32(durability)}|.MaxDurabiltiyOverride=${frame_f32(max_override)}|.ItemStatInfos.2.bCalculateAsPercent=F|.ItemStatInfos.2.bDisplayAsPercent=F|.ItemStatInfos.2.bRequiresSubmerged=F|.ItemStatInfos.2.bPreventIfSubmerged=F|.ItemStatInfos.2.RandomizerRangeMultiplier=${frame_f32(mult)}|.ItemStatInfos.2.StateModifierScale=${frame_f32(scale)}|.ItemStatInfos.2.InitialValueConstant=${frame_f32(initial)}|.ItemStatInfos.2.AbsoluteMaxValue=${frame_f32(max_val)}|.ItemStatValues.2=$stat_value"
-    let out = answer_server_native_frame("UPrimalItem::GetDurabilityPercentage", frame) ?? return .None
-    parse_native_f32_prefix(out)
+    let objs = LiveObjectTable.new()
+    let uobjs: Map<u64, blood_ark_server_functions.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_server_functions.UPrimalInventoryComponent> = Map.new()
+    let item = blood_ark_server_functions.UPrimalItem {
+        b_use_bp_get_item_durability_percentage: false,
+        owner_inventory_object_index: -1i32,
+        owner_inventory_object_serial_number: 0i32,
+        item_durability: durability,
+        max_durabiltiy_override: max_override,
+        item_stat_infos_2_b_calculate_as_percent: false,
+        item_stat_infos_2_b_display_as_percent: false,
+        item_stat_infos_2_b_requires_submerged: false,
+        item_stat_infos_2_b_prevent_if_submerged: false,
+        item_stat_infos_2_randomizer_range_multiplier: mult,
+        item_stat_infos_2_state_modifier_scale: scale,
+        item_stat_infos_2_initial_value_constant: initial,
+        item_stat_infos_2_absolute_max_value: max_val,
+        item_stat_values_2: stat_value,
+    }
+    let heard = blood_ark_server_functions.Heard { on: false }
+    .Some(item.get_durability_percentage(objs.items, uobjs, mut invs, objs.program, mut heard))
 }
 
 /// Evaluates `APrimalCharacter::GetKillXP` for a character at `level` with `base` XP and `per_level` multiplier.
 pub fn native_character_kill_xp(base: f32, per_level: f32, level: i32) -> Option<f32> {
-    let frame = "member|.KillXPBase=${frame_f32(base)}|.MyCharacterStatusComponent=@status;|.MyCharacterStatusComponent.KillXPMultiplierPerCharacterLevel=${frame_f32(per_level)}|.MyCharacterStatusComponent.BaseCharacterLevel=$level|.MyCharacterStatusComponent.ExtraCharacterLevel=0"
-    let out = answer_server_native_frame("APrimalCharacter::GetKillXP", frame) ?? return .None
-    parse_native_f32_prefix(out)
+    let ch = blood_ark_server_functions.APrimalCharacter {
+        kill_xp_base: base,
+        my_character_status_component: 1u64,
+    }
+    let status = blood_ark_server_functions.UPrimalCharacterStatusComponent {
+        kill_xp_multiplier_per_character_level: per_level,
+        base_character_level: level,
+        extra_character_level: 0u16,
+    }
+    let heard = blood_ark_server_functions.Heard { on: false }
+    .Some(ch.get_kill_xp(status, mut heard))
 }
 
 /// Evaluates `AMissionType::GetRemainingTime` for a mission lasting `duration` seconds after `elapsed` seconds.
 pub fn native_mission_remaining_time(duration: f32, elapsed: f32) -> Option<f32> {
-    let frame = "member|.ObjectFlags=0|.MissionMaxDurationSeconds=${frame_f32(duration)}|.MissionStartNetworkTime=${frame_f64(0.0)}|.Outer=@level;|.Outer.ObjectFlags=0|.Outer.OwningWorld=@world;|.Outer.OwningWorld.GameState=@gs;|.Outer.OwningWorld.GameState.Class=@class AShooterGameState;|.Outer.OwningWorld.GameState.NetworkTime=${frame_f64(elapsed.to_f64())}"
-    let out = answer_server_native_frame("AMissionType::GetRemainingTime", frame) ?? return .None
-    parse_native_f32_prefix(out)
+    let m = blood_ark_server_functions.AMissionType {
+        object_flags: 0u32,
+        mission_max_duration_seconds: duration,
+        mission_start_network_time: 0.0,
+    }
+    let outer = blood_ark_server_functions.ULevel { object_flags: 0u32, owning_world: 1u64 }
+    let world = blood_ark_server_functions.UWorld { game_state: 1u64 }
+    let gs = blood_ark_server_functions.AShooterGameState {
+        class: blood_ark_server_functions.ark_place(5u64, 11i64),
+        network_time: elapsed.to_f64(),
+    }
+    let heard = blood_ark_server_functions.Heard { on: false }
+    .Some(m.get_remaining_time(outer, world, gs, mut heard))
 }
 
 /// Evaluates `UPrimalCharacterStatusComponent::UpdateInventoryWeight` and returns the updated max inventory weight.
 pub fn native_status_update_inventory_weight(max_weight: f32, min_weight: f32, infinite: bool) -> Option<f32> {
-    let frame = "member|@char;|.MaxStatusValues.7=${frame_f32(max_weight)}|.MinInventoryWeight=${frame_f32(min_weight)}|.bInfiniteWeight=${if infinite { "T" } else { "F" }}|.char.MyInventoryComponent=@inv;|.char.MyInventoryComponent.bMaxInventoryWeightUseCharacterStatus=T|.char.MyInventoryComponent.MaxInventoryWeight=${frame_f32(0.0f32)}"
-    let out = answer_server_native_frame("UPrimalCharacterStatusComponent::UpdateInventoryWeight", frame) ?? return .None
-    let marker = ".MaxInventoryWeight="
-    let at = out.find(marker) catch { std.NotFound { .. } => return .None }
-    parse_native_f32_prefix(out[at + marker.len()..out.len()].clone())
+    let st = blood_ark_server_functions.UPrimalCharacterStatusComponent {
+        max_status_values_7: max_weight,
+        min_inventory_weight: min_weight,
+        b_infinite_weight: infinite,
+    }
+    let ch = blood_ark_server_functions.APrimalCharacter { my_inventory_component: 1u64 }
+    let inv = blood_ark_server_functions.UPrimalInventoryComponent {
+        b_max_inventory_weight_use_character_status: true,
+        max_inventory_weight: 0.0f32,
+    }
+    let heard = blood_ark_server_functions.Heard { on: false }
+    st.update_inventory_weight(1u64, ch, mut inv, mut heard)
+    .Some(inv.max_inventory_weight)
 }
 
 /// Evaluates `APrimalDinoCharacter::GetCorpseLifespan` for a wild or tamed dino corpse.
 pub fn native_dino_corpse_lifespan(wild: f32, tamed: f32, non_relevant: f32, is_tamed: bool, relevant: bool) -> Option<f32> {
-    let team = if is_tamed { 100000i32 } else { 0i32 }
-    let world_t = if relevant { 10.0 } else { 100.0 }
-    let frame = "member|.ObjectFlags=0|.TargetingTeam=$team|.CorpseLifespan=${frame_f32(wild)}|.TamedCorpseLifespan=${frame_f32(tamed)}|.CorpseLifespanNonRelevant=${frame_f32(non_relevant)}|.bIsOceanManagerDino=F|.Mesh.Object.LastMeshGameplayRelevantTime=${frame_f64(0.0)}|.Outer=@level;|.Outer.ObjectFlags=0|.Outer.OwningWorld=@world;|.Outer.OwningWorld.TimeSeconds=${frame_f64(world_t)}"
-    let out = answer_server_native_frame("APrimalDinoCharacter::GetCorpseLifespan", frame) ?? return .None
-    parse_native_f32_prefix(out)
+    let dino = blood_ark_server_functions.APrimalDinoCharacter {
+        object_flags: 0u32,
+        targeting_team: if is_tamed { 100000i32 } else { 0i32 },
+        corpse_lifespan: wild,
+        tamed_corpse_lifespan: tamed,
+        corpse_lifespan_non_relevant: non_relevant,
+        b_is_ocean_manager_dino: false,
+    }
+    let mesh = blood_ark_server_functions.USkeletalMeshComponent { last_mesh_gameplay_relevant_time: 0.0 }
+    let outer = blood_ark_server_functions.ULevel { object_flags: 0u32, owning_world: 1u64 }
+    let world = blood_ark_server_functions.UWorld { time_seconds: if relevant { 10.0 } else { 100.0 } }
+    let heard = blood_ark_server_functions.Heard { on: false }
+    .Some(dino.get_corpse_lifespan(mesh, outer, world, mut heard))
 }
 
 /// Evaluates `APrimalCharacter::CanBeDragged` for a character's drag flags without offline-PvP protection.
 pub fn native_character_can_be_dragged(can_be_dragged: bool, dead: bool, sleeping: bool, being_dragged: bool) -> Option<bool> {
-    let frame = "member|.bCanBeDragged=${if can_be_dragged { "T" } else { "F" }}|.bIsDead=${if dead { "T" } else { "F" }}|.bIsSleeping=${if sleeping { "T" } else { "F" }}|.bInRagdoll=T|.bIsBeingDragged=${if being_dragged { "T" } else { "F" }}|.TargetingTeam=0|.Outer.OwningWorld.GameState.bPreventOfflinePvP=F"
-    let out = answer_server_native_frame("APrimalCharacter::CanBeDragged", frame) ?? return .None
-    .Some(out.starts_with("T"))
+    let ch = blood_ark_server_functions.APrimalCharacter {
+        b_can_be_dragged: can_be_dragged,
+        b_is_dead: dead,
+        b_is_sleeping: sleeping,
+        b_in_ragdoll: true,
+        b_is_being_dragged: being_dragged,
+        targeting_team: 0i32,
+    }
+    let world = blood_ark_server_functions.UWorld {}
+    let gs = blood_ark_server_functions.AShooterGameState { b_prevent_offline_pv_p: false }
+    let level = blood_ark_server_functions.ULevel {}
+    let heard = blood_ark_server_functions.Heard { on: false }
+    .Some(ch.can_be_dragged(world, gs, level, world, mut heard))
 }
 
 /// Evaluates `UPrimalItem::GetStructureToBuild` when no map override item skin is applied.
@@ -1647,16 +1732,20 @@ pub fn native_item_set_engram_blueprint() -> Option<(bool, bool)> {
 
 /// Evaluates `UPrimalInventoryComponent::OverrideItemMinimumUseInterval` when no Blueprint override runs.
 pub fn native_inventory_override_min_use_interval(usual: f32) -> Option<f32> {
-    let frame = "member|@item;|.bBPOverrideItemMinimumUseInterval=F|.item.MinimumUseInterval=${frame_f32(usual)}"
-    let out = answer_server_native_frame("UPrimalInventoryComponent::OverrideItemMinimumUseInterval", frame) ?? return .None
-    parse_native_f32_prefix(out)
+    let inv = blood_ark_server_functions.UPrimalInventoryComponent { b_bp_override_item_minimum_use_interval: false }
+    let item = blood_ark_server_functions.UPrimalItem { minimum_use_interval: usual }
+    let heard = blood_ark_server_functions.Heard { on: false }
+    .Some(inv.override_item_minimum_use_interval(1u64, item, mut heard))
 }
 
 /// Evaluates `APrimalBuff::TemplateAllowActorSpawn` for a server-replicated buff.
 pub fn native_buff_template_allow_spawn(replicates: bool) -> Option<bool> {
-    let frame = "member|@world;|(FVector X=f0)|(FRotator Pitch=f0)|(FActorSpawnParameters bRemoteOwned=F)|.bReplicates=${if replicates { "T" } else { "F" }}"
-    let out = answer_server_native_frame("APrimalBuff::TemplateAllowActorSpawn", frame) ?? return .None
-    .Some(out.starts_with("T"))
+    let b = blood_ark_server_functions.APrimalBuff { b_replicates: replicates }
+    let loc = blood_ark_server_functions.FVector {}
+    let rot = blood_ark_server_functions.FRotator {}
+    let sp = blood_ark_server_functions.FActorSpawnParameters { b_remote_owned: false }
+    let heard = blood_ark_server_functions.Heard { on: false }
+    .Some(b.template_allow_actor_spawn(1u64, loc, rot, sp, mut heard))
 }
 
 /// Minimal live `GUObjectArray` + `FUObjectItem` adapter feeding real `ArkServer` object
