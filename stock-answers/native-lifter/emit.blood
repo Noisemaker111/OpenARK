@@ -1956,9 +1956,38 @@ pub fn emit_frame_binding_full(
     } else if sig.ret_is_ptr {
         lines.push("f.give(f.heard.thing(given))")
     } else {
-        lines.push("f.give(\"$${given}\")")
+        let sret_expr = sret_give_expr(sig.ret_kind.clone())
+        if !sret_expr.is_empty() {
+            lines.push("f.give(${sret_expr})")
+        } else {
+            lines.push("f.give(\"$${given}\")")
+        }
     }
     lines
+}
+
+/// Formats a by-value struct return stored through the Windows x64 hidden `sret` pointer (`arg0*`).
+fn sret_give_expr(ret_kind: str) -> str {
+    let cls = strip_cv(ret_kind)
+    if cls == "FVector" {
+        "\"(Vector X=$${f.heard.f32(f.f32([\"arg0*.X\"]))},Y=$${f.heard.f32(f.f32([\"arg0*.Y\"]))},Z=$${f.heard.f32(f.f32([\"arg0*.Z\"]))})\""
+    } else if cls == "FRotator" {
+        "\"(Rotator Pitch=$${f.heard.f32(f.f32([\"arg0*.Pitch\"]))},Yaw=$${f.heard.f32(f.f32([\"arg0*.Yaw\"]))},Roll=$${f.heard.f32(f.f32([\"arg0*.Roll\"]))})\""
+    } else if cls == "FVector2D" {
+        "\"(Vector2D X=$${f.heard.f32(f.f32([\"arg0*.X\"]))},Y=$${f.heard.f32(f.f32([\"arg0*.Y\"]))})\""
+    } else if cls == "FQuat" {
+        "\"(Quat X=$${f.heard.f32(f.f32([\"arg0*.X\"]))},Y=$${f.heard.f32(f.f32([\"arg0*.Y\"]))},Z=$${f.heard.f32(f.f32([\"arg0*.Z\"]))},W=$${f.heard.f32(f.f32([\"arg0*.W\"]))})\""
+    } else if cls == "FLinearColor" {
+        "\"(LinearColor R=$${f.heard.f32(f.f32([\"arg0*.R\"]))},G=$${f.heard.f32(f.f32([\"arg0*.G\"]))},B=$${f.heard.f32(f.f32([\"arg0*.B\"]))},A=$${f.heard.f32(f.f32([\"arg0*.A\"]))})\""
+    } else if cls == "FColor" {
+        "\"(Color B=$${f.number([\"arg0*.B\"]).to_u8()},G=$${f.number([\"arg0*.G\"]).to_u8()},R=$${f.number([\"arg0*.R\"]).to_u8()},A=$${f.number([\"arg0*.A\"]).to_u8()})\""
+    } else if cls == "FIntPoint" {
+        "\"(IntPoint X=$${f.number([\"arg0*.X\"]).to_i32()},Y=$${f.number([\"arg0*.Y\"]).to_i32()})\""
+    } else if cls == "FIntVector" {
+        "\"(IntVector X=$${f.number([\"arg0*.X\"]).to_i32()},Y=$${f.number([\"arg0*.Y\"]).to_i32()},Z=$${f.number([\"arg0*.Z\"]).to_i32()})\""
+    } else {
+        ""
+    }
 }
 
 /// Convenience wrapper for `Frame` binding lines without explicit field list.

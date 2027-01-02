@@ -152,6 +152,40 @@ test "emit_frame_binding produces typed Frame dispatch lines" {
     assert(lines[2u64] == "f.give(f.heard.f32(given))")
 }
 
+test "emit_frame_binding_full formats by-value sret structs instead of raw pointer" {
+    let sig = FnSig.unknown(true)
+    sig.ret_kind = "FVector"
+    sig.ret_is_ptr = false
+    let lines = emit_frame_binding_full(
+        "UCharacterMovementComponent::NewFallVelocity",
+        "UCharacterMovementComponent",
+        false,
+        "u64",
+        Vec.new<(str, str, str)>(),
+        Vec.new<(str, str, str)>(),
+        Set.new<str>(),
+        Vec.new<(str, str)>(),
+        Map.new<str, Vec<(str, str, str)>>(),
+        Set.new<str>(),
+        Vec.new<(str, str, str)>(),
+        sig,
+        false,
+        false,
+        false,
+        Vec.new<u32>(),
+        Vec.new<(str, str)>(),
+    )
+    let last = lines[lines.len() - 1u64]
+    assert(last.starts_with("f.give(\"(Vector X="))
+    assert(last.contains("arg0*.X"))
+    assert(last.contains("arg0*.Y"))
+    assert(last.contains("arg0*.Z"))
+    assert(sret_give_expr("FRotator").contains("Rotator Pitch="))
+    assert(sret_give_expr("FColor").contains("Color B="))
+    assert(sret_give_expr("FIntVector").contains("IntVector X="))
+    assert(sret_give_expr("u64") == "")
+}
+
 test "symbol_table prefers primary UObject/AActor vtables over mixin and single vtables" {
     let st = SymbolTable.empty()
     st.insert(0x100u64, 8u64, "GEngine", "?GEngine@@3PEAVUEngine@@EA")
