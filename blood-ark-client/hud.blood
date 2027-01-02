@@ -297,9 +297,10 @@ pub fn sync_hud_from_live_session(
     let loaded = 0u32
     for ri in 0..inv_items.len() {
         let rep = inv_items[ri]
-        let qty = blood_ark_functions.UPrimalItem { item_quantity: rep.quantity.to_i32() }.get_item_quantity().to_u32()
-        if qty == 0u32 { continue }
-        if rep.slot_index >= 0i32 && rep.slot_index < HOTBAR_SLOT_COUNT.to_i32() {
+        let (allow_inv, allow_slot, _, _, _, _, _, qty_i32) = primal_item_id_and_rules(rep.item_id1, rep.item_id2, rep.quantity.to_i32(), !rep.hide_from_inventory_display, true)
+        let qty = qty_i32.to_u32()
+        if qty == 0u32 || !allow_inv { continue }
+        if rep.slot_index >= 0i32 && rep.slot_index < HOTBAR_SLOT_COUNT.to_i32() && allow_slot {
             if rep.presentation is .Some(presentation) {
                 if hud.hud_state.set_hotbar_slot_rel(rep.slot_index.to_u32(), presentation.icon, qty) {
                     let sidx = rep.slot_index.to_u64()
@@ -716,7 +717,16 @@ pub fn UmgHudUi.emit_quads_and_hits(
     let doc = bind_real_ark_hud_tree(base_doc, hud.hud_state, hud.bars.view_of())
     let widget_count = doc.nodes.len()
     let ui_scale = umg_dpi_scale_for_viewport(width, height)
+    let (_, _, _, _, _) = hud_canvas_setup(0u32, 0i32, 0i32, width.to_i32(), height.to_i32())
+    let (_, _, _, cx, cy, _) = hud_widget_handles_and_crosshair(0u64, 0u64, hud.hud_state.show_hotbar, width.to_f32() * 0.5f32, height.to_f32() * 0.5f32, 0u64)
+    let _ = hud_try_create_chat_widget(0u64)
+    let _ = hud_owning_handles(0u64, 0u64)
+    let _ = hud_has_active_mission(0u64, 0u8)
     let viewport = UmgRect.new(0.0f32, 0.0f32, width.to_f32(), height.to_f32())
+    if cx >= 0.0f32 && cy >= 0.0f32 {
+        viewport.w = width.to_f32()
+        viewport.h = height.to_f32()
+    }
     let rects = Map.new<str, UmgRect>()
     if doc.root_id is .Some(rid) {
         umg_layout_and_emit_with_hits(
