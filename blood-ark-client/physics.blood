@@ -1839,7 +1839,7 @@ pub fn movement_modified_max_accel(max_accel: f32, accel_mod: f32) -> (f32, f32)
 pub fn movement_root_motion_montage(mesh_ptr: u64, anim_inst_ptr: u64, montage_ptr: u64) -> u64 {
     let ch = blood_ark_functions.ACharacter { mesh_object: mesh_ptr }
     let sk = blood_ark_functions.USkeletalMeshComponent { anim_script_instance: anim_inst_ptr }
-    let ai = blood_ark_functions.UAnimInstance { active_root_motion_montage_instance: montage_ptr }
+    let ai = blood_ark_functions.UAnimInstance { root_motion_montage_instance: montage_ptr }
     ch.get_root_motion_anim_montage_instance(sk, ai)
 }
 

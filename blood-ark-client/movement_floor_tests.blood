@@ -243,4 +243,7 @@ test "lifted saved-move lookup, path-follow stop, controlled falling, modified a
 
     assert movement_should_force_dedicated_tick(true)
     assert !movement_should_force_dedicated_tick(false)
+
+    assert movement_root_motion_montage(0u64, 1u64, 99u64) == 0u64
+    assert movement_root_motion_montage(10u64, 20u64, 99u64) == 99u64
 }
