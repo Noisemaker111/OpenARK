@@ -48,9 +48,15 @@ pub fn WornMaterial.blend(m: WornMaterial) -> u32 {
 /// @derived FMaterialResource::GetShadingModel, UMaterial::GetShadingModel_Internal (ShooterGame.pdb)
 pub fn WornMaterial.shading(m: WornMaterial) -> u32 {
     let words = ["MSM_Unlit", "MSM_DefaultLit", "MSM_Subsurface", "MSM_PreintegratedSkin", "MSM_ClearCoat", "MSM_SubsurfaceProfile", "MSM_TwoSidedFoliage", "MSM_MAX"]
-    let said = if m.instead("ShadingModel") is .Some(o) { worn_word(o, "ShadingModel", words, 1u32) }
-        else if m.domain() >= 2u32 { return 0u32 }
-        else { worn_word(m.master.props, "ShadingModel", words, 1u32) }
+    let said = if m.instead("ShadingModel") is .Some(o) {
+        worn_word(o, "ShadingModel", words, 1u32)
+    } else {
+        let base_model = worn_word(m.master.props, "ShadingModel", words, 1u32)
+        blood_ark_functions.UMaterial {
+            material_domain: m.domain().to_u8(),
+            shading_model: base_model.to_u8(),
+        }.get_shading_model_internal()
+    }
     // One a past ARK had.
     if said == 7u32 { 1u32 } else { said }
 }
@@ -64,9 +70,14 @@ pub fn WornMaterial.two_sided(m: WornMaterial) -> bool {
 /// @derived FMaterialResource::IsMasked, UMaterialInstance::IsMaskedOverride (ShooterGame.pdb)
 pub fn WornMaterial.masked(m: WornMaterial) -> bool {
     if m.drawn_by() is .Some(l) {
-        if m.layers[l].props.bool_opt("bOverrideBaseProperties") ?? false {
-            let b = worn_word(umg_struct_of(m.layers[l].props, "BasePropertyOverrides"), "BlendMode", MAT_BLENDS, 0u32)
-            if b != 0u32 { return b == 1u32 }
+        let override_base = m.layers[l].props.bool_opt("bOverrideBaseProperties") ?? false
+        let blend = worn_word(umg_struct_of(m.layers[l].props, "BasePropertyOverrides"), "BlendMode", MAT_BLENDS, 0u32)
+        let out_masked = false
+        if (blood_ark_functions.UMaterialInstance {
+            b_override_base_properties: override_base,
+            base_property_overrides_blend_mode: blend.to_u8(),
+        }).is_masked_override(mut out_masked) {
+            return out_masked
         }
     }
     m.master.props.bool_opt("bIsMasked") ?? false

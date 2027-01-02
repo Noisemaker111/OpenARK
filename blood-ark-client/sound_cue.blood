@@ -432,10 +432,15 @@ pub fn SoundFalloff.high_left(f: SoundFalloff, at: math.Vec3, ear: math.Vec3) ->
 /// @derived ShooterGame.pdb FAttenuationSettings::GetMaxDimension
 @budget(max_heap_allocs: 0)
 pub fn SoundFalloff.reach(f: SoundFalloff) -> f32 {
-    let e = f.extents
-    if f.shape == 1u8 { return f.falloff + std.f32.sqrt(e.y * e.y + e.x * e.x) }
-    if f.shape == 2u8 { return f.falloff + std.f32.sqrt(e.y * e.y + e.x * e.x + e.z * e.z) }
-    f.falloff + e.x
+    let att = blood_ark_functions.Nl_FAttenuationSettings {
+        attenuation_shape: f.shape,
+        falloff_distance: f.falloff,
+        attenuation_shape_extents_x: f.extents.x,
+        attenuation_shape_extents_y: f.extents.y,
+        attenuation_shape_extents_z: f.extents.z,
+    }
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.f_attenuation_settings_get_max_dimension(att, h)
 }
 
 /// How far a cue can be heard: as far as the settings it names say, `named`, else as far as its nodes do.
