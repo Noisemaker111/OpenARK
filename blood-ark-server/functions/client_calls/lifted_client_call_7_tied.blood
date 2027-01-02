@@ -408,8 +408,16 @@ pub fn lifted_client_call_7_tied_1(function: str, mut f: blood_ark_server_core.F
         "UCharacterMovementComponent::ServerMoveDual_Implementation" => {
             let this = blood_ark_server_core.UCharacterMovementComponent { updated_component: f.thing(["this.UpdatedComponent"]), velocity_x: f.f32(["this.Velocity.X"]), velocity_y: f.f32(["this.Velocity.Y"]), velocity_z: f.f32(["this.Velocity.Z"]) }
             let xmm1 = std.f32.to_bits(f.f32(["arg0"])).to_u64()
+            let arg2 = f.number(["arg2"]).to_u8()
+            let arg3 = f.number(["arg3"]).to_u32()
             let arg5 = std.f32.to_bits(f.f32(["arg4"])).to_u64()
-            u_character_movement_component_server_move_dual_implementation(mut this, xmm1, arg5, mut f.heard)
+            let arg7 = f.number(["arg7"]).to_u8()
+            let arg8 = f.number(["arg8"]).to_u8()
+            let arg9 = f.number(["arg9"]).to_u32()
+            let arg10 = f.thing(["arg10"])
+            let arg11 = f.name(["arg11"])
+            let arg12 = f.number(["arg12"]).to_u8()
+            u_character_movement_component_server_move_dual_implementation(mut this, xmm1, arg2, arg3, arg5, arg7, arg8, arg9, arg10, arg11, arg12, mut f.heard)
             f.put(["this.Velocity.X"], f.heard.f32(this.velocity_x))
             f.put(["this.Velocity.Y"], f.heard.f32(this.velocity_y))
             f.put(["this.Velocity.Z"], f.heard.f32(this.velocity_z))

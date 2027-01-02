@@ -4702,7 +4702,7 @@ pub fn u_character_movement_component_server_move_dual_with_rotation(this: blood
 }
 
 /// @derived pure-blood UCharacterMovementComponent::ServerMoveDual_Implementation
-pub fn u_character_movement_component_server_move_dual_implementation(mut this: blood_ark_server_core.UCharacterMovementComponent, xmm1: u64, arg5: u64, mut heard: blood_ark_server_core.Heard) {
+pub fn u_character_movement_component_server_move_dual_implementation(mut this: blood_ark_server_core.UCharacterMovementComponent, xmm1: u64, arg2: u8, arg3: u32, arg5: u64, arg7: u8, arg8: u8, arg9: u32, arg10: u64, arg11: u64, arg12: u8, mut heard: blood_ark_server_core.Heard) {
     let b1 = (this.updated_component != 0u64)
     let b2 = std.f64.is_nan(this.velocity_x.to_f64())
     let b3 = (b1 && !b2)
@@ -4724,9 +4724,9 @@ pub fn u_character_movement_component_server_move_dual_implementation(mut this: 
     let v19 = (if b5 { 0u8 } else { (std.f32.to_bits(this.velocity_z) >> 16u32).to_u8() })
     let v20 = (if b5 { 0u8 } else { (std.f32.to_bits(this.velocity_z) >> 24u32).to_u8() })
     let b21 = (((b1 && b10) || (b11 && b16)) || ((b11 && !b16) && std.f64.is_nan(std.f32.from_bits((v17.to_u32() | (v18.to_u32() << 8u32) | (v19.to_u32() << 16u32) | (v20.to_u32() << 24u32))).to_f64())))
-    if heard.on { heard.call(">UCharacterMovementComponent::ServerMove_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.f32(std.f32.from_bits(xmm1.to_u32()))},${heard.thing(blood_ark_server_core.ark_place(4, -24))},${heard.thing(blood_ark_server_core.ark_place(4, -40))})") }
+    if heard.on { heard.call(">UCharacterMovementComponent::ServerMove_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.f32(std.f32.from_bits(xmm1.to_u32()))},${heard.thing(blood_ark_server_core.ark_place(4, -24))},${heard.thing(blood_ark_server_core.ark_place(4, -40))},${arg2},${arg8},${arg3},${heard.thing(arg10)},${heard.name(arg11)},${arg12})") }
     if heard.on { heard.call(">UCharacterMovementComponent::HasValidData(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
-    if heard.on { heard.call(">UCharacterMovementComponent::ServerMove_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.f32(std.f32.from_bits(arg5.to_u32()))},${heard.thing(blood_ark_server_core.ark_place(4, -40))},${heard.thing(blood_ark_server_core.ark_place(4, -24))})") }
+    if heard.on { heard.call(">UCharacterMovementComponent::ServerMove_Implementation(${heard.thing(blood_ark_server_core.ark_place(1, 0))},${heard.f32(std.f32.from_bits(arg5.to_u32()))},${heard.thing(blood_ark_server_core.ark_place(4, -40))},${heard.thing(blood_ark_server_core.ark_place(4, -24))},${arg7},${arg8},${arg9},${heard.thing(arg10)},${heard.name(arg11)},${arg12})") }
     if heard.on { heard.call(">UCharacterMovementComponent::HasValidData(${heard.thing(blood_ark_server_core.ark_place(1, 0))})") }
     this.velocity_x = std.f32.from_bits(((if b21 { this.f_0x497af78.to_u8() } else { v6 }).to_u32() | ((if b21 { (this.f_0x497af78 >> 8u64).to_u8() } else { v7 }).to_u32() << 8u32) | ((if b21 { (this.f_0x497af78 >> 16u64).to_u8() } else { v8 }).to_u32() << 16u32) | ((if b21 { (this.f_0x497af78 >> 24u64).to_u8() } else { v9 }).to_u32() << 24u32)))
     this.velocity_y = std.f32.from_bits(((if b21 { (this.f_0x497af78 >> 32u64).to_u8() } else { v12 }).to_u32() | ((if b21 { (this.f_0x497af78 >> 40u64).to_u8() } else { v13 }).to_u32() << 8u32) | ((if b21 { (this.f_0x497af78 >> 48u64).to_u8() } else { v14 }).to_u32() << 16u32) | ((if b21 { (this.f_0x497af78 >> 56u64).to_u8() } else { v15 }).to_u32() << 24u32)))
