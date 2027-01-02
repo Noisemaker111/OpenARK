@@ -268,7 +268,28 @@ pub fn route_actor(
         "k2_attachrootcomponentto" => {
             if target is .Some(child) {
                 if arg_at(args, 0).as_object() is .Some(parent) {
+                    let socket = arg_at(args, 1).as_str_value()
+                    let attach_type = arg_at(args, 2).as_u8()
                     host.set_owner(child, parent)
+                    host.keep(child, "AttachParent", .Object(.Some(parent)))
+                    if !socket.is_empty() && !eq_ignore_ascii_case(socket, "None") {
+                        host.keep(child, "AttachSocketName", .Name(socket.clone()))
+                    }
+                    if host.held(child, "RootComponent").as_object() is .Some(root) {
+                        host.set_owner(root, parent)
+                        host.keep(root, "AttachParent", .Object(.Some(parent)))
+                        if !socket.is_empty() && !eq_ignore_ascii_case(socket, "None") {
+                            host.keep(root, "AttachSocketName", .Name(socket))
+                        }
+                        if attach_type == 2u8 || attach_type == 3u8 {
+                            host.keep(root, "RelativeLocation", .Vector(Vec3.zero()))
+                            host.keep(root, "RelativeRotation", .Rotator(Rotator.zero()))
+                            if attach_type == 3u8 { host.keep(root, "RelativeScale3D", .Vector(Vec3.one())) }
+                            host.place_part(root)
+                        } else if attach_type == 0u8 {
+                            host.place_part(root)
+                        }
+                    }
                 }
             }
             .Some(.Bool(target.is_some()))
@@ -883,8 +904,12 @@ pub fn route_actor(
         "k2_attachto" | "attachtocomponent" => {
             if target is .Some(child) {
                 if arg_at(args, 0).as_object() is .Some(parent) {
+                    let socket = arg_at(args, 1).as_str_value()
                     host.set_owner(child, parent)
                     host.keep(child, "AttachParent", .Object(.Some(parent)))
+                    if !socket.is_empty() && !eq_ignore_ascii_case(socket, "None") {
+                        host.keep(child, "AttachSocketName", .Name(socket))
+                    }
                     let attach_type = arg_at(args, 2).as_u8()
                     if attach_type == 2u8 || attach_type == 3u8 {
                         host.keep(child, "RelativeLocation", .Vector(Vec3.zero()))
@@ -941,7 +966,8 @@ pub fn route_actor(
         "setvisibility" => {
             if target is .Some(id) {
                 if host.is_a(id, "Widget") {
-                    host.keep(id, "Visibility", .Byte(arg_at(args, 0).as_u8()))
+                    let vis = host.memory.resolve_choice(arg_at(args, 0)).as_u8()
+                    host.keep(id, "Visibility", .Byte(vis))
                     host.mark_widget_change(id, WIDGET_VISIBILITY_CHANGED)
                 } else { host_set_prop_quiet(mut host, id, "bVisible", .Bool(arg_at(args, 0).as_bool())) }
             }
@@ -1262,7 +1288,7 @@ pub fn route_actor(
         "getvisibility" => {
             let vis = match target {
                 .Some(id) => match host_get_prop_opt(host, id, "Visibility") {
-                    .Some(pv) => pv.as_u8()
+                    .Some(pv) => host.memory.resolve_choice(pv).as_u8()
                     .None => match host_get_prop_opt(host, id, "bVisible") {
                         .Some(pv) => if !pv.as_bool() { 1u8 } else { 0u8 }
                         .None => 0u8

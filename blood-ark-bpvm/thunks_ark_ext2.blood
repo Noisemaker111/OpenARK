@@ -170,7 +170,22 @@ priv fn call_ark_ext2_math_actor(
         }
         "k2_attachrootcomponenttoactor" => {
             if target is .Some(id) {
-                let _ = host.memory.try_set_property(id, "AttachParent", arg_at(args, 0))
+                if arg_at(args, 0).as_object() is .Some(parent_actor) {
+                    let parent_comp = host.held(parent_actor, "RootComponent").as_object() ?? parent_actor
+                    let socket = arg_at(args, 1).as_str_value()
+                    host.set_owner(id, parent_comp)
+                    host.keep(id, "AttachParent", .Object(.Some(parent_comp)))
+                    if !socket.is_empty() && !eq_ignore_ascii_case(socket, "None") {
+                        host.keep(id, "AttachSocketName", .Name(socket.clone()))
+                    }
+                    if host.held(id, "RootComponent").as_object() is .Some(root) {
+                        host.set_owner(root, parent_comp)
+                        host.keep(root, "AttachParent", .Object(.Some(parent_comp)))
+                        if !socket.is_empty() && !eq_ignore_ascii_case(socket, "None") {
+                            host.keep(root, "AttachSocketName", .Name(socket))
+                        }
+                    }
+                }
             }
             .None
         }

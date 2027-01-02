@@ -1049,9 +1049,11 @@ pub fn call_math_ext_thunk(
         "getvalidindex" | "getenumeratorvaluefromindex" => .Some(.Byte(arg_at(args, 1).as_u8()))
         // @derived ShooterGameServer.pdb UKismetNodeHelperLibrary::GetEnumeratorName, UEnum::GetEnum
         "getenumeratorname" => {
-            let of = choices_of(host, arg_at(args, 0)) ?? return .None
             let at = arg_at(args, 1).as_u8().to_u64()
-            .Some(.Name(if at < of.names.len() { of.names[at].clone() } else { "None" }))
+            match choices_of(host, arg_at(args, 0)) {
+                .Some(of) => if at < of.names.len() { .Some(.Name(of.names[at].clone())) } else { .Some(.Name("None")) },
+                .None => .Some(.Name("None")),
+            }
         }
         // @derived ShooterGameServer.pdb UKismetNodeHelperLibrary::GetEnumeratorUserFriendlyName (0x25afd30), UUserDefinedEnum::GetEnumText
         "getenumeratoruserfriendlyname" => {

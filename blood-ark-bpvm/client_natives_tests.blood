@@ -245,3 +245,94 @@ test "SpawnMissionWeapon validates item/weapon classes and spawns mission weapon
     assert host.held(weap, "OwnerMission").as_object() == .Some(mission)
     assert host.held(mission, "MissionInventory").as_object().is_some()
 }
+
+test "ESlateVisibility enum resolution and Widget Get/SetVisibility" {
+    let host = ArkNativeHost.new()
+    assert host.memory.resolve_choice(.Name("ESlateVisibility::Visible")) == .Byte(0u8)
+    assert host.memory.resolve_choice(.Name("ESlateVisibility::Collapsed")) == .Byte(1u8)
+    assert host.memory.resolve_choice(.Name("ESlateVisibility::Hidden")) == .Byte(2u8)
+    assert host.memory.resolve_choice(.Name("ESlateVisibility::HitTestInvisible")) == .Byte(3u8)
+    assert host.memory.resolve_choice(.Name("ESlateVisibility::SelfHitTestInvisible")) == .Byte(4u8)
+
+    let w = host.memory.spawn_object("TestWidget", "Widget")
+    let empty: Vec<Value> = []
+    assert (host.call_native(.Some(w), .Some("Widget"), "GetVisibility", mut empty) catch { _ => .None }) == .Some(.Byte(0u8))
+
+    // Raw enum name stored on Widget resolves to Collapsed (1).
+    host_set_prop_quiet(mut host, w, "Visibility", .Name("ESlateVisibility::Collapsed"))
+    assert (host.call_native(.Some(w), .Some("Widget"), "GetVisibility", mut empty) catch { _ => .None }) == .Some(.Byte(1u8))
+
+    // SetVisibility resolves enum name input before storing.
+    let set_hidden: Vec<Value> = [.Name("ESlateVisibility::Hidden")]
+    let _ = host.call_native(.Some(w), .Some("Widget"), "SetVisibility", mut set_hidden) catch { _ => .None }
+    assert host.held(w, "Visibility") == .Byte(2u8)
+    assert (host.call_native(.Some(w), .Some("Widget"), "GetVisibility", mut empty) catch { _ => .None }) == .Some(.Byte(2u8))
+}
+
+test "HUDRichTextOverlayData includes ID Guid field" {
+    let fields = native_struct_fields("hudrichtextoverlaydata")
+    assert fields is .Some(list) && !list.is_empty() && list[list.len() - 1u64].name == "ID"
+    let id_def = struct_start("hudrichtextoverlaydata", "id")
+    assert id_def == .Some(.Struct {
+        type_name: "Guid",
+        fields: [
+            StructFieldEntry { name: "A", val: .Int(0i32) },
+            StructFieldEntry { name: "B", val: .Int(0i32) },
+            StructFieldEntry { name: "C", val: .Int(0i32) },
+            StructFieldEntry { name: "D", val: .Int(0i32) },
+        ],
+    })
+}
+
+test "GetEnumeratorName returns NAME_None for null or unknown enums" {
+    let host = ArkNativeHost.new()
+    let a_null: Vec<Value> = [.Object(.None), .Byte(3u8)]
+    assert (host.call_native(.None, .None, "GetEnumeratorName", mut a_null) catch { _ => .None }) == .Some(.Name("None"))
+
+    let e_obj = host.memory.spawn_object("E_UnknownTestEnum", "UserDefinedEnum")
+    let a_unk: Vec<Value> = [.Object(.Some(e_obj)), .Byte(1u8)]
+    assert (host.call_native(.None, .None, "GetEnumeratorName", mut a_unk) catch { _ => .None }) == .Some(.Name("None"))
+
+    let e_known = host.memory.spawn_object("E_ZiplineMotorState", "UserDefinedEnum")
+    host.memory.choices.insert("e_ziplinemotorstate", Choices {
+        names: [
+            "E_ZiplineMotorState::NewEnumerator0",
+            "E_ZiplineMotorState::NewEnumerator1",
+            "E_ZiplineMotorState::NewEnumerator2",
+            "E_ZiplineMotorState::NewEnumerator3",
+        ],
+        shown: ["Idle", "Forward", "Backward", "Braking"],
+    })
+    let a_ok: Vec<Value> = [.Object(.Some(e_known)), .Byte(3u8)]
+    assert (host.call_native(.None, .None, "GetEnumeratorName", mut a_ok) catch { _ => .None }) == .Some(.Name("E_ZiplineMotorState::NewEnumerator3"))
+    let a_oob: Vec<Value> = [.Object(.Some(e_known)), .Byte(9u8)]
+    assert (host.call_native(.None, .None, "GetEnumeratorName", mut a_oob) catch { _ => .None }) == .Some(.Name("None"))
+    let a_uf_null: Vec<Value> = [.Object(.None), .Byte(0u8)]
+    assert (host.call_native(.None, .None, "GetEnumeratorUserFriendlyName", mut a_uf_null) catch { _ => .None }) == .Some(.Str("None"))
+}
+
+test "K2_AttachRootComponentTo and K2_AttachRootComponentToActor set AttachParent and socket" {
+    let host = ArkNativeHost.new()
+    let char_actor = host.memory.spawn_object("TestChar", "ShooterCharacter")
+    let mesh = host.memory.spawn_object("TestMesh", "SkeletalMeshComponent")
+    host.keep(char_actor, "RootComponent", .Object(.Some(mesh)))
+
+    let weap = host.memory.spawn_object("TestGlowStick", "Actor")
+    let weap_root = host.memory.spawn_object("TestGlowStickRoot", "SceneComponent")
+    host.keep(weap, "RootComponent", .Object(.Some(weap_root)))
+
+    let attach_args: Vec<Value> = [.Object(.Some(mesh)), .Name("HandSocket"), .Byte(2u8), .Bool(false)]
+    let _ = host.call_native(.Some(weap), .Some("Actor"), "K2_AttachRootComponentTo", mut attach_args) catch { _ => .None }
+    let empty: Vec<Value> = []
+    assert (host.call_native(.Some(weap_root), .Some("SceneComponent"), "GetAttachParent", mut empty) catch { _ => .None }) == .Some(.Object(.Some(mesh)))
+    assert host.held(weap_root, "AttachSocketName") == .Name("HandSocket")
+    assert host.held(weap, "AttachParent").as_object() == .Some(mesh)
+
+    let weap2 = host.memory.spawn_object("TestGlowStick2", "Actor")
+    let weap2_root = host.memory.spawn_object("TestGlowStick2Root", "SceneComponent")
+    host.keep(weap2, "RootComponent", .Object(.Some(weap2_root)))
+    let attach_actor_args: Vec<Value> = [.Object(.Some(char_actor)), .Name("BackSocket"), .Byte(0u8), .Bool(false)]
+    let _ = host.call_native(.Some(weap2), .Some("Actor"), "K2_AttachRootComponentToActor", mut attach_actor_args) catch { _ => .None }
+    assert (host.call_native(.Some(weap2_root), .Some("SceneComponent"), "GetAttachParent", mut empty) catch { _ => .None }) == .Some(.Object(.Some(mesh)))
+    assert host.held(weap2_root, "AttachSocketName") == .Name("BackSocket")
+}

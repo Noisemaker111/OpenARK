@@ -1698,6 +1698,7 @@ pub fn struct_schema_defaults(kind: str) -> Vec<StructFieldDefault> {
             StructFieldDefault { field: "verticalwidgetalignment", val: .Byte(2u8) },
             StructFieldDefault { field: "scale", val: .Float(1.0f32) },
             StructFieldDefault { field: "autosizeoverride", val: schema_vec2(-1.0f32, -1.0f32) },
+            StructFieldDefault { field: "id", val: .Struct { type_name: "Guid", fields: [StructFieldEntry { name: "A", val: .Int(0i32) }, StructFieldEntry { name: "B", val: .Int(0i32) }, StructFieldEntry { name: "C", val: .Int(0i32) }, StructFieldEntry { name: "D", val: .Int(0i32) }] } },
         ]
         "worldbuffdefinition" => [
             StructFieldDefault { field: "worldbuffdisplaytitlecolor", val: .Struct { type_name: "LinearColor", fields: [StructFieldEntry { name: "R", val: .Float(1.0f32) }, StructFieldEntry { name: "B", val: .Float(1.0f32) }, StructFieldEntry { name: "A", val: .Float(1.0f32) }] } },

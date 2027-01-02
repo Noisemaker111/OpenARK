@@ -608,6 +608,15 @@ priv fn native_enum_ordinal(enum_key: str, entry: str) -> Option<u8> {
             "esimplecurve_max" => .Some(36u8)
             _ => .None
         }
+        // @derived UE4 SlateCore ESlateVisibility
+        "eslatevisibility" => match e {
+            "visible" => .Some(0u8)
+            "collapsed" => .Some(1u8)
+            "hidden" => .Some(2u8)
+            "hittestinvisible" => .Some(3u8)
+            "selfhittestinvisible" => .Some(4u8)
+            _ => .None
+        }
         _ => .None
     }
 }
