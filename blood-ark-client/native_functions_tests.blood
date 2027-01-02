@@ -127,4 +127,13 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
     assert bar.is_needed() && std.f32.abs(off - 50.0f32) < 0.001f32
     assert std.f32.abs(seg.shows(1.0f32, 1.5f32) - 2.0f32) < 0.001f32
     assert std.f32.abs(blood_ark_functions.FMath.f_interp_constant_to(0.0f32, 10.0f32, 3.0f32, 1.0f32) - 3.0f32) < 0.001f32
+
+    let btn = blood_ark_functions.SButton { b_is_hovered: true, b_is_pressed: true, click_method: 1u32, b_force_handle_mouse_down: false }
+    btn.on_mouse_leave(blood_ark_functions.FPointerEvent {})
+    assert !btn.b_is_hovered && !btn.b_is_pressed
+    let btn_keep = blood_ark_functions.SButton { b_is_hovered: true, b_is_pressed: true, click_method: 2u32, b_force_handle_mouse_down: false }
+    btn_keep.on_mouse_leave(blood_ark_functions.FPointerEvent {})
+    assert !btn_keep.b_is_hovered && btn_keep.b_is_pressed
+    assert anim_sequence_is_valid_additive(1u8, 1u8, 0u64, 0i32)
+    assert !anim_sequence_is_valid_additive(0u8, 1u8, 0u64, 0i32)
 }

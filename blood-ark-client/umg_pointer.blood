@@ -256,11 +256,24 @@ pub fn UmgPointer.move_to(mut m: UmgPointer, mut doc: UmgDocument, painted: Slat
         doc.nodes[id].is_hovered = false
         let cls = doc.nodes[id].class_name.clone()
         if umg_inner_is_button(cls) {
-            // SButton::OnMouseLeave lets go of its pressed look unless a MouseUp/PreciseClick button keeps it.
-            let keep = doc.nodes[id].live.click_method > 1u32 && !doc.nodes[id].live.force_handle_mouse_down
-            if !keep { doc.nodes[id].is_pressed = false }
+            let btn = blood_ark_functions.SButton {
+                b_is_hovered: doc.nodes[id].is_hovered,
+                b_is_pressed: doc.nodes[id].is_pressed,
+                click_method: doc.nodes[id].live.click_method,
+                b_force_handle_mouse_down: doc.nodes[id].live.force_handle_mouse_down,
+            }
+            btn.on_mouse_leave(blood_ark_functions.FPointerEvent {})
+            doc.nodes[id].is_hovered = btn.b_is_hovered
+            doc.nodes[id].is_pressed = btn.b_is_pressed
         } else if cls == "CheckBox" {
-            if doc.nodes[id].live.click_method == 1u32 { doc.nodes[id].is_pressed = false }
+            let cb = blood_ark_functions.SCheckBox {
+                b_is_hovered: doc.nodes[id].is_hovered,
+                b_is_pressed: doc.nodes[id].is_pressed,
+                click_method: doc.nodes[id].live.click_method,
+            }
+            cb.on_mouse_leave(blood_ark_functions.FPointerEvent {})
+            doc.nodes[id].is_hovered = cb.b_is_hovered
+            doc.nodes[id].is_pressed = cb.b_is_pressed
         }
     }
     for k in 0u64..m.over.len() { doc.nodes[m.over[k]].is_hovered = true }

@@ -128,13 +128,13 @@ fn AnimFiles.named(mut f: AnimFiles, reference: str) -> Option<u64> needs { std.
 /// @derived ShooterGame.pdb UAnimSequence::IsValidAdditive
 priv fn anim_adds(props: Vec<DropProp>) -> bool {
     let how = drop_text(drop_prop(props, "AdditiveAnimType"))
-    if how.is_empty() || how == "AAT_None" { return false }
+    let additive_type = if how.is_empty() || how == "AAT_None" { 0u8 } else { 1u8 }
     let against = drop_text(drop_prop(props, "RefPoseType"))
+    let ref_type = if against == "ABPT_RefPose" { 1u8 } else if against == "ABPT_AnimScaled" { 2u8 } else if against == "ABPT_AnimFrame" { 3u8 } else { 0u8 }
     let other = drop_ref(drop_prop(props, "RefPoseSeq"))
-    let has = !other.is_empty() && other != "None"
-    if against == "ABPT_RefPose" { return true }
-    if against == "ABPT_AnimScaled" { return has }
-    against == "ABPT_AnimFrame" && has && drop_num(drop_prop(props, "RefFrameIndex"), 0.0f32) >= 0.0f32
+    let ref_seq = if !other.is_empty() && other != "None" { 1u64 } else { 0u64 }
+    let ref_frame = drop_num(drop_prop(props, "RefFrameIndex"), 0.0f32).to_i32()
+    anim_sequence_is_valid_additive(additive_type, ref_type, ref_seq, ref_frame)
 }
 
 /// The group the skeleton puts a slot in.
