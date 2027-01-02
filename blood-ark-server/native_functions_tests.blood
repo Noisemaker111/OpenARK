@@ -1014,3 +1014,24 @@ test "MeshMount.place and Vehicle4WSetup.engine_torque route through lifted serv
     assert setup.engine_torque(setup.engine.max_rpm) == 0.0f32
     assert setup.engine_torque(setup.engine.max_rpm * 0.25f32) > 0.0f32
 }
+
+test "a_primal_structure_repair_check_timer advances health and clears b_is_repairing on completion" {
+    let st = blood_ark_server_functions.APrimalStructure {
+        role: 3u8,
+        health: 50.0f32,
+        max_health: 100.0f32,
+        repair_percent_per_interval: 0.25f32,
+        repair_amount_remaining: 40.0f32,
+        f_0x5ec: 0x8u8,
+    }
+    let world = blood_ark_server_functions.UWorld {}
+    let heard = blood_ark_server_functions.Heard { on: false }
+    blood_ark_server_functions.a_primal_structure_repair_check_timer(mut st, world, mut heard)
+    assert f32_abs(st.health - 75.0f32) < 0.01f32
+    assert f32_abs(st.repair_amount_remaining - 15.0f32) < 0.01f32
+    assert st.b_is_repairing
+    blood_ark_server_functions.a_primal_structure_repair_check_timer(mut st, world, mut heard)
+    assert f32_abs(st.health - 100.0f32) < 0.01f32
+    assert st.repair_amount_remaining == 0.0f32
+    assert !st.b_is_repairing
+}
