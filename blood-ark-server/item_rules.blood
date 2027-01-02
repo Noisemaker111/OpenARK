@@ -5,16 +5,35 @@ namespace blood_ark_server
 
 /// @derived ShooterGameServer.pdb UPrimalItem::GetItemWeight (0x007cd430)
 fn weight_of_one(c: ClassSettings, is_blueprint: bool) -> f32 {
-    if is_blueprint || c.on("bIsBlueprint") { return c.number("BlueprintWeight") }
-    c.number("BaseItemWeight") * stat_rule_of(c, ITEM_STAT_WEIGHT).modifier(0u16)
+    let r = stat_rule_of(c, ITEM_STAT_WEIGHT)
+    native_item_weight(
+        is_blueprint || c.on("bIsBlueprint"),
+        c.number("BaseItemWeight"),
+        c.number("BlueprintWeight"),
+        false,
+        0.0f32,
+        r.initial,
+        r.mult,
+        r.scale,
+        r.max,
+    )
 }
 
 /// The same with a skin of class `skin` on it, which some skins make heavier.
 /// @derived ShooterGameServer.pdb UPrimalItem::GetItemWeight (0x007cd430) bSkinAddWeightToSkinnedItem
 fn weight_with_skin(c: ClassSettings, skin: ClassSettings) -> f32 {
-    if c.on("bIsBlueprint") { return c.number("BlueprintWeight") }
-    let more = if skin.on("bSkinAddWeightToSkinnedItem") { skin.number("BaseItemWeight") } else { 0.0f32 }
-    (c.number("BaseItemWeight") + more) * stat_rule_of(c, ITEM_STAT_WEIGHT).modifier(0u16)
+    let r = stat_rule_of(c, ITEM_STAT_WEIGHT)
+    native_item_weight(
+        c.on("bIsBlueprint"),
+        c.number("BaseItemWeight"),
+        c.number("BlueprintWeight"),
+        skin.on("bSkinAddWeightToSkinnedItem"),
+        skin.number("BaseItemWeight"),
+        r.initial,
+        r.mult,
+        r.scale,
+        r.max,
+    )
 }
 
 /// How many of it one stack holds on a server that multiplies stacks by `multiplier`.
@@ -36,8 +55,7 @@ fn least_time_to_make(c: ClassSettings) -> f32 { if c.whole("CraftingMinLevelReq
 /// Seconds to make one at `speed`.
 /// @derived ShooterGameServer.pdb UPrimalItem::GetTimeToCraftBlueprint (0x0080a700)
 fn time_to_make(seconds: f32, least: f32, speed: f32) -> f32 {
-    if !(speed > 0.0f32) { return least }
-    std.f32.max(seconds / speed, least)
+    native_item_time_to_craft(seconds, least, speed)
 }
 
 /// @derived ShooterGameServer.pdb UPrimalItem::UsesDurability (0x007ffe60)

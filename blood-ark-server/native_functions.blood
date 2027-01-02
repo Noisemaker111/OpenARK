@@ -1801,6 +1801,92 @@ pub fn native_projectile_homing_accel(at: Vec3, target: Vec3, pull: f32) -> Vec3
     Vec3.new(out.x, out.y, out.z)
 }
 
+/// Evaluates `UPrimalItem::GetTimeToCraftBlueprint` directly through `LiveObjectTable`.
+pub fn native_item_time_to_craft(seconds: f32, least: f32, speed: f32) -> f32 {
+    if !(speed > 0.0f32) { return least }
+    let objs = LiveObjectTable.new()
+    let inv_ptr = 0x2000u64
+    let world_ptr = 0x3000u64
+    let (inv_idx, inv_sn) = objs.register(inv_ptr, 1i32)
+    let actors: Map<u64, blood_ark_server_functions.AActor> = Map.new()
+    let modes: Map<u64, blood_ark_server_functions.AShooterGameMode> = Map.new()
+    let states: Map<u64, blood_ark_server_functions.AShooterGameState> = Map.new()
+    let chars: Map<u64, blood_ark_server_functions.APrimalCharacter> = Map.new()
+    let levels: Map<u64, blood_ark_server_functions.ULevel> = Map.new()
+    let uobjs: Map<u64, blood_ark_server_functions.UObject> = Map.new()
+    let statuses: Map<u64, blood_ark_server_functions.UPrimalCharacterStatusComponent> = Map.new()
+    let invs: Map<u64, blood_ark_server_functions.UPrimalInventoryComponent> = Map.new()
+    invs.insert(inv_ptr, blood_ark_server_functions.UPrimalInventoryComponent {
+        object_flags: 0u32,
+        b_has_cached_owner: true,
+        cached_owner: 0u64,
+        world: world_ptr,
+        crafting_item_speed: speed,
+    })
+    let worlds: Map<u64, blood_ark_server_functions.UWorld> = Map.new()
+    let item = blood_ark_server_functions.UPrimalItem {
+        owner_inventory_object_index: inv_idx,
+        owner_inventory_object_serial_number: inv_sn,
+        b_divide_time_to_craft_by_global_crop_growth_speed: false,
+        crafting_min_level_requirement: 0i32,
+        blueprint_time_to_craft: seconds,
+        min_blueprint_time_to_craft: least,
+        single_player_crafting_speed_multiplier: 1.0f32,
+    }
+    let heard = blood_ark_server_functions.Heard { on: false }
+    blood_ark_server_functions.UPrimalItem.get_time_to_craft_blueprint(
+        item, actors, modes, states, chars, objs.items, levels, uobjs, statuses, mut invs, worlds, objs.program, mut heard,
+    )
+}
+
+/// Evaluates `UPrimalItem::GetItemWeight` directly through `LiveObjectTable` for a single item (with optional skin weight).
+pub fn native_item_weight(
+    is_blueprint: bool,
+    base_weight: f32,
+    bp_weight: f32,
+    skin_adds: bool,
+    skin_weight: f32,
+    initial: f32,
+    mult: f32,
+    scale: f32,
+    max_val: f32,
+) -> f32 {
+    let objs = LiveObjectTable.new()
+    let classes: Map<u64, blood_ark_server_functions.UClass> = Map.new()
+    let uobjs: Map<u64, blood_ark_server_functions.UObject> = Map.new()
+    let invs: Map<u64, blood_ark_server_functions.UPrimalInventoryComponent> = Map.new()
+    let skin_ptr = if skin_adds { 0x3000u64 } else { 0u64 }
+    let item = blood_ark_server_functions.UPrimalItem {
+        b_is_blueprint: is_blueprint,
+        b_is_engram: false,
+        owner_inventory_object_index: -1i32,
+        owner_inventory_object_serial_number: 0i32,
+        base_item_weight: base_weight,
+        blueprint_weight: bp_weight,
+        item_quantity: 1i32,
+        item_stat_infos_6_b_calculate_as_percent: false,
+        item_stat_infos_6_b_display_as_percent: false,
+        item_stat_infos_6_b_requires_submerged: false,
+        item_stat_infos_6_b_prevent_if_submerged: false,
+        item_stat_infos_6_randomizer_range_multiplier: mult,
+        item_stat_infos_6_state_modifier_scale: scale,
+        item_stat_infos_6_initial_value_constant: initial,
+        item_stat_infos_6_absolute_max_value: max_val,
+        item_stat_values_6: 0u16,
+        my_item_skin: skin_ptr,
+        my_map_override_item_skin: 0u64,
+    }
+    let skin = blood_ark_server_functions.UPrimalItem {
+        b_skin_add_weight_to_skinned_item: skin_adds,
+        base_item_weight: skin_weight,
+    }
+    let no_skin = blood_ark_server_functions.UPrimalItem {}
+    let heard = blood_ark_server_functions.Heard { on: false }
+    blood_ark_server_functions.UPrimalItem.get_item_weight(
+        item, false, false, objs.items, classes, uobjs, mut invs, objs.program, skin, no_skin, mut heard,
+    )
+}
+
 /// Evaluates `APrimalCharacter::CanIgnoreImmobilizationTrap` flags, returning `(ignores, force_trigger)`.
 pub fn native_character_can_ignore_trap(ignore_all: bool, prevent_immob: bool, force_trigger: bool, trap_pkg: str) -> Option<(bool, bool)> {
     let frame = "member|@class $trap_pkg;|F|.bIgnoreAllImmobilizationTraps=${if ignore_all { "T" } else { "F" }}|.bForceTriggerIgnoredTraps=${if force_trigger { "T" } else { "F" }}|.bPreventImmobilization=${if prevent_immob { "T" } else { "F" }}|.ImmobilizationTrapsToIgnore#num=0"
