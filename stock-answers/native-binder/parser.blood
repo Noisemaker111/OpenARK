@@ -20,6 +20,7 @@ pub struct LiftedFn {
     pub ret_ty: str
     pub body_shape: str
     pub bind_kind: str
+    pub body_flags: str
     pub source: str
 }
 
@@ -53,6 +54,8 @@ pub struct ClassStats {
     pub ref_graph_count: u64
     pub trace_only_count: u64
     pub empty_count: u64
+    pub truncated_false_count: u64
+    pub trace_alloc_count: u64
     pub emitted_file: str
 }
 
@@ -252,6 +255,33 @@ pub fn body_shape(lines: [str], start: u64) -> str {
     "inspect".clone()
 }
 
+/// Analyzes a lifted function body for two real-world binding hazards:
+/// - `trace_alloc`: calls `setting_trace_*`, which allocates via `ark_symbols()` even when `heard.on == false`
+/// - `truncated_false`: bool-returning function with non-trivial logic/calls whose final statement is literal `false`
+pub fn analyze_body_flags(lines: [str], start: u64, ret_ty: str) -> str {
+    let has_trace_alloc = false
+    let has_heard_call = false
+    let stmt_lines = 0u64
+    let last_stmt = ""
+    let i = start
+    while i < lines.len() {
+        let raw = lines[i]
+        if raw == "}" { break }
+        let line = raw.trim()
+        i += 1u64
+        if line.is_empty() || line.starts_with("//") { continue }
+        stmt_lines += 1u64
+        last_stmt = line.clone()
+        if line.contains("setting_trace_") { has_trace_alloc = true }
+        if line.contains("heard.call(") { has_heard_call = true }
+    }
+    let is_trunc_false = ret_ty.trim() == "bool" && has_heard_call && stmt_lines > 5u64 && last_stmt == "false"
+    if is_trunc_false && has_trace_alloc { "truncated_false,trace_alloc".clone() }
+    else if is_trunc_false { "truncated_false".clone() }
+    else if has_trace_alloc { "trace_alloc".clone() }
+    else { "clean".clone() }
+}
+
 /// Parses a `pub fn ...(...) -> ... {` signature line (single-line) into `(ident, params, ret_ty)`.
 pub fn parse_pub_fn_sig(line: str) -> Option<(str, Vec<BoundParam>, str)> {
     if !line.starts_with("pub fn ") { return .None }
@@ -325,6 +355,7 @@ pub fn parse_functions_source(path: str, source: str, side: str, mut out: Vec<Li
             body_shape(lines, i + 1u64)
         }
         let bind_kind = classify_bind_kind(shape, params.clone())
+        let body_flags = if shape == "inspect" { analyze_body_flags(lines, i + 1u64, ret_ty) } else { "clean".clone() }
         let class_name = extract_class_name(symbol)
         let method_name = extract_method_name(symbol)
         let is_method = ident.contains(".")
@@ -340,6 +371,7 @@ pub fn parse_functions_source(path: str, source: str, side: str, mut out: Vec<Li
             ret_ty,
             body_shape: shape,
             bind_kind,
+            body_flags,
             source: "${path}:${fn_line_no}",
         })
     }

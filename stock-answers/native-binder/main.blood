@@ -51,7 +51,7 @@ fn run_side(side: str, out_dir: str, write_files: bool) -> u8 needs { std.sys.Fs
 
     let all_stats = Vec.new<ClassStats>()
     let manifest_rows = Vec.new<str>()
-    manifest_rows.push("side\tclass\tsymbol\torigin\tshape\tbinding_kind\tblood_ident\temitted_fn\tsource")
+    manifest_rows.push("side\tclass\tsymbol\torigin\tshape\tbinding_kind\tbody_flags\tblood_ident\temitted_fn\tsource")
 
     let side_out = "${out_dir}/${side}"
     if write_files {
@@ -65,6 +65,8 @@ fn run_side(side: str, out_dir: str, write_files: bool) -> u8 needs { std.sys.Fs
     let total_ref = 0u64
     let total_trace = 0u64
     let total_empty = 0u64
+    let total_trunc_false = 0u64
+    let total_trace_alloc = 0u64
 
     for ci in 0..class_names.len() {
         let cname = class_names[ci]
@@ -76,6 +78,8 @@ fn run_side(side: str, out_dir: str, write_files: bool) -> u8 needs { std.sys.Fs
         total_ref += stats.ref_graph_count
         total_trace += stats.trace_only_count
         total_empty += stats.empty_count
+        total_trunc_false += stats.truncated_false_count
+        total_trace_alloc += stats.trace_alloc_count
         if stats.total_inspect > 0u64 {
             bound_classes += 1u64
             if write_files && !src.is_empty() {
@@ -92,7 +96,7 @@ fn run_side(side: str, out_dir: str, write_files: bool) -> u8 needs { std.sys.Fs
     let cand_cnt = 0u64
     for di in 0..drop_ins.len() {
         if drop_ins[di].status == "already_wired" { wired_cnt += 1u64 }
-        else { cand_cnt += 1u64 }
+        else if drop_ins[di].status == "drop_in_candidate" { cand_cnt += 1u64 }
     }
 
     if write_files {
@@ -101,7 +105,7 @@ fn run_side(side: str, out_dir: str, write_files: bool) -> u8 needs { std.sys.Fs
         std.sys.write_text("${side_out}/drop_ins.tsv", format_drop_ins_tsv(drop_ins))?
     }
 
-    write_line("${side}\tclasses=${bound_classes}\ttotal_fns=${fns.len()}\tinspect=${total_inspect}\tpure=${total_pure}\tlive_table=${total_live}\tref_graph=${total_ref}\ttrace_only=${total_trace}\tempty=${total_empty}\tdrop_in_candidates=${cand_cnt}\talready_wired=${wired_cnt}")
+    write_line("${side}\tclasses=${bound_classes}\ttotal_fns=${fns.len()}\tinspect=${total_inspect}\tpure=${total_pure}\tlive_table=${total_live}\tref_graph=${total_ref}\ttrace_only=${total_trace}\tempty=${total_empty}\ttruncated_false=${total_trunc_false}\ttrace_alloc=${total_trace_alloc}\tdrop_in_candidates=${cand_cnt}\talready_wired=${wired_cnt}")
     0u8
 }
 
@@ -127,6 +131,18 @@ fn run_single_class(side: str, class_name: str, out_file: str) -> u8 needs { std
     0u8
 }
 
+fn run_bundle(side: str, out_file: str, classes: Vec<str>) -> u8 needs { std.sys.Fs, std.sys.Stdio } fails { std.sys.IoError, std.Malformed } {
+    let fns = scan_side_functions(side)?
+    let (src, emitted, skipped_trunc, trace_alloc) = emit_class_bundle(side, classes.clone(), fns)
+    if src.is_empty() {
+        write_line("error: no bindable inspect functions found for requested classes on ${side}")
+        return 1u8
+    }
+    std.sys.write_text(out_file, src)?
+    write_line("${side}\tbundle=${out_file}\tclasses=${classes.len()}\temitted=${emitted}\tskipped_truncated_false=${skipped_trunc}\ttrace_alloc=${trace_alloc}")
+    0u8
+}
+
 struct BinderError {
     msg: str
 }
@@ -135,10 +151,11 @@ pub fn main() -> u8 {
     provide { std.sys.Host } {
         let args = std.os.args()
         if args.len() < 2u64 {
-            write_line("usage: native-binder <summary|scan|class> ...")
+            write_line("usage: native-binder <summary|scan|class|bundle> ...")
             write_line("  summary <server|client|both>")
             write_line("  scan <server|client|both> <out_dir>")
             write_line("  class <server|client> <ClassName> <out_file>")
+            write_line("  bundle <server|client> <out_file> <Class1> [Class2 ...]")
             return 1u8
         }
         let cmd = args[0u64].clone()
@@ -174,8 +191,18 @@ pub fn main() -> u8 {
                     fail BinderError { msg: "invalid side: ${side}" }
                 }
                 .Ok(run_single_class(side, args[2u64], args[3u64])?)
+            } else if cmd == "bundle" && args.len() >= 4u64 {
+                let side = args[1u64]
+                if side != "server" && side != "client" {
+                    fail BinderError { msg: "invalid side: ${side}" }
+                }
+                let classes = Vec.new<str>()
+                for ci in 3u64..args.len() {
+                    classes.push(args[ci].clone())
+                }
+                .Ok(run_bundle(side, args[2u64], classes)?)
             } else {
-                write_line("usage: native-binder <summary|scan|class> ...")
+                write_line("usage: native-binder <summary|scan|class|bundle> ...")
                 .Ok(1u8)
             }
         } catch {
