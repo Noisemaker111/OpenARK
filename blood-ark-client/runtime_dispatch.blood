@@ -80,6 +80,49 @@ pub fn runtime_subsystem_dispatch(sym: str, scalar_arg: u64, flag_arg: bool, f_a
             let pc = s.host.memory.spawn_object("PC", "ShooterPlayerController")
             .Some(if s.try_multi_use(target, pc, i_arg) { 1u64 } else { 0u64 })
         }
+        "CellularCloudNode::CalcLightingSetup" => {
+            let grid = TsCloudGrid { width: 128u32, length: 128u32, height: 16u32, noise_resolution: 4u32, noise_period: 1.0f32, subdivisions: 8u32 }
+            let key = TsCloudKey {
+                daytime: f_arg, cloudiness: 0.5f32, base_layer: 0.5f32, transition: 0.5f32, upper_density: 0.5f32,
+                persistence: 0.5f32, diffusivity: 0.5f32, base_km: 1.5f32, height_km: 4.0f32, width_km: 50.0f32,
+                direct: 1.0f32, indirect: 0.5f32, ambient: 0.2f32, eccentricity: 0.5f32, extinction: 1.0f32,
+                fractal_amplitude: 1.0f32, fractal_wavelength: 1.0f32, edge_sharpness: 1.0f32, base_noise: 1.0f32,
+                churn: 0.0f32, wind_speed: 0.0f32, wind_heading: 0.0f32, offset_x: 0.0f32, offset_y: 0.0f32,
+            }
+            let setup = ts_light_setup(grid, key, (0.0f32, 0.0f32, 1.0f32))
+            .Some(setup.axis)
+        }
+        "CellularCloudNode::CalcLightParameters" => {
+            let grid = TsCloudGrid { width: 128u32, length: 128u32, height: 16u32, noise_resolution: 4u32, noise_period: 1.0f32, subdivisions: 8u32 }
+            let key = TsCloudKey {
+                daytime: f_arg, cloudiness: 0.5f32, base_layer: 0.5f32, transition: 0.5f32, upper_density: 0.5f32,
+                persistence: 0.5f32, diffusivity: 0.5f32, base_km: 1.5f32, height_km: 4.0f32, width_km: 50.0f32,
+                direct: 1.0f32, indirect: 0.5f32, ambient: 0.2f32, eccentricity: 0.5f32, extinction: 1.0f32,
+                fractal_amplitude: 1.0f32, fractal_wavelength: 1.0f32, edge_sharpness: 1.0f32, base_noise: 1.0f32,
+                churn: 0.0f32, wind_speed: 0.0f32, wind_heading: 0.0f32, offset_x: 0.0f32, offset_y: 0.0f32,
+            }
+            let setup = ts_light_setup(grid, key, (0.0f32, 0.0f32, 1.0f32))
+            .Some(std.f32.to_bits(setup.step_length).to_u64())
+        }
+        "Base2DCloudRenderer::SetDetail2DCloudConstants" => {
+            let kf = TsKeyframer { settings: Map.new(), keys: [] }
+            let d = ts_detail_2d(kf, f_arg)
+            .Some(std.f32.to_bits(d.persistence).to_u64())
+        }
+        "FOpusAudioInfo::StreamCompressedInfo" => {
+            let info = OpusAudioInfo.stream_compressed_info([]) catch { Ue4Error { .. } => return .Some(0u64) }
+            .Some(info.current_chunk_offset())
+        }
+        "FOpusAudioInfo::ExpandFile" => {
+            let info = OpusAudioInfo.stream_compressed_info([]) catch { Ue4Error { .. } => return .Some(0u64) }
+            let pcm = info.expand_file() catch { Ue4Error { .. } => return .Some(0u64) }
+            .Some(pcm.len())
+        }
+        "UVectorFieldStatic::Serialize" => {
+            let kinds = ParticleKinds.read()
+            let pf = ParticleForces.read(kinds, []) catch { Ue4Error { .. } => return .Some(0u64) }
+            .Some(pf.arrows.len())
+        }
         _ => .None,
     }
 }
