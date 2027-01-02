@@ -2290,7 +2290,7 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                     if active_remote_struct_guid != 0u32 {
                         match ls.structures.lookup(active_remote_struct_guid) {
                             .Some(st) => {
-                                let sname = if st.kind == STRUCT_KIND_CAMPFIRE {
+                                let default_name = if st.kind == STRUCT_KIND_CAMPFIRE {
                                     "CAMPFIRE"
                                 } else if st.kind == STRUCT_KIND_STORAGE_BOX {
                                     "STORAGE BOX"
@@ -2299,7 +2299,10 @@ priv fn show_island(cfg_in: IslandConfig, mixer: std.sync.Mutex<SoundMixer>, to_
                                 } else {
                                     "CONTAINER"
                                 }
-                                base_ui.with_remote_container(sname, ls.player_name, st.is_activated, st.health, st.max_health, 24u32, .None)
+                                let box_name = ls.rpc_events.structure_box_names.lookup(active_remote_struct_guid) ?? ""
+                                let sname = if !box_name.is_empty() { box_name } else { default_name }
+                                let owner = if !st.owner_name.is_empty() { st.owner_name.clone() } else { ls.player_name.clone() }
+                                base_ui.with_remote_container(sname, owner, st.is_activated, st.health, st.max_health, 24u32, .None)
                             }
                             .None => move base_ui
                         }

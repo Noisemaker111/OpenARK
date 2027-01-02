@@ -580,4 +580,15 @@ test "APlayerController, ABasePlayerController, AController, APrimalCharacter, A
     let prjr = ClientBitReader.new(prj.num_bits)
     assert decode_actor_rpc_block("AShooterProjectile", 902u32, mut prjr, prj.buf.view_of(), mut ev, mut structures)? == 1u64
     assert ev.projectile_rpc_events == 1u64
+
+    // Verify decoded RPC state flows through build_inventory_ui_state live.
+    ev.remote_inventory_guid = 903u32
+    ev.structure_box_names.insert(903u32, "Ammo Vault")
+    let ui = build_inventory_ui_state("Survivor", "TheIsland", true, ReplicatedPlayerStatus.default_empty(), ev, [], 0u32, 0u64, .None, "", 12.0f32)
+    assert ui.tribe_name == "AlphaTribe"
+    assert ui.remote_title == "Ammo Vault"
+    assert ui.ignore_move_input
+    assert ui.ignore_look_input
+    assert ui.in_cinematic_mode
+    assert ui.last_kick_reason == "Server restart"
 }

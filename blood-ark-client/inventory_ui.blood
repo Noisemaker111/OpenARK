@@ -154,6 +154,16 @@ pub struct InventoryUiState {
     pub selected_remote_idx: Option<u64>
     /// Replicated survivor craft queue entries resolved to class/name/icon and progress.
     pub craft_queue: Vec<InventoryCraftQueueItem> = []
+    /// Live decoded RPC state surfaced to inventory/HUD consumers.
+    pub own_folders_count: u64 = 0u64
+    pub unlocked_engrams_count: u64 = 0u64
+    pub server_notifications_count: u64 = 0u64
+    pub hud_notifications_count: u64 = 0u64
+    pub level_up_available_events: u64 = 0u64
+    pub ignore_move_input: bool = false
+    pub ignore_look_input: bool = false
+    pub in_cinematic_mode: bool = false
+    pub last_kick_reason: str = ""
 }
 
 /// Action dispatched by generic UMG mouse click/double-click hit-testing (`umg_hit_test`).
@@ -548,9 +558,14 @@ pub fn build_inventory_ui_state(
     }
     let sel = if !rec_vec.is_empty() && selected_recipe_idx < rec_vec.len() { selected_recipe_idx } else { 0u64 }
 
+    let live_remote_title = if remote_guid != 0u32 {
+        rpc_events.structure_box_names.lookup(remote_guid) ?? ""
+    } else {
+        ""
+    }
     InventoryUiState {
         survivor_name: survivor_name.clone(),
-        tribe_name: "",
+        tribe_name: rpc_events.last_character_tribe_name.clone(),
         map_name: map_name.clone(),
         time_of_day_hours,
         day_number: 1u32,
@@ -567,7 +582,7 @@ pub fn build_inventory_ui_state(
         craft_rpcs_sent: rpc_events.craft_rpcs_sent,
         items_replicated_count: rpc_events.items_received,
         remote_open: false,
-        remote_title: "",
+        remote_title: live_remote_title,
         remote_owner: "",
         remote_is_active: false,
         remote_health: 100.0f32,
@@ -577,6 +592,15 @@ pub fn build_inventory_ui_state(
         remote_blueprints: move remote_blueprints,
         selected_remote_idx: .None,
         craft_queue: move craft_queue,
+        own_folders_count: rpc_events.own_folders.len(),
+        unlocked_engrams_count: rpc_events.unlocked_engrams.len(),
+        server_notifications_count: rpc_events.server_notifications.len(),
+        hud_notifications_count: rpc_events.hud_notifications.len(),
+        level_up_available_events: rpc_events.level_up_available_events,
+        ignore_move_input: rpc_events.ignore_move_input,
+        ignore_look_input: rpc_events.ignore_look_input,
+        in_cinematic_mode: rpc_events.in_cinematic_mode,
+        last_kick_reason: rpc_events.last_kick_reason.clone(),
     }
 }
 
