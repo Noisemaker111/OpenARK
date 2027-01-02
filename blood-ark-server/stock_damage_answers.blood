@@ -9,6 +9,7 @@ struct AskedDamage {
     controller_allows_target: Map<str, bool> = Map.new<str, bool>()
     walk_prevented_cache: Map<str, bool> = Map.new<str, bool>()
     wander_has_bp_cache: Map<str, bool> = Map.new<str, bool>()
+    wander_actors: Map<str, blood_ark_bpvm.ObjectId> = Map.new<str, blood_ark_bpvm.ObjectId>()
     desir_has_bp_cache: Map<str, bool> = Map.new<str, bool>()
     hides: Map<str, Hide> = Map.new<str, Hide>()
     types: Map<str, WeaponDamage> = Map.new<str, WeaponDamage>()
@@ -180,7 +181,30 @@ fn AskedDamage.wander_with_bp(mut d: AskedDamage, roots: ArkMapRoots, pkg: str, 
     let rev = dice.clone()
     rev.reverse()
     rt.host.dice = move rev
-    let victim = rt.spawn_bp_actor(class_name_of(pkg), at, .None)
+    let victim = match d.wander_actors.lookup(pkg) {
+        .Some(existing) => {
+            rt.host.set_actor_location(existing, blood_ark_bpvm.Vec3.new(at.x, at.y, at.z))
+            existing
+        }
+        .None => {
+            let spawned = rt.spawn_bp_actor(class_name_of(pkg), at, .None)
+            d.wander_actors.insert(pkg.clone(), spawned)
+            spawned
+        }
+    }
+    let early: Option<blood_ark_bpvm.Vec3> = match rt.host.raise_whole(victim, "OverrideFinalWanderLocation", [.Vector(blood_ark_bpvm.Vec3.zero())]) {
+        .Some(said) => match said.out_params.lookup("outVec") {
+            .Some(.Vector(to)) => if to.x != 0.0f32 || to.y != 0.0f32 || to.z != 0.0f32 { .Some(to) } else { .None }
+            _ => .None
+        }
+        .None => .None
+    }
+    if early is .Some(to) {
+        rt.host.dice = move saved_dice
+        srv.creature_scripts.rt = .Some(move rt)
+        d.srv = .Some(move srv)
+        return Vec3.new(to.x, to.y, to.z)
+    }
     let top = at.z + GROUND_REACH
     let bottom = at.z - GROUND_REACH - 2.0f32 * half_height
     let chosen: Option<Vec3> = .None
@@ -219,23 +243,11 @@ fn AskedDamage.wander_with_bp(mut d: AskedDamage, roots: ArkMapRoots, pkg: str, 
         chosen = .Some(Vec3.new(x, y, settled))
         break
     }
-    let goal = chosen ?? Vec3.new(0.0f32, 0.0f32, 0.0f32)
-    let dest = blood_ark_bpvm.Vec3.new(goal.x, goal.y, goal.z)
-    let final_to = match rt.host.raise_whole(victim, "OverrideFinalWanderLocation", [.Vector(dest)]) {
-        .Some(said) => if !said.return_value.as_bool() {
-            match said.out_params.lookup("outVec") {
-                .Some(.Vector(to)) => if to.x != 0.0f32 || to.y != 0.0f32 || to.z != 0.0f32 { to } else { dest }
-                _ => dest
-            }
-        } else { dest }
-        .None => dest
-    }
+    let final_to = chosen ?? Vec3.new(0.0f32, 0.0f32, 0.0f32)
     rt.host.dice = move saved_dice
-    rt.host.destroy_actor(victim)
-    let _ = rt.host.flush_pending_kill()
     srv.creature_scripts.rt = .Some(move rt)
     d.srv = .Some(move srv)
-    Vec3.new(final_to.x, final_to.y, final_to.z)
+    final_to
 }
 
 /// Runs `APrimalDinoCharacter::BPGetTargetingDesirability(Attacker)` via `blood-ark-bpvm` when `bUseBPGetTargetingDesirability` is set on `prey`.

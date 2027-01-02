@@ -276,12 +276,10 @@ pub fn ArkNativeHost.creature_strolls_to(mut host: ArkNativeHost, who: ObjectId,
         .None => goal
     }
     match host.raise_whole(who, "OverrideFinalWanderLocation", [.Vector(dest)]) {
-        .Some(said) => if !said.return_value.as_bool() {
-            match said.out_params.lookup("outVec") {
-                .Some(.Vector(to)) => if to.x != 0.0f32 || to.y != 0.0f32 || to.z != 0.0f32 { to } else { dest }
-                _ => dest
-            }
-        } else { dest }
+        .Some(said) => match said.out_params.lookup("outVec") {
+            .Some(.Vector(to)) => if to.x != 0.0f32 || to.y != 0.0f32 || to.z != 0.0f32 { to } else { dest }
+            _ => dest
+        }
         .None => dest
     }
 }

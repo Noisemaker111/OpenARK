@@ -16,7 +16,11 @@ pub fn setting_self_body(function: str, native: str) -> Option<str> { blood_ark_
 pub fn setting_enum(source: str, key: str, label: str) -> Option<str> { blood_ark_server_settings_meta.setting_enum(source, key, label) }
 
 pub fn a_primal_weapon_bow_server_set_pull_string_implementation(mut this: blood_ark_server_core.APrimalWeaponBow, arg1: u64, mut heard: blood_ark_server_core.Heard) {
-    blood_ark_server_client_calls.a_primal_weapon_bow_server_set_pull_string_implementation(mut this, arg1, mut heard)
+    let world = blood_ark_server_core.UWorld {}
+    let n14_93 = blood_ark_server_core.UNetDriver {}
+    let n15_95 = blood_ark_server_core.UNetConnection {}
+    let e_18_98 = blood_ark_server_core.UActorChannel {}
+    blood_ark_server_client_calls.a_primal_weapon_bow_server_set_pull_string_implementation(mut this, arg1, world, n14_93, n15_95, e_18_98, mut heard)
 }
 pub fn a_primal_character_can_be_dragged(this: blood_ark_server_core.APrimalCharacter, n14_33: blood_ark_server_core.AShooterGameState, world: blood_ark_server_core.UWorld, mut heard: blood_ark_server_core.Heard) -> bool {
     blood_ark_server_comdat.a_primal_character_can_be_dragged(this, n14_33, world, mut heard)
