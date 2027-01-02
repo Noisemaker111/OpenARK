@@ -10,6 +10,10 @@ pub struct LiveChatState {
     pub prev_enter: bool
     pub draft: Vec<u8>
     pub seen_rx: u64
+    pub seen_console_rx: u64 = 0u64
+    pub seen_notif_rx: u64 = 0u64
+    pub seen_motd_text: str = ""
+    pub seen_kick_reason: str = ""
 }
 
 /// Returns an idle `LiveChatState`.
@@ -20,7 +24,65 @@ pub fn LiveChatState.new() -> LiveChatState {
         prev_enter: false,
         draft: Vec.new<u8>(),
         seen_rx: 0u64,
+        seen_console_rx: 0u64,
+        seen_notif_rx: 0u64,
+        seen_motd_text: "",
+        seen_kick_reason: "",
     }
+}
+
+/// Parses optional chat channel prefix (`/t ` for Tribe, `/l ` for Local) into `(send_mode, text)`.
+pub fn parse_chat_send_mode(raw: str) -> (u8, str) {
+    if raw.starts_with("/t ") {
+        (CHAT_MODE_TRIBE, raw[3u64..raw.len()].clone())
+    } else if raw.starts_with("/l ") {
+        (CHAT_MODE_LOCAL, raw[3u64..raw.len()].clone())
+    } else {
+        (CHAT_MODE_GLOBAL, raw.clone())
+    }
+}
+
+/// Appends one line to `HudUiState.chat_lines`, keeping the latest 6 lines.
+pub fn push_hud_chat_line(mut st: HudUiState, line: str) {
+    if line.is_empty() { return }
+    st.chat_lines.push(line.clone())
+    if st.chat_lines.len() > 6u64 {
+        let trimmed = Vec.new<str>()
+        for ci in 1u64..st.chat_lines.len() {
+            trimmed.push(st.chat_lines[ci].clone())
+        }
+        st.chat_lines = move trimmed
+    }
+}
+
+/// Drains newly received `ClientMessage`/`ClientTeamMessage`, server notifications, MOTD,
+/// and kick/disconnect reasons from `LiveRpcEvents` into `HudUiState.chat_lines`.
+pub fn drain_rpc_events_to_hud_chat(mut chat: LiveChatState, events: LiveRpcEvents, mut st: HudUiState) -> bool {
+    let changed = false
+    while chat.seen_console_rx < events.console_lines.len() {
+        push_hud_chat_line(mut st, events.console_lines[chat.seen_console_rx].clone())
+        chat.seen_console_rx += 1u64
+        changed = true
+    }
+    while chat.seen_notif_rx < events.server_notifications.len() {
+        let n = events.server_notifications[chat.seen_notif_rx]
+        if !n.message_text.is_empty() {
+            push_hud_chat_line(mut st, "[Notice] ${n.message_text}")
+            changed = true
+        }
+        chat.seen_notif_rx += 1u64
+    }
+    if !events.motd_text.is_empty() && events.motd_text != chat.seen_motd_text {
+        chat.seen_motd_text = events.motd_text.clone()
+        push_hud_chat_line(mut st, "[MOTD] ${events.motd_text}")
+        changed = true
+    }
+    if !events.last_kick_reason.is_empty() && events.last_kick_reason != chat.seen_kick_reason {
+        chat.seen_kick_reason = events.last_kick_reason.clone()
+        push_hud_chat_line(mut st, "[Disconnect] ${events.last_kick_reason}")
+        changed = true
+    }
+    changed
 }
 
 /// Applies typed ASCII bytes (`32..126`, `8`=Backspace, `13`=Enter, `27`=Esc) to `chat.draft`.
@@ -80,14 +142,17 @@ pub fn handle_live_chat(
                 let _ = ArkWin32Host.set_chat_mode(0i32)
             }
             if commit_opt is .Some(msg) {
-                match std.mem.replace(mut live_sess_opt, .None) {
-                    .Some(sess) => {
-                        let sent = sess.send_chat_message_rpc(msg, CHAT_MODE_GLOBAL)
-                        write_line("chat_send: msg='$msg' rpc_sent=$sent")
-                        close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
-                    }
-                    .None => {
-                        write_line("chat_send: msg='$msg' (offline)")
+                let (send_mode, body_msg) = parse_chat_send_mode(msg)
+                if !body_msg.is_empty() {
+                    match std.mem.replace(mut live_sess_opt, .None) {
+                        .Some(sess) => {
+                            let sent = sess.send_chat_message_rpc(body_msg, send_mode)
+                            write_line("chat_send: mode=$send_mode msg='$body_msg' rpc_sent=$sent")
+                            close_opt_session(std.mem.replace(mut live_sess_opt, .Some(move sess)))
+                        }
+                        .None => {
+                            write_line("chat_send: mode=$send_mode msg='$body_msg' (offline)")
+                        }
                     }
                 }
             }
@@ -105,16 +170,12 @@ pub fn handle_live_chat(
                 }
             } else if cm.kind == .Player {
                 write_line("chat_rx: [${cm.sender_name}] ${cm.message}")
-                umg_hud.hud_state.chat_lines.push("[${cm.sender_name}] ${cm.message}")
-                if umg_hud.hud_state.chat_lines.len() > 6u64 {
-                    let trimmed = Vec.new<str>()
-                    for ci in 1u64..umg_hud.hud_state.chat_lines.len() {
-                        trimmed.push(umg_hud.hud_state.chat_lines[ci].clone())
-                    }
-                    umg_hud.hud_state.chat_lines = move trimmed
-                }
+                push_hud_chat_line(mut umg_hud.hud_state, "[${cm.sender_name}] ${cm.message}")
             }
             chat.seen_rx += 1u64
+            changed = true
+        }
+        if drain_rpc_events_to_hud_chat(mut chat, ls.rpc_events, mut umg_hud.hud_state) {
             changed = true
         }
     }

@@ -645,3 +645,27 @@ test "Outgoing inventory, folder, pin, tribe, and spawn RPC builders encode non-
     assert tr_h.call.name == "ServerRequestRenameTribe"
     assert tr_h.word("ServerRequestRenameTribe").text == "IronPact"
 }
+
+test "Chat send mode parsing and live RPC event drain into HudUiState chat lines" {
+    let (m_g, t_g) = parse_chat_send_mode("hello all")
+    assert m_g == CHAT_MODE_GLOBAL && t_g == "hello all"
+    let (m_t, t_t) = parse_chat_send_mode("/t rally at base")
+    assert m_t == CHAT_MODE_TRIBE && t_t == "rally at base"
+    let (m_l, t_l) = parse_chat_send_mode("/l nearby check")
+    assert m_l == CHAT_MODE_LOCAL && t_l == "nearby check"
+
+    let chat = LiveChatState.new()
+    let ev = LiveRpcEvents.empty()
+    ev.console_lines.push("Tribe message")
+    ev.motd_text = "Welcome to The Island"
+    ev.last_kick_reason = "Scheduled restart"
+    let hud = HudUiState.new(SurvivorStats.healthy_default(), true, true, 99u32)
+    assert drain_rpc_events_to_hud_chat(mut chat, ev, mut hud)
+    assert hud.chat_lines.len() == 3u64
+    assert hud.chat_lines[0u64] == "Tribe message"
+    assert hud.chat_lines[1u64] == "[MOTD] Welcome to The Island"
+    assert hud.chat_lines[2u64] == "[Disconnect] Scheduled restart"
+    // Idempotent on second drain with no new events.
+    assert !drain_rpc_events_to_hud_chat(mut chat, ev, mut hud)
+    assert hud.chat_lines.len() == 3u64
+}
