@@ -26,6 +26,9 @@ struct ClientScripts {
     attached: Map<u64, Vec<blood_ark_bpvm.ObjectId>> = Map.new()
     graphs: Map<str, AnimGraph> = Map.new()
     playing: Map<u64, PlayingGraph> = Map.new()
+    anim_book: AnimBook = AnimBook {}
+    anim_bones: Option<AnimBones> = .None
+    poses: Map<u64, Vec<SkelTransform>> = Map.new()
     animations: Set<str> = Set.new()
     overlap_bindings: Map<str, Vec<OverlapBinding>> = Map.new()
     overlaps: Set<str> = Set.new()
@@ -347,7 +350,10 @@ fn ClientScripts.close_actor(mut s: ClientScripts, guid: u32) {
         s.drop_timelines(id)
         if s.host.is_valid_object(id) { s.host.leave_world(id) }
         if s.attached.remove(id.id) is .Some(meshes) { for mesh in meshes {
-            if s.host.held(mesh, "AnimScriptInstance").as_object() is .Some(anim) { let _ = s.playing.remove(anim.id) }
+            if s.host.held(mesh, "AnimScriptInstance").as_object() is .Some(anim) {
+                let _ = s.playing.remove(anim.id)
+                let _ = s.poses.remove(anim.id)
+            }
             s.host.drop_mesh_animation(mesh)
         } }
         for pending in std.mem.take(mut s.unresolved) {
@@ -369,11 +375,21 @@ fn ClientScripts.frame(mut s: ClientScripts, dt: f32) {
         let step = s.host.pose_step(id, dt) ?? continue
         let anim = blood_ark_bpvm.ObjectId { id }
         let marks = s.host.update_animation(anim, step)
-        if !s.host.animated.contains(anim.id) { let _ = s.playing.remove(anim.id); continue }
+        if !s.host.animated.contains(anim.id) {
+            let _ = s.playing.remove(anim.id)
+            let _ = s.poses.remove(anim.id)
+            continue
+        }
         if s.playing.remove(anim.id) is .Some(play) {
             if s.host.memory.get_class_name(anim) is .Some(class) && s.graphs.get_view(class) is .Some(graph) {
                 play.told.clear()
-                play.step_with(graph, AnimBook {}, step, mut s.host, anim.id)
+                play.step_with(graph, s.anim_book, step, mut s.host, anim.id)
+                if s.anim_bones is .Some(bones_store) {
+                    let skeleton = bones_store.body(graph.skeleton)
+                    if !skeleton.is_empty() {
+                        s.poses.insert(anim.id, play.pose(graph, s.anim_book, bones_store, skeleton.view_of()))
+                    }
+                }
                 s.playing.insert(anim.id, move play)
             }
         }

@@ -14,7 +14,7 @@ pub struct AnimBones {
     pub content: DropContent
     pub made: Vec<AnimMade> = []
     by_path: Map<str, u64> = Map.new()
-    priv skeletons: Map<str, AnimSkeleton> = Map.new()
+    skeletons: Map<str, AnimSkeleton> = Map.new()
 }
 
 pub fn AnimBones.at(content_root: str) -> AnimBones needs { std.sys.Fs } { AnimBones { content: drop_content(content_root) } }

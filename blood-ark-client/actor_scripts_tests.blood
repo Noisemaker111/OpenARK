@@ -1000,3 +1000,75 @@ test "client scripts start standalone, switch to connected on join, back on disc
     assert(!s.host.allow_actor_spawn("ClientBuff_Rep_C", .Some(world), tf, false))
     assert(!s.host.allow_actor_spawn("ClientActor_Rep_C", .Some(world), tf, false))
 }
+
+test "client frame evaluates PlayingGraph.pose for a BlendSpace and clears it on close" {
+    let s = ClientScripts.new("")
+    s.host.memory.register_class(blood_ark_bpvm.ClassDef.new("Parent", .Some("AnimInstance")))
+    let skel_path = "/Game/Test/Skel"
+    let seq_a = "/Game/Test/SeqA"
+    let seq_b = "/Game/Test/SeqB"
+    let bones = [SkelBone { name: "root", parent: .None, local: SkelTransform.identity() }]
+    let bones_store = AnimBones { content: DropContent { root: "", mods: Map.new() } }
+    bones_store.skeletons.insert(skel_path.clone(), AnimSkeleton { bones: bones.to_vec(), places: [.FromAnimation] })
+    let anim_a = DecodedAnimSequence {
+        object_name: "SeqA", length: 1.0f32, num_frames: 2u64,
+        tracks: [AnimTrack {
+            bone_name: "root", has_header: true,
+            positions: [AnimPosKey { frame: 0.0f32, last: 1.0f32, x: 0.0f32, y: 0.0f32, z: 0.0f32 },
+                        AnimPosKey { frame: 1.0f32, last: 1.0f32, x: 4.0f32, y: 0.0f32, z: 0.0f32 }],
+            rotations: [AnimRotKey { frame: 0.0f32, last: 1.0f32, q: AnimQuat.identity() }],
+        }],
+    }
+    let anim_b = DecodedAnimSequence {
+        object_name: "SeqB", length: 1.0f32, num_frames: 2u64,
+        tracks: [AnimTrack {
+            bone_name: "root", has_header: true,
+            positions: [AnimPosKey { frame: 0.0f32, last: 1.0f32, x: 10.0f32, y: 0.0f32, z: 0.0f32 },
+                        AnimPosKey { frame: 1.0f32, last: 1.0f32, x: 14.0f32, y: 0.0f32, z: 0.0f32 }],
+            rotations: [AnimRotKey { frame: 0.0f32, last: 1.0f32, q: AnimQuat.identity() }],
+        }],
+    }
+    bones_store.made.push(AnimMade { anim: anim_a, over: .None, made_on: skel_path.clone() })
+    bones_store.by_path.insert(seq_a.clone(), 0u64)
+    bones_store.made.push(AnimMade { anim: anim_b, over: .None, made_on: skel_path.clone() })
+    bones_store.by_path.insert(seq_b.clone(), 1u64)
+    s.anim_book = AnimBook { pictures: [
+        AnimPicture { path: seq_a, skeleton: skel_path.clone(), long: 1.0f32, rate: 1.0f32 },
+        AnimPicture { path: seq_b, skeleton: skel_path.clone(), long: 1.0f32, rate: 1.0f32 },
+    ] }
+    s.anim_bones = .Some(move bones_store)
+
+    let space = AnimSpace {
+        path: "/Game/Test/BS", skeleton: skel_path.clone(), line: true,
+        samples: [.Some(0u64), .Some(1u64)],
+        axes: [AnimAxis { low: -1.0f32, high: 1.0f32, parts: 1i64 }, AnimAxis {}, AnimAxis {}],
+        corners: [
+            AnimCorner { of: [0i64, -1i64, -1i64], shares: [1.0f32, 0.0f32, 0.0f32] },
+            AnimCorner { of: [1i64, -1i64, -1i64], shares: [1.0f32, 0.0f32, 0.0f32] },
+        ],
+    }
+    let graph = AnimGraph {
+        path: "/Game/Test/ABP", skeleton: skel_path.clone(), root: .Some(0u64),
+        nodes: [AnimNode { kind: "BlendSpacePlayer", does: .PlaysSpace, space: .Some(0u64), repeats: true, set: AnimSet { rate: 1.0f32 } }],
+        spaces: [space],
+    }
+    let play = PlayingGraph.of(graph)
+    play.begin(graph, s.anim_book)
+    play.now[0].space.seen = [AnimShare { sample: 0u64, share: 0.5f32, at: 0.5f32 }, AnimShare { sample: 1u64, share: 0.5f32, at: 0.5f32 }]
+    s.graphs.insert("Parent", move graph)
+
+    let who = s.host.memory.spawn_object("Who", "Actor")
+    let mesh = s.host.memory.spawn_object("Mesh", "SkeletalMeshComponent")
+    let anim = s.host.init_mesh_animation(who, mesh, "Parent")
+    s.actors.insert(42u32, who)
+    s.attached.insert(who.id, [mesh])
+    s.playing.insert(anim.id, move play)
+
+    s.frame(0.5f32)
+    let .Some(pose) = s.poses.get_view(anim.id) else { assert false; return }
+    assert(pose.len() == 1u64)
+    assert(std.f32.abs(pose[0].pos_x - 7.0f32) < 0.05f32)
+
+    s.close_actor(42u32)
+    assert(!s.poses.contains(anim.id))
+}

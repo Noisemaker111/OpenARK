@@ -3690,3 +3690,57 @@ pub fn drawing_proxy_and_shaft_queries(
     let shown = blood_ark_client_drawing.f_output_device_console_windows__is_shown(blood_ark_client_core.FOutputDeviceConsoleWindows { console_handle })
     (model_occ, shaft.z, line_rel.b_render_in_main_pass, prim_rel.b_render_in_main_pass, shown)
 }
+
+/// Dispatches a live camera/scene/material query into the lifted `ShooterGame.exe` wrappers in `camera.blood`.
+pub fn camera_query_dispatch(sym: str, scalar_arg: u64, flag_arg: bool, f_arg: f32, i_arg: i32) -> Option<u64> {
+    match sym {
+        "FDirectionalLightSceneProxy::GetLightPositionForLightShafts" => {
+            let p = directional_light_shaft_world_pos(math.Vec3.new(f_arg, 0.0f32, 0.0f32), math.Vec3.new(0.0f32, -1.0f32, 0.0f32))
+            .Some(std.f32.to_bits(p.x).to_u64())
+        }
+        "FPreviewScene::SetLightBrightness" => {
+            let r = preview_scene_config(flag_arg, flag_arg, flag_arg, f_arg)
+            .Some(std.f32.to_bits(r.3).to_u64())
+        }
+        "FInteractiveFoliageSceneProxy::GetFoliageParameters" => {
+            let r = foliage_proxy_parameters(f_arg, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 0.0f32, 1.0f32)
+            .Some(std.f32.to_bits(r.1).to_u64())
+        }
+        "FDistanceFieldSceneData::HasPendingRemovePrimitive" => .Some(if df_scene_has_pending_remove(scalar_arg, scalar_arg) { 1u64 } else { 0u64 }),
+        "UStaticMeshComponent::GetBodySetup" => .Some(mesh_component_body_and_data_type(scalar_arg).0),
+        "FWindSourceSceneProxy::GetWindParameters" => {
+            let r = wind_source_parameters(flag_arg, math.Vec3.new(0.0f32, 0.0f32, 0.0f32), math.Vec3.new(1.0f32, 0.0f32, 0.0f32), f_arg, f_arg, f_arg, math.Vec3.new(0.0f32, 0.0f32, 0.0f32))
+            .Some(std.f32.to_bits(r.4).to_u64())
+        }
+        "UBoxReflectionCaptureComponent::GetInfluenceBoundingRadius" => {
+            let r = reflection_capture_influence_radii(f_arg, f_arg, f_arg, f_arg, f_arg)
+            .Some(std.f32.to_bits(r.0).to_u64())
+        }
+        "FViewMatrices::GetViewRotationProjMatrix" => {
+            let cam = Camera.look_at(math.Vec3.new(0.0f32, 0.0f32, f_arg), math.Vec3.new(0.0f32, 0.0f32, 0.0f32), 1280u32, 720u32, 0.78f32, 1000.0f32)
+            .Some(std.f32.to_bits(view_rotation_proj_translation_zeroed(cam).0).to_u64())
+        }
+        "USceneComponent::GetWorldLocation" => {
+            let r = scene_component_world_location_and_visible(math.Vec3.new(f_arg, 0.0f32, 0.0f32), flag_arg, !flag_arg)
+            .Some(std.f32.to_bits(r.0.x).to_u64())
+        }
+        "UStaticMeshComponent::GetLightMapResolution" => .Some(static_mesh_light_map_resolution(flag_arg, flag_arg, i_arg, i_arg).1.to_i64().to_u64()),
+        "USkinnedMeshComponent::GetNumMaterials" => .Some(skinned_mesh_materials_and_sockets(flag_arg, i_arg, i_arg).0.to_i64().to_u64()),
+        "UTextureRenderTarget2D::GetSurfaceWidth" => .Some(std.f32.to_bits(texture_surface_dimensions(i_arg, i_arg, i_arg, i_arg).0).to_u64()),
+        "FScene::GetDirectionalWindParameters" => {
+            let r = scene_lights_and_wind_summary(i_arg, flag_arg, scalar_arg.to_u32(), scalar_arg, f_arg, f_arg, math.Vec3.new(1.0f32, 0.0f32, 0.0f32))
+            .Some(std.f32.to_bits(r.3).to_u64())
+        }
+        "UMaterialInterface::GetDiffuseBoost" => {
+            let r = material_interface_and_proxy_occlusion(f_arg, f_arg, flag_arg)
+            .Some(std.f32.to_bits(r.0).to_u64())
+        }
+        "FStaticMeshSceneProxy::HasDistanceFieldRepresentation" => .Some(if static_mesh_has_distance_field(flag_arg, flag_arg, flag_arg, i_arg, i_arg, i_arg) { 1u64 } else { 0u64 }),
+        "FSharedPoolPolicyData::GetPoolBucketIndex" => .Some(texture_resource_sizes_and_pool_bucket(i_arg, i_arg, scalar_arg.to_u32()).2.to_u64()),
+        "UMaterialExpressionTextureBase::GetSamplerTypeForTexture" => .Some(material_sampler_and_proxy_queries(flag_arg, scalar_arg.to_u8(), flag_arg, flag_arg, scalar_arg, scalar_arg).0.to_u64()),
+        "FLightSceneInfo::ShouldRenderLight" => .Some(if light_scene_info_should_render(i_arg, flag_arg, flag_arg, flag_arg, flag_arg) { 1u64 } else { 0u64 }),
+        "UMaterialParameterCollection::GetScalarParameterByName" => .Some(material_param_name_lookups([], scalar_arg).0),
+        "FSkeletalMeshResource::GetMaxBonesPerChunk" => .Some(skel_max_bones_and_texture_parent([], [], i_arg).0.to_i64().to_u64()),
+        _ => .None,
+    }
+}

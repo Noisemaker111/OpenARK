@@ -2596,6 +2596,7 @@ priv fn cmd_native_dispatch(args: [str]) -> u8 needs { std.sys.Stdio } {
             else { .None }
         }
         "global_shader" => global_shader_get_by_type(blood_ark_client_core.TShaderMap_FGlobalShaderType {}, sym, mut heard),
+        "camera" => camera_query_dispatch(sym, scalar_arg, flag_arg, f_arg, i_arg),
         _ => {
             write_line("unknown subsystem: $sub")
             return 2u8

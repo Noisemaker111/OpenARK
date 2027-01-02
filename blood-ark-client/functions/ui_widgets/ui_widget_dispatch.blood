@@ -156,5 +156,5 @@ pub fn ui_widget_subsystem_dispatch(sym: str, scalar_arg: u64, flag_arg: bool, f
     if ui_widget_subsystem_dispatch_0(sym, scalar_arg, flag_arg, f_arg, i_arg, mut heard) is .Some(v) { return .Some(v) }
     if ui_widget_subsystem_dispatch_1(sym, scalar_arg, flag_arg, f_arg, i_arg, mut heard) is .Some(v) { return .Some(v) }
     if ui_widget_subsystem_dispatch_2(sym, scalar_arg, flag_arg, f_arg, i_arg, mut heard) is .Some(v) { return .Some(v) }
-    .None
+    ui_widget_extra_dispatch(sym, scalar_arg, flag_arg, f_arg, i_arg, mut heard)
 }

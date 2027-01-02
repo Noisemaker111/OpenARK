@@ -257,5 +257,5 @@ pub fn drawing_subsystem_dispatch(sym: str, scalar_arg: u64, flag_arg: bool, f_a
     if drawing_subsystem_dispatch_1(sym, scalar_arg, flag_arg, f_arg, i_arg, mut heard) is .Some(v) { return .Some(v) }
     if drawing_subsystem_dispatch_2(sym, scalar_arg, flag_arg, f_arg, i_arg, mut heard) is .Some(v) { return .Some(v) }
     if drawing_subsystem_dispatch_3(sym, scalar_arg, flag_arg, f_arg, i_arg, mut heard) is .Some(v) { return .Some(v) }
-    .None
+    drawing_extra_dispatch(sym, scalar_arg, flag_arg, f_arg, i_arg, mut heard)
 }
