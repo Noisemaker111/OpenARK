@@ -247,4 +247,7 @@ test "ClientLiveObjectTable resolves HUD, PlayerController, and character weak p
     let rel_ft = sc.get_relative_transform(mut heard)
     assert rel_ft.translation_x == 10.0f32 && rel_ft.translation_y == 20.0f32 && rel_ft.translation_z == 30.0f32
     assert rel_ft.scale3_d_x == 2.0f32 && rel_ft.scale3_d_y == 3.0f32 && rel_ft.scale3_d_z == 4.0f32
+
+    assert (blood_ark_functions.SWidget { enabled_state_value: true }).is_enabled(mut heard)
+    assert !(blood_ark_functions.SWidget { enabled_state_value: false }).is_enabled(mut heard)
 }

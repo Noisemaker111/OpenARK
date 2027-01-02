@@ -48,7 +48,11 @@ pub fn UmgDocument.is_visible_with_all_around(doc: UmgDocument, id: u64) -> bool
 pub fn UmgDocument.set_enabled(mut doc: UmgDocument, id: u64, yes: bool) { doc.nodes[id].is_disabled = !yes }
 
 /// @derived UWidget::GetIsEnabled (ShooterGame.pdb)
-pub fn UmgDocument.is_enabled(doc: UmgDocument, id: u64) -> bool { !doc.nodes[id].is_disabled }
+pub fn UmgDocument.is_enabled(doc: UmgDocument, id: u64) -> bool {
+    let sw = blood_ark_functions.SWidget { enabled_state_value: !doc.nodes[id].is_disabled }
+    let heard = blood_ark_functions.Heard {}
+    sw.is_enabled(mut heard)
+}
 
 /// @derived UWidget::GetIsThisAndParentsEnabled (ShooterGame.pdb)
 pub fn UmgDocument.is_enabled_with_all_around(doc: UmgDocument, id: u64) -> bool {
