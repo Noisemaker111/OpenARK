@@ -1041,12 +1041,12 @@ pub fn a_shooter_player_controller_end_ark_gamepad_face_button_left(mut this: bl
     }
     this.held_item_slot_4 = (if this.b_gamepad_hotbar_modifier_pressed { 0u8 } else { this.held_item_slot_4 })
     this.used_item_slot_4 = (if this.b_gamepad_hotbar_modifier_pressed { 0u8 } else { this.used_item_slot_4 })
-    this.b_hide_gun = (if b4 { this.b_hide_gun } else { (if b5 { this.b_hide_gun } else { ((this.f_0x9c8 & 0x1u8) != 0u8) }) })
-    this.b_enemy_invisible = (if b4 { this.b_enemy_invisible } else { (if b5 { this.b_enemy_invisible } else { ((this.f_0x9c8 & 0x2u8) != 0u8) }) })
-    this.b_is_admin_pause_ui_enabled = (if b4 { this.b_is_admin_pause_ui_enabled } else { (if b5 { this.b_is_admin_pause_ui_enabled } else { ((this.f_0x9c8 & 0x4u8) != 0u8) }) })
-    this.b_use_pressed = (if b4 { this.b_use_pressed } else { (if b5 { this.b_use_pressed } else { ((this.f_0x9c8 & 0x8u8) != 0u8) }) })
-    this.b_force_craft_button_held = (if b4 { this.b_force_craft_button_held } else { (if b5 { this.b_force_craft_button_held } else { ((this.f_0x9c8 & 0x10u8) != 0u8) }) })
-    this.b_gamepad_hotbar_modifier_pressed = ((!b1 || b2) && (!b5 && ((this.f_0x9c8 & 0x20u8) != 0u8)))
+    this.b_hide_gun = (if b4 { this.b_hide_gun } else { (if b5 { this.b_hide_gun } else { this.b_hide_gun }) })
+    this.b_enemy_invisible = (if b4 { this.b_enemy_invisible } else { (if b5 { this.b_enemy_invisible } else { this.b_enemy_invisible }) })
+    this.b_is_admin_pause_ui_enabled = (if b4 { this.b_is_admin_pause_ui_enabled } else { (if b5 { this.b_is_admin_pause_ui_enabled } else { this.b_is_admin_pause_ui_enabled }) })
+    this.b_use_pressed = (if b4 { this.b_use_pressed } else { (if b5 { this.b_use_pressed } else { this.b_use_pressed }) })
+    this.b_force_craft_button_held = (if b4 { this.b_force_craft_button_held } else { (if b5 { this.b_force_craft_button_held } else { this.b_force_craft_button_held }) })
+    this.b_gamepad_hotbar_modifier_pressed = ((!b1 || b2) && (!b5 && this.b_gamepad_hotbar_modifier_pressed))
     this.modifed_button_count = ((this.modifed_button_count.to_u32() & 0x3u32) | (this.modifed_button_count.to_u32() & 0xfffffff8u32)).to_i32()
 }
 

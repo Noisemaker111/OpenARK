@@ -2731,10 +2731,10 @@ pub fn u_material_instance_get_material_1(mut this: blood_ark_client_core.Nl_UMa
     if heard.on && (b68) {
         heard.call(">StaticLoadObject(${v8},${0u64})")
     }
-    this.b_has_static_permutation_resource = (if b6 { (if b5 { this.b_has_static_permutation_resource } else { ((this.f_0x70 & 0x1u8) != 0u8) }) } else { ((this.f_0x70 & 0x1u8) != 0u8) })
-    this.reentrant_flag = (if b6 { (b7 && ((this.f_0x70 & 0x2u8) != 0u8)) } else { ((this.f_0x70 & 0x2u8) != 0u8) })
+    this.b_has_static_permutation_resource = (if b6 { (if b5 { this.b_has_static_permutation_resource } else { this.b_has_static_permutation_resource }) } else { this.b_has_static_permutation_resource })
+    this.reentrant_flag = (if b6 { (b7 && this.reentrant_flag) } else { this.reentrant_flag })
     // UMaterialInstance::GetMaterial#1
-    this.b_override_subsurface_profile = (if b6 { (if b5 { this.b_override_subsurface_profile } else { ((this.f_0x70 & 0x4u8) != 0u8) }) } else { ((this.f_0x70 & 0x4u8) != 0u8) })
+    this.b_override_subsurface_profile = (if b6 { (if b5 { this.b_override_subsurface_profile } else { this.b_override_subsurface_profile }) } else { this.b_override_subsurface_profile })
     ((if b1 { 0u8 } else { this.f_0x4b922f8.to_u8() }).to_u64() | ((if b1 { 0u8 } else { this.f_0x4b922f9 }).to_u64() << 8u64) | ((if b1 { 0u8 } else { this.f_0x4b922fa }).to_u64() << 16u64) | ((if b1 { 0u8 } else { this.f_0x4b922fb }).to_u64() << 24u64) | ((if b1 { 0u8 } else { this.f_0x4b922fc }).to_u64() << 32u64) | ((if b1 { 0u8 } else { this.f_0x4b922fd }).to_u64() << 40u64) | ((if b1 { 0u8 } else { this.f_0x4b922fe }).to_u64() << 48u64) | ((if b1 { 0u8 } else { this.f_0x4b922ff }).to_u64() << 56u64))
 }
 
@@ -3205,10 +3205,10 @@ pub fn u_material_instance_get_material_2(mut this: blood_ark_client_core.Nl_UMa
     if heard.on && (b68) {
         heard.call(">StaticLoadObject(${v8},${0u64})")
     }
-    this.b_has_static_permutation_resource = (if b6 { (if b5 { this.b_has_static_permutation_resource } else { ((this.f_0x70 & 0x1u8) != 0u8) }) } else { ((this.f_0x70 & 0x1u8) != 0u8) })
-    this.reentrant_flag = (if b6 { (b7 && ((this.f_0x70 & 0x2u8) != 0u8)) } else { ((this.f_0x70 & 0x2u8) != 0u8) })
+    this.b_has_static_permutation_resource = (if b6 { (if b5 { this.b_has_static_permutation_resource } else { this.b_has_static_permutation_resource }) } else { this.b_has_static_permutation_resource })
+    this.reentrant_flag = (if b6 { (b7 && this.reentrant_flag) } else { this.reentrant_flag })
     // UMaterialInstance::GetMaterial#2
-    this.b_override_subsurface_profile = (if b6 { (if b5 { this.b_override_subsurface_profile } else { ((this.f_0x70 & 0x4u8) != 0u8) }) } else { ((this.f_0x70 & 0x4u8) != 0u8) })
+    this.b_override_subsurface_profile = (if b6 { (if b5 { this.b_override_subsurface_profile } else { this.b_override_subsurface_profile }) } else { this.b_override_subsurface_profile })
     ((if b1 { 0u8 } else { this.f_0x4b922f8.to_u8() }).to_u64() | ((if b1 { 0u8 } else { this.f_0x4b922f9 }).to_u64() << 8u64) | ((if b1 { 0u8 } else { this.f_0x4b922fa }).to_u64() << 16u64) | ((if b1 { 0u8 } else { this.f_0x4b922fb }).to_u64() << 24u64) | ((if b1 { 0u8 } else { this.f_0x4b922fc }).to_u64() << 32u64) | ((if b1 { 0u8 } else { this.f_0x4b922fd }).to_u64() << 40u64) | ((if b1 { 0u8 } else { this.f_0x4b922fe }).to_u64() << 48u64) | ((if b1 { 0u8 } else { this.f_0x4b922ff }).to_u64() << 56u64))
 }
 
@@ -3695,10 +3695,10 @@ pub fn u_material_instance_internal_is_used_with_mesh_particles(mut this: blood_
     if heard.on && (b69) {
         heard.call(">LoadObject<UMaterial%3e(${heard.thing((if b72 { 0x144c0bb80u64 } else { blood_ark_client_core.ark_place(6, 0) }))},${0x1444f0150u64},${heard.thing(0u64)},${0x100000000u64})")
     }
-    this.b_has_static_permutation_resource = (if this.b_override_used_with_flags { ((this.f_0x70 & 0x1u8) != 0u8) } else { (if b6 { (if b5 { this.b_has_static_permutation_resource } else { ((this.f_0x70 & 0x1u8) != 0u8) }) } else { ((this.f_0x70 & 0x1u8) != 0u8) }) })
-    this.reentrant_flag = (if this.b_override_used_with_flags { ((this.f_0x70 & 0x2u8) != 0u8) } else { (if b6 { (b7 && ((this.f_0x70 & 0x2u8) != 0u8)) } else { ((this.f_0x70 & 0x2u8) != 0u8) }) })
+    this.b_has_static_permutation_resource = (if this.b_override_used_with_flags { this.b_has_static_permutation_resource } else { (if b6 { (if b5 { this.b_has_static_permutation_resource } else { this.b_has_static_permutation_resource }) } else { this.b_has_static_permutation_resource }) })
+    this.reentrant_flag = (if this.b_override_used_with_flags { this.reentrant_flag } else { (if b6 { (b7 && this.reentrant_flag) } else { this.reentrant_flag }) })
     // UMaterialInstance::Internal_IsUsedWithMeshParticles
-    this.b_override_subsurface_profile = (if this.b_override_used_with_flags { ((this.f_0x70 & 0x4u8) != 0u8) } else { (if b6 { (if b5 { this.b_override_subsurface_profile } else { ((this.f_0x70 & 0x4u8) != 0u8) }) } else { ((this.f_0x70 & 0x4u8) != 0u8) }) })
+    this.b_override_subsurface_profile = (if this.b_override_used_with_flags { this.b_override_subsurface_profile } else { (if b6 { (if b5 { this.b_override_subsurface_profile } else { this.b_override_subsurface_profile }) } else { this.b_override_subsurface_profile }) })
     (if this.b_override_used_with_flags { this.used_with_overrides_b_used_with_mesh_particles } else { n13_79241976.b_used_with_mesh_particles })
 }
 
@@ -4172,9 +4172,9 @@ pub fn u_material_instance_update_permutation_allocations(mut this: blood_ark_cl
         heard.call(">LoadObject<UMaterial%3e(${heard.thing((if b71 { 0x144c0bb80u64 } else { blood_ark_client_core.ark_place(6, 0) }))},${0x1444f0150u64},${heard.thing(0u64)},${0x100000000u64})")
     }
     this.b_has_static_permutation_resource = (!this.b_has_static_permutation_resource && this.b_has_static_permutation_resource)
-    this.reentrant_flag = (if this.b_has_static_permutation_resource { (if b6 { (b7 && ((this.f_0x70 & 0x2u8) != 0u8)) } else { ((this.f_0x70 & 0x2u8) != 0u8) }) } else { ((this.f_0x70 & 0x2u8) != 0u8) })
+    this.reentrant_flag = (if this.b_has_static_permutation_resource { (if b6 { (b7 && this.reentrant_flag) } else { this.reentrant_flag }) } else { this.reentrant_flag })
     // UMaterialInstance::UpdatePermutationAllocations
-    this.b_override_subsurface_profile = (if this.b_has_static_permutation_resource { (if b6 { (if b5 { this.b_override_subsurface_profile } else { ((this.f_0x70 & 0x4u8) != 0u8) }) } else { ((this.f_0x70 & 0x4u8) != 0u8) }) } else { ((this.f_0x70 & 0x4u8) != 0u8) })
+    this.b_override_subsurface_profile = (if this.b_has_static_permutation_resource { (if b6 { (if b5 { this.b_override_subsurface_profile } else { this.b_override_subsurface_profile }) } else { this.b_override_subsurface_profile }) } else { this.b_override_subsurface_profile })
 }
 
 /// @derived pure-blood UMaterialInterface::GetRenderProxy
@@ -4785,10 +4785,10 @@ pub fn u_skeletal_mesh_component_set_skeletal_mesh(mut this: blood_ark_client_co
     if heard.on && (b2) {
         heard.call(">USkeletalMeshComponent::InitAnim(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${0u64})")
     }
-    this.b_render_state_created = (if b1 { ((this.f_0xc8 & 0x1u8) != 0u8) } else { (if b22 { this.b_render_state_created } else { ((this.f_0xc8 & 0x1u8) != 0u8) }) })
-    this.b_physics_state_created = (if b1 { ((this.f_0xc8 & 0x2u8) != 0u8) } else { (if b22 { (if b27 { b28 } else { b30 }) } else { ((this.f_0xc8 & 0x2u8) != 0u8) }) })
-    this.b_replicates = (if b1 { ((this.f_0xc8 & 0x4u8) != 0u8) } else { (if b22 { this.b_replicates } else { ((this.f_0xc8 & 0x4u8) != 0u8) }) })
-    this.b_net_addressable = (if b1 { ((this.f_0xc8 & 0x8u8) != 0u8) } else { (if b22 { this.b_net_addressable } else { ((this.f_0xc8 & 0x8u8) != 0u8) }) })
+    this.b_render_state_created = (if b1 { this.b_render_state_created } else { (if b22 { this.b_render_state_created } else { this.b_render_state_created }) })
+    this.b_physics_state_created = (if b1 { this.b_physics_state_created } else { (if b22 { (if b27 { b28 } else { b30 }) } else { this.b_physics_state_created }) })
+    this.b_replicates = (if b1 { this.b_replicates } else { (if b22 { this.b_replicates } else { this.b_replicates }) })
+    this.b_net_addressable = (if b1 { this.b_net_addressable } else { (if b22 { this.b_net_addressable } else { this.b_net_addressable }) })
     this.b_has_valid_bodies = (if b1 { (((if this.b_has_valid_bodies { 1u8 } else { 0u8 }) & 0x1u8) != 0u8) } else { ((b4 || b20) && (0i32 < (if b20 { n13_2.body_setup_count } else { n1_1.body_setup_count }))) })
 }
 

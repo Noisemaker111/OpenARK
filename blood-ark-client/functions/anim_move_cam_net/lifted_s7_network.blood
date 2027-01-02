@@ -1620,13 +1620,13 @@ pub fn u_net_connection_check_first_actor(mut this: blood_ark_client_core.Nl_UNe
     if heard.on && ((!b36 && (b1 && b2))) {
         heard.call(">folded%5bFSignedArchiveReader::TotalSize/+4%5d()")
     }
-    this.internal_ack = (if b36 { (if b35 { this.internal_ack } else { ((this.f_0xdc & 0x1u8) != 0u8) }) } else { ((this.f_0xdc & 0x1u8) != 0u8) })
-    this.b_welcomed = (if b36 { (if b35 { this.b_welcomed } else { ((this.f_0xdc & 0x2u8) != 0u8) }) } else { ((this.f_0xdc & 0x2u8) != 0u8) })
-    this.b_first_actor_sent = (if b36 { (b35 || ((this.f_0xdc & 0x4u8) != 0u8)) } else { ((this.f_0xdc & 0x4u8) != 0u8) })
-    this.b_has_ark_login_lock = (if b36 { (if b35 { this.b_has_ark_login_lock } else { ((this.f_0xdc & 0x8u8) != 0u8) }) } else { ((this.f_0xdc & 0x8u8) != 0u8) })
-    this.b_disable_flush_net_until_actually_ready = (if b36 { (if b35 { this.b_disable_flush_net_until_actually_ready } else { ((this.f_0xdc & 0x10u8) != 0u8) }) } else { ((this.f_0xdc & 0x10u8) != 0u8) })
-    this.b_sending_handover_token = (if b36 { (if b35 { this.b_sending_handover_token } else { ((this.f_0xdc & 0x20u8) != 0u8) }) } else { ((this.f_0xdc & 0x20u8) != 0u8) })
-    this.b_inline_auth_token_valid = (if b36 { (if b35 { this.b_inline_auth_token_valid } else { ((this.f_0xdc & 0x40u8) != 0u8) }) } else { ((this.f_0xdc & 0x40u8) != 0u8) })
+    this.internal_ack = (if b36 { (if b35 { this.internal_ack } else { this.internal_ack }) } else { this.internal_ack })
+    this.b_welcomed = (if b36 { (if b35 { this.b_welcomed } else { this.b_welcomed }) } else { this.b_welcomed })
+    this.b_first_actor_sent = (if b36 { (b35 || this.b_first_actor_sent) } else { this.b_first_actor_sent })
+    this.b_has_ark_login_lock = (if b36 { (if b35 { this.b_has_ark_login_lock } else { this.b_has_ark_login_lock }) } else { this.b_has_ark_login_lock })
+    this.b_disable_flush_net_until_actually_ready = (if b36 { (if b35 { this.b_disable_flush_net_until_actually_ready } else { this.b_disable_flush_net_until_actually_ready }) } else { this.b_disable_flush_net_until_actually_ready })
+    this.b_sending_handover_token = (if b36 { (if b35 { this.b_sending_handover_token } else { this.b_sending_handover_token }) } else { this.b_sending_handover_token })
+    this.b_inline_auth_token_valid = (if b36 { (if b35 { this.b_inline_auth_token_valid } else { this.b_inline_auth_token_valid }) } else { this.b_inline_auth_token_valid })
 }
 
 /// @derived pure-blood UNetConnection::FlushDormancyForObject

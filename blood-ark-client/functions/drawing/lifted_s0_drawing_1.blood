@@ -892,10 +892,10 @@ pub fn u_material_instance_internal_is_used_with_ground_clutter(mut this: blood_
     if heard.on && (b69) {
         heard.call(">LoadObject<UMaterial%3e(${heard.thing((if b72 { 0x144c0bb80u64 } else { blood_ark_client_core.ark_place(6, 0) }))},${0x1444f0150u64},${heard.thing(0u64)},${0x100000000u64})")
     }
-    this.b_has_static_permutation_resource = (if this.b_override_used_with_flags { ((this.f_0x70 & 0x1u8) != 0u8) } else { (if b6 { (if b5 { this.b_has_static_permutation_resource } else { ((this.f_0x70 & 0x1u8) != 0u8) }) } else { ((this.f_0x70 & 0x1u8) != 0u8) }) })
-    this.reentrant_flag = (if this.b_override_used_with_flags { ((this.f_0x70 & 0x2u8) != 0u8) } else { (if b6 { (b7 && ((this.f_0x70 & 0x2u8) != 0u8)) } else { ((this.f_0x70 & 0x2u8) != 0u8) }) })
+    this.b_has_static_permutation_resource = (if this.b_override_used_with_flags { this.b_has_static_permutation_resource } else { (if b6 { (if b5 { this.b_has_static_permutation_resource } else { this.b_has_static_permutation_resource }) } else { this.b_has_static_permutation_resource }) })
+    this.reentrant_flag = (if this.b_override_used_with_flags { this.reentrant_flag } else { (if b6 { (b7 && this.reentrant_flag) } else { this.reentrant_flag }) })
     // UMaterialInstance::Internal_IsUsedWithGroundClutter
-    this.b_override_subsurface_profile = (if this.b_override_used_with_flags { ((this.f_0x70 & 0x4u8) != 0u8) } else { (if b6 { (if b5 { this.b_override_subsurface_profile } else { ((this.f_0x70 & 0x4u8) != 0u8) }) } else { ((this.f_0x70 & 0x4u8) != 0u8) }) })
+    this.b_override_subsurface_profile = (if this.b_override_used_with_flags { this.b_override_subsurface_profile } else { (if b6 { (if b5 { this.b_override_subsurface_profile } else { this.b_override_subsurface_profile }) } else { this.b_override_subsurface_profile }) })
     (if this.b_override_used_with_flags { this.used_with_overrides_b_used_with_ground_clutter } else { n13_79241976.b_used_with_ground_clutter })
 }
 
@@ -2040,7 +2040,7 @@ pub fn u_skeletal_mesh_component_set_physics_blend_weight(mut this: blood_ark_cl
     }
     this.body_instance_b_use_ccd = this.body_instance_b_use_ccd
     this.body_instance_b_notify_rigid_body_collision = this.body_instance_b_notify_rigid_body_collision
-    this.body_instance_b_simulate_physics = (if b16 { b2 } else { ((this.f_0x418 & 0x4u8) != 0u8) })
+    this.body_instance_b_simulate_physics = (if b16 { b2 } else { this.body_instance_b_simulate_physics })
     this.body_instance_b_auto_weld = this.body_instance_b_auto_weld
     this.body_instance_b_welded = this.body_instance_b_welded
     this.body_instance_b_start_awake = this.body_instance_b_start_awake
@@ -2049,7 +2049,7 @@ pub fn u_skeletal_mesh_component_set_physics_blend_weight(mut this: blood_ark_cl
     this.body_instance_b_is_shield_holder = this.body_instance_b_is_shield_holder
     this.body_instance_b_use_async_scene = this.body_instance_b_use_async_scene
     this.body_instance_b_update_mass_when_scale_changes = this.body_instance_b_update_mass_when_scale_changes
-    this.b_blend_physics = (!b17 && (if b16 { b2 } else { ((this.f_0xa1c & 0x1u8) != 0u8) }))
+    this.b_blend_physics = (!b17 && (if b16 { b2 } else { this.b_blend_physics }))
     this.b_enable_physics_on_dedicated_server = this.b_enable_physics_on_dedicated_server
     this.b_update_joints_from_animation = this.b_update_joints_from_animation
     this.b_disable_cloth_simulation = this.b_disable_cloth_simulation

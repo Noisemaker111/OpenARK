@@ -928,9 +928,9 @@ pub fn a_primal_structure_non_player_final_structure_placement(mut this: blood_a
     this.owner_name_count = ((if b76 { this.owner_name_count.to_u8() } else { (if b77 { this.owner_name_count.to_u8() } else { (if b78 { 0u8 } else { this.owner_name_count.to_u8() }) }) }).to_u32() | ((if b76 { this.owner_name_count.to_u8() } else { (if b77 { this.owner_name_count.to_u8() } else { (if b78 { 0u8 } else { this.owner_name_count.to_u8() }) }) }).to_u32() << 8u32) | ((if b76 { this.owner_name_count.to_u8() } else { (if b77 { this.owner_name_count.to_u8() } else { (if b78 { 0u8 } else { this.owner_name_count.to_u8() }) }) }).to_u32() << 16u32) | ((if b76 { this.owner_name_count.to_u8() } else { (if b77 { this.owner_name_count.to_u8() } else { (if b78 { 0u8 } else { this.owner_name_count.to_u8() }) }) }).to_u32() << 24u32)).to_i32()
     this.owner_name_room = ((if b76 { this.owner_name_room.to_u8() } else { (if b77 { this.owner_name_room.to_u8() } else { (if b78 { 0u8 } else { this.owner_name_room.to_u8() }) }) }).to_u32() | ((if b76 { this.owner_name_room.to_u8() } else { (if b77 { this.owner_name_room.to_u8() } else { (if b78 { 0u8 } else { this.owner_name_room.to_u8() }) }) }).to_u32() << 8u32) | ((if b76 { this.owner_name_room.to_u8() } else { (if b77 { this.owner_name_room.to_u8() } else { (if b78 { 0u8 } else { this.owner_name_room.to_u8() }) }) }).to_u32() << 16u32) | ((if b76 { this.owner_name_room.to_u8() } else { (if b77 { this.owner_name_room.to_u8() } else { (if b78 { 0u8 } else { this.owner_name_room.to_u8() }) }) }).to_u32() << 24u32)).to_i32()
     this.structure_id = ((if b79 { v80.to_u8() } else { this.structure_id.to_u8() }).to_u32() | ((if b79 { (v80 >> 8u32).to_u8() } else { this.structure_id.to_u8() }).to_u32() << 8u32) | ((if b79 { (v80 >> 16u32).to_u8() } else { this.structure_id.to_u8() }).to_u32() << 16u32) | ((if b79 { (v80 >> 24u32).to_u8() } else { this.structure_id.to_u8() }).to_u32() << 24u32))
-    this.b_disable_structure_on_electric_storm = (if b58 { ((this.f_0x9d7 & 0x1u8) != 0u8) } else { (if b106 { this.b_disable_structure_on_electric_storm } else { ((this.f_0x9d7 & 0x1u8) != 0u8) }) })
-    this.b_no_collision = (if b58 { ((this.f_0x9d7 & 0x2u8) != 0u8) } else { (if b106 { this.b_no_collision } else { ((this.f_0x9d7 & 0x2u8) != 0u8) }) })
-    this.b_created_dynamic_materials = (if b58 { ((this.f_0x9d7 & 0x4u8) != 0u8) } else { (b106 || ((this.f_0x9d7 & 0x4u8) != 0u8)) })
+    this.b_disable_structure_on_electric_storm = (if b58 { this.b_disable_structure_on_electric_storm } else { (if b106 { this.b_disable_structure_on_electric_storm } else { this.b_disable_structure_on_electric_storm }) })
+    this.b_no_collision = (if b58 { this.b_no_collision } else { (if b106 { this.b_no_collision } else { this.b_no_collision }) })
+    this.b_created_dynamic_materials = (if b58 { this.b_created_dynamic_materials } else { (b106 || this.b_created_dynamic_materials) })
 }
 
 /// @derived pure-blood APrimalStructureItemContainer::DeferredNotifyItemAdded
@@ -1145,16 +1145,16 @@ pub fn a_primal_structure_item_container_deferred_notify_item_added(mut this: bl
     if heard.on && (b76) {
         heard.call(">FTimerManager::InternalSetTimerForNextTick(${world.timer_manager},${heard.thing(blood_ark_client_core.ark_place(4, -120))})")
     }
-    this.b_adjust_damage_as_player_with_equipmenet = (if b42 { b43 } else { (if b44 { b43 } else { ((this.f_0xb20 & 0x1u8) != 0u8) }) })
-    this.b_only_consume_durability_on_equipment_for_enemies = (if b42 { b45 } else { (if b44 { b45 } else { ((this.f_0xb20 & 0x2u8) != 0u8) }) })
-    this.b_auto_activate_container = (if b42 { b46 } else { (if b44 { b46 } else { ((this.f_0xb20 & 0x4u8) != 0u8) }) })
-    this.b_can_toggle_activation = (if b42 { b47 } else { (if b44 { b47 } else { ((this.f_0xb20 & 0x8u8) != 0u8) }) })
-    this.b_auto_activate_when_fueled = (if b42 { b48 } else { (if b44 { b48 } else { ((this.f_0xb20 & 0x10u8) != 0u8) }) })
-    this.b_allow_custom_name = (if b42 { b49 } else { (if b44 { b49 } else { ((this.f_0xb20 & 0x20u8) != 0u8) }) })
-    this.b_container_activated = (if b42 { b50 } else { (if b44 { b50 } else { ((this.f_0xb20 & 0x40u8) != 0u8) }) })
-    this.b_only_use_spoiling_multipliers_if_activated = (if b42 { b51 } else { (if b44 { b51 } else { ((this.f_0xb20 & 0x80u8) != 0u8) }) })
-    this.b_crafting_substract_connected_water = (if b42 { b52 } else { (if b44 { b52 } else { ((this.f_0xb21 & 0x1u8) != 0u8) }) })
-    this.b_force_no_pin_locking = (if b42 { b53 } else { (if b44 { b53 } else { ((this.f_0xb21 & 0x2u8) != 0u8) }) })
+    this.b_adjust_damage_as_player_with_equipmenet = (if b42 { b43 } else { (if b44 { b43 } else { this.b_adjust_damage_as_player_with_equipmenet }) })
+    this.b_only_consume_durability_on_equipment_for_enemies = (if b42 { b45 } else { (if b44 { b45 } else { this.b_only_consume_durability_on_equipment_for_enemies }) })
+    this.b_auto_activate_container = (if b42 { b46 } else { (if b44 { b46 } else { this.b_auto_activate_container }) })
+    this.b_can_toggle_activation = (if b42 { b47 } else { (if b44 { b47 } else { this.b_can_toggle_activation }) })
+    this.b_auto_activate_when_fueled = (if b42 { b48 } else { (if b44 { b48 } else { this.b_auto_activate_when_fueled }) })
+    this.b_allow_custom_name = (if b42 { b49 } else { (if b44 { b49 } else { this.b_allow_custom_name }) })
+    this.b_container_activated = (if b42 { b50 } else { (if b44 { b50 } else { this.b_container_activated }) })
+    this.b_only_use_spoiling_multipliers_if_activated = (if b42 { b51 } else { (if b44 { b51 } else { this.b_only_use_spoiling_multipliers_if_activated }) })
+    this.b_crafting_substract_connected_water = (if b42 { b52 } else { (if b44 { b52 } else { this.b_crafting_substract_connected_water }) })
+    this.b_force_no_pin_locking = (if b42 { b53 } else { (if b44 { b53 } else { this.b_force_no_pin_locking }) })
 }
 
 /// @derived pure-blood APrimalStructurePlacer::CancelPlacingStructure
@@ -2389,14 +2389,14 @@ pub fn a_primal_weapon_boomerang_force_boomerang_sync(mut this: blood_ark_client
     if heard.on && (b295) {
         heard.call(">FURL::FURL(${heard.thing(v182)},${heard.thing(0u64)})")
     }
-    this.b_pending_pull_string = (if b1 { (if b43 { this.b_pending_pull_string } else { ((this.f_0xeb0 & 0x1u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x1u8) != 0u8) })
-    this.b_new_pull_string_event = (if b1 { (if b43 { this.b_new_pull_string_event } else { ((this.f_0xeb0 & 0x2u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x2u8) != 0u8) })
-    this.b_is_pulling_string = (if b1 { (if b43 { this.b_is_pulling_string } else { ((this.f_0xeb0 & 0x4u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x4u8) != 0u8) })
-    this.b_is_playing_pull_string_anim = (if b1 { (if b43 { this.b_is_playing_pull_string_anim } else { ((this.f_0xeb0 & 0x8u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x8u8) != 0u8) })
-    this.b_did_fire_weapon = (if b1 { (if b43 { this.b_did_fire_weapon } else { ((this.f_0xeb0 & 0x10u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x10u8) != 0u8) })
-    this.b_is_last_arrow = (if b1 { (if b43 { !b42 } else { ((this.f_0xeb0 & 0x20u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x20u8) != 0u8) })
-    this.b_dont_require_idle_for_reload = (if b1 { (if b43 { this.b_dont_require_idle_for_reload } else { ((this.f_0xeb0 & 0x40u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x40u8) != 0u8) })
-    this.b_use_bp_can_start_fire = (if b1 { (if b43 { this.b_use_bp_can_start_fire } else { ((this.f_0xeb0 & 0x80u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x80u8) != 0u8) })
+    this.b_pending_pull_string = (if b1 { (if b43 { this.b_pending_pull_string } else { this.b_pending_pull_string }) } else { this.b_pending_pull_string })
+    this.b_new_pull_string_event = (if b1 { (if b43 { this.b_new_pull_string_event } else { this.b_new_pull_string_event }) } else { this.b_new_pull_string_event })
+    this.b_is_pulling_string = (if b1 { (if b43 { this.b_is_pulling_string } else { this.b_is_pulling_string }) } else { this.b_is_pulling_string })
+    this.b_is_playing_pull_string_anim = (if b1 { (if b43 { this.b_is_playing_pull_string_anim } else { this.b_is_playing_pull_string_anim }) } else { this.b_is_playing_pull_string_anim })
+    this.b_did_fire_weapon = (if b1 { (if b43 { this.b_did_fire_weapon } else { this.b_did_fire_weapon }) } else { this.b_did_fire_weapon })
+    this.b_is_last_arrow = (if b1 { (if b43 { !b42 } else { this.b_is_last_arrow }) } else { this.b_is_last_arrow })
+    this.b_dont_require_idle_for_reload = (if b1 { (if b43 { this.b_dont_require_idle_for_reload } else { this.b_dont_require_idle_for_reload }) } else { this.b_dont_require_idle_for_reload })
+    this.b_use_bp_can_start_fire = (if b1 { (if b43 { this.b_use_bp_can_start_fire } else { this.b_use_bp_can_start_fire }) } else { this.b_use_bp_can_start_fire })
 }
 
 /// @derived pure-blood APrimalWeaponBow::AttachOtherMeshes

@@ -1644,24 +1644,24 @@ pub fn u_actor_component_execute_register_events(mut this: blood_ark_client_core
         heard.call(">folded%5bAActor::AllowRadialDamageWithoutVisiblityTrace/+10660%5d()")
     }
     this.b_registered = (b1 || this.b_registered)
-    this.b_render_state_dirty = (b3 && (if this.b_registered { ((this.f_0xa8 & 0x2u8) != 0u8) } else { this.b_render_state_dirty }))
-    this.b_render_transform_dirty = (b3 && (if this.b_registered { ((this.f_0xa8 & 0x4u8) != 0u8) } else { this.b_render_transform_dirty }))
-    this.b_render_dynamic_data_dirty = (b3 && (if this.b_registered { ((this.f_0xa8 & 0x8u8) != 0u8) } else { this.b_render_dynamic_data_dirty }))
-    this.b_auto_register = (if this.b_registered { ((this.f_0xa8 & 0x10u8) != 0u8) } else { this.b_auto_register })
-    this.b_tick_in_editor = (if this.b_registered { ((this.f_0xa8 & 0x20u8) != 0u8) } else { this.b_tick_in_editor })
-    this.b_never_needs_render_update = (if this.b_registered { ((this.f_0xa8 & 0x40u8) != 0u8) } else { this.b_never_needs_render_update })
-    this.b_allow_concurrent_tick = (if this.b_registered { ((this.f_0xa8 & 0x80u8) != 0u8) } else { this.b_allow_concurrent_tick })
-    this.b_created_by_construction_script = (if this.b_registered { ((this.f_0xa9 & 0x1u8) != 0u8) } else { this.b_created_by_construction_script })
-    this.b_auto_activate = (if this.b_registered { ((this.f_0xa9 & 0x2u8) != 0u8) } else { this.b_auto_activate })
-    this.b_is_active = (if this.b_registered { ((this.f_0xa9 & 0x4u8) != 0u8) } else { (this.b_auto_activate || this.b_is_active) })
-    this.b_wants_initialize_component = (if this.b_registered { ((this.f_0xa9 & 0x8u8) != 0u8) } else { this.b_wants_initialize_component })
-    this.b_has_been_created = (if this.b_registered { ((this.f_0xa9 & 0x10u8) != 0u8) } else { this.b_has_been_created })
-    this.b_has_been_initialized = (if this.b_registered { ((this.f_0xa9 & 0x20u8) != 0u8) } else { this.b_has_been_initialized })
-    this.b_always_replicate_property_conditional = (if this.b_registered { ((this.f_0xa9 & 0x40u8) != 0u8) } else { this.b_always_replicate_property_conditional })
-    this.b_use_bp_on_component_tick = (if this.b_registered { ((this.f_0xa9 & 0x80u8) != 0u8) } else { this.b_use_bp_on_component_tick })
-    this.b_use_bp_on_component_destroyed = (if this.b_registered { ((this.f_0xaa & 0x1u8) != 0u8) } else { this.b_use_bp_on_component_destroyed })
-    this.b_use_bp_on_component_created = (if this.b_registered { ((this.f_0xaa & 0x2u8) != 0u8) } else { this.b_use_bp_on_component_created })
-    this.b_only_initial_replication = (if this.b_registered { ((this.f_0xaa & 0x4u8) != 0u8) } else { this.b_only_initial_replication })
+    this.b_render_state_dirty = (b3 && (if this.b_registered { this.b_render_state_dirty } else { this.b_render_state_dirty }))
+    this.b_render_transform_dirty = (b3 && (if this.b_registered { this.b_render_transform_dirty } else { this.b_render_transform_dirty }))
+    this.b_render_dynamic_data_dirty = (b3 && (if this.b_registered { this.b_render_dynamic_data_dirty } else { this.b_render_dynamic_data_dirty }))
+    this.b_auto_register = (if this.b_registered { this.b_auto_register } else { this.b_auto_register })
+    this.b_tick_in_editor = (if this.b_registered { this.b_tick_in_editor } else { this.b_tick_in_editor })
+    this.b_never_needs_render_update = (if this.b_registered { this.b_never_needs_render_update } else { this.b_never_needs_render_update })
+    this.b_allow_concurrent_tick = (if this.b_registered { this.b_allow_concurrent_tick } else { this.b_allow_concurrent_tick })
+    this.b_created_by_construction_script = (if this.b_registered { this.b_created_by_construction_script } else { this.b_created_by_construction_script })
+    this.b_auto_activate = (if this.b_registered { this.b_auto_activate } else { this.b_auto_activate })
+    this.b_is_active = (if this.b_registered { this.b_is_active } else { (this.b_auto_activate || this.b_is_active) })
+    this.b_wants_initialize_component = (if this.b_registered { this.b_wants_initialize_component } else { this.b_wants_initialize_component })
+    this.b_has_been_created = (if this.b_registered { this.b_has_been_created } else { this.b_has_been_created })
+    this.b_has_been_initialized = (if this.b_registered { this.b_has_been_initialized } else { this.b_has_been_initialized })
+    this.b_always_replicate_property_conditional = (if this.b_registered { this.b_always_replicate_property_conditional } else { this.b_always_replicate_property_conditional })
+    this.b_use_bp_on_component_tick = (if this.b_registered { this.b_use_bp_on_component_tick } else { this.b_use_bp_on_component_tick })
+    this.b_use_bp_on_component_destroyed = (if this.b_registered { this.b_use_bp_on_component_destroyed } else { this.b_use_bp_on_component_destroyed })
+    this.b_use_bp_on_component_created = (if this.b_registered { this.b_use_bp_on_component_created } else { this.b_use_bp_on_component_created })
+    this.b_only_initial_replication = (if this.b_registered { this.b_only_initial_replication } else { this.b_only_initial_replication })
     this.b_render_state_created = (b4 || this.b_render_state_created)
     this.b_physics_state_created = b5
     this.b_replicates = this.b_replicates
@@ -1893,16 +1893,16 @@ pub fn u_actor_component_register_component_with_world(mut this: blood_ark_clien
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${heard.thing(blood_ark_client_core.ark_place(6, 0))},${6u64})")
     }
     this.b_registered = (b4 || this.b_registered)
-    this.b_render_state_dirty = (if b4 { (b6 && this.b_render_state_dirty) } else { ((this.f_0xa8 & 0x2u8) != 0u8) })
-    this.b_render_transform_dirty = (if b4 { (b6 && this.b_render_transform_dirty) } else { ((this.f_0xa8 & 0x4u8) != 0u8) })
-    this.b_render_dynamic_data_dirty = (if b4 { (b6 && this.b_render_dynamic_data_dirty) } else { ((this.f_0xa8 & 0x8u8) != 0u8) })
+    this.b_render_state_dirty = (if b4 { (b6 && this.b_render_state_dirty) } else { this.b_render_state_dirty })
+    this.b_render_transform_dirty = (if b4 { (b6 && this.b_render_transform_dirty) } else { this.b_render_transform_dirty })
+    this.b_render_dynamic_data_dirty = (if b4 { (b6 && this.b_render_dynamic_data_dirty) } else { this.b_render_dynamic_data_dirty })
     this.b_auto_register = this.b_auto_register
     this.b_tick_in_editor = this.b_tick_in_editor
     this.b_never_needs_render_update = this.b_never_needs_render_update
     this.b_allow_concurrent_tick = this.b_allow_concurrent_tick
     this.b_created_by_construction_script = this.b_created_by_construction_script
     this.b_auto_activate = this.b_auto_activate
-    this.b_is_active = (if b4 { (this.b_auto_activate || this.b_is_active) } else { ((this.f_0xa9 & 0x4u8) != 0u8) })
+    this.b_is_active = (if b4 { (this.b_auto_activate || this.b_is_active) } else { this.b_is_active })
     this.b_wants_initialize_component = this.b_wants_initialize_component
     this.b_has_been_created = this.b_has_been_created
     this.b_has_been_initialized = this.b_has_been_initialized
@@ -1911,10 +1911,10 @@ pub fn u_actor_component_register_component_with_world(mut this: blood_ark_clien
     this.b_use_bp_on_component_destroyed = this.b_use_bp_on_component_destroyed
     this.b_use_bp_on_component_created = this.b_use_bp_on_component_created
     this.b_only_initial_replication = this.b_only_initial_replication
-    this.b_render_state_created = (if b4 { (b7 || ((this.f_0xc8 & 0x1u8) != 0u8)) } else { ((this.f_0xc8 & 0x1u8) != 0u8) })
-    this.b_physics_state_created = (if b4 { b8 } else { ((this.f_0xc8 & 0x2u8) != 0u8) })
-    this.b_replicates = (if b4 { (if b7 { this.b_replicates } else { ((this.f_0xc8 & 0x4u8) != 0u8) }) } else { ((this.f_0xc8 & 0x4u8) != 0u8) })
-    this.b_net_addressable = (if b4 { (if b7 { this.b_net_addressable } else { ((this.f_0xc8 & 0x8u8) != 0u8) }) } else { ((this.f_0xc8 & 0x8u8) != 0u8) })
+    this.b_render_state_created = (if b4 { (b7 || this.b_render_state_created) } else { this.b_render_state_created })
+    this.b_physics_state_created = (if b4 { b8 } else { this.b_physics_state_created })
+    this.b_replicates = (if b4 { (if b7 { this.b_replicates } else { this.b_replicates }) } else { this.b_replicates })
+    this.b_net_addressable = (if b4 { (if b7 { this.b_net_addressable } else { this.b_net_addressable }) } else { this.b_net_addressable })
     this.world = ((if b4 { arg1.to_u8() } else { this.world.to_u8() }).to_u64() | ((if b4 { (arg1 >> 8u64).to_u8() } else { this.world.to_u8() }).to_u64() << 8u64) | ((if b4 { (arg1 >> 16u64).to_u8() } else { this.world.to_u8() }).to_u64() << 16u64) | ((if b4 { (arg1 >> 24u64).to_u8() } else { this.world.to_u8() }).to_u64() << 24u64) | ((if b4 { (arg1 >> 32u64).to_u8() } else { this.world.to_u8() }).to_u64() << 32u64) | ((if b4 { (arg1 >> 40u64).to_u8() } else { this.world.to_u8() }).to_u64() << 40u64) | ((if b4 { (arg1 >> 48u64).to_u8() } else { this.world.to_u8() }).to_u64() << 48u64) | ((if b4 { (arg1 >> 56u64).to_u8() } else { this.world.to_u8() }).to_u64() << 56u64))
 }
 

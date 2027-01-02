@@ -3031,23 +3031,23 @@ pub fn a_primal_buff_grappled_update_tether_master_ref(mut this: blood_ark_clien
     if heard.on && ((!b21 && b22)) {
         heard.call(">FGrappleTether::BreakTether(${heard.thing(arg1)})")
     }
-    this.b_detach_grappled_chars = (if b21 { this.b_detach_grappled_chars } else { (if b22 { this.b_detach_grappled_chars } else { ((this.f_0xa28 & 0x1u8) != 0u8) }) })
-    this.b_debug_grappling = (if b21 { this.b_debug_grappling } else { (if b22 { this.b_debug_grappling } else { ((this.f_0xa28 & 0x2u8) != 0u8) }) })
-    this.b_debug_grappling_against_surface = (if b21 { this.b_debug_grappling_against_surface } else { (if b22 { this.b_debug_grappling_against_surface } else { ((this.f_0xa28 & 0x4u8) != 0u8) }) })
-    this.b_allow_grapple_logic_on_remote_clients = (if b21 { this.b_allow_grapple_logic_on_remote_clients } else { (if b22 { this.b_allow_grapple_logic_on_remote_clients } else { ((this.f_0xa28 & 0x8u8) != 0u8) }) })
-    this.b_force_idle_grapple_state = (if b21 { this.b_force_idle_grapple_state } else { (if b22 { this.b_force_idle_grapple_state } else { ((this.f_0xa28 & 0x10u8) != 0u8) }) })
-    this.b_has_grapple_buff_initialized = (if b21 { this.b_has_grapple_buff_initialized } else { (if b22 { this.b_has_grapple_buff_initialized } else { ((this.f_0xa28 & 0x20u8) != 0u8) }) })
-    this.b_is_owner_against_surface = (if b21 { this.b_is_owner_against_surface } else { (if b22 { this.b_is_owner_against_surface } else { ((this.f_0xa28 & 0x40u8) != 0u8) }) })
-    this.b_owner_movement_affected_by_grapple_tethers = (if b21 { this.b_owner_movement_affected_by_grapple_tethers } else { (if b22 { this.b_owner_movement_affected_by_grapple_tethers } else { ((this.f_0xa28 & 0x80u8) != 0u8) }) })
-    this.b_last_is_owner_submerged = (if b21 { this.b_last_is_owner_submerged } else { (if b22 { this.b_last_is_owner_submerged } else { ((this.f_0xa29 & 0x1u8) != 0u8) }) })
-    this.b_last_is_owner_swinging = (if b21 { this.b_last_is_owner_swinging } else { (if b22 { this.b_last_is_owner_swinging } else { ((this.f_0xa29 & 0x2u8) != 0u8) }) })
-    this.b_has_any_valid_tethers = (if b21 { this.b_has_any_valid_tethers } else { (if b22 { this.b_has_any_valid_tethers } else { ((this.f_0xa29 & 0x4u8) != 0u8) }) })
-    this.b_has_valid_reserved_tethers = (if b21 { this.b_has_valid_reserved_tethers } else { (if b22 { this.b_has_valid_reserved_tethers } else { ((this.f_0xa29 & 0x8u8) != 0u8) }) })
-    this.b_broke_any_tethers_this_frame = (b21 || (b22 || ((this.f_0xa29 & 0x10u8) != 0u8)))
-    this.b_has_any_grappled_chars = (if b21 { this.b_has_any_grappled_chars } else { (if b22 { this.b_has_any_grappled_chars } else { ((this.f_0xa29 & 0x20u8) != 0u8) }) })
-    this.b_has_any_tethers_attached_to_dynamic_actors = (if b21 { this.b_has_any_tethers_attached_to_dynamic_actors } else { (if b22 { this.b_has_any_tethers_attached_to_dynamic_actors } else { ((this.f_0xa29 & 0x40u8) != 0u8) }) })
+    this.b_detach_grappled_chars = (if b21 { this.b_detach_grappled_chars } else { (if b22 { this.b_detach_grappled_chars } else { this.b_detach_grappled_chars }) })
+    this.b_debug_grappling = (if b21 { this.b_debug_grappling } else { (if b22 { this.b_debug_grappling } else { this.b_debug_grappling }) })
+    this.b_debug_grappling_against_surface = (if b21 { this.b_debug_grappling_against_surface } else { (if b22 { this.b_debug_grappling_against_surface } else { this.b_debug_grappling_against_surface }) })
+    this.b_allow_grapple_logic_on_remote_clients = (if b21 { this.b_allow_grapple_logic_on_remote_clients } else { (if b22 { this.b_allow_grapple_logic_on_remote_clients } else { this.b_allow_grapple_logic_on_remote_clients }) })
+    this.b_force_idle_grapple_state = (if b21 { this.b_force_idle_grapple_state } else { (if b22 { this.b_force_idle_grapple_state } else { this.b_force_idle_grapple_state }) })
+    this.b_has_grapple_buff_initialized = (if b21 { this.b_has_grapple_buff_initialized } else { (if b22 { this.b_has_grapple_buff_initialized } else { this.b_has_grapple_buff_initialized }) })
+    this.b_is_owner_against_surface = (if b21 { this.b_is_owner_against_surface } else { (if b22 { this.b_is_owner_against_surface } else { this.b_is_owner_against_surface }) })
+    this.b_owner_movement_affected_by_grapple_tethers = (if b21 { this.b_owner_movement_affected_by_grapple_tethers } else { (if b22 { this.b_owner_movement_affected_by_grapple_tethers } else { this.b_owner_movement_affected_by_grapple_tethers }) })
+    this.b_last_is_owner_submerged = (if b21 { this.b_last_is_owner_submerged } else { (if b22 { this.b_last_is_owner_submerged } else { this.b_last_is_owner_submerged }) })
+    this.b_last_is_owner_swinging = (if b21 { this.b_last_is_owner_swinging } else { (if b22 { this.b_last_is_owner_swinging } else { this.b_last_is_owner_swinging }) })
+    this.b_has_any_valid_tethers = (if b21 { this.b_has_any_valid_tethers } else { (if b22 { this.b_has_any_valid_tethers } else { this.b_has_any_valid_tethers }) })
+    this.b_has_valid_reserved_tethers = (if b21 { this.b_has_valid_reserved_tethers } else { (if b22 { this.b_has_valid_reserved_tethers } else { this.b_has_valid_reserved_tethers }) })
+    this.b_broke_any_tethers_this_frame = (b21 || (b22 || this.b_broke_any_tethers_this_frame))
+    this.b_has_any_grappled_chars = (if b21 { this.b_has_any_grappled_chars } else { (if b22 { this.b_has_any_grappled_chars } else { this.b_has_any_grappled_chars }) })
+    this.b_has_any_tethers_attached_to_dynamic_actors = (if b21 { this.b_has_any_tethers_attached_to_dynamic_actors } else { (if b22 { this.b_has_any_tethers_attached_to_dynamic_actors } else { this.b_has_any_tethers_attached_to_dynamic_actors }) })
     // APrimalBuff_Grappled::UpdateTetherMasterRef
-    this.b_did_override_velocity_this_frame = (if b21 { this.b_did_override_velocity_this_frame } else { (if b22 { this.b_did_override_velocity_this_frame } else { ((this.f_0xa29 & 0x80u8) != 0u8) }) })
+    this.b_did_override_velocity_this_frame = (if b21 { this.b_did_override_velocity_this_frame } else { (if b22 { this.b_did_override_velocity_this_frame } else { this.b_did_override_velocity_this_frame }) })
     this.b_should_reset_owner_vars = (if b21 { this.b_should_reset_owner_vars } else { (if b22 { this.b_should_reset_owner_vars } else { (((if this.b_should_reset_owner_vars { 1u8 } else { 0u8 }) & 0x1u8) != 0u8) }) })
     false
 }
@@ -4057,14 +4057,14 @@ pub fn a_primal_character_on_run_toggle_pressed(mut this: blood_ark_client_core.
     if heard.on && (b85) {
         heard.call(">UObject::FindFunction(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.name(this.f_0x4b9c0a8)})")
     }
-    this.b_is_sleeping = (if b5 { (if b19 { this.b_is_sleeping } else { (if b20 { this.b_is_sleeping } else { ((this.f_0x8a4 & 0x1u8) != 0u8) }) }) } else { ((this.f_0x8a4 & 0x1u8) != 0u8) })
-    this.b_wants_to_run = (if b5 { (if b19 { (b26 || this.b_wants_to_run) } else { (b27 && ((this.f_0x8a4 & 0x2u8) != 0u8)) }) } else { ((this.f_0x8a4 & 0x2u8) != 0u8) })
-    this.b_active_run_toggle = (if b5 { (b19 || (b27 && ((this.f_0x8a4 & 0x4u8) != 0u8))) } else { ((this.f_0x8a4 & 0x4u8) != 0u8) })
-    this.b_is_being_dragged = (if b5 { (if b19 { this.b_is_being_dragged } else { (if b20 { this.b_is_being_dragged } else { ((this.f_0x8a4 & 0x8u8) != 0u8) }) }) } else { ((this.f_0x8a4 & 0x8u8) != 0u8) })
-    this.b_disable_spawn_default_controller = (if b5 { (if b19 { this.b_disable_spawn_default_controller } else { (if b20 { this.b_disable_spawn_default_controller } else { ((this.f_0x8a4 & 0x10u8) != 0u8) }) }) } else { ((this.f_0x8a4 & 0x10u8) != 0u8) })
-    this.b_is_dragging = (if b5 { (if b19 { this.b_is_dragging } else { (if b20 { this.b_is_dragging } else { ((this.f_0x8a4 & 0x20u8) != 0u8) }) }) } else { ((this.f_0x8a4 & 0x20u8) != 0u8) })
-    this.b_is_dragging_with_grap_hook = (if b5 { (if b19 { this.b_is_dragging_with_grap_hook } else { (if b20 { this.b_is_dragging_with_grap_hook } else { ((this.f_0x8a4 & 0x40u8) != 0u8) }) }) } else { ((this.f_0x8a4 & 0x40u8) != 0u8) })
-    this.b_death_keep_capsule_collision = (if b5 { (if b19 { this.b_death_keep_capsule_collision } else { (if b20 { this.b_death_keep_capsule_collision } else { ((this.f_0x8a4 & 0x80u8) != 0u8) }) }) } else { ((this.f_0x8a4 & 0x80u8) != 0u8) })
+    this.b_is_sleeping = (if b5 { (if b19 { this.b_is_sleeping } else { (if b20 { this.b_is_sleeping } else { this.b_is_sleeping }) }) } else { this.b_is_sleeping })
+    this.b_wants_to_run = (if b5 { (if b19 { (b26 || this.b_wants_to_run) } else { (b27 && this.b_wants_to_run) }) } else { this.b_wants_to_run })
+    this.b_active_run_toggle = (if b5 { (b19 || (b27 && this.b_active_run_toggle)) } else { this.b_active_run_toggle })
+    this.b_is_being_dragged = (if b5 { (if b19 { this.b_is_being_dragged } else { (if b20 { this.b_is_being_dragged } else { this.b_is_being_dragged }) }) } else { this.b_is_being_dragged })
+    this.b_disable_spawn_default_controller = (if b5 { (if b19 { this.b_disable_spawn_default_controller } else { (if b20 { this.b_disable_spawn_default_controller } else { this.b_disable_spawn_default_controller }) }) } else { this.b_disable_spawn_default_controller })
+    this.b_is_dragging = (if b5 { (if b19 { this.b_is_dragging } else { (if b20 { this.b_is_dragging } else { this.b_is_dragging }) }) } else { this.b_is_dragging })
+    this.b_is_dragging_with_grap_hook = (if b5 { (if b19 { this.b_is_dragging_with_grap_hook } else { (if b20 { this.b_is_dragging_with_grap_hook } else { this.b_is_dragging_with_grap_hook }) }) } else { this.b_is_dragging_with_grap_hook })
+    this.b_death_keep_capsule_collision = (if b5 { (if b19 { this.b_death_keep_capsule_collision } else { (if b20 { this.b_death_keep_capsule_collision } else { this.b_death_keep_capsule_collision }) }) } else { this.b_death_keep_capsule_collision })
 }
 
 /// @derived pure-blood APrimalCharacter::TryCallAttackTarget

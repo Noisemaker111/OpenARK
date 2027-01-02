@@ -1202,10 +1202,10 @@ pub fn u_sphere_component_set_sphere_radius(mut this: blood_ark_client_core.Nl_U
     this.b_use_bp_on_component_destroyed = this.b_use_bp_on_component_destroyed
     this.b_use_bp_on_component_created = this.b_use_bp_on_component_created
     this.b_only_initial_replication = this.b_only_initial_replication
-    this.b_render_state_created = (if b4 { this.b_render_state_created } else { (if b5 { this.b_render_state_created } else { ((this.f_0xc8 & 0x1u8) != 0u8) }) })
-    this.b_physics_state_created = (b6 && (!b5 && ((this.f_0xc8 & 0x2u8) != 0u8)))
-    this.b_replicates = (if b4 { this.b_replicates } else { (if b5 { this.b_replicates } else { ((this.f_0xc8 & 0x4u8) != 0u8) }) })
-    this.b_net_addressable = (if b4 { this.b_net_addressable } else { (if b5 { this.b_net_addressable } else { ((this.f_0xc8 & 0x8u8) != 0u8) }) })
+    this.b_render_state_created = (if b4 { this.b_render_state_created } else { (if b5 { this.b_render_state_created } else { this.b_render_state_created }) })
+    this.b_physics_state_created = (b6 && (!b5 && this.b_physics_state_created))
+    this.b_replicates = (if b4 { this.b_replicates } else { (if b5 { this.b_replicates } else { this.b_replicates }) })
+    this.b_net_addressable = (if b4 { this.b_net_addressable } else { (if b5 { this.b_net_addressable } else { this.b_net_addressable }) })
     this.shape_body_setup = ((if b4 { v16 } else { (if b5 { v16 } else { this.shape_body_setup.to_u8() }) }).to_u64() | ((if b4 { v17 } else { (if b5 { v17 } else { this.shape_body_setup.to_u8() }) }).to_u64() << 8u64) | ((if b4 { v18 } else { (if b5 { v18 } else { this.shape_body_setup.to_u8() }) }).to_u64() << 16u64) | ((if b4 { v19 } else { (if b5 { v19 } else { this.shape_body_setup.to_u8() }) }).to_u64() << 24u64) | ((if b4 { v20 } else { (if b5 { v20 } else { this.shape_body_setup.to_u8() }) }).to_u64() << 32u64) | ((if b4 { v21 } else { (if b5 { v21 } else { this.shape_body_setup.to_u8() }) }).to_u64() << 40u64) | ((if b4 { v22 } else { (if b5 { v22 } else { this.shape_body_setup.to_u8() }) }).to_u64() << 48u64) | ((if b4 { v23 } else { (if b5 { v23 } else { this.shape_body_setup.to_u8() }) }).to_u64() << 56u64))
     this.sphere_radius = std.f32.from_bits(xmm1.to_u32())
 }

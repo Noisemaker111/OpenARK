@@ -2501,10 +2501,10 @@ pub fn u_material_instance_internal_is_used_with_beam_trails(mut this: blood_ark
     if heard.on && (b69) {
         heard.call(">LoadObject<UMaterial%3e(${heard.thing((if b72 { 0x144c0bb80u64 } else { blood_ark_client_core.ark_place(6, 0) }))},${0x1444f0150u64},${heard.thing(0u64)},${0x100000000u64})")
     }
-    this.b_has_static_permutation_resource = (if this.b_override_used_with_flags { ((this.f_0x70 & 0x1u8) != 0u8) } else { (if b6 { (if b5 { this.b_has_static_permutation_resource } else { ((this.f_0x70 & 0x1u8) != 0u8) }) } else { ((this.f_0x70 & 0x1u8) != 0u8) }) })
-    this.reentrant_flag = (if this.b_override_used_with_flags { ((this.f_0x70 & 0x2u8) != 0u8) } else { (if b6 { (b7 && ((this.f_0x70 & 0x2u8) != 0u8)) } else { ((this.f_0x70 & 0x2u8) != 0u8) }) })
+    this.b_has_static_permutation_resource = (if this.b_override_used_with_flags { this.b_has_static_permutation_resource } else { (if b6 { (if b5 { this.b_has_static_permutation_resource } else { this.b_has_static_permutation_resource }) } else { this.b_has_static_permutation_resource }) })
+    this.reentrant_flag = (if this.b_override_used_with_flags { this.reentrant_flag } else { (if b6 { (b7 && this.reentrant_flag) } else { this.reentrant_flag }) })
     // UMaterialInstance::Internal_IsUsedWithBeamTrails
-    this.b_override_subsurface_profile = (if this.b_override_used_with_flags { ((this.f_0x70 & 0x4u8) != 0u8) } else { (if b6 { (if b5 { this.b_override_subsurface_profile } else { ((this.f_0x70 & 0x4u8) != 0u8) }) } else { ((this.f_0x70 & 0x4u8) != 0u8) }) })
+    this.b_override_subsurface_profile = (if this.b_override_used_with_flags { this.b_override_subsurface_profile } else { (if b6 { (if b5 { this.b_override_subsurface_profile } else { this.b_override_subsurface_profile }) } else { this.b_override_subsurface_profile }) })
     (if this.b_override_used_with_flags { this.used_with_overrides_b_used_with_beam_trails } else { n13_79241976.b_used_with_beam_trails })
 }
 
@@ -2978,10 +2978,10 @@ pub fn u_material_instance_is_masked_internal(mut this: blood_ark_client_core.Nl
     if heard.on && (b69) {
         heard.call(">LoadObject<UMaterial%3e(${heard.thing((if b72 { 0x144c0bb80u64 } else { blood_ark_client_core.ark_place(6, 0) }))},${0x1444f0150u64},${heard.thing(0u64)},${0x100000000u64})")
     }
-    this.b_has_static_permutation_resource = (if b1 { (if b7 { (if b6 { this.b_has_static_permutation_resource } else { ((this.f_0x70 & 0x1u8) != 0u8) }) } else { ((this.f_0x70 & 0x1u8) != 0u8) }) } else { ((this.f_0x70 & 0x1u8) != 0u8) })
-    this.reentrant_flag = (if b1 { (if b7 { (b8 && ((this.f_0x70 & 0x2u8) != 0u8)) } else { ((this.f_0x70 & 0x2u8) != 0u8) }) } else { ((this.f_0x70 & 0x2u8) != 0u8) })
+    this.b_has_static_permutation_resource = (if b1 { (if b7 { (if b6 { this.b_has_static_permutation_resource } else { this.b_has_static_permutation_resource }) } else { this.b_has_static_permutation_resource }) } else { this.b_has_static_permutation_resource })
+    this.reentrant_flag = (if b1 { (if b7 { (b8 && this.reentrant_flag) } else { this.reentrant_flag }) } else { this.reentrant_flag })
     // UMaterialInstance::IsMasked_Internal
-    this.b_override_subsurface_profile = (if b1 { (if b7 { (if b6 { this.b_override_subsurface_profile } else { ((this.f_0x70 & 0x4u8) != 0u8) }) } else { ((this.f_0x70 & 0x4u8) != 0u8) }) } else { ((this.f_0x70 & 0x4u8) != 0u8) })
+    this.b_override_subsurface_profile = (if b1 { (if b7 { (if b6 { this.b_override_subsurface_profile } else { this.b_override_subsurface_profile }) } else { this.b_override_subsurface_profile }) } else { this.b_override_subsurface_profile })
     (if b1 { n13_79241976.b_is_masked } else { (this.base_property_overrides_blend_mode == 1u8) })
 }
 

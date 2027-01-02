@@ -3192,8 +3192,8 @@ pub fn a_shooter_spectator_pawn_tick(mut this: blood_ark_client_core.Nl_AShooter
     }
     if heard.on { heard.call(">UWorld::GetDeltaSeconds(${heard.thing(blood_ark_client_core.ark_place(16, 0))})") }
     this.remote_view_pitch = (if b3 { v5.to_u8() } else { this.remote_view_pitch })
-    this.b_orbit_camera = (if b20 { b27 } else { (if b28 { b27 } else { ((this.f_0x540 & 0x1u8) != 0u8) }) })
-    this.b_active_world_collisions = (if b20 { b29 } else { (if b28 { b29 } else { ((this.f_0x540 & 0x2u8) != 0u8) }) })
+    this.b_orbit_camera = (if b20 { b27 } else { (if b28 { b27 } else { this.b_orbit_camera }) })
+    this.b_active_world_collisions = (if b20 { b29 } else { (if b28 { b29 } else { this.b_active_world_collisions }) })
     this.orbit_cam_zoom = std.f32.from_bits(((if b42 { std.f32.to_bits(this.orbit_cam_zoom).to_u8() } else { (if b44 { (if b45 { v43.to_u8() } else { 0u8 }) } else { 154u8 }) }).to_u32() | ((if b42 { std.f32.to_bits(this.orbit_cam_zoom).to_u8() } else { (if b44 { (if b45 { (v43 >> 8u32).to_u8() } else { 0u8 }) } else { 153u8 }) }).to_u32() << 8u32) | ((if b42 { std.f32.to_bits(this.orbit_cam_zoom).to_u8() } else { (if b44 { (if b45 { (v43 >> 16u32).to_u8() } else { 0u8 }) } else { 25u8 }) }).to_u32() << 16u32) | ((if b42 { std.f32.to_bits(this.orbit_cam_zoom).to_u8() } else { (if b44 { (if b45 { (v43 >> 24u32).to_u8() } else { 65u8 }) } else { 63u8 }) }).to_u32() << 24u32)))
     this.current_orbit_cam_target_object_index = ((if b20 { v46 } else { (if b28 { v46 } else { this.current_orbit_cam_target_object_index.to_u8() }) }).to_u32() | ((if b20 { v47 } else { (if b28 { v47 } else { this.current_orbit_cam_target_object_index.to_u8() }) }).to_u32() << 8u32) | ((if b20 { v48 } else { (if b28 { v48 } else { this.current_orbit_cam_target_object_index.to_u8() }) }).to_u32() << 16u32) | ((if b20 { v49 } else { (if b28 { v49 } else { this.current_orbit_cam_target_object_index.to_u8() }) }).to_u32() << 24u32)).to_i32()
 }

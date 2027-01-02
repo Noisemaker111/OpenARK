@@ -422,14 +422,14 @@ pub fn a_primal_structure_tripwire_set_static_mobility(mut this: blood_ark_clien
     if heard.on && ((b20 && ((0i32 < n1_120.emitter_instances_count) && (n32_141.value != 0u64)))) {
         heard.call(">folded%5bAAIController::ActorsPerceptionUpdated/+2552%5d()")
     }
-    this.b_requires_to_be_inside_zone_volume = (if b4 { ((this.f_0x677 & 0x1u8) != 0u8) } else { this.b_requires_to_be_inside_zone_volume })
-    this.b_allow_load_bearing = (if b4 { ((this.f_0x677 & 0x2u8) != 0u8) } else { this.b_allow_load_bearing })
-    this.b_is_environment_structure = (if b4 { ((this.f_0x677 & 0x4u8) != 0u8) } else { this.b_is_environment_structure })
-    this.b_demolished = (if b4 { ((this.f_0x677 & 0x8u8) != 0u8) } else { this.b_demolished })
+    this.b_requires_to_be_inside_zone_volume = (if b4 { this.b_requires_to_be_inside_zone_volume } else { this.b_requires_to_be_inside_zone_volume })
+    this.b_allow_load_bearing = (if b4 { this.b_allow_load_bearing } else { this.b_allow_load_bearing })
+    this.b_is_environment_structure = (if b4 { this.b_is_environment_structure } else { this.b_is_environment_structure })
+    this.b_demolished = (if b4 { this.b_demolished } else { this.b_demolished })
     this.b_set_static_mobility = (b5 || this.b_set_static_mobility)
-    this.b_is_pv_e = (if b4 { ((this.f_0x677 & 0x20u8) != 0u8) } else { this.b_is_pv_e })
-    this.b_begin_play_ignore_apply_scale = (if b4 { ((this.f_0x677 & 0x40u8) != 0u8) } else { this.b_begin_play_ignore_apply_scale })
-    this.b_use_bp_on_variant_switch = (if b4 { ((this.f_0x677 & 0x80u8) != 0u8) } else { this.b_use_bp_on_variant_switch })
+    this.b_is_pv_e = (if b4 { this.b_is_pv_e } else { this.b_is_pv_e })
+    this.b_begin_play_ignore_apply_scale = (if b4 { this.b_begin_play_ignore_apply_scale } else { this.b_begin_play_ignore_apply_scale })
+    this.b_use_bp_on_variant_switch = (if b4 { this.b_use_bp_on_variant_switch } else { this.b_use_bp_on_variant_switch })
 }
 
 /// @derived pure-blood APrimalWeaponBoomerang::CheckForBoomerangDesync
@@ -1127,14 +1127,14 @@ pub fn a_primal_weapon_boomerang_check_for_boomerang_desync(mut this: blood_ark_
     if heard.on { heard.call(">FDelegateBase<FWeakObjectPtr>::GetUObject(${heard.thing(blood_ark_client_core.ark_place(4, -48))},${0u64})") }
     if heard.on { heard.call(">FTimerManager::InternalSetTimer(${world.timer_manager},${heard.thing(blood_ark_client_core.ark_place(4, -40))})") }
     this.b_ever_set_timer = true
-    this.b_pending_pull_string = (if b3 { (if b1 { (if b45 { this.b_pending_pull_string } else { ((this.f_0xeb0 & 0x1u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x1u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x1u8) != 0u8) })
-    this.b_new_pull_string_event = (if b3 { (if b1 { (if b45 { this.b_new_pull_string_event } else { ((this.f_0xeb0 & 0x2u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x2u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x2u8) != 0u8) })
-    this.b_is_pulling_string = (if b3 { (if b1 { (if b45 { this.b_is_pulling_string } else { ((this.f_0xeb0 & 0x4u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x4u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x4u8) != 0u8) })
-    this.b_is_playing_pull_string_anim = (if b3 { (if b1 { (if b45 { this.b_is_playing_pull_string_anim } else { ((this.f_0xeb0 & 0x8u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x8u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x8u8) != 0u8) })
-    this.b_did_fire_weapon = (if b3 { (if b1 { (if b45 { this.b_did_fire_weapon } else { ((this.f_0xeb0 & 0x10u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x10u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x10u8) != 0u8) })
-    this.b_is_last_arrow = (if b3 { (if b1 { (if b45 { !b44 } else { ((this.f_0xeb0 & 0x20u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x20u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x20u8) != 0u8) })
-    this.b_dont_require_idle_for_reload = (if b3 { (if b1 { (if b45 { this.b_dont_require_idle_for_reload } else { ((this.f_0xeb0 & 0x40u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x40u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x40u8) != 0u8) })
-    this.b_use_bp_can_start_fire = (if b3 { (if b1 { (if b45 { this.b_use_bp_can_start_fire } else { ((this.f_0xeb0 & 0x80u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x80u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x80u8) != 0u8) })
+    this.b_pending_pull_string = (if b3 { (if b1 { (if b45 { this.b_pending_pull_string } else { this.b_pending_pull_string }) } else { this.b_pending_pull_string }) } else { this.b_pending_pull_string })
+    this.b_new_pull_string_event = (if b3 { (if b1 { (if b45 { this.b_new_pull_string_event } else { this.b_new_pull_string_event }) } else { this.b_new_pull_string_event }) } else { this.b_new_pull_string_event })
+    this.b_is_pulling_string = (if b3 { (if b1 { (if b45 { this.b_is_pulling_string } else { this.b_is_pulling_string }) } else { this.b_is_pulling_string }) } else { this.b_is_pulling_string })
+    this.b_is_playing_pull_string_anim = (if b3 { (if b1 { (if b45 { this.b_is_playing_pull_string_anim } else { this.b_is_playing_pull_string_anim }) } else { this.b_is_playing_pull_string_anim }) } else { this.b_is_playing_pull_string_anim })
+    this.b_did_fire_weapon = (if b3 { (if b1 { (if b45 { this.b_did_fire_weapon } else { this.b_did_fire_weapon }) } else { this.b_did_fire_weapon }) } else { this.b_did_fire_weapon })
+    this.b_is_last_arrow = (if b3 { (if b1 { (if b45 { !b44 } else { this.b_is_last_arrow }) } else { this.b_is_last_arrow }) } else { this.b_is_last_arrow })
+    this.b_dont_require_idle_for_reload = (if b3 { (if b1 { (if b45 { this.b_dont_require_idle_for_reload } else { this.b_dont_require_idle_for_reload }) } else { this.b_dont_require_idle_for_reload }) } else { this.b_dont_require_idle_for_reload })
+    this.b_use_bp_can_start_fire = (if b3 { (if b1 { (if b45 { this.b_use_bp_can_start_fire } else { this.b_use_bp_can_start_fire }) } else { this.b_use_bp_can_start_fire }) } else { this.b_use_bp_can_start_fire })
 }
 
 /// @derived pure-blood APrimalWeaponBow::AttachArrow3PToBow
@@ -4047,20 +4047,20 @@ pub fn a_shooter_weapon_stop_alt_fire(mut this: blood_ark_client_core.Nl_AShoote
     if heard.on && (b17) {
         heard.call(">FTimerManager::InternalClearTimer(${world.timer_manager},${heard.thing(blood_ark_client_core.ark_place(4, -360))})")
     }
-    this.b_dont_actually_consume_item_ammo = (if b17 { this.b_dont_actually_consume_item_ammo } else { (if b18 { this.b_dont_actually_consume_item_ammo } else { ((this.f_0xa8c & 0x1u8) != 0u8) }) })
-    this.b_bp_use_weapon_can_fire = (if b17 { this.b_bp_use_weapon_can_fire } else { (if b18 { this.b_bp_use_weapon_can_fire } else { ((this.f_0xa8c & 0x2u8) != 0u8) }) })
-    this.b_bp_use_targeting_events = (if b17 { this.b_bp_use_targeting_events } else { (if b18 { this.b_bp_use_targeting_events } else { ((this.f_0xa8c & 0x4u8) != 0u8) }) })
-    this.b_is_equipped = (if b17 { this.b_is_equipped } else { (if b18 { this.b_is_equipped } else { ((this.f_0xa8c & 0x8u8) != 0u8) }) })
-    this.b_wants_to_fire = (if b17 { this.b_wants_to_fire } else { (if b18 { this.b_wants_to_fire } else { ((this.f_0xa8c & 0x10u8) != 0u8) }) })
-    this.b_wants_to_alt_fire = (!b17 && ((!b16 || this.b_alt_fire_does_melee_attack) && ((this.f_0xa8c & 0x20u8) != 0u8)))
-    this.b_pending_reload = (if b17 { this.b_pending_reload } else { (if b18 { this.b_pending_reload } else { ((this.f_0xa8c & 0x40u8) != 0u8) }) })
-    this.b_pending_equip = (if b17 { this.b_pending_equip } else { (if b18 { this.b_pending_equip } else { ((this.f_0xa8c & 0x80u8) != 0u8) }) })
-    this.b_unequipping = (if b17 { this.b_unequipping } else { (if b18 { this.b_unequipping } else { ((this.f_0xa8d & 0x1u8) != 0u8) }) })
-    this.b_notified_out_of_ammo = (if b17 { this.b_notified_out_of_ammo } else { (if b18 { this.b_notified_out_of_ammo } else { ((this.f_0xa8d & 0x2u8) != 0u8) }) })
-    this.b_played_targeting_sound = (if b17 { this.b_played_targeting_sound } else { (if b18 { this.b_played_targeting_sound } else { ((this.f_0xa8d & 0x4u8) != 0u8) }) })
-    this.b_use_ammo_on_firing = (if b17 { this.b_use_ammo_on_firing } else { (if b18 { this.b_use_ammo_on_firing } else { ((this.f_0xa8d & 0x8u8) != 0u8) }) })
-    this.b_use_ammo_server_only = (if b17 { this.b_use_ammo_server_only } else { (if b18 { this.b_use_ammo_server_only } else { ((this.f_0xa8d & 0x10u8) != 0u8) }) })
-    this.b_listen_to_applied_foreces = (if b17 { this.b_listen_to_applied_foreces } else { (if b18 { this.b_listen_to_applied_foreces } else { ((this.f_0xa8d & 0x20u8) != 0u8) }) })
+    this.b_dont_actually_consume_item_ammo = (if b17 { this.b_dont_actually_consume_item_ammo } else { (if b18 { this.b_dont_actually_consume_item_ammo } else { this.b_dont_actually_consume_item_ammo }) })
+    this.b_bp_use_weapon_can_fire = (if b17 { this.b_bp_use_weapon_can_fire } else { (if b18 { this.b_bp_use_weapon_can_fire } else { this.b_bp_use_weapon_can_fire }) })
+    this.b_bp_use_targeting_events = (if b17 { this.b_bp_use_targeting_events } else { (if b18 { this.b_bp_use_targeting_events } else { this.b_bp_use_targeting_events }) })
+    this.b_is_equipped = (if b17 { this.b_is_equipped } else { (if b18 { this.b_is_equipped } else { this.b_is_equipped }) })
+    this.b_wants_to_fire = (if b17 { this.b_wants_to_fire } else { (if b18 { this.b_wants_to_fire } else { this.b_wants_to_fire }) })
+    this.b_wants_to_alt_fire = (!b17 && ((!b16 || this.b_alt_fire_does_melee_attack) && this.b_wants_to_alt_fire))
+    this.b_pending_reload = (if b17 { this.b_pending_reload } else { (if b18 { this.b_pending_reload } else { this.b_pending_reload }) })
+    this.b_pending_equip = (if b17 { this.b_pending_equip } else { (if b18 { this.b_pending_equip } else { this.b_pending_equip }) })
+    this.b_unequipping = (if b17 { this.b_unequipping } else { (if b18 { this.b_unequipping } else { this.b_unequipping }) })
+    this.b_notified_out_of_ammo = (if b17 { this.b_notified_out_of_ammo } else { (if b18 { this.b_notified_out_of_ammo } else { this.b_notified_out_of_ammo }) })
+    this.b_played_targeting_sound = (if b17 { this.b_played_targeting_sound } else { (if b18 { this.b_played_targeting_sound } else { this.b_played_targeting_sound }) })
+    this.b_use_ammo_on_firing = (if b17 { this.b_use_ammo_on_firing } else { (if b18 { this.b_use_ammo_on_firing } else { this.b_use_ammo_on_firing }) })
+    this.b_use_ammo_server_only = (if b17 { this.b_use_ammo_server_only } else { (if b18 { this.b_use_ammo_server_only } else { this.b_use_ammo_server_only }) })
+    this.b_listen_to_applied_foreces = (if b17 { this.b_listen_to_applied_foreces } else { (if b18 { this.b_listen_to_applied_foreces } else { this.b_listen_to_applied_foreces }) })
 }
 
 /// @derived pure-blood AShooterWeapon_Activated::IsActivationAnimPlaying
@@ -4297,20 +4297,20 @@ pub fn a_shooter_weapon_chain_saw_stop_alt_fire(mut this: blood_ark_client_core.
     if heard.on && (b17) {
         heard.call(">FTimerManager::InternalClearTimer(${world.timer_manager},${heard.thing(blood_ark_client_core.ark_place(4, -408))})")
     }
-    this.b_dont_actually_consume_item_ammo = (if b17 { this.b_dont_actually_consume_item_ammo } else { (if b18 { this.b_dont_actually_consume_item_ammo } else { ((this.f_0xa8c & 0x1u8) != 0u8) }) })
-    this.b_bp_use_weapon_can_fire = (if b17 { this.b_bp_use_weapon_can_fire } else { (if b18 { this.b_bp_use_weapon_can_fire } else { ((this.f_0xa8c & 0x2u8) != 0u8) }) })
-    this.b_bp_use_targeting_events = (if b17 { this.b_bp_use_targeting_events } else { (if b18 { this.b_bp_use_targeting_events } else { ((this.f_0xa8c & 0x4u8) != 0u8) }) })
-    this.b_is_equipped = (if b17 { this.b_is_equipped } else { (if b18 { this.b_is_equipped } else { ((this.f_0xa8c & 0x8u8) != 0u8) }) })
-    this.b_wants_to_fire = (if b17 { this.b_wants_to_fire } else { (if b18 { this.b_wants_to_fire } else { ((this.f_0xa8c & 0x10u8) != 0u8) }) })
-    this.b_wants_to_alt_fire = (!b17 && ((!b16 || this.b_alt_fire_does_melee_attack) && ((this.f_0xa8c & 0x20u8) != 0u8)))
-    this.b_pending_reload = (if b17 { this.b_pending_reload } else { (if b18 { this.b_pending_reload } else { ((this.f_0xa8c & 0x40u8) != 0u8) }) })
-    this.b_pending_equip = (if b17 { this.b_pending_equip } else { (if b18 { this.b_pending_equip } else { ((this.f_0xa8c & 0x80u8) != 0u8) }) })
-    this.b_unequipping = (if b17 { this.b_unequipping } else { (if b18 { this.b_unequipping } else { ((this.f_0xa8d & 0x1u8) != 0u8) }) })
-    this.b_notified_out_of_ammo = (if b17 { this.b_notified_out_of_ammo } else { (if b18 { this.b_notified_out_of_ammo } else { ((this.f_0xa8d & 0x2u8) != 0u8) }) })
-    this.b_played_targeting_sound = (if b17 { this.b_played_targeting_sound } else { (if b18 { this.b_played_targeting_sound } else { ((this.f_0xa8d & 0x4u8) != 0u8) }) })
-    this.b_use_ammo_on_firing = (if b17 { this.b_use_ammo_on_firing } else { (if b18 { this.b_use_ammo_on_firing } else { ((this.f_0xa8d & 0x8u8) != 0u8) }) })
-    this.b_use_ammo_server_only = (if b17 { this.b_use_ammo_server_only } else { (if b18 { this.b_use_ammo_server_only } else { ((this.f_0xa8d & 0x10u8) != 0u8) }) })
-    this.b_listen_to_applied_foreces = (if b17 { this.b_listen_to_applied_foreces } else { (if b18 { this.b_listen_to_applied_foreces } else { ((this.f_0xa8d & 0x20u8) != 0u8) }) })
+    this.b_dont_actually_consume_item_ammo = (if b17 { this.b_dont_actually_consume_item_ammo } else { (if b18 { this.b_dont_actually_consume_item_ammo } else { this.b_dont_actually_consume_item_ammo }) })
+    this.b_bp_use_weapon_can_fire = (if b17 { this.b_bp_use_weapon_can_fire } else { (if b18 { this.b_bp_use_weapon_can_fire } else { this.b_bp_use_weapon_can_fire }) })
+    this.b_bp_use_targeting_events = (if b17 { this.b_bp_use_targeting_events } else { (if b18 { this.b_bp_use_targeting_events } else { this.b_bp_use_targeting_events }) })
+    this.b_is_equipped = (if b17 { this.b_is_equipped } else { (if b18 { this.b_is_equipped } else { this.b_is_equipped }) })
+    this.b_wants_to_fire = (if b17 { this.b_wants_to_fire } else { (if b18 { this.b_wants_to_fire } else { this.b_wants_to_fire }) })
+    this.b_wants_to_alt_fire = (!b17 && ((!b16 || this.b_alt_fire_does_melee_attack) && this.b_wants_to_alt_fire))
+    this.b_pending_reload = (if b17 { this.b_pending_reload } else { (if b18 { this.b_pending_reload } else { this.b_pending_reload }) })
+    this.b_pending_equip = (if b17 { this.b_pending_equip } else { (if b18 { this.b_pending_equip } else { this.b_pending_equip }) })
+    this.b_unequipping = (if b17 { this.b_unequipping } else { (if b18 { this.b_unequipping } else { this.b_unequipping }) })
+    this.b_notified_out_of_ammo = (if b17 { this.b_notified_out_of_ammo } else { (if b18 { this.b_notified_out_of_ammo } else { this.b_notified_out_of_ammo }) })
+    this.b_played_targeting_sound = (if b17 { this.b_played_targeting_sound } else { (if b18 { this.b_played_targeting_sound } else { this.b_played_targeting_sound }) })
+    this.b_use_ammo_on_firing = (if b17 { this.b_use_ammo_on_firing } else { (if b18 { this.b_use_ammo_on_firing } else { this.b_use_ammo_on_firing }) })
+    this.b_use_ammo_server_only = (if b17 { this.b_use_ammo_server_only } else { (if b18 { this.b_use_ammo_server_only } else { this.b_use_ammo_server_only }) })
+    this.b_listen_to_applied_foreces = (if b17 { this.b_listen_to_applied_foreces } else { (if b18 { this.b_listen_to_applied_foreces } else { this.b_listen_to_applied_foreces }) })
 }
 
 /// @derived pure-blood AShooterWeapon_Climb::AttachOtherMeshes

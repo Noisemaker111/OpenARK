@@ -1724,10 +1724,10 @@ pub fn u_material_instance_internal_is_used_with_particle_sprites(mut this: bloo
     if heard.on && (b69) {
         heard.call(">LoadObject<UMaterial%3e(${heard.thing((if b72 { 0x144c0bb80u64 } else { blood_ark_client_core.ark_place(6, 0) }))},${0x1444f0150u64},${heard.thing(0u64)},${0x100000000u64})")
     }
-    this.b_has_static_permutation_resource = (if this.b_override_used_with_flags { ((this.f_0x70 & 0x1u8) != 0u8) } else { (if b6 { (if b5 { this.b_has_static_permutation_resource } else { ((this.f_0x70 & 0x1u8) != 0u8) }) } else { ((this.f_0x70 & 0x1u8) != 0u8) }) })
-    this.reentrant_flag = (if this.b_override_used_with_flags { ((this.f_0x70 & 0x2u8) != 0u8) } else { (if b6 { (b7 && ((this.f_0x70 & 0x2u8) != 0u8)) } else { ((this.f_0x70 & 0x2u8) != 0u8) }) })
+    this.b_has_static_permutation_resource = (if this.b_override_used_with_flags { this.b_has_static_permutation_resource } else { (if b6 { (if b5 { this.b_has_static_permutation_resource } else { this.b_has_static_permutation_resource }) } else { this.b_has_static_permutation_resource }) })
+    this.reentrant_flag = (if this.b_override_used_with_flags { this.reentrant_flag } else { (if b6 { (b7 && this.reentrant_flag) } else { this.reentrant_flag }) })
     // UMaterialInstance::Internal_IsUsedWithParticleSprites
-    this.b_override_subsurface_profile = (if this.b_override_used_with_flags { ((this.f_0x70 & 0x4u8) != 0u8) } else { (if b6 { (if b5 { this.b_override_subsurface_profile } else { ((this.f_0x70 & 0x4u8) != 0u8) }) } else { ((this.f_0x70 & 0x4u8) != 0u8) }) })
+    this.b_override_subsurface_profile = (if this.b_override_used_with_flags { this.b_override_subsurface_profile } else { (if b6 { (if b5 { this.b_override_subsurface_profile } else { this.b_override_subsurface_profile }) } else { this.b_override_subsurface_profile }) })
     (if this.b_override_used_with_flags { this.used_with_overrides_b_used_with_particle_sprites } else { n13_79241976.b_used_with_particle_sprites })
 }
 
@@ -2394,10 +2394,10 @@ pub fn u_skeletal_mesh_component_create_physics_state(mut this: blood_ark_client
     if heard.on && (b1) {
         heard.call(">USkeletalMeshComponent::InitArticulated(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${n1_4.physics_scene})")
     }
-    this.b_render_state_created = (if this.b_enable_per_poly_collision { ((this.f_0xc8 & 0x1u8) != 0u8) } else { this.b_render_state_created })
+    this.b_render_state_created = (if this.b_enable_per_poly_collision { this.b_render_state_created } else { this.b_render_state_created })
     this.b_physics_state_created = (b1 || this.b_physics_state_created)
-    this.b_replicates = (if this.b_enable_per_poly_collision { ((this.f_0xc8 & 0x4u8) != 0u8) } else { this.b_replicates })
-    this.b_net_addressable = (if this.b_enable_per_poly_collision { ((this.f_0xc8 & 0x8u8) != 0u8) } else { this.b_net_addressable })
+    this.b_replicates = (if this.b_enable_per_poly_collision { this.b_replicates } else { this.b_replicates })
+    this.b_net_addressable = (if this.b_enable_per_poly_collision { this.b_net_addressable } else { this.b_net_addressable })
 }
 
 /// @derived pure-blood USkeletalMeshComponent::GetResourceSize

@@ -999,12 +999,12 @@ pub fn u_static_mesh_component_set_static_lighting_mapping(mut this: blood_ark_c
     if heard.on && (b42) {
         heard.call(">TBaseMulticastDelegate_TwoParams<void,UPackage * __ptr64,bool>::Broadcast(${heard.thing(blood_ark_client_core.ark_place(1, 0))},${heard.thing(blood_ark_client_core.ark_place(1, 0))})")
     }
-    this.b_ignore_instance_for_texture_streaming = (if b1 { ((this.f_0x6a8 & 0x1u8) != 0u8) } else { b29 })
+    this.b_ignore_instance_for_texture_streaming = (if b1 { this.b_ignore_instance_for_texture_streaming } else { b29 })
     // UStaticMeshComponent::SetStaticLightingMapping
-    this.b_override_light_map_res = (if b1 { ((this.f_0x6a8 & 0x2u8) != 0u8) } else { b30 })
-    this.b_render_landscape_info = (if b1 { ((this.f_0x6a8 & 0x4u8) != 0u8) } else { b31 })
-    this.b_use_directional_shadow_distance_limit = (if b1 { ((this.f_0x6a8 & 0x8u8) != 0u8) } else { b32 })
-    this.b_forced_allow_instanced_vertex_color = (if b1 { ((this.f_0x6a8 & 0x10u8) != 0u8) } else { b33 })
+    this.b_override_light_map_res = (if b1 { this.b_override_light_map_res } else { b30 })
+    this.b_render_landscape_info = (if b1 { this.b_render_landscape_info } else { b31 })
+    this.b_use_directional_shadow_distance_limit = (if b1 { this.b_use_directional_shadow_distance_limit } else { b32 })
+    this.b_forced_allow_instanced_vertex_color = (if b1 { this.b_forced_allow_instanced_vertex_color } else { b33 })
     this.overridden_light_map_res = (v34.to_u32() | (v35.to_u32() << 8u32) | (v36.to_u32() << 16u32) | (v37.to_u32() << 24u32)).to_i32()
     (b2 && b19)
 }

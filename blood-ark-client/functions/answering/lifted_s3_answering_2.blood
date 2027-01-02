@@ -681,14 +681,14 @@ pub fn a_primal_weapon_boomerang_on_rep_client_hide_boomerang(mut this: blood_ar
     if heard.on && ((this.b_client_hide_boomerang && (b169 && (b168 && (b166 && b234))))) {
         heard.call(">TSizedHeapAllocator<32,FMemory>::ForAnyElementType::ResizeAllocation(${v268},${v57})")
     }
-    this.b_pending_pull_string = (if this.b_client_hide_boomerang { ((this.f_0xeb0 & 0x1u8) != 0u8) } else { (if b2 { (if b44 { this.b_pending_pull_string } else { ((this.f_0xeb0 & 0x1u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x1u8) != 0u8) }) })
-    this.b_new_pull_string_event = (if this.b_client_hide_boomerang { ((this.f_0xeb0 & 0x2u8) != 0u8) } else { (if b2 { (if b44 { this.b_new_pull_string_event } else { ((this.f_0xeb0 & 0x2u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x2u8) != 0u8) }) })
-    this.b_is_pulling_string = (if this.b_client_hide_boomerang { ((this.f_0xeb0 & 0x4u8) != 0u8) } else { (if b2 { (if b44 { this.b_is_pulling_string } else { ((this.f_0xeb0 & 0x4u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x4u8) != 0u8) }) })
-    this.b_is_playing_pull_string_anim = (if this.b_client_hide_boomerang { ((this.f_0xeb0 & 0x8u8) != 0u8) } else { (if b2 { (if b44 { this.b_is_playing_pull_string_anim } else { ((this.f_0xeb0 & 0x8u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x8u8) != 0u8) }) })
-    this.b_did_fire_weapon = (if this.b_client_hide_boomerang { ((this.f_0xeb0 & 0x10u8) != 0u8) } else { (if b2 { (if b44 { this.b_did_fire_weapon } else { ((this.f_0xeb0 & 0x10u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x10u8) != 0u8) }) })
-    this.b_is_last_arrow = (if this.b_client_hide_boomerang { ((this.f_0xeb0 & 0x20u8) != 0u8) } else { (if b2 { (if b44 { !b43 } else { ((this.f_0xeb0 & 0x20u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x20u8) != 0u8) }) })
-    this.b_dont_require_idle_for_reload = (if this.b_client_hide_boomerang { ((this.f_0xeb0 & 0x40u8) != 0u8) } else { (if b2 { (if b44 { this.b_dont_require_idle_for_reload } else { ((this.f_0xeb0 & 0x40u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x40u8) != 0u8) }) })
-    this.b_use_bp_can_start_fire = (if this.b_client_hide_boomerang { ((this.f_0xeb0 & 0x80u8) != 0u8) } else { (if b2 { (if b44 { this.b_use_bp_can_start_fire } else { ((this.f_0xeb0 & 0x80u8) != 0u8) }) } else { ((this.f_0xeb0 & 0x80u8) != 0u8) }) })
+    this.b_pending_pull_string = (if this.b_client_hide_boomerang { this.b_pending_pull_string } else { (if b2 { (if b44 { this.b_pending_pull_string } else { this.b_pending_pull_string }) } else { this.b_pending_pull_string }) })
+    this.b_new_pull_string_event = (if this.b_client_hide_boomerang { this.b_new_pull_string_event } else { (if b2 { (if b44 { this.b_new_pull_string_event } else { this.b_new_pull_string_event }) } else { this.b_new_pull_string_event }) })
+    this.b_is_pulling_string = (if this.b_client_hide_boomerang { this.b_is_pulling_string } else { (if b2 { (if b44 { this.b_is_pulling_string } else { this.b_is_pulling_string }) } else { this.b_is_pulling_string }) })
+    this.b_is_playing_pull_string_anim = (if this.b_client_hide_boomerang { this.b_is_playing_pull_string_anim } else { (if b2 { (if b44 { this.b_is_playing_pull_string_anim } else { this.b_is_playing_pull_string_anim }) } else { this.b_is_playing_pull_string_anim }) })
+    this.b_did_fire_weapon = (if this.b_client_hide_boomerang { this.b_did_fire_weapon } else { (if b2 { (if b44 { this.b_did_fire_weapon } else { this.b_did_fire_weapon }) } else { this.b_did_fire_weapon }) })
+    this.b_is_last_arrow = (if this.b_client_hide_boomerang { this.b_is_last_arrow } else { (if b2 { (if b44 { !b43 } else { this.b_is_last_arrow }) } else { this.b_is_last_arrow }) })
+    this.b_dont_require_idle_for_reload = (if this.b_client_hide_boomerang { this.b_dont_require_idle_for_reload } else { (if b2 { (if b44 { this.b_dont_require_idle_for_reload } else { this.b_dont_require_idle_for_reload }) } else { this.b_dont_require_idle_for_reload }) })
+    this.b_use_bp_can_start_fire = (if this.b_client_hide_boomerang { this.b_use_bp_can_start_fire } else { (if b2 { (if b44 { this.b_use_bp_can_start_fire } else { this.b_use_bp_can_start_fire }) } else { this.b_use_bp_can_start_fire }) })
 }
 
 /// @derived pure-blood AShooterCharacter::CalcIsIndoors
@@ -3358,7 +3358,7 @@ pub fn f_boid_move_to_2(mut this: blood_ark_client_core.Nl_FBoid, arg2: u64, xmm
     this.acceleration_y = std.f32.from_bits((this.f_0x4be4348 >> 32u64).to_u32())
     this.acceleration_z = std.f32.from_bits(0x0u32)
     this.b_use_targeting = b1
-    this.b_is_alive = (if this.b_use_targeting { ((this.f_0x3c & 0x4u8) != 0u8) } else { this.b_is_alive })
+    this.b_is_alive = (if this.b_use_targeting { this.b_is_alive } else { this.b_is_alive })
 }
 
 /// @derived pure-blood FInteractiveFoliageSceneProxy::UpdateParameters_GameThread

@@ -3170,12 +3170,12 @@ pub fn a_player_state_on_rep_player_name(mut this: blood_ark_client_core.Nl_APla
     this.old_name_data = blood_ark_client_core.ark_place(6, 0)
     this.old_name_count = this.player_name_count
     this.old_name_room = this.player_name_count
-    this.b_is_spectator = (if b2 { this.b_is_spectator } else { (if b29 { ((this.f_0x4a4 & 0x1u8) != 0u8) } else { (if b30 { ((this.f_0x4a4 & 0x1u8) != 0u8) } else { this.b_is_spectator }) }) })
-    this.b_only_spectator = (if b2 { this.b_only_spectator } else { (if b29 { ((this.f_0x4a4 & 0x2u8) != 0u8) } else { (if b30 { ((this.f_0x4a4 & 0x2u8) != 0u8) } else { this.b_only_spectator }) }) })
-    this.b_is_a_bot = (if b2 { this.b_is_a_bot } else { (if b29 { ((this.f_0x4a4 & 0x4u8) != 0u8) } else { (if b30 { ((this.f_0x4a4 & 0x4u8) != 0u8) } else { this.b_is_a_bot }) }) })
-    this.b_has_been_welcomed = (b2 || (if b29 { ((this.f_0x4a4 & 0x8u8) != 0u8) } else { (!b30 || ((this.f_0x4a4 & 0x8u8) != 0u8)) }))
-    this.b_is_inactive = (if b2 { this.b_is_inactive } else { (if b29 { ((this.f_0x4a4 & 0x10u8) != 0u8) } else { (if b30 { ((this.f_0x4a4 & 0x10u8) != 0u8) } else { this.b_is_inactive }) }) })
-    this.b_from_previous_level = (if b2 { this.b_from_previous_level } else { (if b29 { ((this.f_0x4a4 & 0x20u8) != 0u8) } else { (if b30 { ((this.f_0x4a4 & 0x20u8) != 0u8) } else { this.b_from_previous_level }) }) })
+    this.b_is_spectator = (if b2 { this.b_is_spectator } else { (if b29 { this.b_is_spectator } else { (if b30 { this.b_is_spectator } else { this.b_is_spectator }) }) })
+    this.b_only_spectator = (if b2 { this.b_only_spectator } else { (if b29 { this.b_only_spectator } else { (if b30 { this.b_only_spectator } else { this.b_only_spectator }) }) })
+    this.b_is_a_bot = (if b2 { this.b_is_a_bot } else { (if b29 { this.b_is_a_bot } else { (if b30 { this.b_is_a_bot } else { this.b_is_a_bot }) }) })
+    this.b_has_been_welcomed = (b2 || (if b29 { this.b_has_been_welcomed } else { (!b30 || this.b_has_been_welcomed) }))
+    this.b_is_inactive = (if b2 { this.b_is_inactive } else { (if b29 { this.b_is_inactive } else { (if b30 { this.b_is_inactive } else { this.b_is_inactive }) }) })
+    this.b_from_previous_level = (if b2 { this.b_from_previous_level } else { (if b29 { this.b_from_previous_level } else { (if b30 { this.b_from_previous_level } else { this.b_from_previous_level }) }) })
 }
 
 /// @derived pure-blood APrimalBotAIController::ChangedAITarget

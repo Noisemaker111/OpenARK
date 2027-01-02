@@ -1618,7 +1618,7 @@ pub fn u_capsule_component_serialize(mut this: blood_ark_client_core.Nl_UCapsule
     if heard.on { heard.call(">FBodyInstance::FixupData(${heard.thing(blood_ark_client_core.ark_place(1, 896))},${heard.thing(blood_ark_client_core.ark_place(1, 0))})") }
     this.object_flags = ((if b26 { this.object_flags.to_u8() } else { (if arg1_obj.ar_is_saving { 1u8 } else { 0u8 }) }).to_u32() | ((if b26 { (this.object_flags >> 8u32).to_u8() } else { (if arg1_obj.ar_is_object_reference_collector { 1u8 } else { 0u8 }) }).to_u32() << 8u32) | ((if b26 { (this.object_flags >> 16u32).to_u8() } else { (if arg1_obj.ar_ignore_outer_ref { 1u8 } else { 0u8 }) }).to_u32() << 16u32) | ((if b26 { ((this.object_flags >> 24u32).to_u8() & 0x3u8) } else { ((if arg1_obj.ar_ignore_class_ref { 1u8 } else { 0u8 }) & 0x3u8) }).to_u32() << 24u32) | ((if (b26 || (((if arg1_obj.ar_ignore_class_ref { 1u8 } else { 0u8 }) & 0x4u8) != 0u8)) { 1u8 } else { 0u8 }).to_u32() << 26u32) | ((if b26 { (this.object_flags >> 27u32).to_u8() } else { ((if arg1_obj.ar_ignore_class_ref { 1u8 } else { 0u8 }) >> 3u8) }).to_u32() << 27u32))
     this.b_requires_custom_location = this.b_requires_custom_location
-    this.b_absolute_location = (if b27 { this.b_absolute_translation_deprecated } else { ((this.f_0x110 & 0x2u8) != 0u8) })
+    this.b_absolute_location = (if b27 { this.b_absolute_translation_deprecated } else { this.b_absolute_location })
     this.b_allow_actor_update_callback = this.b_allow_actor_update_callback
     this.b_absolute_translation_deprecated = this.b_absolute_translation_deprecated
     this.b_absolute_rotation = this.b_absolute_rotation

@@ -2980,14 +2980,14 @@ pub fn a_primal_projectile_boomerang_tick(mut this: blood_ark_client_core.Nl_APr
     this.b_destroy_on_explode = b59
     this.b_force_use_tick_function = b60
     this.b_force_ignore_friendly_fire = b61
-    this.b_use_trace_for_blocking = (if b5 { ((this.f_0x4d2 & 0x1u8) != 0u8) } else { (if b6 { ((this.f_0x4d2 & 0x1u8) != 0u8) } else { (if b9 { b84 } else { (if b10 { b84 } else { ((this.f_0x4d2 & 0x1u8) != 0u8) }) }) }) })
-    this.b_had_attach_parent = (if b5 { ((this.f_0x4d2 & 0x2u8) != 0u8) } else { (if b6 { ((this.f_0x4d2 & 0x2u8) != 0u8) } else { (if b9 { b85 } else { (if b10 { b85 } else { ((this.f_0x4d2 & 0x2u8) != 0u8) }) }) }) })
-    this.b_trace_impacted = (if b5 { ((this.f_0x4d2 & 0x4u8) != 0u8) } else { (if b6 { ((this.f_0x4d2 & 0x4u8) != 0u8) } else { (if b9 { b86 } else { (if b10 { b86 } else { ((this.f_0x4d2 & 0x4u8) != 0u8) }) }) }) })
-    this.b_stop_on_explode = (if b5 { ((this.f_0x4d2 & 0x8u8) != 0u8) } else { (if b6 { ((this.f_0x4d2 & 0x8u8) != 0u8) } else { (if b9 { b87 } else { (if b10 { b87 } else { ((this.f_0x4d2 & 0x8u8) != 0u8) }) }) }) })
-    this.b_use_trace_for_blocking_stop_on_explode = (if b5 { ((this.f_0x4d2 & 0x10u8) != 0u8) } else { (if b6 { ((this.f_0x4d2 & 0x10u8) != 0u8) } else { (if b9 { b88 } else { (if b10 { b88 } else { ((this.f_0x4d2 & 0x10u8) != 0u8) }) }) }) })
-    this.b_use_multi_trace_for_blocking = (if b5 { ((this.f_0x4d2 & 0x20u8) != 0u8) } else { (if b6 { ((this.f_0x4d2 & 0x20u8) != 0u8) } else { (if b9 { b89 } else { (if b10 { b89 } else { ((this.f_0x4d2 & 0x20u8) != 0u8) }) }) }) })
-    this.b_projectile_effects_deactivated = (if b5 { ((this.f_0x4d2 & 0x40u8) != 0u8) } else { (if b6 { ((this.f_0x4d2 & 0x40u8) != 0u8) } else { (if b9 { b91 } else { (if b10 { b91 } else { ((this.f_0x4d2 & 0x40u8) != 0u8) }) }) }) })
-    this.b_explode_effect_on_destroy = (if b5 { ((this.f_0x4d2 & 0x80u8) != 0u8) } else { (if b6 { ((this.f_0x4d2 & 0x80u8) != 0u8) } else { (if b9 { b92 } else { (if b10 { b92 } else { ((this.f_0x4d2 & 0x80u8) != 0u8) }) }) }) })
+    this.b_use_trace_for_blocking = (if b5 { this.b_use_trace_for_blocking } else { (if b6 { this.b_use_trace_for_blocking } else { (if b9 { b84 } else { (if b10 { b84 } else { this.b_use_trace_for_blocking }) }) }) })
+    this.b_had_attach_parent = (if b5 { this.b_had_attach_parent } else { (if b6 { this.b_had_attach_parent } else { (if b9 { b85 } else { (if b10 { b85 } else { this.b_had_attach_parent }) }) }) })
+    this.b_trace_impacted = (if b5 { this.b_trace_impacted } else { (if b6 { this.b_trace_impacted } else { (if b9 { b86 } else { (if b10 { b86 } else { this.b_trace_impacted }) }) }) })
+    this.b_stop_on_explode = (if b5 { this.b_stop_on_explode } else { (if b6 { this.b_stop_on_explode } else { (if b9 { b87 } else { (if b10 { b87 } else { this.b_stop_on_explode }) }) }) })
+    this.b_use_trace_for_blocking_stop_on_explode = (if b5 { this.b_use_trace_for_blocking_stop_on_explode } else { (if b6 { this.b_use_trace_for_blocking_stop_on_explode } else { (if b9 { b88 } else { (if b10 { b88 } else { this.b_use_trace_for_blocking_stop_on_explode }) }) }) })
+    this.b_use_multi_trace_for_blocking = (if b5 { this.b_use_multi_trace_for_blocking } else { (if b6 { this.b_use_multi_trace_for_blocking } else { (if b9 { b89 } else { (if b10 { b89 } else { this.b_use_multi_trace_for_blocking }) }) }) })
+    this.b_projectile_effects_deactivated = (if b5 { this.b_projectile_effects_deactivated } else { (if b6 { this.b_projectile_effects_deactivated } else { (if b9 { b91 } else { (if b10 { b91 } else { this.b_projectile_effects_deactivated }) }) }) })
+    this.b_explode_effect_on_destroy = (if b5 { this.b_explode_effect_on_destroy } else { (if b6 { this.b_explode_effect_on_destroy } else { (if b9 { b92 } else { (if b10 { b92 } else { this.b_explode_effect_on_destroy }) }) }) })
     this.b_post_explosion_keep_alive = (if b5 { (((if this.b_post_explosion_keep_alive { 1u8 } else { 0u8 }) & 0x1u8) != 0u8) } else { (if b6 { (((if this.b_post_explosion_keep_alive { 1u8 } else { 0u8 }) & 0x1u8) != 0u8) } else { (if b9 { (((if this.b_post_explosion_keep_alive { 1u8 } else { 0u8 }) & 0x1u8) != 0u8) } else { (if b10 { (((if this.b_post_explosion_keep_alive { 1u8 } else { 0u8 }) & 0x1u8) != 0u8) } else { (!b16 || (((if this.b_post_explosion_keep_alive { 1u8 } else { 0u8 }) & 0x1u8) != 0u8)) }) }) }) })
     this.b_torn_off = true
 }

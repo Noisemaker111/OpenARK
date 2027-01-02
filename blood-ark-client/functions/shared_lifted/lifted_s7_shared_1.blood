@@ -514,13 +514,13 @@ pub fn a_shooter_player_controller_activate_multi_use_selection(mut this: blood_
     if heard.on { heard.call(">FReferenceControllerBase::DestroyObject(${n56_51.object})") }
     if heard.on { heard.call(">FReply::FReply(${heard.thing(blood_ark_client_core.ark_place(4, -640))},${heard.thing(blood_ark_client_core.ark_place(4, -472))})") }
     if heard.on { heard.call(">FSlateApplication::ProcessReply(${heard.thing(this.f_0x4ba7fd0)},${heard.thing(blood_ark_client_core.ark_place(4, -696))},${heard.thing(blood_ark_client_core.ark_place(4, -640))},${heard.thing(0u64)})") }
-    this.b_show_mouse_cursor = (if b38 { (!b37 && ((this.f_0x69c & 0x1u8) != 0u8)) } else { ((this.f_0x69c & 0x1u8) != 0u8) })
-    this.b_force_show_mouse_cursor = (if b38 { (if b37 { this.b_force_show_mouse_cursor } else { ((this.f_0x69c & 0x2u8) != 0u8) }) } else { ((this.f_0x69c & 0x2u8) != 0u8) })
-    this.b_enable_click_events = (if b38 { (if b37 { this.b_enable_click_events } else { ((this.f_0x69c & 0x4u8) != 0u8) }) } else { ((this.f_0x69c & 0x4u8) != 0u8) })
-    this.b_enable_touch_events = (if b38 { (if b37 { this.b_enable_touch_events } else { ((this.f_0x69c & 0x8u8) != 0u8) }) } else { ((this.f_0x69c & 0x8u8) != 0u8) })
-    this.b_enable_mouse_over_events = (if b38 { (if b37 { this.b_enable_mouse_over_events } else { ((this.f_0x69c & 0x10u8) != 0u8) }) } else { ((this.f_0x69c & 0x10u8) != 0u8) })
-    this.b_enable_touch_over_events = (if b38 { (if b37 { this.b_enable_touch_over_events } else { ((this.f_0x69c & 0x20u8) != 0u8) }) } else { ((this.f_0x69c & 0x20u8) != 0u8) })
-    this.b_force_feedback_enabled = (if b38 { (if b37 { this.b_force_feedback_enabled } else { ((this.f_0x69c & 0x40u8) != 0u8) }) } else { ((this.f_0x69c & 0x40u8) != 0u8) })
+    this.b_show_mouse_cursor = (if b38 { (!b37 && this.b_show_mouse_cursor) } else { this.b_show_mouse_cursor })
+    this.b_force_show_mouse_cursor = (if b38 { (if b37 { this.b_force_show_mouse_cursor } else { this.b_force_show_mouse_cursor }) } else { this.b_force_show_mouse_cursor })
+    this.b_enable_click_events = (if b38 { (if b37 { this.b_enable_click_events } else { this.b_enable_click_events }) } else { this.b_enable_click_events })
+    this.b_enable_touch_events = (if b38 { (if b37 { this.b_enable_touch_events } else { this.b_enable_touch_events }) } else { this.b_enable_touch_events })
+    this.b_enable_mouse_over_events = (if b38 { (if b37 { this.b_enable_mouse_over_events } else { this.b_enable_mouse_over_events }) } else { this.b_enable_mouse_over_events })
+    this.b_enable_touch_over_events = (if b38 { (if b37 { this.b_enable_touch_over_events } else { this.b_enable_touch_over_events }) } else { this.b_enable_touch_over_events })
+    this.b_force_feedback_enabled = (if b38 { (if b37 { this.b_force_feedback_enabled } else { this.b_force_feedback_enabled }) } else { this.b_force_feedback_enabled })
 }
 
 /// @derived pure-blood AShooterPlayerController::ClearTutorials
@@ -707,12 +707,12 @@ pub fn a_shooter_player_controller_end_ark_gamepad_face_button_bottom(mut this: 
     }
     this.held_item_slot_7 = (if this.b_gamepad_hotbar_modifier_pressed { 0u8 } else { this.held_item_slot_7 })
     this.used_item_slot_7 = (if this.b_gamepad_hotbar_modifier_pressed { 0u8 } else { this.used_item_slot_7 })
-    this.b_hide_gun = (if b4 { this.b_hide_gun } else { (if b5 { this.b_hide_gun } else { ((this.f_0x9c8 & 0x1u8) != 0u8) }) })
-    this.b_enemy_invisible = (if b4 { this.b_enemy_invisible } else { (if b5 { this.b_enemy_invisible } else { ((this.f_0x9c8 & 0x2u8) != 0u8) }) })
-    this.b_is_admin_pause_ui_enabled = (if b4 { this.b_is_admin_pause_ui_enabled } else { (if b5 { this.b_is_admin_pause_ui_enabled } else { ((this.f_0x9c8 & 0x4u8) != 0u8) }) })
-    this.b_use_pressed = (if b4 { this.b_use_pressed } else { (if b5 { this.b_use_pressed } else { ((this.f_0x9c8 & 0x8u8) != 0u8) }) })
-    this.b_force_craft_button_held = (if b4 { this.b_force_craft_button_held } else { (if b5 { this.b_force_craft_button_held } else { ((this.f_0x9c8 & 0x10u8) != 0u8) }) })
-    this.b_gamepad_hotbar_modifier_pressed = ((!b1 || b2) && (!b5 && ((this.f_0x9c8 & 0x20u8) != 0u8)))
+    this.b_hide_gun = (if b4 { this.b_hide_gun } else { (if b5 { this.b_hide_gun } else { this.b_hide_gun }) })
+    this.b_enemy_invisible = (if b4 { this.b_enemy_invisible } else { (if b5 { this.b_enemy_invisible } else { this.b_enemy_invisible }) })
+    this.b_is_admin_pause_ui_enabled = (if b4 { this.b_is_admin_pause_ui_enabled } else { (if b5 { this.b_is_admin_pause_ui_enabled } else { this.b_is_admin_pause_ui_enabled }) })
+    this.b_use_pressed = (if b4 { this.b_use_pressed } else { (if b5 { this.b_use_pressed } else { this.b_use_pressed }) })
+    this.b_force_craft_button_held = (if b4 { this.b_force_craft_button_held } else { (if b5 { this.b_force_craft_button_held } else { this.b_force_craft_button_held }) })
+    this.b_gamepad_hotbar_modifier_pressed = ((!b1 || b2) && (!b5 && this.b_gamepad_hotbar_modifier_pressed))
     this.modifed_button_count = ((this.modifed_button_count.to_u32() & 0x1fu32) | (this.modifed_button_count.to_u32() & 0xffffffc0u32)).to_i32()
 }
 
