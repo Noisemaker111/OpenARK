@@ -218,4 +218,8 @@ test "fx_system_active_and_materials and fx_proxy_has_custom_occlusion match UE4
     assert active0 == 0i32 && mats0 == 0i32
     assert fx_proxy_has_custom_occlusion(true)
     assert !fx_proxy_has_custom_occlusion(false)
+    let (lp, dp, ev_ok, cs, co) = fx_emitter_instance_and_module_checks(0x1234u64, 10i32, 80i32, 0u8, 1u32, 2i32)
+    assert lp == 0x1234u64 && dp == 1u64 && ev_ok && cs == 8u32 && co == 8u32
+    let (_, dp0, ev_no, cs0, _) = fx_emitter_instance_and_module_checks(0u64, 0i32, 80i32, 2u8, 1u32, 0i32)
+    assert dp0 == 0u64 && !ev_no && cs0 == 0u32
 }

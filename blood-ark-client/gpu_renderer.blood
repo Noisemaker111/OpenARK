@@ -595,9 +595,14 @@ pub fn classify_material_pass(
     let is_trans = opacity < 0.999f32
     let blend_in = if is_trans { 2u8 } else { 0u8 }
     let (bm_int, _, _, _, ref_int, _) = material_internal_properties(domain, blend_in, trans_mode, 1i32, 0.3333f32, t_ref_bias, false)
+    let (_, _, _) = material_property_active_and_flags(domain, blend_in, 1u8, false, false, 0u32)
+    let (_, _, _, _) = material_instance_base_overrides(false, blend_in, false, false)
+    let ((_, _), (_, _), (_, _)) = material_instance_overrides_full(false, false, blend_in, false, 1u8, false, 0.3333f32)
+    let (_, _, _, policy_hash) = render_misc_proxy_and_policy_queries(0u64, 0i32, 0u64, 1u64)
+    let (rt_refs, _, _, _, _, _) = render_target_and_material_usage_queries(1i32, 0i32, 0i32, false, false, false, false)
     let needs_scene = material_needs_scene_textures(1u64, bm_int == 2u32)
     let (op_rel, _, _, sep_rel, norm_rel, _) = material_relevance_to_view_flags(!is_trans, false, false, needs_scene && full_path, needs_scene && !full_path, false)
-    if id_a == 0u32 { return (0u8, 1.0f32, 0.0f32) }
+    if id_a == 0u32 || policy_hash == 0u32 && rt_refs == 0u32 { return (0u8, 1.0f32, 0.0f32) }
     if mdm == 1i32 { return (1u8, t_dir_lit, ref_int) }
     if !op_rel && (sep_rel || norm_rel) {
         return (if sep_rel { 2u8 } else { 3u8 }, t_dir_lit, ref_int)

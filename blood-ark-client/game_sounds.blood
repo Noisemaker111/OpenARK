@@ -96,10 +96,15 @@ pub fn GameSounds.frame(mut g: GameSounds, mixer: std.sync.Mutex<SoundMixer>, to
         let loops = h.loops || sound_wave_duration(w.lasts, h.loops) >= sound_node_looping_duration()
         let cue_gain = sound_cue_volume_multiplier(1.0f32)
         let max_dist = sound_wave_max_audible_distance(false, 0u8, 0.0f32, 0.0f32, 0.0f32, 0.0f32)
-        let dx = s.at.x - g.head.at.x
-        let dy = s.at.y - g.head.at.y
-        let dz = s.at.z - g.head.at.z
-        if dx * dx + dy * dy + dz * dz > max_dist * max_dist { continue }
+        if sound_cross_fade_allowed(true) {
+            let dist = sound_cross_fade_distance(g.head.at.x, g.head.at.y, g.head.at.z, s.at.x, s.at.y, s.at.z)
+            if dist > max_dist { continue }
+        }
+        let wave_dur = sound_node_wave_player_duration(true, w.lasts, loops)
+        let delay_dur = sound_node_delay_duration(0.0f32)
+        let env_dur = sound_node_enveloper_duration(false, false, 0.0f32, 0.0f32, 0i32, 0.0f32)
+        let has_subs = sound_wave_is_localized(0i32)
+        if wave_dur < 0.0f32 || delay_dur < 0.0f32 || env_dur < 0.0f32 || has_subs { continue }
         let of = SoundChannels { count: w.channels, ogg: true }
         orders.push(SoundOrder {
             id: u.id, wave: g.recording(to_read, w.path), how: sound_voice(h, s.at, of, g.head, card, false, cue_gain),
@@ -410,4 +415,89 @@ pub fn sound_node_vehicle_engine_max_children() -> i32 {
     let node = blood_ark_functions.Nl_USoundNodeVehicleEngine {}
     let h = blood_ark_functions.Heard { on: false }
     blood_ark_functions.u_sound_node_vehicle_engine_get_max_child_nodes(node, h)
+}
+
+/// Checks whether distance crossfading is allowed for an active sound via lifted `ShooterGame.exe`
+/// `USoundNodeDistanceCrossFade::AllowCrossfading`.
+/// @derived ShooterGame.exe USoundNodeDistanceCrossFade::AllowCrossfading
+@budget(max_heap_allocs: 0)
+pub fn sound_cross_fade_allowed(location_defined: bool) -> bool {
+    let node = blood_ark_functions.Nl_USoundNodeDistanceCrossFade {}
+    let active = blood_ark_functions.Nl_FActiveSound { b_location_defined: location_defined }
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.u_sound_node_distance_cross_fade_allow_crossfading(node, active, h)
+}
+
+/// Computes 3D Euclidean distance between listener and sound origin via lifted `ShooterGame.exe`
+/// `USoundNodeDistanceCrossFade::GetCurrentDistance`.
+/// @derived ShooterGame.exe USoundNodeDistanceCrossFade::GetCurrentDistance
+@budget(max_heap_allocs: 0)
+pub fn sound_cross_fade_distance(lx: f32, ly: f32, lz: f32, sx: f32, sy: f32, sz: f32) -> f32 {
+    let node = blood_ark_functions.Nl_USoundNodeDistanceCrossFade {}
+    let active = blood_ark_functions.Nl_FActiveSound { b_location_defined: true }
+    let listener = blood_ark_functions.Nl_FListener {
+        transform_translation_x: lx,
+        transform_translation_y: ly,
+        transform_translation_z: lz,
+    }
+    let params = blood_ark_functions.Nl_FSoundParseParameters {
+        transform_translation_x: sx,
+        transform_translation_y: sy,
+        transform_translation_z: sz,
+    }
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.u_sound_node_distance_cross_fade_get_current_distance(node, active, listener, params, h)
+}
+
+/// Returns wave player node duration via lifted `ShooterGame.exe`
+/// `USoundNodeWavePlayer::GetDuration`.
+/// @derived ShooterGame.exe USoundNodeWavePlayer::GetDuration
+@budget(max_heap_allocs: 0)
+pub fn sound_node_wave_player_duration(has_wave: bool, duration: f32, looping: bool) -> f32 {
+    let node = blood_ark_functions.Nl_USoundNodeWavePlayer {
+        sound_wave: if has_wave { 1u64 } else { 0u64 },
+        b_looping: looping,
+    }
+    let wave = blood_ark_functions.Nl_USoundWave { duration }
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.u_sound_node_wave_player_get_duration(node, wave, h)
+}
+
+/// Returns delay node max duration via lifted `ShooterGame.exe`
+/// `USoundNodeDelay::GetDuration`.
+/// @derived ShooterGame.exe USoundNodeDelay::GetDuration
+@budget(max_heap_allocs: 0)
+pub fn sound_node_delay_duration(delay_max: f32) -> f32 {
+    let node = blood_ark_functions.Nl_USoundNodeDelay { delay_max }
+    let child = blood_ark_functions.Nl_USoundNode {}
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.u_sound_node_delay_get_duration(node, child, mut h)
+}
+
+/// Checks whether a sound wave carries localized subtitle resources via lifted `ShooterGame.exe`
+/// `USoundWave::IsLocalizedResource`.
+/// @derived ShooterGame.exe USoundWave::IsLocalizedResource
+@budget(max_heap_allocs: 0)
+pub fn sound_wave_is_localized(subtitles_count: i32) -> bool {
+    let wave = blood_ark_functions.Nl_USoundWave { subtitles_count }
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.u_sound_wave_is_localized_resource(wave, h)
+}
+
+/// Computes enveloper node duration via lifted `ShooterGame.exe`
+/// `USoundNodeEnveloper::GetDuration`.
+/// @derived ShooterGame.exe USoundNodeEnveloper::GetDuration
+@budget(max_heap_allocs: 0)
+pub fn sound_node_enveloper_duration(loop_on: bool, loop_indef: bool, loop_start: f32, loop_end: f32, loop_count: i32, after_loop: f32) -> f32 {
+    let node = blood_ark_functions.Nl_USoundNodeEnveloper {
+        b_loop: loop_on,
+        b_loop_indefinitely: loop_indef,
+        loop_start,
+        loop_end,
+        loop_count,
+        duration_after_loop: after_loop,
+    }
+    let child = blood_ark_functions.Nl_USoundNode {}
+    let h = blood_ark_functions.Heard { on: false }
+    blood_ark_functions.u_sound_node_enveloper_get_duration(node, child, mut h)
 }
