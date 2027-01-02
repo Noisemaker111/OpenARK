@@ -192,10 +192,22 @@ pub fn ArkServer.in_net_range(srv: ArkServer, viewer: u64, x: f32, y: f32, z: f3
 
 /// Half the bounds of a creature's `StasisComponent`: a sphere's bounds are a box, which turning with the creature widens.
 /// @derived ShooterGameServer.pdb USphereComponent::CalcBounds (0x026d17d0), FBoxSphereBounds::TransformBy (0x01ef0980)
+/// @derived ShooterGameServer.pdb USphereComponent::CalcBounds
 pub fn stasis_extent(radius: f32, yaw: f32) -> Vec3 {
-    let turn = yaw * std.f32.PI / 180.0f32
-    let across = radius * (std.f32.abs(std.f32.cos(turn)) + std.f32.abs(std.f32.sin(turn)))
-    Vec3.new(across, across, radius)
+    let half_turn = yaw * std.f32.PI / 360.0f32
+    let sphere = blood_ark_server_functions.USphereComponent { sphere_radius: radius }
+    let xf = blood_ark_server_functions.FTransform {
+        rotation_x: 0.0f32,
+        rotation_y: 0.0f32,
+        rotation_z: std.f32.sin(half_turn),
+        rotation_w: std.f32.cos(half_turn),
+        scale3_d_x: 1.0f32,
+        scale3_d_y: 1.0f32,
+        scale3_d_z: 1.0f32,
+    }
+    let heard = blood_ark_server_functions.Heard { on: false }
+    let bounds = sphere.calc_bounds(xf, mut heard)
+    Vec3.new(bounds.box_extent_x, bounds.box_extent_y, bounds.box_extent_z)
 }
 
 /// Whether a spatialised actor whose bounds reach `extent` around `at` is shown to a survivor at `from`; `range` is its cooked
@@ -223,8 +235,12 @@ pub fn past_any_bounds(from: Vec3, at: Vec3, widest: f32, half: f32) -> bool {
 priv fn bounds_in_box(from: Vec3, at: Vec3, extent: Vec3, range: f32, half: f32) -> bool {
     let d = at.sub(from)
     if std.f32.abs(d.x) > half + extent.x || std.f32.abs(d.y) > half + extent.y || std.f32.abs(d.z) > half + extent.z { return false }
-    let reach = half * range
-    range <= 0.0f32 || range == 1.0f32 || d.len_sq() <= reach * reach
+    let actor = blood_ark_server_functions.AActor { network_and_stasis_range_multiplier: range }
+    let program = blood_ark_server_functions.ArkProgram { gnpc_network_stasis_range_scale_player_count_end: 0i32 }
+    let heard = blood_ark_server_functions.Heard { on: false }
+    let eff = actor.get_net_stasis_and_range_multiplier(program, mut heard)
+    let reach = half * eff
+    eff <= 0.0f32 || d.len_sq() <= reach * reach
 }
 
 /// @derived ShooterGameServer.pdb UNetDriver::ServerReplicateActors (0x025ff350)

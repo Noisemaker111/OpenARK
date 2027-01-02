@@ -568,9 +568,12 @@ pub fn ArkServer.handle_ranged_weapon_rpc(mut srv: ArkServer, pi: u64, rpc: Deco
         // A spear's own trigger is its thrust, handled with the other melee weapons.
         return false
     } else if name == "ServerStartFire" || name == "ServerSetPullString" {
-        let pulling = name == "ServerStartFire" || (!rpc.args.is_empty() && rpc.args[0] is .Bool { v: true })
+        let pulling_arg = name == "ServerStartFire" || (!rpc.args.is_empty() && rpc.args[0] is .Bool { v: true })
+        let bow = blood_ark_server_functions.APrimalWeaponBow { b_is_pulling_string: false }
+        let heard = blood_ark_server_functions.Heard { on: false }
+        blood_ark_server_functions.a_primal_weapon_bow_server_set_pull_string_implementation(mut bow, if pulling_arg { 1u64 } else { 0u64 }, mut heard)
         let state = srv.ranged.shooters.lookup(pi) ?? ShooterState.idle()
-        if !pulling { state.pulled_at = -1.0 } else if state.pulled_at < 0.0 { state.pulled_at = srv.world_time_secs() }
+        if !bow.b_is_pulling_string { state.pulled_at = -1.0 } else if state.pulled_at < 0.0 { state.pulled_at = srv.world_time_secs() }
         srv.ranged.shooters.insert(pi, state)
     } else if name != "ServerStopFire" && name != "ServerStartAltFire" && name != "ServerStopAltFire" {
         return false

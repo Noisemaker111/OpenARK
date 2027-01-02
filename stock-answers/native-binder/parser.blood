@@ -426,7 +426,8 @@ pub fn find_drop_ins(side: str, fns: Vec<LiftedFn>, handwritten: Vec<Handwritten
         }
     }
 
-    // Build set of handwritten functions that directly call each lifted symbol, then propagate 1 hop.
+    // Build set of handwritten functions that directly call each lifted symbol (with or without @derived),
+    // then propagate 1 hop so callers of `native_*` adapters are recognized as already wired.
     let direct_callers = Map.new<str, Vec<str>>()
     for h in 0..handwritten.len() {
         let hw = handwritten[h]
@@ -437,6 +438,22 @@ pub fn find_drop_ins(side: str, fns: Vec<LiftedFn>, handwritten: Vec<Handwritten
             hw.name.clone()
         }
         if short_hw.len() < 4u64 { continue }
+        if hw.body_text.contains("${pkg}.") {
+            for fi in 0..fns.len() {
+                let lf = fns[fi]
+                if lf.body_shape != "inspect" { continue }
+                if hw.body_text.contains("${pkg}.${lf.blood_ident}") {
+                    if direct_callers.remove(lf.symbol.clone()) is .Some(list) {
+                        list.push(short_hw.clone())
+                        direct_callers.insert(lf.symbol.clone(), move list)
+                    } else {
+                        let list = Vec.new<str>()
+                        list.push(short_hw.clone())
+                        direct_callers.insert(lf.symbol.clone(), move list)
+                    }
+                }
+            }
+        }
         for d in 0..hw.derived_symbols.len() {
             let sym = hw.derived_symbols[d]
             if by_symbol.lookup(sym) is .Some(lf) {

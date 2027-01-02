@@ -984,3 +984,16 @@ test "TribeManager.merge_into_tribe moves members into target tribe on valid inv
     assert tm.member_ids(t2).is_empty()
     assert tm.member_ids(t1).len() == 2u64
 }
+
+test "stasis_extent and in_view_box route through lifted USphereComponent.calc_bounds and AActor.get_net_stasis_and_range_multiplier" {
+    let e0 = stasis_extent(100.0f32, 0.0f32)
+    assert f32_abs(e0.x - 100.0f32) < 0.01f32
+    assert f32_abs(e0.y - 100.0f32) < 0.01f32
+    assert f32_abs(e0.z - 100.0f32) < 0.01f32
+    let e45 = stasis_extent(100.0f32, 45.0f32)
+    assert e45.x > 140.0f32 && e45.x < 142.0f32
+    assert f32_abs(e45.z - 100.0f32) < 0.01f32
+    assert in_view_box(Vec3.zero(), Vec3.new(1000.0f32, 0.0f32, 0.0f32), e0, 1.0f32)
+    assert !in_view_box(Vec3.zero(), Vec3.new(VIEW_HALF_SIZE_CM * 0.6f32, 0.0f32, 0.0f32), e0, 0.5f32)
+    assert in_view_box(Vec3.zero(), Vec3.new(VIEW_HALF_SIZE_CM * 0.4f32, 0.0f32, 0.0f32), e0, 0.5f32)
+}
