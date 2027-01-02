@@ -318,3 +318,20 @@ test "weak_ptr_class_in recovers TWeakObjectPtr target class and ignores ordinar
     let ord_node = r.arena.leaf(32u32, hit_sym, ord_lid, false)
     assert(r.weak_ptr_class_in(ord_node, 0u32) == "")
 }
+
+test "UWorld::ComponentSweepMulti uses PhysX sweep boundary and returns zero" {
+    let r = SymReader.new()
+    let pe = PeImage.empty()
+    let syms = SymbolTable.empty()
+    let pl = Places.empty()
+    let s = SymState.new()
+    let w_sym = r.arena.intern_sym("world")
+    let w_ptr = r.arena.ptr_sym(w_sym, 0i64)
+    let z_val = r.arena.const_u64(0u64, 64u32)
+    s.set_reg(mut r.arena, REG_RCX, w_ptr)
+    s.set_reg(mut r.arena, REG_RDX, z_val)
+    let handled = r.try_intrinsic(pe, syms, mut pl, "UWorld::ComponentSweepMulti", mut s) catch { _ => false }
+    assert(handled)
+    assert(r.arena.is_const_val(s.get_reg(mut r.arena, REG_RAX), 0u64))
+    assert(s.calls.len() == 1u64 && s.calls[0u64].name == ">UWorld::ComponentSweepMulti")
+}

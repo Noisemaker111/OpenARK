@@ -769,6 +769,13 @@ pub fn SymReader.fetch_mem(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
                         && rva >= syms.guobject_array_rva
                         && rva < syms.guobject_array_rva + syms.guobject_array_size
                     if (nbytes == 8u32 || in_guobject_array) && c_lo == 0u64 && !pe.is_readonly_rva(rva, nbytes.to_u64()) {
+                        if !in_guobject_array {
+                            if syms.name_at(rva) is .Some(gname) {
+                                if gname.ends_with("::ZeroVector") || gname.ends_with("::ZeroRotator") || gname.ends_with("::ZeroValue") || gname == "FloatZero" {
+                                    return r.arena.const_u128(0u64, 0u64, nbytes * 8u32)
+                                }
+                            }
+                        }
                         if in_guobject_array && r.has_places {
                             let goa_off = (rva - syms.guobject_array_rva) * 8u64
                             let pcs = pl.pieces("FUObjectArray", goa_off.to_u32(), nbytes * 8u32) catch { _ => Vec.new<LeafDef>() }
@@ -2503,6 +2510,28 @@ pub fn SymReader.handle_call(mut r: SymReader, pe: PeImage, syms: SymbolTable, m
             s.set_reg(mut r.arena, REG_RAX, wptr)
             return
         }
+        // Case C5: `TAutoConsoleVariable<T>` global `.data`/`.bss` pointer dereferenced through
+        // `IConsoleVariable::GetInt()` (`0x60`) or `IConsoleVariable::GetFloat()` (`0x68`).
+        if slot == 0x60i64 || slot == 0x68i64 {
+            if r.arena.nodes[rcx.to_u64()].op.clone() is .Leaf { obj, leaf_id, is_ptr_kind: true } {
+                if r.arena.sym_str(obj) == "program" {
+                    let is_float = slot == 0x68i64
+                    let cname = if is_float { "IConsoleVariable::GetFloat" } else { "IConsoleVariable::GetInt" }
+                    let args = Vec.new<u32>()
+                    args.push(rcx)
+                    s.calls.push(CallRecord { cond: NODE_ONE, name: ">${cname}", args: args, arg_kinds: ["thing"] })
+                    let cv = r.arena.leaf(32u32, obj, leaf_id, false)
+                    if is_float {
+                        let cv128 = r.arena.zext(cv, 128u32)
+                        s.set_reg(mut r.arena, REG_XMM0, cv128)
+                    } else {
+                        let cv64 = r.arena.zext(cv, 64u32)
+                        s.set_reg(mut r.arena, REG_RAX, cv64)
+                    }
+                    return
+                }
+            }
+        }
         let fn_dbg = r.eval_op(pe, syms, mut pl, insn, insn.op0, s, 64u32) catch { _ => r.arena.unk(64u32) }
         let fn_tag = match r.arena.nodes[fn_dbg.to_u64()].op.clone() {
             .Const { lo, .. } => "const_${format_hex_u64(lo)}"
@@ -3065,6 +3094,7 @@ fn SymReader.try_intrinsic(mut r: SymReader, pe: PeImage, syms: SymbolTable, mut
         || cname.starts_with("GeomSweepMulti_PhysX")
         || cname == "GeomSweepSingle"
         || cname == "GeomSweepMulti"
+        || cname == "UWorld::ComponentSweepMulti"
         || cname == "GeomOverlapMulti"
         || cname == "GeomOverlapSingle"
         || cname == "AActor::FlushNetDormancy"
